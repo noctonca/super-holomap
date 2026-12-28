@@ -49,6 +49,8 @@ pub enum Msg {
     Move(u64, i64)
     /// A wheel or trackpad went this far over the sheet, and whether it goes by points.
     Scroll(f64, bool)
+    /// Light behind the pictures, or dark again.
+    Backing
     /// Goes to this page, from 0.
     Page(u64)
     Play
@@ -95,6 +97,8 @@ pub struct State {
     pub tabs: Vec<Tab>
     pub tab: u64 = 0
     pub picked: u64 = 0
+    /// Sprites and bricks are shown on a light colour, for dark ones.
+    pub light: bool = false
     /// How far a trackpad has scrolled since the page last turned.
     pub scrolled: f64 = 0.0
     pub playing: bool = false
@@ -146,6 +150,8 @@ fn State.in_isles(s: State) -> bool { s.tabs[s.tab].kind == .Islands }
 
 fn State.gliding(s: State) -> bool { if s.fly is .Some(fly) { fly.glides() } else { false } }
 
+fn State.in_pictures(s: State) -> bool { s.tabs[s.tab].kind == .Pictures }
+
 fn State.in_sounds(s: State) -> bool { s.tabs[s.tab].kind == .Sounds }
 
 /// Whether what is in this set can be opened.
@@ -159,6 +165,7 @@ fn State.legend(s: State) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     if s.has_inside() { out.push(("Enter", "Open")) }
     if s.tabs[s.tab].animated || s.in_sounds() { out.push(("P", "Play")) }
+    if s.in_pictures() { out.push(("B", if s.light { "Dark" } else { "Light" })) }
     out.push(("PgDn", "Page"))
     out.push(("PgUp", ""))
     out.push(("<>", "Move"))
@@ -219,6 +226,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 
 /// The sheet, its slider, and the chosen picture with its facts.
 priv fn browse(s: State, mut v: ui.View<Msg>) {
+    if s.light && s.in_pictures() { for a in [s.layout.sheet(), s.layout.detail()] { backing(mut v, a) } }
     sheet(s, mut v)
     slider(s, mut v)
     at(mut v, "large", s.layout.detail().x + 4, s.layout.detail().y + 4) { mut v =>
@@ -240,6 +248,12 @@ priv fn browse(s: State, mut v: ui.View<Msg>) {
         }
     }
     if s.animated() || s.in_sounds() && !s.alert { button(s, mut v, if s.playing || s.animated() && !s.paused { "Stop" } else { "Play" }, .Play) }
+}
+
+/// A light box inside a frame.
+priv fn backing(mut v: ui.View<Msg>, a: viewer.look.Area) {
+    let style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.LIGHT, 1.0)), radius: 4.0 })
+    at(mut v, "light${a.x}", a.x + 1, a.y + 1) { mut v => v.rect("fill", ui.Box { w: .Fixed((a.w - 2).to_f32()), h: .Fixed((a.h - 2).to_f32()), style }) }
 }
 
 /// A room or model to drag around. Scrolling moves it too, and a mouse's wheel zooms.
@@ -465,6 +479,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.PageDown, none, .Move(page, 1))
     v.key(.PageUp, ui.Mods { shift: true }, .Move(page, -LEAP))
     v.key(.PageDown, ui.Mods { shift: true }, .Move(page, LEAP))
+    if s.in_pictures() { v.key(.Char { ch: 'b' }, none, .Backing) }
     v.key(.Home, none, .Pick(0))
     v.key(.End, none, .Pick(std.u64.MAX))
     v.key(.Char { ch: 'p' }, none, .Play)
@@ -524,6 +539,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 stop(mut s)
             }
         }
+        .Backing => s.light = s.in_pictures() != s.light
         .Scroll(by, precise) => {
             // Back the other way starts anew.
             let far = if s.scrolled * by < 0.0 { by } else { s.scrolled + by }

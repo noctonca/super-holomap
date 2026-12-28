@@ -321,3 +321,18 @@ test "a wheel over the sheet turns a page, a trackpad after a while, and Shift g
     act(mut s, mut w, mut sh, [.Key { key: .PageDown, mods: ui.Mods { shift: true } }])
     assert s.page() == 10
 }
+
+test "B lights the pictures from behind, in every set of them and in no other" {
+    let s = state()
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let backed = ui.key("root").child("light${s.layout.sheet().x}")
+    assert w.rect_of(backed) is .None
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: 'b' } }])
+    assert s.light && w.rect_of(backed) is .Some(_)
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '2' } }, .Key { key: .Char { ch: 'b' } }])
+    assert s.light && w.rect_of(backed) is .None
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '1' } }, .Key { key: .Char { ch: 'b' } }])
+    assert !s.light
+}
