@@ -51,7 +51,7 @@ things in it, and its ways out lead on to the next. Nobody is on the islands yet
 In something open, drag or use the arrow keys to move, turn or fly, and **+** and **-** to zoom. Page Up and Page
 Down take a room apart by its layers, go through a model's animations, or rise and sink over an island. **[** and
 **]** cut a room open from the front. In a room, **D** marks a way out and
-Enter goes through it, or click it; **T** takes the people out, and **H** adds those the game hides.
+Enter goes through it, or click it. Click somebody, or press **S**, to read their scripts in words. **T** takes the people out, and **H** adds those the game hides.
 The mouse does all but the layers, cuts, people, animations and flying.
 [More about each](docs/viewer.md).
 
@@ -74,6 +74,8 @@ blood build hqr.main -o build/hqr-blood
 build/hqr-blood list FILE
 build/hqr-blood extract FILE SLOT OUT
 ```
+
+`build/hqr-blood tell PATH/TO/YOUR/GAME 0` writes out the scripts of everybody in a scene, in words.
 
 `scripts/build.sh` builds all of it and the programs it is checked against, and `scripts/verify.sh` runs the
 checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`), and checkouts of

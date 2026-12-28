@@ -49,6 +49,8 @@ pub fn View.old_globe(mut v: View, g: hqr.oldglobe.Globe, p: Page, box: viewer.l
         marks.push(hqr.oldglobe.Mark { place: p.stops[i].place })
         let .Some(at) = g.spot(p.stops[i].place, seen, wide, high) else { continue }
         if v.goal is .None && v.chosen == .Some(i) { square = .Some(at) }
+        // An arrow is clicked where it is seen, which at the globe's edge is beside its spot.
+        let at = g.spot(p.stops[i].place, seen, wide, high, hqr.oldglobe.ARROW) ?? at
         if at.0 > 0 && at.1 > 0 && at.0 < wide.to_i64() && at.1 < high.to_i64() { v.spots.push((i, at.0.to_u64() * side / viewer.look.DENSITY, at.1.to_u64() * side / viewer.look.DENSITY)) }
     }
     let drawn = g.draw(seen, marks, wide, high, square)?

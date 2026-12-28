@@ -80,3 +80,9 @@ test "a long name of a room ends before the keys" {
     let said = s.of_room(v)
     assert said.starts_with("A house") && said.ends_with(".. 50%.") && said.len() < 50
 }
+
+test "a cell says what it is and what that is called" {
+    let s = open_room()
+    s.tabs[0].words = ["Cellar", ""]
+    assert s.cell_label(0) == "Room 1: Cellar" && s.cell_label(1) == "Room 2" && s.cell_label(2) == "Room 3"
+}

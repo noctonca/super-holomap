@@ -16,6 +16,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
         // Its keys are in what the band says.
         if s.find is .None { legend(s, mut v) }
+        if s.exploring { panel(s, mut v) }
     }
     // Under the pictures' own boxes, which only take clicks.
     v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
@@ -56,8 +57,9 @@ priv fn browse(s: State, mut v: ui.View<Msg>) {
 /// A room or model to drag around. Scrolling moves it too, and a mouse's wheel zooms.
 priv fn room(s: State, mut v: ui.View<Msg>) {
     doors(s, mut v)
+    folk(s, mut v)
     let a = s.layout.view()
-    let ways = !s.doors.is_empty()
+    let ways = !s.doors.is_empty() || !s.people.is_empty()
     at(mut v, "room", a.x, a.y) { mut v =>
         v.stack("box", ui.Box.fixed(a.w.to_f32(), a.h.to_f32())) { mut v =>
             v.image("image", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.room)
@@ -66,7 +68,8 @@ priv fn room(s: State, mut v: ui.View<Msg>) {
                 match ev.kind {
                     .Start => .Some(Msg.Grab(ev.x, ev.y))
                     .Move => .Some(Msg.Drag(ev.x, ev.y))
-                    .End if ways => .Some(Msg.Way(.Click(ev.x, ev.y)))
+                    // A drag counts from the window's corner, and the mouse over the room from the room's.
+                    .End if ways => .Some(Msg.Way(.Click(ev.x - ev.rect.x, ev.y - ev.rect.y)))
                     _ => .None
                 }
             })
@@ -203,13 +206,13 @@ priv fn sheet(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-/// A cell for those who can't see it: a voice by its words, and a sound by its name where it has one.
+/// A cell for those who can't see it: what it is, and its name or a voice's words where it has some.
 fn State.cell_label(s: State, index: u64) -> str {
     let tab = s.tabs[s.tab]
-    let kind = if !s.in_sounds() { "Picture" } else if s.in_voices() { "Voice" } else { "Sound" }
+    let one = tab.one()
+    let kind = "${std.text.ascii_upper_str(one[..1].clone())}${one[1..]}"
     let said = tab.says(index)
-    if s.in_films() { return "Film ${index + 1}: $said" }
-    if s.in_sounds() && !said.is_empty() { "$kind ${index + 1}: $said" } else { "$kind ${index + 1}" }
+    if !said.is_empty() { "$kind ${index + 1}: $said" } else { "$kind ${index + 1}" }
 }
 
 /// Where each group of a legend starts: the chip's left edge, for the scene and for the words.

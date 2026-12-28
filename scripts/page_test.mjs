@@ -131,11 +131,11 @@ function walk({ key, said, wait, view }, group, outdoors) {
   const same = (a, b) => a.length === b.length && a.every((n, i) => n === b[i])
   const line = () => said().find(t => /\.$/.test(t))
   const press = (code, ms = 100) => { key(code); wait(ms) }
-  const D = 100, T = 116, NEXT = 46
+  const D = 100, T = 116, NEXT = 46, S = 115, L = 108, HOME = 63273
   press(ESCAPE)
   press(49 + group)
   press(ENTER)
-  let through = 0, deep = 0, flown = 0, moved = 0
+  let through = 0, deep = 0, flown = 0, moved = 0, told = 0, same_scripts = 0
   for (let room = 0; room < 20; room++) {
     const here = line(), before = view().rgba.slice()
     wait(300)
@@ -147,6 +147,19 @@ function walk({ key, said, wait, view }, group, outdoors) {
       if (!same(view().rgba, alone)) return `something moves without people in: ${here}`
       press(T)
     }
+    // Everybody's two scripts, for a few of them, and Escape, which closes only that.
+    for (let i = 0; i < 4; i++) {
+      press(S)
+      if (!said().includes('Where to go')) return `S shows nobody in: ${here}`
+      const about = said().join('|')
+      press(L)
+      if (said().join('|') === about) same_scripts++
+      told++
+      if (i < 3) continue
+      press(ESCAPE)
+      if (line() !== here || said().includes('Where to go')) return `Escape from a script gave: ${line()}, not: ${here}`
+    }
+    press(HOME)
     const seen = new Set()
     for (;;) {
       press(D)
@@ -177,8 +190,9 @@ function walk({ key, said, wait, view }, group, outdoors) {
     }
     press(NEXT)
   }
+  if (same_scripts > told / 2) return `${same_scripts} of ${told} have twice the same script`
   if (!through || !moved || outdoors && !flown) return `${through} ways out, ${flown} of them outdoors, and people moving in ${moved} rooms`
-  console.log(`same: every one of ${through} ways out leads somewhere and back, ${flown} of them outdoors, and ${deep} of them two deep; ${moved} of 20 rooms with people moving`)
+  console.log(`same: every one of ${through} ways out leads somewhere and back, ${flown} of them outdoors, and ${deep} of them two deep; ${moved} of 20 rooms with people moving, and ${told} times the scripts of one`)
 }
 
 let failed = 0
@@ -197,12 +211,12 @@ function tape(now) {
 }
 /** The page's program with a screen of its own, what is on that, and a clock to turn. `large` are the files with films. */
 function begin(files, large = []) {
-  let clock = 0, shown = [], last = 0
+  let clock = 0, shown = [], last = 0, shape = { width: 1024, height: 710, scale: 2 }
   const all = new Map(files), films = large.length ? reels(large) : null
   for (const [path, list] of films?.lists ?? []) all.set(path, list)
   const images = new Map()
   const screen = {
-    size: () => ({ width: 1024, height: 710, scale: 2 }),
+    size: () => shape,
     measure: (text, points) => text.length * points / 2,
     metrics: points => [points * 0.8, points * 0.2, 0, points * 0.7],
     image(id, rgba, w, h) { id ||= ++last; images.set(id, { rgba: rgba.slice(), w, h }); return id },
@@ -219,6 +233,7 @@ function begin(files, large = []) {
     /** A picture that is this wide on the screen, in points. */
     image: wide => { const t = shown.find(t => t.kind === 'image' && t.rect[2] === wide); return t && { ...images.get(t.id), rect: t.rect } },
     key(code) { viewer.post(EVENT.key, 0, code, code); frame() },
+    resize(width, height) { shape = { width, height, scale: 2 }; frame(); frame() },
     said: () => shown.filter(t => t.kind === 'text').map(t => t.text),
     wait(ms) { clock += ms; frame(); frame() },
     view: () => images.get(shown.find(t => t.kind === 'image' && t.rect[2] === 984)?.id),
@@ -299,7 +314,7 @@ function cinema(page, dir, group) {
 
 for (const dir of process.argv.slice(2)) {
   const picked = pick(under(dir)), files = await read(picked, () => {})
-  const { key, said, wait, view } = begin(files)
+  const { key, said, wait, view, resize } = begin(files)
   // Without the large files there is no row for films, and with them all else is as it was.
   if (said().includes('Films')) { failed++; console.log('DIFFERENT: the page has films without their files') }
   if (picked.films.length) {
@@ -345,6 +360,15 @@ for (const dir of process.argv.slice(2)) {
     }
     if (different) failed++
     console.log(`${different ? 'DIFFERENT' : 'same'}: ${tab} in ${dir.split('/').at(-1)}, "${said().at(-1) && said().find(t => /\.$/.test(t))}"${different ? `, ${different} pixels` : ''}`)
+    if (tab === 'Screens') {
+      // Another size of the window leaves the zoom as it is.
+      const zoom = () => said().find(t => /%\.$/.test(t))?.split(' ').at(-1)
+      key(61)
+      const before = zoom()
+      resize(1300, 900)
+      if (zoom() !== before) { failed++; console.log(`DIFFERENT: a picture at ${before} is at ${zoom()} in a larger window`) }
+      resize(1024, 710)
+    }
     key(27)
   }
 }

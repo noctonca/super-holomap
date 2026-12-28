@@ -127,7 +127,7 @@ fn State.of_room(s: State, view: viewer.explore.View) -> str {
 }
 
 /// Words that end before the keys of an open room.
-priv fn State.fitting(s: State, text: str) -> str {
+fn State.fitting(s: State, text: str) -> str {
     let keys = legend_at(s.layout.band(), EXPLORE_KEYS[..], EXPLORE_KEYS.len() - 1) - s.layout.band().x
     shortened(text, (keys - 32) / LETTER)
 }

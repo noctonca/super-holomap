@@ -130,7 +130,7 @@ All of them are in the files. LBA2's loader changes a few values as it reads (a 
 Where an actor goes in a room is compared with lba2cc's projection for LBA2. LBA1's is assembly, so `cpp/scenes1.c` has it
 written again, and `scripts/lba1.py` runs the original in `RELENT.EXE` for the 729 models. How the corner of a sprite and
 the window of a sliding door follow from that is written again on both sides, from the drawing code, for LBA1, and so is that of
-windows and animated sprites for LBA2. Places on islands are only checked to be on squares with land. What scripts do is not looked into: an actor
+windows and animated sprites for LBA2. Places on islands are only checked to be on squares with land. An actor
 that the story hides or changes as soon as the scene runs is still shown as the scene starts it.
 
 **Rooms with their people.** All 148 rooms of LBA2 with the 1,413 people and things in them are the same to the pixel as lba2cc
@@ -143,9 +143,21 @@ the models' own check, not in a room.
 
 `scripts/page_test.mjs` goes through the ways out of 20 rooms of each game in the page's program and back with Escape.
 In Node, a step of a room with everybody moving takes about 3 ms at 1024 by 710 and 10 ms in the fullest. In a window of
-1728 by 1080 that is 5 and 17 ms. Opening one takes 16 to 24 ms, 45 at most.
+1728 by 1080 that is 5 and 14 ms, and 18 in the fullest at 200%. Opening one takes 16 to 24 ms, 45 at most.
 
 `hurt-scenes` damages every scene 100 times; each copy has to be read or refused.
+
+**Scripts.** All 76,564 orders in the tracks and 123,930 in the lives of both games' scenes are gone through one by one by the games'
+own `DoTrack` and `DoLife`, compiled from lba2cc and lba1-classic (`cpp/scripts.cpp`, `cpp/scripts1.c`, `cpp/walk.h`). For each, where
+the game reads the next one is the same as in `script.blood`, whichever way a question is answered, and so is which script it starts
+elsewhere and where. What an order waits for is made to happen, and what it does to models and pictures is left out. So the lengths of all orders,
+the jumps and the last byte of every script are the game's; that a value means what the words say (`telling.blood`) was read in
+the source, not run. `hurt-scripts` damages every scene's scripts 100 times.
+
+Three things came up. LBA2 keeps one place for what a switch asked, and in scenes 197 and 200 a switch stands inside the
+first case of another. All six cases of the outer one after it are then compared with two bytes where one was written, so
+none of them is ever true. Scenes 43 and 60 ask the same with that case last, and work. LBA1 jumps to -1 to stop a script. And LBA1's order to write on the screen skips its own number only
+while there is room for a line, so on a full screen the script would go on in the middle of it.
 
 **Fast.** 66.9 MB of packed entries unpacked from memory, one thread, 8 turns of 5 rounds:
 

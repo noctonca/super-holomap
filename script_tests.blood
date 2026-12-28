@@ -1,0 +1,109 @@
+namespace hqr.script
+
+/// Both scripts of each, read and with their jumps found.
+priv fn pairs(units: hqr.model.Units, scripts: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<Pair> fails { Fault } {
+    let out: Vec<Pair> = []
+    for i in 0..scripts.len() {
+        let (track, life) = (scripts[i].0[..], scripts[i].1[..])
+        out.push(Pair {
+            track: steps(track, hqr.scene.Script { at: 0, len: track.len() }, units, .Track(i))?
+            life: steps(life, hqr.scene.Script { at: 0, len: life.len() }, units, .Life(i))?
+        })
+    }
+    resolve(mut out, units)?
+    out
+}
+
+priv fn one(units: hqr.model.Units, move track: Vec<u8>, move life: Vec<u8>) -> Pair fails { Fault } { pairs(units, [(track, life)])?[0].clone() }
+
+test "a track with a wait and a way back" {
+    // Label 3, walk to point 7, wait 2 seconds, back to the walk, the end.
+    let t = one(.Lba1, [9, 3, 4, 7, 18, 2, 0, 0, 0, 0, 10, 2, 0, 0], [0])?.track
+    assert t.len() == 5 && t[2].at == 4 && t[2].args == [2, 0] && t[3].at == 10
+    assert t[3].jump == .Some(Jump { to: .Track(0), offset: 2, step: .Some(1) })
+    assert t[3].leads(false, .Lba1) == Way.Jumps && t[4].leads(false, .Lba1) == Way.Ends && t[1].leads(false, .Lba1) == Way.On
+}
+
+test "the games disagree on how long some orders are" {
+    // An animation has one byte in LBA1 and two in LBA2; a loop none, or a count, its state and a place.
+    assert one(.Lba1, [3, 1, 6], [0])?.track[1].jump == .Some(Jump { to: .Track(0), offset: 0, step: .Some(0) })
+    let t = one(.Lba2, [3, 44, 1, 6, 5, 5, 0, 0], [0])?.track
+    assert t[0].args == [300] && t[1].args == [5, 5] && t[1].leads(false, .Lba2) == Way.Either
+}
+
+test "a question, what it is compared with, and where to otherwise" {
+    // If the distance to 0 is less than 2000, say 12; the end.
+    let l = one(.Lba2, [0], [12, 2, 0, 2, 0xD0, 7, 11, 0, 25, 12, 0, 0])?.life
+    assert l.len() == 3 && l[0].asked == .Some(Test { ask: 2, of: .Some(0), how: .Some(2), than: 2000 })
+    assert l[0].jump == .Some(Jump { to: .Life(0), offset: 11, step: .Some(2) }) && l[0].leads(true, .Lba2) == Way.Either
+    assert l[1].args == [12]
+}
+
+test "a case is compared as wide as the last switch asks" {
+    // A flag of the story takes two bytes, one of the scene one.
+    let l = one(.Lba2, [0], [113, 15, 9, 115, 9, 0, 0, 4, 1, 113, 11, 9, 115, 18, 0, 0, 200, 11, 0])?.life
+    assert l[1].asked == .Some(Test { ask: 15, of: .Some(9), how: .Some(0), than: 260 })
+    assert l[3].asked == .Some(Test { ask: 11, of: .Some(9), how: .Some(0), than: 200 }) && l.len() == 6
+    assert (try one(.Lba2, [0], [115, 0, 0, 0, 0])).err() == .Some(Fault.Unknown { at: 0, code: 115 })
+}
+
+test "one script starts another's" {
+    let all = pairs(.Lba1, [([0], [24, 1, 2, 0, 34, 1, 1, 0, 0]), ([1, 1, 9, 5, 0], [1, 0])])?
+    assert all[0].life[0].jump == .Some(Jump { to: .Track(1), offset: 2, step: .Some(2) })
+    assert all[0].life[1].jump == .Some(Jump { to: .Life(1), offset: 1, step: .Some(1) })
+    assert (try pairs(.Lba1, [([0], [24, 2, 0, 0])])).err() == .Some(Fault.Astray { at: 0, to: 0 })
+}
+
+test "only LBA1 stops a script by a jump to -1" {
+    let t = one(.Lba1, [10, 255, 255], [0])?.track
+    assert t[0].jump == .Some(Jump { to: .Track(0), offset: -1 })
+    assert (try one(.Lba2, [10, 255, 255], [0])).err() == .Some(Fault.Astray { at: 0, to: -1 })
+}
+
+test "following takes one byte more than other ways" {
+    assert one(.Lba1, [0], [27, 2, 7, 27, 3, 0])?.life.len() == 3
+    assert one(.Lba2, [0], [28, 1, 9, 7, 28, 1, 8, 0])?.life[0].args == [1, 9, 7]
+}
+
+test "a film has a name" {
+    let l = one(.Lba2, [0], [64, 'A', 'B', 200, 0, 0])?.life
+    assert l[0].words == "AB?" && l[1].at == 5
+}
+
+test "what no game knows, what is cut short and what jumps into the middle is refused" {
+    assert (try one(.Lba1, [35], [0])).err() == .Some(Fault.Unknown { at: 0, code: 35 })
+    assert (try one(.Lba2, [0], [1, 5])).err() == .Some(Fault.Unknown { at: 1, code: 5 })
+    assert (try one(.Lba2, [0], [12, 46, 0])).err() == .Some(Fault.Unknown { at: 0, code: 46 })
+    assert (try one(.Lba2, [0], [12, 0, 6, 0, 0, 0])).err() == .Some(Fault.Unknown { at: 0, code: 6 })
+    assert (try one(.Lba1, [1, 7, 0], [0])).err() == .Some(Fault.Truncated { at: 1 })
+    assert (try one(.Lba1, [7, 0, 0, 10, 1, 0], [0])).err() == .Some(Fault.Astray { at: 3, to: 1 })
+    assert (try steps([0], hqr.scene.Script { at: 0, len: 2 }, .Lba1, .Track(0))).err() == .Some(Fault.Truncated { at: 0 })
+}
+
+test "any bytes are read to the last or refused" (seed: u64, mut t: std.Tape) {
+    let units: hqr.model.Units = if seed % 2 == 0 { .Lba1 } else { .Lba2 }
+    let (track, life) = (t.bytes(40), t.bytes(60))
+    let ok = match try one(units, track.clone(), life.clone()) {
+        .Err(_) => true
+        .Ok(p) => {
+            let good = true
+            for whose in [Whose.Track(0), Whose.Life(0)] {
+                let script = if whose == Whose.Track(0) { p.track[..] } else { p.life[..] }
+                for i in 0..script.len() {
+                    if i > 0 && script[i].at <= script[i - 1].at { good = false }
+                    if script[i].jump is .Some(j) && j.step is .Some(n) {
+                        let there = if j.to == Whose.Track(0) { p.track[n].at } else { p.life[n].at }
+                        if there.to_i64() != j.offset { good = false }
+                    }
+                }
+            }
+            // And whatever it is, it can be told.
+            let teller = hqr.telling.plain(units)
+            for whose in [Whose.Track(0), Whose.Life(0)] {
+                for line in teller.tell([p.clone()], whose, 3, seed % 3 == 0) { if line.words.is_empty() { good = false } }
+            }
+            good
+        }
+    }
+    assert ok
+}

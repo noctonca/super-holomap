@@ -1,0 +1,48 @@
+namespace hqr.telling
+
+priv fn told(units: hqr.model.Units, track: Vec<u8>, life: Vec<u8>, of_life: bool) -> Vec<Line> fails { hqr.script.Fault } {
+    let t = Teller { units, texts: [[], [(12, "Hello.")]], things: ["Map", "Ball"] }
+    let all: Vec<hqr.script.Pair> = [hqr.script.Pair { track: [], life: [] }]
+    all.push(hqr.script.Pair {
+        track: hqr.script.steps(track, hqr.scene.Script { at: 0, len: track.len() }, units, .Track(1))?
+        life: hqr.script.steps(life, hqr.scene.Script { at: 0, len: life.len() }, units, .Life(1))?
+    })
+    hqr.script.resolve(mut all, units)?
+    t.tell(all, if of_life { .Life(1) } else { .Track(1) }, 1, false)
+}
+
+priv fn written(lines: Vec<Line>) -> str {
+    let out = ""
+    for l in lines {
+        for _ in 0..l.depth { out.push("  ") }
+        out.push(if l.says.is_empty() { l.words } else { "${l.words}: ${quoted(l.says)}" })
+        out.push(";")
+    }
+    out
+}
+
+test "a track in words" {
+    let t = told(.Lba1, [9, 3, 4, 7, 18, 1, 0, 0, 0, 0, 3, 1, 7, 0, 1, 10, 0, 0, 11, 0], [0], false)?
+    assert written(t) == "Track 3;Walk to point 7;Wait 1 second;Start walking;Turn to 90°;Go back to track 3;Stop;"
+    assert t[0].heading && t[1].step == .Some(1)
+}
+
+test "what is under a condition is further in, and what it says is there" {
+    let l = told(.Lba2, [0], [12, 2, 0, 2, 0xD0, 7, 14, 0, 25, 12, 0, 15, 15, 0, 39, 38, 0], true)?
+    assert written(l) == "If Twinsen is nearer than 2 000;  Say: \"Hello.\";Otherwise;  Use up one key;Leave the scene;"
+}
+
+test "a switch and its cases" {
+    let l = told(.Lba2, [0], [113, 15, 9, 114, 15, 0, 0, 1, 0, 115, 19, 0, 0, 2, 0, 39, 117, 21, 0, 116, 38, 118, 0], true)?
+    assert written(l) == "Depending on the story's note 9;  If the story's note 9 is 1, or;  If the story's note 9 is 2;    Use up one key;  Otherwise;    Leave the scene;"
+}
+
+test "a life has parts, and what Twinsen carries has a name" {
+    let l = told(.Lba1, [0], [12, 15, 1, 0, 1, 10, 0, 33, 11, 0, 35, 36, 0, 0, 35, 0], true)?
+    assert written(l) == "Part 1;If Twinsen has: Ball;  From now on, live part 2;Part 2;Twinsen has no longer: Map;"
+}
+
+test "numbers and quotes" {
+    assert number(0) == "0" && number(999) == "999" && number(12500) == "12 500" && number(-1000) == "-1 000"
+    assert quoted("a") == "\"a\"" && quoted("\"a\"") == "\"a\""
+}

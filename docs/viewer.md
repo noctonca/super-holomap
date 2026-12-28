@@ -96,6 +96,14 @@ Click it to go there; the view starts where one would come in. D marks the next 
 the one before, and Enter goes through. Escape goes back one way out at a time, then to where you began: the plan of the holomap, or the
 sheet. Every way out in the files is there, also those the game only opens later in the story.
 
+Click somebody or something in a room, or press S for the next one, and a panel opens over the room with their two
+scripts in words: where to go, and what to do. L or a click changes between them; a wheel, Page Up and Page Down go through a long one,
+and Escape closes it. The files have no names for anybody but Twinsen, only numbers. Point at a line that names one, and it is
+marked in the room; click the line to read theirs. "Its model" opens the model, and Escape comes back.
+Where people and ways out overlap, the smaller one is meant, but a sliding door never hides its way out.
+S also goes to those that can't be seen, and to Twinsen last.
+What the words mean was read in the games' source ([more](checks.md)).
+
 In an open room, model, screen or island, . goes to the next one and , to the one before. A model keeps the angle and
 the size. One that can't be read is said to be, and what was open stays; the same key again goes past it.
 

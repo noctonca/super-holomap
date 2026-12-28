@@ -168,6 +168,11 @@ pub fn View.again(v: View, mut out: viewer.render.Image, room: hqr.sprite.Sprite
     let (x0, x1) = span(left - part.0.to_i64() * scale, out.width, (part.2 - part.0) * v.scale())
     let (y0, y1) = span(top - part.1.to_i64() * scale, out.height, (part.3 - part.1) * v.scale())
     for y in y0..y1 {
+        // Enlarged, most rows are as the one before, but not by the round corners.
+        if y > y0 && (top + y.to_i64()) % scale != 0 && y > CORNER && y + CORNER < out.height {
+            std.slice.copy_within(mut out.rgba, (y * out.width + x0) * 4, ((y - 1) * out.width + x0) * 4, (x1 - x0) * 4)
+            continue
+        }
         let row = ((top + y.to_i64()) / scale).to_u64() * room.width
         for x in x0..x1 {
             let from = row + ((left + x.to_i64()) / scale).to_u64()
@@ -185,8 +190,11 @@ priv fn span(start: i64, length: u64, size: u64) -> (u64, u64) {
     (from.to_u64(), to.to_u64())
 }
 
+/// How far from a corner a view's picture is cut off, in image pixels.
+const CORNER: u64 = 8
+
 /// The frame's line and round corners, which stay clear.
 fn cut(x: u64, y: u64, w: u64, h: u64) -> bool {
     let (nx, ny) = (std.num.min(x, w - 1 - x), std.num.min(y, h - 1 - y))
-    nx < 2 || ny < 2 || nx + ny < 8
+    nx < 2 || ny < 2 || nx + ny < CORNER
 }

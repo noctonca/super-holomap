@@ -1,0 +1,156 @@
+namespace viewer
+
+priv fn hexagon(x: f64, y: f64, half: f64) -> Vec<(f64, f64)> {
+    [(x - half, y - half), (x, y - half * 1.5), (x + half, y - half), (x + half, y + half), (x, y + half * 1.5), (x - half, y + half), (x, y)]
+}
+
+priv fn someone(flags: u64) -> hqr.scene.Actor {
+    hqr.scene.Actor {
+        flags, who: 0, look: 0, doing: 0, sprite: 0, at: hqr.scene.Spot { x: 0, y: 0, z: 0 }, hit: 0, options: 0, beta: 0, speed: 0, mode: 3, info: [0, 0, 0, 0], bonus: 0,
+        colour: 0, playing: .None, armour: 0, points: 0, track: hqr.scene.Script { at: 0, len: 0 }, life: hqr.scene.Script { at: 0, len: 0 },
+    }
+}
+
+/// An open room of 400 x 300 pixels with a way out in its middle, somebody small in that, and the door that slides before it.
+priv fn peopled() -> State {
+    let s = State { tabs: [Tab { name: "LBA1 rooms", kind: .Rooms, group: .Rooms, count: 3 }], exploring: true }
+    s.view = .Some(viewer.explore.View.of(400, 300, 10, s.layout.view()))
+    let spot = hqr.scene.Spot { x: 0, y: 0, z: 0 }
+    s.doors = [Door { scene: 1, name: "cellar", to: spot, from: spot, corners: hexagon(200.0, 150.0, 40.0) }]
+    let scene = hqr.scene.Scene { units: .Lba1, island: 0, square: (0, 0), over: 0, light: (0, 0), every: (0, 0) }
+    scene.actors = [someone(0), someone(1 << 3)]
+    let scripts: Vec<hqr.script.Pair> = []
+    for _ in 0..3 { scripts.push(hqr.script.Pair { track: [], life: [] }) }
+    s.cast = .Some(Cast { scene: move scene, scripts: move scripts })
+    s.people = [
+        Somebody { who: 0, corners: hexagon(100.0, 100.0, 10.0), seen: false },
+        Somebody { who: 1, corners: hexagon(190.0, 150.0, 10.0), seen: true },
+        Somebody { who: 2, corners: hexagon(200.0, 150.0, 30.0), seen: true },
+    ]
+    s
+}
+
+priv fn ask_panel(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
+
+/// What is meant at a pixel of the room.
+priv fn at_pixel(s: State, x: f64, y: f64) -> (Option<u64>, Option<u64>) {
+    let .Some(v) = s.view else { return (.None, .None) }
+    let (a, b) = v.over(x, y)
+    s.meant(a, b)
+}
+
+test "the smaller target wins, but no sliding door over its way out, and nobody who isn't seen" {
+    let s = peopled()
+    assert at_pixel(s, 190.0, 150.0) == (.None, .Some(1))
+    assert at_pixel(s, 215.0, 150.0) == (.Some(0), .None)
+    assert at_pixel(s, 100.0, 100.0) == (.None, .None)
+    // Without the way out the door is a thing like others.
+    s.doors = []
+    assert at_pixel(s, 215.0, 150.0) == (.None, .Some(2))
+}
+
+test "a click opens the panel, Escape closes only that, and a drag opens nothing" {
+    let s = peopled()
+    let w = ui.Scene.open<Msg>(1024, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let a = s.layout.view()
+    let .Some(v) = s.view else { fail Refused { text: "no view" } }
+    let (px, py) = v.over(190.0, 150.0)
+    let (x, y) = ((a.x.to_f64() + px).to_f32(), (a.y.to_f64() + py).to_f32())
+    w.input_with(mut s, .Down { x, y }, draw, on)
+    w.input_with(mut s, .Move { x: x + 60.0, y }, draw, on)
+    w.input_with(mut s, .Up { x: x + 60.0, y }, draw, on)
+    assert s.panel is .None
+    s.view = .Some(v.clone())
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Down { x, y }, draw, on)
+    w.input_with(mut s, .Up { x, y }, draw, on)
+    let .Some(p) = s.panel else { fail Refused { text: "no panel" } }
+    assert p.who == 1 && p.title == "No. 1"
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Key { key: .Escape }, draw, on)
+    assert s.panel is .None && s.exploring
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Key { key: .Escape }, draw, on)
+    assert !s.exploring && s.people.is_empty()
+}
+
+test "whom a line names is marked under the mouse and opened by a click" {
+    let s = peopled()
+    ask_panel(mut s, .About(.Pick(1)))
+    let .Some(p) = s.panel.take() else { fail Refused { text: "no panel" } }
+    p.rows = laid_out([hqr.telling.Line { step: .Some(0), words: "Let no. 2 start track 1" }], 300)
+    s.panel = .Some(move p)
+    let w = ui.Scene.open<Msg>(1024, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let .Some(r) = w.rect_of(ui.key("root").child("names0").child("box")) else { fail Refused { text: "no such line" } }
+    let (x, y) = (r.x + 9.0, r.y + 9.0)
+    w.input_with(mut s, .Move { x, y }, draw, on)
+    assert s.near == .Some(2) && s.marks().len() == 2
+    w.input_with(mut s, .Down { x, y }, draw, on)
+    w.input_with(mut s, .Up { x, y }, draw, on)
+    assert s.panel is .Some(q) && q.who == 2
+    for text in ["Say: \"né no. 7", "No. 7's life", "Tell no. 7"] { assert named(text) == .Some(7) }
+    assert named("no. ") is .None && named("Stop") is .None && named("é") is .None
+    ask_panel(mut s, .About(.Point(.Some(99))))
+    assert s.near is .None
+}
+
+test "a key goes through everybody, Twinsen last" {
+    let s = peopled()
+    let seen: Vec<u64> = []
+    for _ in 0..4 {
+        ask_panel(mut s, .About(.Next(1)))
+        if s.panel is .Some(p) { seen.push(p.who) }
+    }
+    assert seen == [1, 2, 0, 1]
+    ask_panel(mut s, .Leave)
+    ask_panel(mut s, .About(.Next(-1)))
+    assert s.panel is .Some(p) && p.who == 0
+}
+
+test "the panel scrolls by wheel, pages and its bar, and stops at both ends" {
+    let s = peopled()
+    ask_panel(mut s, .About(.Pick(1)))
+    let shown = s.lines_shown()
+    let .Some(p) = s.panel.take() else { fail Refused { text: "no panel" } }
+    for i in 0..100 { p.rows.push(Row { text: "line $i", x: 0, kind: .Order }) }
+    let most = p.rows.len() - shown
+    s.panel = .Some(move p)
+    let steps: Vec<(Msg, u64)> = [
+        (.About(.Wheel(1.0, false)), 3), (.About(.Wheel(-1.0, false)), 0), (.About(.Wheel(-9.0, false)), 0), (.About(.Wheel(LINE_H.to_f64() * 2.5, true)), 2),
+        (.Peel(false), 1 + shown), (.All(false), most), (.Peel(false), most), (.All(true), 0), (.About(.To(0.5)), (most + 1) / 2),
+    ]
+    for step in steps {
+        ask_panel(mut s, step.0)
+        assert s.panel is .Some(q) && q.top == step.1
+    }
+}
+
+test "words are wrapped where they no longer fit, and none is lost" {
+    let text = "Good day, I would like some information about LeBorgne the pirate."
+    for wide in [40u64, 90, 200, 1000] {
+        let all = ""
+        for l in wrapped(text, wide, 15.0) {
+            assert width(l) * 15 <= wide * 1000 || (try l.find(" ")).ok() is .None
+            all = if all.is_empty() { l.clone() } else { "$all $l" }
+        }
+        assert all == text
+    }
+    assert wrapped("", 100, 15.0).is_empty()
+}
+
+test "conditions are further in, what is said is under its line, and a heading has air over it" {
+    let lines: Vec<hqr.telling.Line> = [
+        hqr.telling.Line { step: .Some(0), words: "Track 1", heading: true },
+        hqr.telling.Line { step: .Some(1), depth: 2, words: "Say", says: "\"Hello\"" },
+        hqr.telling.Line { step: .Some(2), depth: 99, words: "Stop" },
+        hqr.telling.Line { step: .Some(3), words: "Track 2", heading: true },
+    ]
+    let told: Vec<str> = []
+    for r in laid_out(lines, 300) { told.push("${r.x} ${r.text}") }
+    assert told == ["0 Track 1", "26 Say", "35 \"Hello\"", "91 Stop", "0 ", "0 Track 2"]
+    assert laid_out([], 300)[0].text == "Nothing."
+}
