@@ -1,5 +1,5 @@
 // Draws LBA2's islands with lba2cc's own code (SOURCES/3DEXT and what it stands on), for comparison
-// with `hqr-blood isles`: reads what that drew from stdin, a header of 12 numbers and the picture's
+// with `hqr-blood isles`: reads what that drew from stdin, a header of 13 numbers and the picture's
 // pixels for each view, and says which differ. The GPL-2.0 sources come from a checkout.
 #include TERRAIN_CPP
 #include VAR_EXT_CPP
@@ -70,8 +70,8 @@ int main(int argc, char **argv) {
     ListTriExt = order.data();
     PtrCLUTFog = PtrCLUTGouraud = look.data() + head[3], PalLevel = head[6], FogCoul = head[8];
 
-    S32 h[12], same = 0, wrong = 0;
-    while (fread(h, 4, 12, stdin) == 12) {
+    S32 h[13], same = 0, wrong = 0;
+    while (fread(h, 4, 13, stdin) == 13) {
         int W = h[0], H = h[1];
         std::vector<U8> mine(W * H);
         if (fread(mine.data(), 1, mine.size(), stdin) != mine.size()) return 1;
@@ -85,6 +85,13 @@ int main(int argc, char **argv) {
         SetFollowCamera(h[4], h[5], h[6], h[8], h[7], 0, h[9]);
         SetLightVector(AlphaLight, BetaLight, 0);
         Switch_Fillers(FILL_POLY_FOG_ZBUFFER);
+        // The water's step, by the game's own routine. That only runs if water was drawn, so it is told so.
+        if (h[12]) {
+            CntAniPoly8 = (h[12] - 1) % 8, CntAniPoly6 = (h[12] - 1) % 6;
+            TimerAniPoly = 0, TimerRefHR = 1, NbAniPoly = MaxPolySea = 1;
+            DoAnimatedPolys();
+            MaxPolySea = 0;
+        }
         ClearAniPoly();
         ClsTerrainZBuf();
         LoadCube(CurrentCubeX, CurrentCubeY);

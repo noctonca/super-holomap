@@ -1,0 +1,62 @@
+namespace viewer.fly
+
+priv fn middle() -> View { View.at((7 * 32768 + 16000, 7 * 32768 + 16000, 0)) }
+
+test "a press glides for a while, and a repeat keeps it going" {
+    let isle = hqr.isle.flat_isle()?
+    let v = middle().push(.Ahead, 1.0)
+    let far = v.glide(0.3, isle)
+    // Turn 0 looks to a smaller z.
+    assert far.x == v.x && std.f64.abs(v.z - far.z - 0.3 * AHEAD) < 0.01 && far.glides()
+    let stopped = far.glide(5.0, isle)
+    assert std.f64.abs(v.z - stopped.z - PRESS * AHEAD) < 0.01 && !stopped.glides()
+    // A repeat just before the end adds only a little, and the other way starts anew.
+    let on = v.glide(0.39, isle).push(.Ahead, 1.0)
+    assert on.ahead.left == REPEAT
+    let back = on.push(.Ahead, -1.0)
+    assert back.ahead.left == PRESS && back.glide(1.0, isle).z > on.z
+}
+
+test "it goes the way it looks, and looks all the way round" {
+    let isle = hqr.isle.flat_isle()?
+    let right = middle().push(.Around, 1.0).glide(1.0, isle)
+    assert right.turn == PRESS * AROUND
+    let left = middle().push(.Around, -1.0).glide(1.0, isle)
+    assert left.turn == 4096.0 - PRESS * AROUND
+    // Looking a quarter round to the right is looking to a larger x.
+    let v = middle()
+    v.turn = 1024.0
+    let went = v.push(.Ahead, 1.0).glide(1.0, isle)
+    assert went.x - v.x > 5000.0 && std.f64.abs(went.z - v.z) < 0.01
+    assert v.pan(0.0, 1e6).tilt == TILT_MAX && v.pan(0.0, -1e6).tilt == 0.0
+}
+
+test "it stops half a square out at sea, and the camera stays above the ground" {
+    let isle = hqr.isle.flat_isle()?
+    let v = middle()
+    for _ in 0..50 { v = v.push(.Ahead, 1.0).push(.Up, -1.0).glide(1.0, isle) }
+    assert v.z == 6.5 * 32768.0 && v.lift == 0.0
+    // Level, right on the ground: lifted by what it is short.
+    let low = middle().pan(0.0, -1e6)
+    low.lift = 0.0
+    assert low.camera(isle).y == 768 + 500
+    assert middle().camera(isle).y == 768 + 1200
+}
+
+test "zooming goes nearer or further, and stops" {
+    let v = middle()
+    for _ in 0..9 { v = v.step(true) }
+    assert v.zoom == 0
+    for _ in 0..9 { v = v.step(false) }
+    assert v.zoom == DISTANCES.len() - 1
+}
+
+test "the island fills the box but for its frame" {
+    let isle = hqr.isle.flat_isle()?
+    let palette = Vec.filled<u8>(768, 40)
+    let image = render(isle, middle().camera(isle), palette)
+    assert image.width == viewer.explore.VIEW.w * viewer.look.DENSITY && image.rgba.len() == image.width * image.height * 4
+    let at = (image.height / 2 * image.width + image.width / 2) * 4
+    assert image.rgba[at] == 40 && image.rgba[at + 3] == 255
+    assert image.rgba[3] == 0 && image.rgba[image.rgba.len() - 1] == 0
+}

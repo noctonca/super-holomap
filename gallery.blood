@@ -84,7 +84,13 @@ pub struct Set {
     pub cast: Option<Cast>
     /// Set when they are sounds or voices.
     pub sounds: Option<hqr.bank.Bank> = .None
+    /// Set when they are islands.
+    pub lands: Vec<Land> = []
 }
+
+pub struct Land { pub place: Place, opened: Opened }
+
+priv enum Opened { Ready { isle: hqr.isle.Isle, palette: Vec<u8> }, Broken { fault: Fault } }
 
 pub enum Fault {
     /// The folder holds neither game's archives.
@@ -175,6 +181,8 @@ priv fn open_lba2(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
     out.push(open_lba2_bricks("$dir/LBA_BKG.HQR", palette)?)
     out.push(open_lba2_rooms(dir)?)
     if has(dir, ["BODY.HQR", "ANIM.HQR"])? { out.push(open_lba2_models(dir)?) }
+    let isles = open_lba2_isles(dir)?
+    if isles.count > 0 { out.push(move isles) }
     add_sounds(dir, 2, palette, mut out)?
     out
 }
@@ -198,6 +206,53 @@ priv fn add_sounds(dir: str, game: u64, palette: Vec<u8>, mut out: Vec<Set>) nee
         v.sounds = .Some(move voices)
         if v.count > 0 { out.push(move v) }
     }
+}
+
+/// Every island there are files for. One that can't be read says so when it is looked at.
+priv fn open_lba2_isles(dir: str) -> Set needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let s = whole("LBA2 islands", "$dir/RESS.HQR", .Brick, read_palette(dir)?)?
+    for place in isles_in(dir)? {
+        let opened = try {
+            let (isle, palette) = open_isle(dir, place)?
+            Opened.Ready { isle: move isle, palette: move palette }
+        } catch {
+            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+            f => Opened.Broken { fault: f },
+        }
+        s.lands.push(Land { place: place.clone(), opened: move opened })
+    }
+    s.count = s.lands.len()
+    s
+}
+
+/// Island `index` of a set of islands.
+pub fn Set.isle(s: Set, index: u64) -> hqr.isle.Isle fails { Fault } {
+    match s.lands[index].opened {
+        .Ready { isle, .. } => isle.clone(),
+        .Broken { fault } => fail fault.clone(),
+    }
+}
+
+/// The palette of picture `index`: each island has its own.
+pub fn Set.colours(s: Set, index: u64) -> Vec<u8> {
+    if index < s.lands.len() && s.lands[index].opened is .Ready { palette, .. } { return palette.clone() }
+    s.palette.clone()
+}
+
+/// How the islands are seen at first, as the game's camera sees them.
+pub const ISLE_TILT: i64 = 341
+pub const ISLE_DISTANCE: i64 = 10500
+const ISLE_LIFT: i64 = 1200
+
+priv fn Land.picture(l: Land) -> hqr.sprite.Sprite fails { Fault } {
+    let (isle, at) = match l.opened {
+        .Ready { isle, .. } => (isle.clone(), l.place.start),
+        .Broken { fault } => fail fault.clone(),
+    }
+    let y = isle.height(at.0, at.1) + ISLE_LIFT
+    let view = hqr.isle.View { x: at.0, y, z: at.1, turn: at.2, tilt: ISLE_TILT, distance: ISLE_DISTANCE, zoom: 600 }
+    let drawn = hqr.isle.draw(isle, view, 640, 480)
+    hqr.sprite.Sprite { width: 640, height: 480, hot_x: 0, hot_y: 0, pixels: drawn.pixels.clone(), solid: Vec.filled<u8>(640 * 480, 1) }
 }
 
 /// The last entry names the animations.
@@ -307,25 +362,26 @@ priv fn read_palette(dir: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault, st
 
 /// An island: its files, what players call it, and the slots of `RESS.HQR` with its waves and clouds
 /// and with its palette and shades.
-pub struct Place { pub file: str, pub name: str, waves: u64, look: u64 }
+/// `start` is a good place to look at first: `x` and `z` there, and the turn.
+pub struct Place { pub file: str, pub name: str, waves: u64, look: u64, pub start: (i64, i64, i64) }
 
 /// The islands in `dir`, in the order the story reaches them. Two have a second version.
 pub fn isles_in(dir: str) -> Vec<Place> needs { std.sys.Fs } fails { std.sys.IoError } {
     let all: Vec<Place> = [
-        Place { file: "CITADEL", name: "Citadel Island, in the rain", waves: 11, look: 27 },
-        Place { file: "CITABAU", name: "Citadel Island", waves: 26, look: 42 },
-        Place { file: "DESERT", name: "White Leaf Desert", waves: 13, look: 29 },
-        Place { file: "EMERAUDE", name: "Emerald Moon", waves: 14, look: 30 },
-        Place { file: "MOON", name: "Emerald Moon, second visit", waves: 14, look: 30 },
-        Place { file: "OTRINGAL", name: "Otringal", waves: 15, look: 31 },
-        Place { file: "KNARTAS", name: "Francos Island", waves: 19, look: 35 },
-        Place { file: "PLATFORM", name: "Island of the Wannies", waves: 17, look: 33 },
-        Place { file: "MOSQUIBE", name: "Island of the Mosquibees", waves: 18, look: 34 },
-        Place { file: "SOUSCELB", name: "Volcano Island", waves: 22, look: 38 },
-        Place { file: "ILOTCX", name: "Island CX", waves: 20, look: 36 },
-        Place { file: "ASCENCE", name: "Elevator to the Undergas", waves: 21, look: 37 },
-        Place { file: "CELEBRAT", name: "Celebration Island", waves: 16, look: 32 },
-        Place { file: "CELEBRA2", name: "Celebration Island, with the statue", waves: 16, look: 32 },
+        Place { file: "CITADEL", name: "Citadel Island, in the rain", waves: 11, look: 27, start: (279808, 330880, 2560) },
+        Place { file: "CITABAU", name: "Citadel Island", waves: 26, look: 42, start: (275200, 302848, 3584) },
+        Place { file: "DESERT", name: "White Leaf Desert", waves: 13, look: 29, start: (304736, 343296, 512) },
+        Place { file: "EMERAUDE", name: "Emerald Moon", waves: 14, look: 30, start: (267904, 277504, 1536) },
+        Place { file: "MOON", name: "Emerald Moon, second visit", waves: 14, look: 30, start: (274304, 262144, 512) },
+        Place { file: "OTRINGAL", name: "Otringal", waves: 15, look: 31, start: (239058, 271872, 512) },
+        Place { file: "KNARTAS", name: "Francos Island", waves: 19, look: 35, start: (243456, 240896, 2560) },
+        Place { file: "PLATFORM", name: "Island of the Wannies", waves: 17, look: 33, start: (275136, 242304, 512) },
+        Place { file: "MOSQUIBE", name: "Island of the Mosquibees", waves: 18, look: 34, start: (250112, 276736, 2560) },
+        Place { file: "SOUSCELB", name: "Volcano Island", waves: 22, look: 38, start: (277312, 258880, 2560) },
+        Place { file: "ILOTCX", name: "Island CX", waves: 20, look: 36, start: (249792, 241728, 2560) },
+        Place { file: "ASCENCE", name: "Elevator to the Undergas", waves: 21, look: 37, start: (249600, 250432, 2560) },
+        Place { file: "CELEBRAT", name: "Celebration Island", waves: 16, look: 32, start: (243520, 252032, 3584) },
+        Place { file: "CELEBRA2", name: "Celebration Island, with the statue", waves: 16, look: 32, start: (243520, 252032, 1536) },
     ]
     let found: Vec<Place> = []
     for p in all { if has(dir, ["${p.file}.ILE", "${p.file}.OBL", "RESS.HQR"])? { found.push(p.clone()) } }
@@ -559,6 +615,7 @@ priv fn read_animations(data: [u8], count: u64) -> Vec<Animation> {
 /// Picture `index` of the set.
 pub fn Set.picture(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
     if s.rooms is .Some(_) { return s.room(index)?.draw(hqr.room.LAYERS) }
+    if index < s.lands.len() { return s.lands[index].picture()? }
     if s.cast is .Some(_) { return s.turned(index, .None, TURN, TILT, MODEL_SIDE)? }
     let slot = s.slot(index)
     let data = read(s.archive, slot, s.name)?

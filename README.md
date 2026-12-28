@@ -30,12 +30,17 @@ Click a picture or use the arrow keys, Page Up and Page Down, Home and End; drag
 through. P plays LBA2's animated sprites, at 80 ms a frame, which is a guess and not the game's own
 timing. A picture that can't be read is a red square, with the reason in the band below.
 `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window, and `--explore` does
-the same for an open room or model. SET counts from 0 in the order of the rows, LBA1's first.
+the same for an open room, model or island. SET counts from 0 in the order of the rows, LBA1's first.
 
 Click a chosen room again, or press Enter, to open it. Drag, scroll or use the arrow keys to move; a
 mouse wheel or + and - zoom in whole steps; Page Down takes off the highest layer and Page Up puts it
-back; Escape goes back. LBA1's outdoor places are rooms too. LBA2's outdoors is 3D and isn't here,
-nor are the people and objects in a room, or the pieces a game swaps in, such as a roof that opens.
+back; Escape goes back. LBA1's outdoor places are rooms too. The people
+and objects in a room aren't here, nor the pieces a game swaps in, such as a roof that opens.
+
+LBA2's outdoors is under Islands, and opens the same way. Up and Down fly ahead and back, Left and Right
+turn, Page Up and Page Down rise and sink. Drag or scroll to look around; a mouse wheel or + and - go
+closer and further. The water moves as in the game. People, vehicles, rain and what the story hides at
+its start aren't there, and the fog ends the view where the game's does.
 
 A chosen model opens the same way. Drag, scroll or use the arrow keys to turn it, and a mouse wheel or
 + and - to zoom. It plays its animations, at the game's own speed: Page Down and Page Up go to the next
@@ -96,9 +101,9 @@ a frame that takes no time, since two poses hold at once there. That cuts 27 of 
 anything is compared.
 
 Moving or zooming the largest rooms takes about 7.5 ms a frame, taking off a layer about 17 ms. The
-window uses about 10% of one core when idle, for the plasma.
+window uses about 10% of one core when idle, for the plasma. Flying takes about 9 ms a frame.
 
-LBA2's 14 islands, with their ground, sea, sky and the 2,493 things that stand on them, match lba2cc's
+LBA2's 14 islands, with their ground, sea, sky, moving water and the things that stand on them, match lba2cc's
 own outdoor code (`cpp/isles.cpp`): 1,380 views, 20 for each square of land, from many sides, heights
 and distances. Things that the story hides at its start are left out. lba2cc's corrected arithmetic is
 used, which closes the hairline gaps that the 1997 game had between squares. In one place lba2cc itself

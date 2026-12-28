@@ -270,3 +270,26 @@ test "an open model plays, P stops it, and Page Down goes round its animations" 
     act(mut s, mut w, mut sh, [.Key { key: .PageUp }, .Key { key: .Escape }])
     assert !s.playing && !s.exploring && s.motions.is_empty()
 }
+
+test "keys fly over an open island, and the mouse looks around" {
+    let s = state()
+    s.tabs[1].kind = .Islands
+    s.tab = 1
+    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    act(mut s, mut w, mut sh, [.Key { key: .Enter }])
+    assert s.exploring && !s.playing
+    let first = viewer.fly.View.at((250000, 250000, 100))
+    s.fly = .Some(first.clone())
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    act(mut s, mut w, mut sh, [.Key { key: .Up }])
+    let .Some(v) = s.fly else { fail Refused { text: "no view" } }
+    assert v.glides() && v.turn == first.turn
+    // Dragging to the right looks to the left.
+    act(mut s, mut w, mut sh, [.Down { x: 500.0, y: 300.0 }, .Move { x: 510.0, y: 300.0 }, .Move { x: 520.0, y: 310.0 }, .Up { x: 520.0, y: 310.0 }, .Key { key: .Char { ch: '=' } }])
+    let .Some(v) = s.fly else { fail Refused { text: "no view" } }
+    assert v.turn < first.turn && v.tilt < first.tilt && v.zoom == first.zoom - 1
+    act(mut s, mut w, mut sh, [.Key { key: .PageUp }, .Key { key: .Escape }])
+    assert !s.exploring && s.fly is .None
+}

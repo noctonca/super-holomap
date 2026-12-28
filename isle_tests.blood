@@ -90,6 +90,36 @@ test "a thing stands on the ground, unless the story hides it" {
     assert draw(isle, view, 64, 48).pixels[24 * 64 + 32] != 33
 }
 
+/// For the tests of what flies over islands: flat, 768 high, in the middle of the map.
+pub fn flat_isle() -> Isle fails { hqr.isle.Fault } { parse(parts(3, 3), [], Vec.filled<u8>(65536, 9), look())? }
+
+test "water moves in the ground's page, and only where the island says" {
+    let p = parts(1, 3)
+    for n in [(24u64, 512i64), (28, -1), (32, 0), (36, 65000)] { put(mut p[3], n.0, n.1) }
+    let waves = Vec.filled<u8>(65536, 9)
+    // The third picture of the first piece.
+    waves[128 * 256 + 3 * 32] = 77
+    let isle = parse(p, [], waves, look())?
+    let (x, z) = (7 * SQUARE + 5, 7 * SQUARE + 5)
+    isle.flow(x, z, 11)
+    assert isle.ground.page[512] == 77 && isle.ground.page[512 + 31 * 256 + 31] == 9
+    // Not the one said to be nowhere, nor those at 0 or past the end.
+    assert isle.ground.page[0] == 5 && isle.ground.page[544] == 5 && isle.ground.page[65000] == 5
+    isle.flow(x, z, 12)
+    assert isle.ground.page[512] == 9
+    // Out at sea nothing moves.
+    isle.flow(5, 5, 11)
+    assert isle.ground.page[512] == 9
+}
+
+test "between its corners the ground slopes evenly" {
+    let isle = flat_isle()?
+    isle.squares[0].heights[65 + 1] = 1768
+    let (x, z) = ((7 * SQUARE).to_f64(), (7 * SQUARE).to_f64())
+    assert isle.ground_at(x, z) == 768.0 && isle.ground_at(x + 512.0, z + 512.0) == 1768.0
+    assert isle.ground_at(x + 256.0, z + 512.0) == 1268.0 && isle.ground_at(x + 256.0, z + 256.0) == 1018.0
+}
+
 /// Not a seeded test: those aren't compiled, and an island is too large for that.
 test "any square is drawn from anywhere" {
     let state: u64 = 1

@@ -89,7 +89,7 @@ priv fn span(start: i64, length: u64, size: u64) -> (u64, u64) {
 }
 
 /// The frame's line and round corners, which stay clear.
-priv fn cut(x: u64, y: u64, w: u64, h: u64) -> bool {
+fn cut(x: u64, y: u64, w: u64, h: u64) -> bool {
     let (nx, ny) = (std.num.min(x, w - 1 - x), std.num.min(y, h - 1 - y))
     nx < 2 || ny < 2 || nx + ny < 8
 }

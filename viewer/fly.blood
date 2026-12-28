@@ -1,0 +1,161 @@
+/// Flying over one island. Keys only come as presses, and as repeats while they are held, so each one
+/// starts a short glide that the next prolongs.
+namespace viewer.fly
+
+/// How far the camera is from what it looks at.
+const DISTANCES: [i64; 5] = [5000, 7500, 10500, 14000, 17000]
+/// 4096ths of a turn for each point dragged.
+const SPEED: f64 = 3.0
+/// From straight ahead to nearly straight down.
+const TILT_MAX: f64 = 900.0
+/// In the islands' units, of which a tile has 512, and in 4096ths of a turn: how much in a second.
+const AHEAD: f64 = 14000.0
+const AROUND: f64 = 700.0
+const UP: f64 = 6000.0
+const LIFT_MAX: f64 = 16000.0
+/// How many seconds a first press lasts, until its repeats come, and how many a repeat.
+const PRESS: f64 = 0.4
+const REPEAT: f64 = 0.12
+/// The camera stays this far above the ground.
+const CLEAR: f64 = 500.0
+/// How large things are. The games had 600 for a picture 640 wide.
+const LENS: i64 = 800
+
+@derive(Copy, Eq)
+pub enum Way { Ahead, Around, Up }
+
+/// Which way, 1 or -1, and for how many more seconds.
+@derive(Copy)
+struct Glide { way: f64 = 0.0, left: f64 = 0.0 }
+
+priv fn Glide.push(g: Glide, way: f64) -> Glide {
+    Glide { way, left: if g.left > 0.0 && g.way == way { std.num.max(g.left, REPEAT) } else { PRESS } }
+}
+
+/// What is left of it after a while, and how far it went, in seconds.
+priv fn Glide.spend(g: Glide, seconds: f64) -> (Glide, f64) {
+    let part = std.num.min(g.left, seconds)
+    (Glide { way: g.way, left: g.left - part }, g.way * part)
+}
+
+pub struct View {
+    /// What is looked at, over the whole map, and how far that is above the ground.
+    pub x: f64
+    pub z: f64
+    pub lift: f64 = 1200.0
+    /// In 4096ths of a turn; a growing `turn` looks to the right, a growing `tilt` down.
+    pub turn: f64
+    pub tilt: f64 = 341.0
+    /// Which of `DISTANCES`.
+    pub zoom: u64 = 2
+    ahead: Glide = Glide {}
+    around: Glide = Glide {}
+    up: Glide = Glide {}
+}
+
+pub fn View.at(start: (i64, i64, i64)) -> View { View { x: start.0.to_f64(), z: start.1.to_f64(), turn: start.2.to_f64() } }
+
+/// Looks around by this many points: what is in front goes the other way.
+pub fn View.pan(v: View, dx: f64, dy: f64) -> View {
+    let out = v.clone()
+    out.turn = round(v.turn + dx * SPEED)
+    out.tilt = std.num.clamp(v.tilt + dy * SPEED, 0.0, TILT_MAX)
+    out
+}
+
+pub fn View.step(v: View, closer: bool) -> View {
+    let out = v.clone()
+    out.zoom = if closer { v.zoom.saturating_sub(1) } else { std.num.min(v.zoom + 1, DISTANCES.len() - 1) }
+    out
+}
+
+pub fn View.push(v: View, way: Way, by: f64) -> View {
+    let out = v.clone()
+    match way {
+        .Ahead => out.ahead = v.ahead.push(by)
+        .Around => out.around = v.around.push(by)
+        .Up => out.up = v.up.push(by)
+    }
+    out
+}
+
+/// Whether it is going anywhere by itself.
+pub fn View.glides(v: View) -> bool { v.ahead.left > 0.0 || v.around.left > 0.0 || v.up.left > 0.0 }
+
+/// Glides on for so many seconds. It stops at the edge of the squares around the island's.
+pub fn View.glide(v: View, seconds: f64, isle: hqr.isle.Isle) -> View {
+    let out = v.clone()
+    let (ahead, far) = v.ahead.spend(seconds)
+    let (around, wide) = v.around.spend(seconds)
+    let (up, high) = v.up.spend(seconds)
+    out.ahead = ahead
+    out.around = around
+    out.up = up
+    out.turn = round(v.turn + wide * AROUND)
+    out.lift = std.num.clamp(v.lift + high * UP, 0.0, LIFT_MAX)
+    let angle = out.turn * TURN
+    let ((x0, z0), (x1, z1)) = bounds(isle)
+    out.x = std.num.clamp(v.x + std.f64.sin(angle) * far * AHEAD, x0, x1)
+    out.z = std.num.clamp(v.z - std.f64.cos(angle) * far * AHEAD, z0, z1)
+    out
+}
+
+/// A 4096th of a turn, in radians.
+const TURN: f64 = 0.0015339807878856412
+
+priv fn round(turn: f64) -> f64 { if turn < 0.0 { turn + 4096.0 } else if turn >= 4096.0 { turn - 4096.0 } else { turn } }
+
+/// The land's corners, half a square out at sea.
+priv fn bounds(isle: hqr.isle.Isle) -> ((f64, f64), (f64, f64)) {
+    let (x0, z0, x1, z1): (i64, i64, i64, i64) = (16, 16, 0, 0)
+    for at in isle.squares_at() {
+        x0 = std.num.min(x0, at.0)
+        z0 = std.num.min(z0, at.1)
+        x1 = std.num.max(x1, at.0 + 1)
+        z1 = std.num.max(z1, at.1 + 1)
+    }
+    let side = hqr.isle.SQUARE.to_f64()
+    // The map has no squares past its own edges.
+    let edge = side * 16.0 - 1.0
+    ((std.num.max(x0.to_f64() * side - side / 2.0, 0.0), std.num.max(z0.to_f64() * side - side / 2.0, 0.0)), (std.num.min(x1.to_f64() * side + side / 2.0, edge), std.num.min(z1.to_f64() * side + side / 2.0, edge)))
+}
+
+/// Where that puts the game's camera. It is lifted over the ground it would otherwise be under.
+pub fn View.camera(v: View, isle: hqr.isle.Isle) -> hqr.isle.View {
+    let distance = DISTANCES[v.zoom]
+    let (tilt, turn) = (v.tilt * TURN, v.turn * TURN)
+    let y = isle.ground_at(v.x, v.z) + v.lift
+    let back = std.f64.cos(tilt) * distance.to_f64()
+    let ground = isle.ground_at(v.x - std.f64.sin(turn) * back, v.z + std.f64.cos(turn) * back)
+    let short = ground + CLEAR - (y + std.f64.sin(tilt) * distance.to_f64())
+    hqr.isle.View {
+        x: v.x.to_i64(), y: (y + std.num.max(short, 0.0)).to_i64(), z: v.z.to_i64(),
+        turn: v.turn.to_i64(), tilt: v.tilt.to_i64(), distance, zoom: LENS,
+    }
+}
+
+/// The island in the open view's box, at the size the games drew at: a point to a pixel.
+pub fn render(isle: hqr.isle.Isle, view: hqr.isle.View, palette: [u8]) -> viewer.render.Image {
+    let a = viewer.explore.VIEW
+    let drawn = hqr.isle.draw(isle, view, a.w, a.h)
+    let side = viewer.look.DENSITY
+    let (width, height) = (a.w * side, a.h * side)
+    let rgba = Vec.filled<u8>(width * height * 4, 255)
+    for y in 0..a.h {
+        for x in 0..a.w {
+            let c = drawn.pixels[y * a.w + x].to_u64() * 3
+            for i in (y * side * width + x * side) * 4..(y * side * width + x * side) * 4 + 3 {
+                let part = palette[c + i % 4]
+                for j in 0..side { for k in 0..side { rgba[i + (j * width + k) * 4] = part } }
+            }
+        }
+    }
+    // The frame's line and round corners stay clear.
+    for y in 0..height {
+        for x in 0..8u64 {
+            for at in [x, width - 1 - x] { if viewer.explore.cut(at, y, width, height) { rgba[(y * width + at) * 4 + 3] = 0 } }
+        }
+    }
+    for y in [0u64, 1, height - 2, height - 1] { for x in 0..width { rgba[(y * width + x) * 4 + 3] = 0 } }
+    viewer.render.Image { width, height, rgba: move rgba }
+}

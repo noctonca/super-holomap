@@ -199,7 +199,7 @@ fn pictures(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, st
             f => fail Refused { text: f.text() },
         }
         for s in sets {
-            if s.rooms is .Some(_) || s.cast is .Some(_) || s.sounds is .Some(_) { continue }
+            if s.rooms is .Some(_) || s.cast is .Some(_) || s.sounds is .Some(_) || !s.lands.is_empty() { continue }
             let out = std.bytes.Bytes.new()
             for i in 0..s.count {
                 let p = s.picture(i) catch { f => fail Refused { text: "${s.name}: ${f.text()}" } }
@@ -327,7 +327,7 @@ fn old_models(dir: str, part: u64, parts: u64) needs { std.sys.Fs, std.sys.Stdio
 
 /// Views of an island from all sides, heights and distances, `views` for each of its squares. Before
 /// each picture come its width and height, the square, what it looks at from the square's corner, the
-/// turn, tilt and distance, the zoom, and its number. `cpp/isles.cpp` draws the
+/// turn, tilt and distance, the zoom, its number, and the water's step. `cpp/isles.cpp` draws the
 /// same with lba2cc's code.
 fn isles(dir: str, name: str, views: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     for place in hqr.gallery.isles_in(dir)? {
@@ -350,9 +350,12 @@ fn isles(dir: str, name: str, views: u64) needs { std.sys.Fs, std.sys.Stdio } fa
                     turn: (k * 577) % 4096, tilt: tilts[(k % 7).to_u64()], distance: distances[(k % 5).to_u64()],
                     zoom: if k % 11 == 5 { 1100 } else { 600 },
                 }
+                // The water as it is after so many quarters of a second.
+                let step = (count % 25).to_u64()
+                if step > 0 { isle.flow(view.x, view.z, step) }
                 let picture = hqr.isle.draw(isle, view, width, height)
                 let out = std.bytes.Bytes.new()
-                for n in [width.to_i64(), height.to_i64(), square.0, square.1, x, view.y, z, view.turn, view.tilt, view.distance, view.zoom, count] {
+                for n in [width.to_i64(), height.to_i64(), square.0, square.1, x, view.y, z, view.turn, view.tilt, view.distance, view.zoom, count, step.to_i64()] {
                     out.push_u32_le((n & 0xFFFFFFFF).to_u32())
                 }
                 out.push_bytes(picture.pixels)

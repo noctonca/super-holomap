@@ -90,7 +90,7 @@ pub fn cell(mut out: Image, set: hqr.gallery.Set, start: u64, i: u64) {
     match try set.picture(start + i) {
         .Ok(s) => {
             if std.num.max(s.width, s.height) > room {
-                shrink(mut out, s, set.palette, left + MARGIN, top + MARGIN, room)
+                shrink(mut out, s, set.colours(start + i), left + MARGIN, top + MARGIN, room)
                 return
             }
             let scale = fit(s.width, s.height, room, SHEET_SCALE_MAX)
@@ -113,7 +113,7 @@ pub fn detail(set: hqr.gallery.Set, index: u64) -> Image fails { hqr.gallery.Fau
     let out = viewer.look.clear(DETAIL_PT, DETAIL_PT)
     let s = set.picture(index)?
     if std.num.max(s.width, s.height) > side - 2 * MARGIN {
-        shrink(mut out, s, set.palette, MARGIN, MARGIN, side - 2 * MARGIN)
+        shrink(mut out, s, set.colours(index), MARGIN, MARGIN, side - 2 * MARGIN)
         return out
     }
     let (first, last) = match set.animation_at(index) {
