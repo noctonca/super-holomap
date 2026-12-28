@@ -46,7 +46,6 @@ S16 SampleAmbiance[4], SampleRepeat[4], SampleRnd[4], SampleFreq[4], SampleVol[4
 U8 PingouinActif, *SkySeaTexture;
 T_ARROW TabArrow[MAX_OBJECTIF + MAX_CUBE];
 T_INV_OBJ TabInv[MAX_INVENTORY];
-void InitBodyZV(T_OBJET *) {}
 extern "C" {
 S32 ScreenXMin, ScreenYMin, ScreenXMax, ScreenYMax;
 S32 BoxClipXMin, BoxClipYMin, BoxClipXMax, BoxClipYMax;
@@ -56,15 +55,9 @@ static U8 screen[1 << 20];
 void *Screen = screen;
 void BoxReset(void) {}
 void BoxUpdate(void) {}
-void BoxCls(S32, S32, S32, S32) {}
 void ManageEvents(void) {}
 void ManageTime(void) {}
 void LogPrintf(const char *, ...) {}
-S32 OpenRead(const char *) { return 0; }
-S32 Close(S32) { return 0; }
-S32 Read(S32, void *, U32) { return 0; }
-S32 Seek(S32, S32, ESeekOrigin) { return 0; }
-void *HQR_Get(T_HQR_HEADER *, S32, S32 *) { return NULL; }
 }
 T_PATCH *ListPatches;
 S32 NbPatches;
@@ -81,7 +74,6 @@ S32 LoadCube(S32, S32) { return 1; }
 void InitSeaCube() {}
 void FixeObjetsDecorsInvisibles() {}
 extern "C" void GpuRenderer_SetBrickBank(const void *) {}
-extern "C" S32 CalcGraphMsk(S32, U8 *, U8 *) { return 0; }
 void GetResPath(char *out, U16 size, const char *name) { snprintf(out, size, "%s", name); }
 extern "C" U32 Load_HQR(const char *name, void *to, S32 index) {
     std::string upper = name;
@@ -96,8 +88,21 @@ extern "C" U32 Load_HQR(const char *name, void *to, S32 index) {
 static S32 LastIsland = -1;
 #include SCENES_INC
 
+// cpp/people.cpp includes this file and has these for real.
+#ifndef PEOPLE_INC
+void InitBodyZV(T_OBJET *) {}
+extern "C" {
+void BoxCls(S32, S32, S32, S32) {}
+S32 OpenRead(const char *) { return 0; }
+S32 Close(S32) { return 0; }
+S32 Read(S32, void *, U32) { return 0; }
+S32 Seek(S32, S32, ESeekOrigin) { return 0; }
+void *HQR_Get(T_HQR_HEADER *, S32, S32 *) { return NULL; }
+S32 CalcGraphMsk(S32, U8 *, U8 *) { return 0; }
+}
 // The library's own would start the animation's first frame; only its number is wanted.
 void ObjectInitAnim(T_OBJ_3D *obj, void *anim) { obj->Anim.Num = (S32)(intptr_t)anim; }
+#endif
 
 static void scene(int n) {
     // As its own scene the game would put 94 on the island that the hero left; -1 keeps what the file says.

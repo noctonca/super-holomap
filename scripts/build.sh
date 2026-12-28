@@ -127,5 +127,24 @@ also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -I"$lib/H" -I"$room" -I"$ext
     -DGRILLE_CPP="\"$room/GRILLE.CPP\"" -DSCENES_INC="\"$PWD/build/lba2cc-scenes.inc\"" cpp/scenes.cpp "$room"/DISKFUNC.CPP \
     "$room"/OBJECT.CPP "$room"/GLOBAL.CPP "$room"/GRILLE_A.CPP "$lib"/3D/*.CPP "$lib"/ANIM/CLEAR.CPP "$lib"/ANIM/BODY.CPP \
     -Wl,-dead_strip -o build/hqr-cpp-scenes
+# LBA2's rooms with everybody in them, on a screen that takes a whole room. What the drawing asks for when a room isn't
+# all there is to draw isn't linked in.
+people() {
+    mkdir -p build/people/SYSTEM
+    sed 's/#define ADELINE_MAX_Y_RES 1080/#define ADELINE_MAX_Y_RES 2048/' "$lib/H/SYSTEM/LIMITS.H" > build/people/SYSTEM/LIMITS.H
+    sed 's/^#define MAX_BRICK 512/#define MAX_BRICK 4096/' "$room/GRILLE.CPP" > build/people/GRILLE.CPP
+    grep -q 'Y_RES 2048' build/people/SYSTEM/LIMITS.H && grep -q 'MAX_BRICK 4096' build/people/GRILLE.CPP
+    awk '/^(void[ \t]+(InitBodyZV|DrawRecover3|RefreshGrille|PtrAffGraph|ClearScreenMinMax|AdjustScreenMinMax)|S32 DrawRecover|U8 \*GetPtrSprite)\(/ { on = 1 }
+        on; /^}\r?$/ { on = 0 }' "$room/FICHE.CPP" "$room/INTEXT.CPP" "$room/EXTRA.CPP" > build/people/parts.inc
+    [ "$(grep -c '^}' build/people/parts.inc)" = 8 ]
+    clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -Ibuild/people -I"$lib/H" -I"$room" -I"$ext" \
+        -Ibuild/empty -DLZ_CPP="\"$lz\"" -DGRILLE_CPP="\"$PWD/build/people/GRILLE.CPP\"" -DSCENES_INC="\"$PWD/build/lba2cc-scenes.inc\"" \
+        -DPEOPLE_INC="\"$PWD/build/people/parts.inc\"" cpp/people.cpp "$room"/DISKFUNC.CPP "$room"/OBJECT.CPP "$room"/GLOBAL.CPP \
+        "$room"/GRILLE_A.CPP "$room"/SORT.CPP "$ext"/LBA_EXT.CPP "$lib"/3D/*.CPP "$lib"/ANIM/*.CPP "$lib"/OBJECT/AFF_OBJ.CPP \
+        build/POLYTEXT.CPP $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) "$lib"/SVGA/GRAPH.CPP "$lib"/SVGA/SCALESPI.CPP \
+        "$lib"/SVGA/CLIP.CPP "$lib"/SVGA/CALCMASK.CPP "$lib"/SVGA/COPYMASK.CPP "$lib"/SVGA/CPYBLOCK.CPP "$lib"/SYSTEM/UTILS.CPP "$lib"/SYSTEM/FASTCPYF.CPP \
+        -Wl,-dead_strip,-undefined,dynamic_lookup,-no_fixup_chains -o build/hqr-cpp-people
+}
+also people
 also films
 for j in $jobs; do wait "$j"; done

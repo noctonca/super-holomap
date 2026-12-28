@@ -12,6 +12,9 @@ const LIGHT_TILT: i64 = 414
 const LIGHT_TURN: i64 = 136
 const LIGHT: i64 = 15360
 const NEAREST: i64 = 16
+/// From where the games put the brick of a room's first cell to the spot in it that everything is counted from.
+const ROOM_X: i64 = 23
+const ROOM_Y: i64 = 14
 /// Kinds of fill that only things on the islands have: `hqr.standing` draws those.
 const OUTDOORS: [u64; 3] = [7, 16, 18]
 /// Divided by the depth for textures that follow it.
@@ -69,6 +72,8 @@ pub struct Model {
     /// along any axis when it stands still. That box is too small for some models.
     pub middle: i64
     pub reach: i64
+    /// That box: from and to along x, y and z.
+    pub box: [i64; 6]
 }
 
 /// A group's place in a pose: turned by three angles in 4096ths of a turn, or moved.
@@ -79,6 +84,9 @@ pub struct Joint { pub moves: bool = false, pub x: i64 = 0, pub y: i64 = 0, pub 
 pub enum Lens {
     /// As in a room, where size doesn't depend on distance.
     Grid
+    /// The same, at a spot of a room with its own light, two angles in 4096ths of a turn. The picture is as large as
+    /// the games take it to be, and its hotspot counts as `hqr.room.Placed` does.
+    Room { at: (i64, i64, i64), light: (i64, i64) }
     /// `zoom` is the pixels a unit would fill at distance 1; `tilt` is how far down the view looks.
     Camera { zoom: i64, distance: i64, tilt: i64 }
 }
@@ -99,10 +107,10 @@ pub fn parse(data: [u8]) -> Model fails { Fault } {
         glassy: word(data, 0)? & 1024 != 0,
         middle: 0,
         reach: 1,
+        box: [0, 0, 0, 0, 0, 0],
     }
-    let low = std.bytes.load_u32_le(data, 16).cast_signed().to_i64()
-    let high = std.bytes.load_u32_le(data, 20).cast_signed().to_i64()
-    m.middle = short((low + high) >> 1)
+    for i in 0..6 { m.box[i] = std.bytes.load_u32_le(data, 8 + i * 4).cast_signed().to_i64() }
+    m.middle = short((m.box[2] + m.box[3]) >> 1)
     let (groups, at) = section(data, 32, RECORD_BYTES)?
     for i in 0..groups {
         let r = at + i * RECORD_BYTES
@@ -396,9 +404,10 @@ pub fn draw(m: Model, pose: Vec<Joint>, turn: i64, lens: Lens, skin: hqr.fill.Sk
         let fill = match s.kind { .Plain { fill } => fill, .Texture { fill, .. } => fill, _ => 0 }
         for kind in OUTDOORS { if fill == kind { fail Fault.Unsupported(fill) } }
     }
-    let tilt = match lens { .Camera { tilt, .. } => tilt, .Grid => 0 }
+    let tilt = if lens is .Camera { tilt, .. } { tilt } else { 0 }
     let world = turned(tilt, 0, 0)
-    let light = world.rotate(turned(LIGHT_TILT, LIGHT_TURN, 0).unrotate(Point { x: 0, y: 0, z: LIGHT }))
+    let from = if lens is .Room { light, .. } { light } else { (LIGHT_TILT, LIGHT_TURN) }
+    let light = world.rotate(turned(from.0, from.1, 0).unrotate(Point { x: 0, y: 0, z: LIGHT }))
     let posed = pose_points(m, pose, times(world, turned(0, turn, 0)), light)
 
     let depth: Vec<i64> = []
@@ -412,6 +421,14 @@ pub fn draw(m: Model, pose: Vec<Joint>, turn: i64, lens: Lens, skin: hqr.fill.Sk
                 at.z = (p.x + p.z) >> 1
                 seen.push(at)
             }
+            .Room { at, .. } => {
+                depth.push((p.x + p.z) >> 1)
+                let spot = on_grid(Point { x: p.x + at.0, y: p.y + at.1, z: p.z + at.2 })
+                spot.x += ROOM_X
+                spot.y += ROOM_Y
+                spot.z = (p.x + p.z) >> 1
+                seen.push(spot)
+            }
             .Camera { zoom, distance, .. } => {
                 depth.push(p.z)
                 let at = through_lens(p.x + centre.x, p.y + centre.y, distance - centre.z - p.z, zoom)
@@ -421,6 +438,14 @@ pub fn draw(m: Model, pose: Vec<Joint>, turn: i64, lens: Lens, skin: hqr.fill.Sk
         }
     }
     let (x0, y0, x1, y1) = (std.i64.MAX, std.i64.MAX, std.i64.MIN, std.i64.MIN)
+    if lens is .Room { .. } {
+        for p in seen {
+            x0 = std.num.min(x0, p.x)
+            y0 = std.num.min(y0, p.y)
+            x1 = std.num.max(x1, p.x + 1)
+            y1 = std.num.max(y1, p.y + 1)
+        }
+    }
     let order: Vec<(i64, u64)> = []
     for i in 0..m.shapes.len() {
         let s = m.shapes[i]
@@ -451,7 +476,7 @@ pub fn draw(m: Model, pose: Vec<Joint>, turn: i64, lens: Lens, skin: hqr.fill.Sk
 priv fn radius(s: Shape, seen: Vec<Seen>, lens: Lens) -> i64 {
     let .Ball { radius, .. } = s.kind else { return 0 }
     match lens {
-        .Grid => (radius * 34) >> 9
+        .Grid | .Room { .. } => (radius * 34) >> 9
         .Camera { zoom, .. } => radius * zoom / -seen[s.points[0]].z
     }
 }

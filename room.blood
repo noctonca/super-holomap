@@ -79,9 +79,14 @@ priv fn read_column(map: [u8], column: u64, mut cells: Vec<u8>) fails { Fault } 
     if cells.len() != LAYERS * 2 { fail Fault.BadColumn(column) }
 }
 
-/// The number of a block's brick, counted from 1; 0 is no brick. The set starts with an offset for
-/// each block, so the first offset says how many there are.
+/// The number of a block's brick, counted from 1; 0 is no brick.
 priv fn brick_number(blocks: [u8], block: u64, brick: u64) -> u64 fails { Fault } {
+    std.bytes.load_u16_le(blocks, entry(blocks, block, brick)? + 2).to_u64()
+}
+
+/// Where a block has its brick: first how it stops people, last its number. The set starts with an offset for each
+/// block, so the first offset says how many there are.
+priv fn entry(blocks: [u8], block: u64, brick: u64) -> u64 fails { Fault } {
     need(blocks, 4)?
     if block >= std.bytes.load_u32_le(blocks, 0).to_u64() / 4 { fail Fault.NoBlock(block) }
     need(blocks, block * 4 + 4)?
@@ -92,7 +97,23 @@ priv fn brick_number(blocks: [u8], block: u64, brick: u64) -> u64 fails { Fault 
     }
     let entry = at + BLOCK_HEADER + brick * BRICK_BYTES
     need(blocks, entry + BRICK_BYTES)?
-    std.bytes.load_u16_le(blocks, entry + 2).to_u64()
+    entry
+}
+
+/// How each cell stops whoever walks into it, `LAYERS` for each column, which come row by row: 0 not at all, 1 as a
+/// full block, and more as a slope. A cell without a brick can do it too.
+pub fn solids(map: [u8], blocks: [u8]) -> Vec<u8> fails { Fault } {
+    let out: Vec<u8> = Vec.with_capacity(SIDE * SIDE * LAYERS)
+    let cells: Vec<u8> = Vec.with_capacity(LAYERS * 2)
+    need(map, SIDE * SIDE * 2)?
+    for column in 0..SIDE * SIDE {
+        read_column(map, column, mut cells)?
+        for layer in 0..LAYERS {
+            let (block, brick) = (cells[layer * 2].to_u64(), cells[layer * 2 + 1])
+            out.push(if block == 0 { brick } else { blocks[entry(blocks, block - 1, brick.to_u64())?] })
+        }
+    }
+    out
 }
 
 /// The box a room fills: the hotspot and size it is drawn with.
@@ -111,7 +132,7 @@ pub fn bounds(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>) -> (i64
 }
 
 /// The furthest column to each side that has a brick to draw.
-priv fn front(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>) -> (u64, u64) {
+fn front(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>) -> (u64, u64) {
     let (east, south): (u64, u64) = (0, 0)
     for p in placed {
         if bank[p.brick] is .Some(_) {
@@ -123,7 +144,7 @@ priv fn front(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>) -> (u64
 }
 
 /// How many rows of columns are in front of a brick, on the side where that is fewest.
-priv fn Placed.behind(p: Placed, front: (u64, u64)) -> u64 { std.num.min(front.0 - p.east, front.1 - p.south) }
+fn Placed.behind(p: Placed, front: (u64, u64)) -> u64 { std.num.min(front.0 - p.east, front.1 - p.south) }
 
 /// Which layers have something to draw, and which rows from the front: bit 0 is the floor, and the
 /// row that runs along both front walls.
