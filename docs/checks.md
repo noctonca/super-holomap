@@ -99,7 +99,7 @@ the same library, so a mistake they share wouldn't show. **That library is not s
 of 2,000 damaged copies of one film, given to it directly, 416 crashed it. `smacker/guard.blood` therefore checks a whole film
 before the library sees it, and nothing it let through crashed: 1,000 copies in `verify.sh`, and 14,500 by hand with
 an address sanitizer in the C too. Evidence, not proof. A film whose pictures alone are damaged is let through and shows what it can.
-One film is also read in WebAssembly, and four of its frames are the same.
+The web page reads them with the same C in WebAssembly, which `scripts/page_test.mjs` compares with the desktop's ([more](web.md#the-films)).
 
 **How films are played.** `reel play` runs whole films through the part that the viewer plays them with (`player/`), on a clock it is given, and
 writes the picture and colours for every thousandth of a second, and the sound. For LBA1 that is compared with the game's own loop,
@@ -112,7 +112,8 @@ began a new piece, where it can forget the sample before.
 
 For LBA2, `cpp/player2.cpp` takes the pictures from flade's libsmacker and mixes the sound with lba2cc's own code (`PushCurrentFrameVideoAudio`).
 `verify.sh` does four films, among them the introduction with its voice; all 34 were the same by hand. A frame stays for
-the 66.66 ms that the file says; lba2cc drops the part after the point. Four jumps to random times in each film show what playing did.
+the 66.66 ms that the file says; lba2cc drops the part after the point. A jump back to the start and four to random times in each film
+show what playing did. (The first found a fault: some of LBA2's films leave parts of their first picture as they were, which libsmacker doesn't blacken when it starts again.)
 That the viewer keeps the picture at the speaker's place is only tested with a made-up speaker (`viewer/tab_films_tests.blood`). Nobody has yet
 compared by ear.
 

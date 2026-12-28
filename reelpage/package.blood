@@ -1,7 +1,15 @@
-/// Shows that `smacker`, C and all, works in WebAssembly. It is not in the page.
+/// The part of the web page that reads the films, a program of its own: the page loads it only where there are films, and
+/// runs it on a thread of its own, so that the viewer never waits for it.
 Package {
     name: "reelpage"
     version: "0.1.0"
-    ffi: Ffi { symbols: ["film_*"] }
-    deps: [Dep { name: "smacker", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["desk_*", "reels_start"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+    deps: [
+        Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
+        Dep { name: "smacker", allow_ffi: true }
+        Dep { name: "player", caps: [.Fs, .Env, .Stdio, .Clock], allow_ffi: true }
+    ]
 }

@@ -6,7 +6,13 @@ const GAMES = [
 ]
 const LANGUAGES = ['EN', 'FR', 'DE', 'SP', 'IT', 'PO']
 
-/** `chosen` is a list of { path, file }. Gives the files to read, as [path for the program, file]. */
+/** What can have films in it: the CD's image, LBA2's archive, and LBA1's as files. */
+const FILMS = [null, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|FLA\/[^/]+)$/, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|(VIDEO\/)?VIDEO\.HQR)$/]
+
+/**
+ * `chosen` is a list of { path, file }. Gives the files to read, as [path for the program, file], and as `films` those
+ * that can have films in them, which are far too large to read whole.
+ */
 export function pick(chosen) {
   const dirs = new Map()
   for (const { path, file } of chosen) {
@@ -14,7 +20,7 @@ export function pick(chosen) {
     if (!dirs.has(dir)) dirs.set(dir, new Map())
     dirs.get(dir).set(name, file)
   }
-  const out = []
+  const out = [], films = []
   for (const { game, sign, files } of GAMES) {
     // Of several copies of a game, the one with the most of its files, and then with voices.
     let best = null, most = 0
@@ -30,8 +36,11 @@ export function pick(chosen) {
     const spoken = [...voices].filter(([name]) => name.endsWith('.VOX'))
     const language = LANGUAGES.find(l => spoken.some(([name]) => name.startsWith(`${l}_`)))
     for (const [name, file] of spoken) if (language && name.startsWith(`${language}_`)) out.push([`/${game}/VOX/${name}`, file])
+    const large = ['', 'FLA/', 'VIDEO/'].flatMap(sub => [...dirs.get(best + sub) ?? []].map(([name, file]) => [sub + name, file])).filter(([name]) => FILMS[game].test(name))
+    // LBA2's list of their names is in RESS.HQR.
+    if (large.length) films.push(...[...large, ...(has.has('RESS.HQR') ? [['RESS.HQR', has.get('RESS.HQR')]] : [])].map(([name, file]) => [`/${game}/${name}`, file]))
   }
-  return out
+  return Object.assign(out, { films })
 }
 
 /** Reads them all, saying how far it is, from 0 to 1. */

@@ -21,7 +21,7 @@ No game files are included. You need either game, or both; the GOG releases and 
 | **Models** | 132, with their animations | 469, with their animations |
 | **Objects** | 28, from the inventory | 99, the inventory and more |
 | **Sprites and bricks** | all | all, and the animated ones |
-| **Films** | 23, in the program for macOS | 34, in the program for macOS |
+| **Films** | 23, with their sound | 34, with their sound |
 | **Full-screen pictures** | 9 | 39 |
 | **Sounds** | 230 | 607 |
 | **Voices** | with the words they say | with the words they say |
@@ -96,7 +96,7 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 
 Under licences of their own: `rust/src/lz.rs`, from opar (MIT or Apache-2.0, texts in `rust/`), and Zilla Slab in
 `viewer/fonts/` (SIL Open Font License), and libsmacker in `smacker/libsmacker/` (LGPL 2.1 or later), which reads LBA2's films
-and is in the program for macOS: pass `smacker/libsmacker/COPYING.txt` on with it.
+and is in the program for macOS and in the web page: pass `smacker/libsmacker/COPYING.txt` on with them.
 
 Little Big Adventure was made by Adeline Software. This is a fan project, not connected with the games' owners. The
 pictures in the GIF are the games' own.

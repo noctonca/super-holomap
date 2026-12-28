@@ -60,6 +60,7 @@ pub extern service Library {
     fn sound(film: Handle, track: u8) -> Option<Lent> = "smk_get_audio"
     fn sound_size(film: Handle, track: u8) -> std.ffi.CSize = "smk_get_audio_size"
     fn copy(@ptr mut into: [u8], from: Lent, count: std.ffi.CSize) -> Lent = "memcpy"
+    fn fill(into: Lent, byte: i32, count: std.ffi.CSize) -> Lent = "memset"
 }
 
 pub layer Smacker.Live: Smacker needs { Library } {
@@ -112,8 +113,15 @@ pub layer Smacker.Live: Smacker needs { Library } {
 priv fn again(mut f: Film, pictures: bool, tracks: [u64]) needs { Library } {
     f.at = 0
     f.pictures = pictures
+    blacken(f)
     let _ = Library.show(f.handle, if pictures { 1 } else { 0 })
     for i in 0..f.tracks.len() { let _ = Library.listen(f.handle, f.tracks[i].number.to_u8(), if tracks.any({ t => t == i }) { 1 } else { 0 }) }
+}
+
+/// The first frame can leave parts as they were, which is black, and the library doesn't see to that when it starts again.
+priv fn blacken(f: Film) needs { Library } {
+    if Library.pixels(f.handle) is .Some(p) { let _ = Library.fill(p, 0, std.ffi.CSize.from_u64(f.pixels.len())) }
+    if Library.palette(f.handle) is .Some(p) { let _ = Library.fill(p, 0, std.ffi.CSize.from_u64(f.palette.len())) }
 }
 
 /// `smk_next` before `smk_first` would leave out the first frame.

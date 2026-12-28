@@ -3,7 +3,7 @@ Package {
     name: "smacker"
     version: "0.1.0"
     ffi: Ffi {
-        symbols: ["smk_open_memory", "smk_close", "smk_enable_video", "smk_enable_audio", "smk_first", "smk_next", "smk_get_palette", "smk_get_video", "smk_get_audio", "smk_get_audio_size", "memcpy"]
+        symbols: ["smk_open_memory", "smk_close", "smk_enable_video", "smk_enable_audio", "smk_first", "smk_next", "smk_get_palette", "smk_get_video", "smk_get_audio", "smk_get_audio_size", "memcpy", "memset"]
         common: Link {
             c_sources: ["libsmacker/smacker.c", "libsmacker/smk_bitstream.c", "libsmacker/smk_hufftree.c", "bare/bare.c"]
             include_dirs: ["bare", "libsmacker"]

@@ -33,9 +33,10 @@ const rect = (view, at) => [0, 4, 8, 12].map(i => view.getFloat32(at + i, true))
 
 /**
  * Starts the program with the user's files, a Map from "/1/RESS.HQR" and the like to bytes.
- * Gives `frame()`, which takes what was posted and draws, and `post(kind, mods, a, b)`.
+ * Gives `frame()`, which takes what was posted and draws, and `post(kind, mods, a, b)`. `films` is what `ask` in
+ * films.js gives; without films it is never asked.
  */
-export function open(module, files, screen, sounds, now) {
+export function open(module, files, screen, sounds, now, films) {
   let e, call = null, failure = null
   const events = []
   const bytes = (at, size) => new Uint8Array(e.memory.buffer, at >>> 0, size >>> 0)
@@ -85,7 +86,26 @@ export function open(module, files, screen, sounds, now) {
     page_size: (at, size) => BigInt(file(at, size)?.length ?? -1),
     page_read(at, size, to, room) { bytes(to, room).set(file(at, size)) },
     page_now: nanoseconds,
-    page_play: (at, size) => sounds.play(bytes(at, size).slice()),
+    // The film's sound has never been in the program, which only knows that there is one.
+    page_play: (at, size) => sounds.play(size >>> 0 === 4 && say(at, size) === 'FILM' ? films.wav() : bytes(at, size).slice()),
+    page_hold: id => sounds.hold(id),
+    page_go: (id, seconds) => sounds.go(id, seconds),
+    page_film_open(place, game, slot, at) {
+      const { state, us, whole } = films.open(place, game, slot)
+      if (state === 1) new BigUint64Array(e.memory.buffer, at >>> 0, 2).set([BigInt(us), BigInt(whole)])
+      return state
+    },
+    page_film_wrong: (at, room) => new TextEncoder().encodeInto(films.why(), bytes(at, room)).written,
+    page_film_sound: () => films.sound(),
+    page_film_show(place, us, pixels, pixelRoom, palette, paletteRoom) {
+      const { state, picture } = films.show(place, Number(us))
+      if (picture) {
+        bytes(pixels, pixelRoom).set(picture.pixels)
+        bytes(palette, paletteRoom).set(picture.palette)
+      }
+      return state
+    },
+    page_film_close: place => films.close(place),
     page_heard: id => sounds.heard(id),
     page_hush: id => sounds.hush(id),
     page_event(at) {

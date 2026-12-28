@@ -13,13 +13,13 @@ layer Player.Even: player.Player {
         hqr.reels.Reels { list: [], bank: .None }
     }
     let asked: std.sync.Mutex<Asked> = std.sync.Mutex.new(Asked { slot: 0, times: 0 })
-    fn open(place: player.Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> player.Length fails { player.Fault } {
+    fn open(place: player.Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Option<player.Length> fails { player.Fault } {
         let _ = (place, bank is .None)
         if reel.slot == 1 { fail .Nowhere }
         asked.with { mut a =>
             a = Asked { slot: reel.slot, times: 0 }
         }
-        player.Length { us: 10_000_000, whole: 20_000_000 }
+        .Some(player.Length { us: 10_000_000, whole: 20_000_000 })
     }
     fn sound(until: u64) -> Option<Vec<u8>> {
         let _ = until

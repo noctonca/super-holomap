@@ -62,7 +62,7 @@ priv fn write(path: str, data: Vec<u8>) -> hqr.reels.Reel needs { std.sys.Fs } f
 test "a film is opened, heard, shown at any moment, and what can't be read leaves it open" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, smacker.Smacker.Live, smacker.Library, Player.Live } {
         let reel = write("/A.FLA", old([[], [], []]))?
-        let length = Player.open(.Whole, reel, .None)?
+        let length = Player.open(.Whole, reel, .None)? ?? Length { us: 0, whole: 0 }
         assert length.us > 800_000 && length.whole == length.us
         assert Player.sound(0) == .Some([])
         let ever = std.u64.MAX
