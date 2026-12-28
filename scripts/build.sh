@@ -45,6 +45,8 @@ films() {
 also blood
 mkdir -p build/fonts
 cp viewer/fonts/ZillaSlab-Bold.ttf build/fonts/
+# The viewer has this library in it.
+cp smacker/libsmacker/COPYING.txt build/LIBSMACKER-LICENSE.txt
 mkdir -p build/names build/empty
 # The rooms' names are lba2cc's: the first two columns of its tables of scenes. A row can be for
 # several scenes, "151-166"; a table whose second column is a number is about something else.
