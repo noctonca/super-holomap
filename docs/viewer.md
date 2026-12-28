@@ -9,7 +9,7 @@ one. The rows under the titles are groups, and keys 1 to 6 open them. A group wi
 each over its pictures; click one, or press the group's key again for the next. Each group opens at the set you
 were last at, and each set remembers what you chose.
 
-With LBA2 it starts at the **holomap**, open: Twinsun as the game shows it, with arrows over its islands. Left and Right
+It starts at the **holomap**, open, and with both games at LBA2's: Twinsun as the game shows it, with arrows over its islands. Left and Right
 go to the next place, and the globe turns there as in the game, in half a second. Drag it to turn it freely, and what
 comes near the middle is chosen, as in the game; Up and Down tilt it. + and - go closer and further, Home goes back to the first place,
 and Page Up and Page Down go to another planet. Left alone for ten seconds, it turns by itself. Enter, or a click on
@@ -26,6 +26,14 @@ island that Twinsen is on, and he is on the map; here all arrows are there from 
 is on, so here each has those of one of its islands: Citadel Island after the rain, the Emerald Moon, Otringal, and the Island of the Wannies below
 the gas. Citadel and Celebration have a second plan, for later in the story, on the sheet and with Page Down; its places open the later island.
 If the game would turn a globe the long way round, it goes the short way here.
+
+LBA1's holomap is one globe, and Enter on a place opens its room. The keys are the same, but there is no other page. The
+globe turns at LBA1's pace, a second and a half, with the game's square in the middle; here the square then stays around
+the chosen place, since many are close together. Left and Right go by the number of the room, but through those at one spot one after the other. Many
+places have the same name in the game, so the band says which room it is. The game shows an arrow only for where the story
+leads, and Twinsen where he is; here are all 119 places of its 120 scenes that were put on the map, and not him. The sea's colours move
+with every picture in the game, so as fast as the computer was; here they take a step in 80 ms, which is a guess. The 100 journeys between
+islands in LBA1's files aren't shown.
 
 The large picture moves once you stay on something: a model turns, doing its first animation and then walking if it
 can, an island is flown around, a room is built up from its lowest layer, and an animation plays. A model opens as

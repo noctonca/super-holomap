@@ -15,7 +15,7 @@ No game files are included. You need either game, or both; the GOG releases and 
 
 | | LBA1 | LBA2 |
 |---|---|---|
-| **Holomap** | not yet | the globes and the islands' plans, to go to a place from |
+| **Holomap** | the globe, to go to a room from | the globes and the islands' plans, to go to a place from |
 | **Islands** | as rooms | 14, with their water moving |
 | **Rooms** | 120 | 148 |
 | **Models** | 132, with their animations | 469, with their animations |
@@ -40,7 +40,7 @@ things in it, and its ways out lead on to the next. Nobody is on the islands yet
 | **,** and **.** | With something open, the one before and the next |
 | **/** | Find a voice by its words, or an island or sound by its name |
 | **P** | Play or stop; over an island, circle |
-| **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another planet or island |
+| **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another of LBA2's planets or islands |
 | **R** | Turn an open model |
 | **H**, **M** | Over an island, show what the story hides, and hide the map |
 | **B** | Light or dark behind sprites and bricks |
