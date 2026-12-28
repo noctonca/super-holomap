@@ -41,17 +41,23 @@ fn State.doors_of(s: State, scene: hqr.scene.Scene, corner: (i64, i64)) -> Vec<D
         let to = z.number.to_u64()
         let .Some(name) = s.scene_name(to) else { continue }
         let (a, b) = (z.low, z.high)
-        let corners: Vec<(f64, f64)> = []
-        for at in [(a.x, b.y, a.z), (b.x, b.y, a.z), (b.x, a.y, a.z), (b.x, a.y, b.z), (a.x, a.y, b.z), (a.x, b.y, b.z), (b.x, b.y, b.z)] {
-            let (x, y) = hqr.stage.in_room(scene.units, hqr.scene.Spot { x: at.0, y: at.1, z: at.2 })
-            corners.push(((x - corner.0).to_f64(), (y - corner.1).to_f64()))
-        }
+        let corners = corners_of(scene.units, a, b, corner)
         // Who walks through keeps where they are in it: `CheckZoneSce`.
         let half = hqr.scene.Spot { x: (b.x - a.x) / 2, y: 0, z: (b.z - a.z) / 2 }
         out.push(Door {
             scene: to, name, corners: move corners, to: hqr.scene.Spot { x: z.info[0] + half.x, y: z.info[1], z: z.info[2] + half.z },
             from: hqr.scene.Spot { x: a.x + half.x, y: a.y, z: a.z + half.z },
         })
+    }
+    out
+}
+
+/// A box of the scene in the picture that starts at `corner`: around it from the back, and last the corner in the middle.
+fn corners_of(units: hqr.model.Units, a: hqr.scene.Spot, b: hqr.scene.Spot, corner: (i64, i64)) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for at in [(a.x, b.y, a.z), (b.x, b.y, a.z), (b.x, a.y, a.z), (b.x, a.y, b.z), (a.x, a.y, b.z), (a.x, b.y, b.z), (b.x, b.y, b.z)] {
+        let (x, y) = hqr.stage.in_room(units, hqr.scene.Spot { x: at.0, y: at.1, z: at.2 })
+        out.push(((x - corner.0).to_f64(), (y - corner.1).to_f64()))
     }
     out
 }
@@ -81,11 +87,23 @@ fn way(mut s: State, how: Way) {
             s.door = .Some(to.to_u64())
             s.see_door(to.to_u64())
         }
-        .Under(x, y) => s.door = s.door_at(x.to_f64(), y.to_f64()),
-        .Gone => s.door = .None,
-        .Click(x, y) => if s.press is .Some(_) && s.door_at(x.to_f64(), y.to_f64()) is .Some(d) { walk(mut s, d) },
+        .Under(x, y) => {
+            let (door, near) = s.meant(x.to_f64(), y.to_f64())
+            s.door = door
+            s.near = near
+        }
+        .Gone => {
+            s.door = .None
+            s.near = .None
+        }
+        .Click(x, y) if s.press is .None => {}
+        .Click(x, y) => {
+            let (door, near) = s.meant(x.to_f64(), y.to_f64())
+            if door is .Some(d) { walk(mut s, d) }
+            if near is .Some(who) { about(mut s, .Pick(who)) }
+        }
         .Into(d) => walk(mut s, d),
-        .Marked => if s.door is .Some(d) { walk(mut s, d) },
+        .Marked => if s.door is .Some(d) { walk(mut s, d) } else if s.panel is .Some(_) { about(mut s, .See) },
     }
 }
 
@@ -97,11 +115,14 @@ fn State.door_at(s: State, x: f64, y: f64) -> Option<u64> {
     for i in 0..s.doors.len() {
         let c = s.doors[i].corners
         if !inside(c, at) { continue }
-        let size = (c[1].0 - c[5].0) * (c[3].1 - c[0].1)
+        let size = extent(c)
         if best is .None || best is .Some(b) && size < b.1 { best = .Some((i, size)) }
     }
     if best is .Some(b) { .Some(b.0) } else { .None }
 }
+
+/// How much of the picture a box takes, more or less.
+fn extent(corners: Vec<(f64, f64)>) -> f64 { (corners[2].0 - corners[4].0) * (corners[4].1 - corners[1].1) }
 
 /// Whether a point is within the first six corners, which go around one way.
 fn inside(corners: Vec<(f64, f64)>, at: (f64, f64)) -> bool {
@@ -146,8 +167,7 @@ fn walk_back(mut s: State) -> bool {
 }
 
 /// Marks a way out in the picture of the view: the edges of its box that are in front.
-fn mark(mut out: viewer.render.Image, v: viewer.explore.View, door: Door) {
-    let c = door.corners
+fn mark(mut out: viewer.render.Image, v: viewer.explore.View, c: Vec<(f64, f64)>) {
     for e in [(0u64, 1u64), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0), (1, 6), (3, 6), (5, 6)] {
         let (a, b) = (v.over(c[e.0].0, c[e.0].1), v.over(c[e.1].0, c[e.1].1))
         line(mut out, a, b)

@@ -299,6 +299,9 @@ pub fn People.still(p: People) -> bool {
     true
 }
 
+/// The box somebody is in, as it stands in the scene: its lowest and highest corner.
+pub fn People.box(p: People, i: u64) -> ([i64; 3], [i64; 3]) { (p.all[i].box.low, p.all[i].box.high) }
+
 /// Where a spot of the scene is, counted as the picture is.
 pub fn People.spot(p: People, at: hqr.scene.Spot) -> (i64, i64) { hqr.stage.in_room(p.units, at) }
 

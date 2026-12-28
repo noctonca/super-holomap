@@ -114,6 +114,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             s.motion = 0
             s.moved_ns = 0
         }
+        .About(how) => about(mut s, how),
+        .Leave if s.panel is .Some(_) => s.panel = .None,
+        .Peel(up) if s.panel is .Some(_) => about(mut s, .Turn(if up { -1 } else { 1 })),
+        .All(top) if s.panel is .Some(_) => about(mut s, .To(if top { 0.0 } else { 1.0 })),
         .Leave => if !rise(mut s) { go_back(mut s) },
         .Find(key) => viewer.find.press(mut s, key),
         .Full => cmds.fullscreen(),
