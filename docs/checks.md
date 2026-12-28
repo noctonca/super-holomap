@@ -32,7 +32,10 @@ own outdoor code (`cpp/isles.cpp`): 1,380 views, 20 for each square of land, fro
 and distances. Things that the story hides at its start are left out. lba2cc's corrected arithmetic is
 used, which closes the hairline gaps that the 1997 game had between squares. In one place lba2cc itself
 is corrected: its textured fill loses a carry that the game's assembly keeps, which changed 196 pixels
-in 10 of the views. `hurt-isles` draws islands with damaged files, which have to be drawn or refused.
+in 10 of the views. `MOON.ILE` has a layout of its own, which lba2cc has no reader for: it is given to it in
+the other islands' layout. That checks the drawing and not that reading, but all
+31,233 of its textured triangles have the texels of the same triangle in `EMERAUDE.ILE`, to within one.
+`hurt-isles` draws islands with damaged files, which have to be drawn or refused.
 
 LBA1's 132 models are compared with **the game itself**: `scripts/lba1.py` runs the drawing routine of the
 1994 `RELENT.EXE` in an emulator, each model from 64 sides, distances and heights, half at rest and

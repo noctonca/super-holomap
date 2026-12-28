@@ -50,6 +50,25 @@ static std::map<int, std::vector<U8>> load(const std::string &path) {
     return out;
 }
 
+// MOON.ILE keeps the places in the ground's texture as whole texels, a byte each, in records of 8 bytes, and has
+// zeros where the other islands say that there is no moving water. The game has no reader for that, so it is
+// given in the others' layout: 12 bytes, a texel being 256.
+static void relay(std::map<int, std::vector<U8>> &isle) {
+    const size_t spare = 131072;
+    for (auto &one : isle) {
+        int slot = one.first;
+        auto &part = one.second;
+        size_t size = part.size() - spare;
+        if (slot < 6 || slot % 6 != 0 || size % 12 == 0 || size % 8 != 0) continue;
+        std::vector<U8> out;
+        for (size_t i = 0; i < size; i++) if (i % 8 < 6) out.push_back(0), out.push_back(part[i]);
+        out.resize(out.size() + spare);
+        part = out;
+        S32 *facts = (S32 *)isle[slot - 3].data();
+        for (int i = 6; i < 10; i++) facts[i] = -1;
+    }
+}
+
 static std::map<int, std::vector<U8>> ground, things;
 static T_HQR_HEADER *const GROUND = (T_HQR_HEADER *)1, *const THINGS = (T_HQR_HEADER *)2;
 extern "C" void *HQR_Get(T_HQR_HEADER *h, S32 i, S32 *) { return (h == THINGS ? things : ground)[i].data(); }
@@ -58,6 +77,7 @@ int main(int argc, char **argv) {
     if (argc < 5) { fprintf(stderr, "usage: hqr-cpp-isles LBA2DIR NAME WAVES LOOK < views\n"); return 2; }
     std::string dir = argv[1], name = argv[2];
     ground = load(dir + "/" + name + ".ILE"), things = load(dir + "/" + name + ".OBL");
+    relay(ground);
     auto ress = load(dir + "/RESS.HQR");
     std::vector<U8> &waves = ress[atoi(argv[3])], &look = ress[atoi(argv[4])], speak(1 << 17);
     S32 *head = (S32 *)look.data();

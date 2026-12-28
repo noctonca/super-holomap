@@ -16,6 +16,8 @@ const PARTS: u64 = 6
 /// The side of a piece of moving water, in texels.
 const POOL: u64 = 32
 const THING_BYTES: u64 = 48
+/// Six numbers of two bytes for each textured triangle.
+const TEXELS_BYTES: u64 = 12
 /// The strength of the light on things.
 const LIGHT: i64 = 15360
 const WAVES: hqr.depth.Patch = hqr.depth.Patch { at: 0, mask: 0x7F7F }
@@ -139,14 +141,22 @@ priv fn square(parts: Vec<Vec<u8>>, slot: u64) -> Square fails { Fault } {
     }
     let halves: Vec<u32> = []
     for i in 0..TILES * TILES * 2 { halves.push((number(parts[slot + 2], i * 4) & 0xFFFFFFFF).to_u32()) }
+    // MOON.ILE has another layout than the rest: whole texels, one byte each, and two bytes unused after
+    // every six. It also says nothing about moving water, with zeros where the others have -1.
+    let list = parts[slot + 3]
+    let bytes = list.len() % TEXELS_BYTES != 0 && list.len() % 8 == 0
     let texels: Vec<u16> = []
-    for i in 0..parts[slot + 3].len() / 2 { texels.push(parts[slot + 3][i * 2].to_u16() | (parts[slot + 3][i * 2 + 1].to_u16() << 8)) }
+    if bytes {
+        for i in 0..list.len() { if i % 8 < 6 { texels.push(list[i].to_u16() << 8) } }
+    } else {
+        for i in 0..list.len() / 2 { texels.push(list[i * 2].to_u16() | (list[i * 2 + 1].to_u16() << 8)) }
+    }
     Square {
         fog: hqr.depth.Fog.new(or_else(number(facts, 16), FOG_NEAR), or_else(number(facts, 20), FOG_FAR)),
         sky: number(facts, 12), sea: (number(facts, 0) >> 16) & 65535,
         heights: move heights, lights: move lights, halves: move halves, texels: move texels,
         light_tilt: number(facts, 0) & 65535, light_turn: number(facts, 4), things: things(parts, slot)?,
-        pools: [number(facts, 24), number(facts, 28), or_else(number(facts, 32), -1), or_else(number(facts, 36), -1)],
+        pools: if bytes { [-1, -1, -1, -1] } else { [number(facts, 24), number(facts, 28), or_else(number(facts, 32), -1), or_else(number(facts, 36), -1)] },
     }
 }
 
@@ -199,7 +209,6 @@ pub fn Isle.squares_at(isle: Isle) -> Vec<(i64, i64)> {
     out
 }
 
-/// How high the ground is at the corner of the tile there, or the sea.
 /// How high the ground is between its corners, for a camera that glides over it.
 pub fn Isle.ground_at(isle: Isle, x: f64, z: f64) -> f64 {
     let (tile, col, row) = (TILE.to_f64(), std.f64.floor(x / TILE.to_f64()), std.f64.floor(z / TILE.to_f64()))
@@ -217,6 +226,7 @@ pub fn Isle.things_len(isle: Isle) -> (u64, u64) {
     (things, models)
 }
 
+/// How high the ground is at the corner of the tile there, or the sea.
 pub fn Isle.height(isle: Isle, x: i64, z: i64) -> i64 {
     let n = isle.at(x >> 15, z >> 15)
     if n == 0 { return 0 }
@@ -271,7 +281,6 @@ const AROUND: [[(i64, i64); 9]; 4] = [
     [(1, 1), (0, 1), (-1, 1), (1, 0), (0, 0), (-1, 0), (1, -1), (0, -1), (-1, -1)],
 ]
 
-/// Draws the island from a point of view, in a picture of this size.
 /// The water in the ground moves on 4 times a second: `step` counts those. Its pictures are on the waves'
 /// page, 8 for the first two pieces and 6 for the others. `x` and `z` tell the square, as in a `View`.
 pub fn Isle.flow(mut isle: Isle, x: i64, z: i64, step: u64) {
@@ -287,6 +296,7 @@ pub fn Isle.flow(mut isle: Isle, x: i64, z: i64, step: u64) {
     }
 }
 
+/// Draws the island from a point of view, in a picture of this size.
 pub fn draw(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen {
     let screen = hqr.depth.Screen.new(width, height, isle.haze)
     let (mid_x, mid_z) = (view.x >> 15, view.z >> 15)
