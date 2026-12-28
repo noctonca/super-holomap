@@ -1,0 +1,73 @@
+namespace hqr.longwave
+
+/// A WAV file with this format and data.
+fn file(codec: u16, channels: u16, block: u16, bits: u16, data: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("RIFF")
+    out.push_u32_le(0)
+    out.push_str("WAVEfact")
+    out.push_u32_le(2)
+    out.push_u16_le(0)
+    out.push_str("fmt ")
+    out.push_u32_le(16)
+    out.push_u16_le(codec)
+    out.push_u16_le(channels)
+    out.push_u32_le(22050)
+    out.push_u32_le(0)
+    out.push_u16_le(block)
+    out.push_u16_le(bits)
+    out.push_str("data")
+    out.push_u32_le(data.len().to_u32())
+    out.push_bytes(data)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn read_from(mut w: Wave, at: u64) -> Vec<i16> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<i16> = []
+    w.go(at)
+    while w.more(mut out)? {}
+    out
+}
+
+test "two channels of ADPCM take turns, and any place of it can be read" {
+    provide { std.sys.MemFs } {
+        // Both stay at step 0, where a code of 1 is one up and 9 is one down.
+        let block: Vec<u8> = [100, 0, 0, 0, 200, 0, 0, 0]
+        for _ in 0..4 { block.push(0x11) }
+        for _ in 0..4 { block.push(0x99) }
+        let data = block.clone()
+        data.append_copy(block)
+        // What is too short for a block isn't sound.
+        data.push(1)
+        std.sys.Fs.write("/a.wav", file(17, 2, 16, 4, data))?
+        let w = open(hqr.disc.plain("/a.wav")?)?
+        assert w.packed && w.len == 18 && w.rate == 22050
+        let all = read_from(mut w, 0)?
+        assert all.len() == 36
+        for i in 0..18 {
+            assert all[i * 2].to_i64() == 100 + (i % 9).to_i64() && all[i * 2 + 1].to_i64() == 200 - (i % 9).to_i64()
+        }
+        for at in 0..=18 { assert read_from(mut w, at)? == all[at * 2..].to_vec() }
+    }
+}
+
+test "what isn't music is refused by name" {
+    provide { std.sys.MemFs } {
+        for (data, fault) in [
+            (file(1, 2, 4, 8, [1, 2, 3, 4]), Fault.Codec { codec: 1, bits: 8 }), (file(17, 2, 20, 4, [1, 2]), Fault.BlockSize { size: 20 }),
+            (file(1, 3, 6, 16, [1, 2]), Fault.Channels { channels: 3 }), (file(1, 1, 2, 16, []), Fault.NoSamples), ([1, 2, 3], Fault.NotWave),
+        ] {
+            std.sys.Fs.write("/b.wav", data)?
+            let span = hqr.disc.plain("/b.wav")?
+            let said: Option<Fault> = .None
+            let _ = open(span) catch {
+                std.sys.IoError { .. } => track(span.clone()),
+                f => {
+                    said = .Some(f)
+                    track(span.clone())
+                }
+            }
+            assert said == .Some(fault)
+        }
+    }
+}

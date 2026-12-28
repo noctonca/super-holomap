@@ -8,6 +8,7 @@ Package {
     }
     deps: [
         Dep { name: "speaker", allow_ffi: true }
+        Dep { name: "music", caps: [.Fs, .Env, .Stdio, .Clock] }
         Dep { name: "player", caps: [.Fs, .Env, .Stdio, .Clock], allow_ffi: true }
         Dep { name: "viewer", caps: [.Fs, .Env, .Stdio, .Clock, .Process], allow_ffi: true }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }

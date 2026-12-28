@@ -1,0 +1,593 @@
+/// What is special about music: playing a piece while its sound is still being read, and the shape of every piece.
+///
+/// `music` reads the pieces, a little at a time. A piece that plays is read ahead of what is heard, and the speaker says how
+/// far it is. The one that is drawn is read beside it, from its start to its end, for a few milliseconds in each frame.
+namespace viewer
+
+const MUSIC_KEYS: [(str, str); 6] = [("Esc", "Back"), ("P", "Pause"), ("<>", "Skip"), (".", "Next"), (",", ""), ("R", "Room")]
+/// How much is read ahead of what is heard, in thousandths of a second, and how much of what was heard is kept.
+const AHEAD_MS: u64 = 700
+const KEPT_MS: u64 = 1500
+/// The speaker is opened again if it hasn't said anything for this long.
+const DEAF_NS: u64 = 1_000_000_000
+/// A piece is drawn from so many parts, each with its lowest and highest sample.
+const SHAPE: u64 = 2048
+/// Of an open piece: the words at the top, and the wave at the bottom, in points.
+const TOP_H: u64 = 56
+const WAVE_H: u64 = 128
+const WAVE_REACH: u64 = 54
+const TUNE_EDGE: u64 = 20
+/// The pitches that are heard, from low to high: so many bars, from the first to the last of these many cycles a second,
+/// taken from so many samples. So many decibels show, down from a tone as loud as can be.
+const BARS: u64 = 48
+const LOWEST: f64 = 45.0
+const HIGHEST: f64 = 14_000.0
+const PITCHES: u64 = 2048
+const DECIBELS: f64 = 60.0
+/// How long a full bar takes to sink, once its pitch is gone.
+const SINK_NS: f64 = 700_000_000.0
+/// A bar is built of blocks, in image pixels.
+const TILE: u64 = 8
+const TILE_GAP: u64 = 2
+
+@derive(Copy, Eq)
+pub enum Tune {
+    /// To the next place where the open piece is heard.
+    Place
+    /// To the music of the open room.
+    Own
+}
+
+/// What a piece looks like, as far as it has been read.
+struct Shape {
+    set: u64
+    index: u64
+    size: music.Size
+    peaks: Vec<(i64, i64)>
+    /// How many moments of it have been read, and whether that is all.
+    read: u64 = 0
+    whole: bool = false
+    /// Why it can't be read.
+    wrong: str = ""
+}
+
+/// The open piece, and what the speaker has of it.
+struct Reel {
+    set: u64
+    index: u64
+    size: music.Size
+    flow: Option<speaker.Flow> = .None
+    /// That of the piece before.
+    over: Option<speaker.Flow> = .None
+    /// The moment that the speaker counts from.
+    base: u64 = 0
+    /// What has been read lately, and the moment it starts at. Past its end nothing has been read yet.
+    sound: Vec<i16> = []
+    from: u64 = 0
+    /// It has been read to its end.
+    out: bool = false
+    /// The speaker plays, and when it last said where it is. Without one the clock says it.
+    on: bool = false
+    since: u64 = 0
+}
+
+struct Tunes {
+    shapes: Vec<Shape> = []
+    /// The piece that is being read for its shape.
+    drawing: Option<u64> = .None
+    /// The open one, if there is one.
+    reel: Vec<Reel> = []
+    /// How high the bars are, from 0 to 1, and since when.
+    levels: Vec<f64> = []
+    sunk: u64 = 0
+    plan: Vec<hqr.cosine.Plan> = []
+    /// What the wave under them is drawn of: how much was read, and how much had been played.
+    waved: Option<(u64, u64)> = .None
+    /// How far the moment was that the bars are of.
+    heard: Option<u64> = .None
+}
+
+fn State.in_music(s: State) -> bool { s.tabs[s.tab].kind == .Music }
+
+/// Which scenes play each piece, as they begin or in what their people do. By the piece's number.
+fn heard_in(p: Scenes) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    for _ in 0..256 { out.push([]) }
+    let old = p.stage.units == .Lba1
+    for n in 0..p.stage.len() {
+        let .Some(scene) = (try p.stage.scene(n)).ok() else { continue }
+        let numbers: Vec<u64> = [scene.music]
+        if (try p.stage.bytes(n)).ok() is .Some(data) && (try hqr.script.read(data, scene)).ok() is .Some(all) {
+            for who in all {
+                for step in who.life {
+                    // `LM_PLAY_MIDI` and `LM_PLAY_CD_TRACK`, and in LBA2 `LM_PLAY_MUSIC`.
+                    if (step.code == 100 || old && step.code == 65) && !step.args.is_empty() && step.args[0] >= 0 { numbers.push(step.args[0].to_u64()) }
+                }
+            }
+        }
+        for m in numbers { if m < 255 && !out[m].contains(n) { out[m].push(n) } }
+    }
+    out
+}
+
+fn music_kept(p: hqr.pieces.Piece) -> str {
+    match p.way { .Vorbis => "Ogg Vorbis", .Wave => "WAV", .Track => "CD track" }
+}
+
+priv fn music_facts(mut s: State, set: hqr.gallery.Set) {
+    let p = set.music[s.picked]
+    s.facts = [("File", p.name.clone()), ("Stored as", music_kept(p))]
+    let count = s.places_heard().len()
+    s.facts.push(("Heard in", if count == 1 { "1 scene" } else if count == 0 { "no scene" } else { "$count scenes" }))
+}
+
+/// The scenes that play the chosen piece.
+priv fn State.places_heard(s: State) -> Vec<u64> {
+    let t = s.tabs[s.tab]
+    if s.picked < t.heard.len() { t.heard[s.picked].clone() } else { [] }
+}
+
+/// The place that `R` goes to: the next of them each time, that can be opened.
+fn State.place_heard(s: State) -> Option<(u64, str)> {
+    let all = s.places_heard()
+    for i in 0..all.len() {
+        let scene = all[(s.tabs[s.tab].visited + i) % all.len()]
+        if s.scene_name(scene) is .Some(name) { return .Some((scene, name)) }
+    }
+    .None
+}
+
+/// The piece that the open room begins with: its set and its place there.
+fn State.own_music(s: State) -> Option<(u64, u64)> {
+    let .Some(c) = s.cast else { return .None }
+    let .Some(set) = s.set_of(.Music) else { return .None }
+    for i in 0..s.tabs[set].numbers.len() { if s.tabs[set].numbers[i] == c.scene.music { return .Some((set, i)) } }
+    .None
+}
+
+fn tune(mut s: State, how: Tune) {
+    match how {
+        .Place => {
+            if !s.in_music() || !s.exploring { return }
+            let all = s.places_heard()
+            let .Some((scene, _)) = s.place_heard() else { return }
+            s.tabs[s.tab].visited = (all.find_index({ a => a == scene }) ?? 0) + 1
+            let _ = visit_scene(mut s, scene)
+        }
+        .Own => if s.exploring && s.own_music() is .Some(m) { visit(mut s, m.0, m.1) },
+    }
+}
+
+fn music_keys(mut v: ui.View<Msg>) {
+    film_keys(mut v)
+    v.key(.Char { ch: 'r' }, ui.Mods {}, .Tune(.Place))
+}
+
+// Reading and playing.
+
+/// Opens the piece that is asked for, and reads some more of the pieces that have no shape yet: first the chosen one, then the
+/// others of the sheet. True if there is more to do at once.
+fn read_music(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage) -> bool needs { music.Music, std.sys.Clock } {
+    if !s.in_music() { return false }
+    let until = std.sys.Clock.now() + if s.exploring { READ_NS / 3 } else { READ_NS }
+    let set = sets[s.tab]
+    if s.exploring && (s.film is .None || g.music.reel.is_empty() || (g.music.reel[0].set, g.music.reel[0].index) != (s.tab, s.picked)) { open_piece(mut s, set, mut g) }
+    // No speaker asks for what a picture shows.
+    if !s.lively && !g.music.reel.is_empty() && g.music.reel[0].sound.is_empty() && s.film is .Some(f) {
+        let at = f.us * g.music.reel[0].size.rate / 1_000_000
+        let _ = fill(mut g.music.reel[0], at)
+    }
+    while std.sys.Clock.now() < until { if !read_shape(s, set, mut g) { return false } }
+    true
+}
+
+priv fn open_piece(mut s: State, set: hqr.gallery.Set, mut g: Stage) needs { music.Music } {
+    let size = music.Music.open(.Heard, set.music[s.picked]) catch {
+        f => {
+            if s.film is .Some(_) && !g.music.reel.is_empty() {
+                let to = s.picked
+                s.picked = g.music.reel[0].index
+                refuse(mut s, to)
+            } else {
+                leave(mut s)
+                s.alert = true
+                s.voice = "Can't be played. ${f.reason()}"
+            }
+            return
+        }
+    }
+    let was: Option<speaker.Flow> = if g.music.reel.is_empty() { .None } else { g.music.reel[0].flow }
+    let us = if s.lively { 0 } else { std.num.min(SHOT_US, size.us()) }
+    let from = us * size.rate / 1_000_000
+    if from > 0 { music.Music.go(.Heard, from) }
+    g.music.reel = [Reel { set: s.tab, index: s.picked, size, over: was, from, base: from }]
+    g.music.waved = .None
+    s.film = .Some(Film { us, long: size.us(), ready: true, lit: true })
+    s.playing = true
+}
+
+/// Reads until it is `AHEAD_MS` past `now`, and gives the speaker what is new.
+priv fn fill(mut r: Reel, now: u64) -> u64 needs { music.Music } {
+    let start = r.sound.len()
+    let want = now + r.size.rate * AHEAD_MS / 1000
+    while !r.out && r.from + r.sound.len() / r.size.channels < want { if !music.Music.more(.Heard, mut r.sound) { r.out = true } }
+    start
+}
+
+/// Has the speaker do what the state asks, and moves the state on with it. Once no piece is open, both forget the last.
+fn hear_music(mut s: State, mut g: Stage) needs { speaker.Stream, music.Music, std.sys.Clock } {
+    if g.music.reel.is_empty() { return }
+    if !s.in_music() || s.film is .None {
+        close_music(mut g)
+        return
+    }
+    let .Some(f) = s.film else { return }
+    let now = std.sys.Clock.now()
+    let r = g.music.reel.pop() ?? Reel { set: 0, index: 0, size: music.Size { rate: 1, channels: 1, len: 0 } }
+    if r.over is .Some(o) {
+        speaker.Stream.close(o)
+        r.over = .None
+    }
+    let rate = r.size.rate
+    if f.to is .Some(to) {
+        f.us = to
+        f.to = .None
+        r.from = std.num.min(to * rate / 1_000_000, r.size.len)
+        r.sound = []
+        r.out = false
+        music.Music.go(.Heard, r.from)
+        if r.flow is .Some(flow) { speaker.Stream.cut(flow) }
+        r.base = r.from
+        // The speaker gets it from here on.
+        r.on = false
+    }
+    let at = f.us * rate / 1_000_000
+    if s.playing && !r.on { begin_flow(mut r, std.num.max(at, r.from), now) } else if !s.playing && r.on {
+        if r.flow is .Some(flow) { speaker.Stream.hold(flow) }
+        r.on = false
+    }
+    if r.on {
+        let moment = at
+        match r.flow {
+            .Some(flow) => {
+                if speaker.Stream.at(flow) is .Some(n) {
+                    moment = r.base + n
+                    r.since = now
+                } else if now > r.since + DEAF_NS {
+                    // What it played on is gone.
+                    speaker.Stream.close(flow)
+                    r.flow = .None
+                    begin_flow(mut r, at, now)
+                }
+            }
+            .None => moment = r.base + (now - r.since) * rate / 1_000_000_000,
+        }
+        // Never back, and never past what has been read.
+        moment = std.num.clamp(moment, at, std.num.max(r.from + r.sound.len() / r.size.channels, at))
+        let new = fill(mut r, moment)
+        if r.flow is .Some(flow) && new < r.sound.len() { speaker.Stream.give(flow, r.sound[new..]) }
+        f.us = std.num.max(moment * 1_000_000 / rate, f.us)
+        let old = rate * KEPT_MS / 1000
+        if moment > r.from + 2 * old {
+            r.sound = r.sound[(moment - old - r.from) * r.size.channels..].to_vec()
+            r.from = moment - old
+        }
+        if r.out && moment + rate / 100 >= r.size.len {
+            f.us = f.long
+            // The next follows by itself, as on a record.
+            if s.beside is .None { ask_beside(mut s, 1) }
+            if s.beside is .None {
+                s.playing = false
+                if r.flow is .Some(flow) { speaker.Stream.hold(flow) }
+                r.on = false
+            }
+        }
+    }
+    s.film = .Some(f)
+    g.music.reel.push(move r)
+}
+
+/// Lets the speaker play from moment `at` on: from where it was held, or from what is there of the sound.
+priv fn begin_flow(mut r: Reel, at: u64, now: u64) needs { speaker.Stream, music.Music } {
+    r.on = true
+    r.since = now
+    if r.flow is .Some(flow) && r.sound.len() > 0 && speaker.Stream.run(flow) { return }
+    let flow = r.flow
+    // After a jump the same can go on. One with something left couldn't.
+    if flow is .Some(dead) && r.sound.len() > 0 { speaker.Stream.close(dead) }
+    if flow is .None || r.sound.len() > 0 { flow = speaker.Stream.open(r.size.rate, r.size.channels) }
+    let _ = fill(mut r, at)
+    r.base = at
+    r.flow = flow
+    let .Some(new) = flow else { return }
+    let from = std.num.min((at - std.num.min(r.from, at)) * r.size.channels, r.sound.len())
+    speaker.Stream.give(new, r.sound[from..])
+    // Without a speaker it goes on all the same, by the clock.
+    if !speaker.Stream.run(new) {
+        speaker.Stream.close(new)
+        r.flow = .None
+    }
+}
+
+pub fn close_music(mut g: Stage) needs { speaker.Stream, music.Music } {
+    for r in g.music.reel { for flow in [r.flow, r.over] { if flow is .Some(f) { speaker.Stream.close(f) } } }
+    g.music.reel = []
+    g.music.levels = []
+    g.music.heard = .None
+    music.Music.close(.Heard)
+}
+
+// Shapes.
+
+fn Tunes.of(t: Tunes, set: u64, index: u64) -> Option<u64> {
+    for i in 0..t.shapes.len() { if t.shapes[i].set == set && t.shapes[i].index == index { return .Some(i) } }
+    .None
+}
+
+/// Reads a little more of the piece whose shape is wanted most. False if none is.
+priv fn read_shape(s: State, set: hqr.gallery.Set, mut g: Stage) -> bool needs { music.Music } {
+    let want: Option<u64> = .None
+    let first = s.page() * s.layout.per_page()
+    let page: Vec<u64> = [s.picked]
+    if !s.exploring { for i in first..std.num.min(first + s.layout.per_page(), set.count) { page.push(i) } }
+    for i in page {
+        if want is .Some(_) { break }
+        if g.music.of(s.tab, i) is .Some(k) && g.music.shapes[k].whole { continue }
+        want = .Some(i)
+    }
+    let .Some(index) = want else {
+        if g.music.drawing is .Some(_) { music.Music.close(.Drawn) }
+        g.music.drawing = .None
+        return false
+    }
+    let k = g.music.of(s.tab, index) ?? g.music.shapes.len()
+    if k == g.music.shapes.len() { g.music.shapes.push(Shape { set: s.tab, index, size: music.Size { rate: 1, channels: 1, len: 0 }, peaks: Vec.filled(SHAPE, (0, 0)) }) }
+    if g.music.drawing != .Some(k) {
+        // Another was begun and isn't done: this one begins anew, or goes on where it was.
+        g.music.drawing = .Some(k)
+        g.music.shapes[k].size = music.Music.open(.Drawn, set.music[index]) catch {
+            f => {
+                g.music.shapes[k].wrong = f.reason()
+                g.music.shapes[k].whole = true
+                g.music.drawing = .None
+                return true
+            }
+        }
+        if g.music.shapes[k].read > 0 { music.Music.go(.Drawn, g.music.shapes[k].read) }
+    }
+    let some: Vec<i16> = []
+    if music.Music.more(.Drawn, mut some) { g.music.shapes[k].take(some) } else { g.music.shapes[k].whole = true }
+    true
+}
+
+/// Adds the samples that come next.
+priv fn Shape.take(mut p: Shape, some: [i16]) {
+    let (channels, len) = (p.size.channels, std.num.max(p.size.len, 1))
+    let count = some.len() / channels
+    let i: u64 = 0
+    while i < count {
+        let part = std.num.min((p.read + i) * SHAPE / len, SHAPE - 1)
+        // Up to where the next part starts.
+        let to = std.num.min(std.num.max(((part + 1) * len + SHAPE - 1) / SHAPE - p.read, i + 1), count)
+        if part == SHAPE - 1 { to = count }
+        let (low, high): (i16, i16) = (32767, -32768)
+        for v in some[i * channels..to * channels] {
+            low = std.num.min(low, v)
+            high = std.num.max(high, v)
+        }
+        let was = p.peaks[part]
+        p.peaks[part] = (std.num.min(was.0, low.to_i64()), std.num.max(was.1, high.to_i64()))
+        i = to
+    }
+    p.read += count
+}
+
+/// The shape in `columns` parts.
+fn Shape.columns(p: Shape, columns: u64) -> Vec<(i64, i64)> {
+    let out = Vec.with_capacity<(i64, i64)>(columns)
+    for c in 0..columns {
+        let from = c * SHAPE / columns
+        let (low, high): (i64, i64) = (0, 0)
+        for i in from..std.num.max((c + 1) * SHAPE / columns, from + 1) {
+            low = std.num.min(low, p.peaks[i].0)
+            high = std.num.max(high, p.peaks[i].1)
+        }
+        out.push((low, high))
+    }
+    out
+}
+
+/// Draws the shapes that have been read since. True if anything changed.
+priv fn show_shapes(mut s: State, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost } {
+    let (start, before) = (s.page() * s.layout.per_page(), g.cells)
+    while g.cells < s.layout.per_page() {
+        let i = start + g.cells
+        if i < s.tabs[s.tab].count {
+            let .Some(k) = g.music.of(s.tab, i) else { break }
+            if !g.music.shapes[k].whole { break }
+            shape_cell(mut g.sheet, g.music.shapes[k], s.layout.cell(g.cells))
+            s.labels.push(s.tabs[s.tab].names[i].clone())
+        }
+        g.cells += 1
+    }
+    if g.cells == before { return false }
+    s.sheet = send(mut sh, s.sheet, g.sheet)
+    true
+}
+
+priv fn shape_cell(mut out: viewer.render.Image, p: Shape, at: viewer.look.Area) {
+    let d = viewer.look.DENSITY
+    let (side, foot): (u64, u64) = (5, 20)
+    let middle = at.y + (at.h - foot) / 2
+    if !p.wrong.is_empty() {
+        for y in (middle - 12) * d..(middle + 12) * d { for x in (at.x + at.w / 2 - 12) * d..(at.x + at.w / 2 + 12) * d { viewer.look.put(mut out, x, y, 0xb32b27, 255) } }
+        return
+    }
+    viewer.wave.draw(mut out, p.columns(at.w - 2 * side), at.x + side, middle, (at.h - foot) / 2 - 6, 0)
+}
+
+/// The chosen piece's shape, as the large picture, if it is there yet.
+priv fn music_large(s: State, g: Stage) -> viewer.render.Image {
+    let side = s.layout.picture()
+    let out = viewer.look.clear(side, side)
+    if g.music.of(s.tab, s.picked) is .Some(k) && g.music.shapes[k].wrong.is_empty() { viewer.wave.draw(mut out, g.music.shapes[k].columns(side - 18), 9, side / 2, side / 4, 0) }
+    out
+}
+
+/// What is known once the chosen piece has been opened. True if it has been read, so that this is all.
+priv fn music_length(mut s: State, g: Stage) -> bool {
+    let .Some(k) = g.music.of(s.tab, s.picked) else { return false }
+    let p = g.music.shapes[k]
+    if !p.wrong.is_empty() {
+        s.alert = true
+        s.voice = "Can't be played. ${p.wrong}"
+        return true
+    }
+    if p.size.len > 0 { s.facts.push(("Length", clock(p.size.us()))) }
+    p.whole
+}
+
+// The open piece.
+
+/// Where the bars are and where the wave is, in the view.
+fn music_area(view: viewer.look.Area) -> (viewer.look.Area, viewer.look.Area) {
+    let (x, w) = (view.x + TUNE_EDGE, view.w - 2 * TUNE_EDGE)
+    (viewer.look.Area { x, y: view.y + TOP_H, w, h: view.h - TOP_H - WAVE_H - TUNE_EDGE }, viewer.look.Area { x, y: view.y + view.h - WAVE_H - TUNE_EDGE / 2, w, h: WAVE_H })
+}
+
+/// Draws what is new of the open piece.
+priv fn show_music(mut s: State, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+    let .Some(f) = s.film else { return false }
+    if g.music.reel.is_empty() { return false }
+    let us = f.to ?? f.us
+    let held = if s.playing { "" } else if us >= f.long { " The end." } else { " Paused." }
+    let changed = s.say("${s.called()} ${clock(us)} of ${clock(f.long)}.$held")
+    let (bars, wave) = music_area(s.layout.view())
+    let now = std.sys.Clock.now()
+    let moment = f.us * g.music.reel[0].size.rate / 1_000_000
+    let sinking = false
+    for l in g.music.levels { if l > 0.0 { sinking = true } }
+    if g.music.heard != .Some(moment) || !s.playing && sinking {
+        let levels = if g.music.heard == .Some(moment) { Vec.filled<f64>(BARS, 0.0) } else { pitches(mut g.music, moment) }
+        sink(mut g.music, levels, now)
+        g.music.heard = .Some(moment)
+        s.room = send(mut sh, s.room, tower(g.music.levels, bars.w, bars.h))
+        changed = true
+    }
+    if g.music.of(s.tab, s.picked) is .Some(k) {
+        let columns = wave.w
+        let played = us * columns / std.num.max(f.long, 1)
+        if g.music.waved != .Some((g.music.shapes[k].read, played)) {
+            g.music.waved = .Some((g.music.shapes[k].read, played))
+            let image = viewer.look.clear(wave.w, wave.h)
+            viewer.wave.draw(mut image, g.music.shapes[k].columns(columns), 0, wave.h / 2, WAVE_REACH, played)
+            let x = std.num.min(played, columns - 1) * viewer.look.DENSITY
+            for y in 0..image.height { for i in 0..viewer.look.DENSITY { viewer.look.put(mut image, x + i, y, viewer.look.INK, 255) } }
+            s.bar = send(mut sh, s.bar, image)
+            changed = true
+        }
+    }
+    changed
+}
+
+/// How loud each band of pitches is at a moment, from 0 to 1. Vorbis's own sums take the sound apart.
+fn pitches(mut t: Tunes, moment: u64) -> Vec<f64> {
+    let out = Vec.with_capacity<f64>(BARS)
+    if t.plan.is_empty() { t.plan.push(hqr.cosine.plan(PITCHES)) }
+    let (channels, rate) = (t.reel[0].size.channels, t.reel[0].size.rate.to_f64())
+    let first = moment.saturating_sub(t.reel[0].from) * channels
+    let data = Vec.with_capacity<f32>(PITCHES)
+    for i in 0..PITCHES {
+        let sum: i64 = 0
+        for c in 0..channels { if first + i * channels + c < t.reel[0].sound.len() { sum += t.reel[0].sound[first + i * channels + c].to_i64() } }
+        let window = std.f64.sin(std.f64.PI * (i.to_f64() + 0.5) / PITCHES.to_f64())
+        data.push((sum.to_f64() * window * window / (32768 * channels).to_f64()).to_f32())
+    }
+    t.plan[0].sums(mut data)
+    // Number `k` is of so many cycles a second, plus a half. A full tone comes to about a quarter of `PITCHES`, but music
+    // shares that among many.
+    let each = rate / 2.0 / PITCHES.to_f64()
+    let from = LOWEST / each
+    for b in 0..BARS {
+        let to = LOWEST * std.f64.pow(HIGHEST / LOWEST, (b + 1).to_f64() / BARS.to_f64()) / each
+        let (low, high) = (std.num.min(from.to_u64(), PITCHES - 1), std.num.min(std.num.max(to.to_u64(), from.to_u64() + 1), PITCHES))
+        let most = 0.0
+        for k in low..high { most = std.num.max(most, data[k].to_f64().abs()) }
+        let level = 20.0 * std.f64.log10(std.num.max(most / (PITCHES / 16).to_f64(), 1e-9)) / DECIBELS + 1.0
+        out.push(std.num.clamp(level, 0.0, 1.0))
+        from = to
+    }
+    out
+}
+
+/// A bar jumps up, and sinks evenly.
+fn sink(mut t: Tunes, levels: [f64], now: u64) {
+    let by = (now - std.num.min(t.sunk, now)).to_f64() / SINK_NS
+    t.sunk = now
+    if t.levels.len() != levels.len() { t.levels = Vec.filled<f64>(levels.len(), 0.0) }
+    for i in 0..levels.len() { t.levels[i] = std.num.max(levels[i], std.num.max(t.levels[i] - by, 0.0)) }
+}
+
+/// The bars, built of blocks in the colours of the menu's plasma, dark at the foot.
+fn tower(levels: [f64], w: u64, h: u64) -> viewer.render.Image {
+    let out = viewer.look.clear(w, h)
+    let rows = out.height / TILE
+    for b in 0..levels.len() {
+        let (left, right) = (b * out.width / levels.len() + 3, (b + 1) * out.width / levels.len() - 3)
+        let lit = (levels[b] * rows.to_f64()).to_u64()
+        for row in 0..std.num.max(lit, 1) {
+            let colour = viewer.look.CURSOR[3 + row * (viewer.look.CURSOR.len() - 3) / rows]
+            if row + 1 == lit { colour = viewer.look.MENU }
+            let bottom = out.height - row * TILE
+            for y in bottom - TILE + TILE_GAP..bottom { for x in left..right { viewer.look.put(mut out, x, y, colour, 255) } }
+        }
+    }
+    out
+}
+
+/// The open piece. A click holds it or goes on, and the wave takes it anywhere.
+priv fn tune_view(s: State, mut v: ui.View<Msg>) {
+    let a = s.layout.view()
+    let .Some(f) = s.film else { return }
+    let (bars, wave) = music_area(a)
+    at(mut v, "tune", a.x + TUNE_EDGE, a.y + 14) { mut v => words(mut v, "words", if s.picked < s.tabs[s.tab].names.len() { s.tabs[s.tab].names[s.picked] } else { "" }, 24.0, viewer.look.INK, 0.053) }
+    at(mut v, "bars", bars.x, bars.y) { mut v => v.image("image", ui.Size { w: bars.w.to_f32(), h: bars.h.to_f32() }, s.room) }
+    at(mut v, "hold", a.x, a.y) { mut v =>
+        v.rect("box", ui.Box.fixed(a.w.to_f32(), (wave.y - a.y).to_f32()))
+        v.on_click(.Play)
+        v.describe(0, if s.playing { "Pause the music" } else { "Play the music" })
+    }
+    at(mut v, "wave", wave.x, wave.y) { mut v =>
+        v.stack("box", ui.Box.fixed(wave.w.to_f32(), wave.h.to_f32())) { mut v =>
+            v.image("image", ui.Size { w: wave.w.to_f32(), h: wave.h.to_f32() }, s.bar)
+            v.rect("grip", ui.Box.fixed(wave.w.to_f32(), wave.h.to_f32()))
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                match ev.kind {
+                    .Start | .Move => .Some(Msg.Seek(ev.ratio_x().to_f64()))
+                    _ => .None
+                }
+            })
+            v.describe(0, "${clock(f.us)} of ${clock(f.long)}")
+        }
+    }
+    // Where it is heard, over the box that a click holds it with.
+    if s.place_heard() is .Some(place) {
+        let count = s.places_heard().len()
+        let text = "Heard in ${if count == 1 { "1 scene" } else { "$count scenes" }}. Go to ${shortened(place.1, 40)}"
+        let box = viewer.look.Area { x: a.x + a.w / 2, y: a.y + 10, w: a.w / 2 - TUNE_EDGE + 8, h: 32 }
+        target(mut v, "place", box, "Go to ${place.1}", false, .Tune(.Place))
+        at(mut v, "place_words", box.x, box.y) { mut v =>
+            v.row("box", ui.Box { w: .Fixed((box.w - 8).to_f32()), h: .Fixed(box.h.to_f32()), align: .Center, justify: .End }) { mut v => words(mut v, "words", text, 17.0, viewer.look.MENU, 0.053) }
+        }
+    }
+}
+
+/// A way to the open room's music, in a corner of it.
+priv fn own_tune(s: State, mut v: ui.View<Msg>) {
+    let .Some(m) = s.own_music() else { return }
+    if s.panel is .Some(_) { return }
+    let a = s.layout.view()
+    let box = viewer.look.Area { x: a.x + 8, y: a.y + 8, w: 64, h: 26 }
+    target(mut v, "tune", box, "The music of this room: ${s.tabs[m.0].names[m.1]}", false, .Tune(.Own))
+    centred(mut v, "tune_words", "Music", 16.0, box, viewer.look.MENU)
+}

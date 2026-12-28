@@ -4,6 +4,9 @@ namespace speaker
 @derive(Copy)
 pub struct Flow { engine: Object, node: Object, format: Object, pub channels: u64 }
 
+/// For tests with a made-up speaker, which plays nothing.
+pub fn made_up(channels: u64) -> Flow { Flow { engine: Object { raw: 0 }, node: Object { raw: 0 }, format: Object { raw: 0 }, channels } }
+
 pub service Stream {
     /// `.None` if there is nothing to play it. It is silent until `run`.
     fn open(rate: u64, channels: u64) -> Option<Flow>;
@@ -77,6 +80,23 @@ pub layer Stream.Live: Stream needs { Engine } {
     fn cut(f: Flow) { Engine.end(f.node) }
     fn at(f: Flow) -> Option<u64> { moment(f) }
     fn close(f: Flow) { take_down(f) }
+}
+
+/// Nothing to play it on.
+pub layer Stream.None: Stream {
+    fn open(rate: u64, channels: u64) -> Option<Flow> {
+        let _ = rate + channels
+        .None
+    }
+    fn give(f: Flow, samples: [i16]) { let _ = f.channels + samples.len() }
+    fn run(f: Flow) -> bool { f.channels == 0 }
+    fn hold(f: Flow) { let _ = f.channels }
+    fn cut(f: Flow) { let _ = f.channels }
+    fn at(f: Flow) -> Option<u64> {
+        let _ = f.channels
+        .None
+    }
+    fn close(f: Flow) { let _ = f.channels }
 }
 
 pub layer Stream.Memory: Stream needs { Engine } {

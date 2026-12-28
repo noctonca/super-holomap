@@ -96,12 +96,14 @@ pub struct Set {
     pub atlas: Option<hqr.atlas.Atlas> = .None
     /// Set when they are films, which have no pictures here: `player` reads them.
     pub films: Option<hqr.reels.Reels> = .None
+    /// Set when they are pieces of music, which `music` reads.
+    pub music: Vec<hqr.pieces.Piece> = []
     /// LBA1's holomap, which is one globe.
     pub planet: Option<hqr.oldglobe.Globe> = .None
 }
 
 /// Its pictures are the bricks that rooms are built of.
-pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() && s.atlas is .None && s.planet is .None && s.films is .None }
+pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() && s.atlas is .None && s.planet is .None && s.films is .None && s.music.is_empty() }
 
 pub struct Land { pub place: Place, opened: Opened }
 
@@ -237,6 +239,17 @@ pub fn film_set(game: u64, move films: hqr.reels.Reels) -> Set fails { Fault } {
         name: "LBA$game films", archive: move archive, layout: .Plain, first: 0, count: films.list.len(), palette: [], animations: [],
         rooms: .None, cast: .None, names: move names, films: .Some(move films),
     }
+}
+
+/// The same for music.
+pub fn music_set(game: u64, move music: Vec<hqr.pieces.Piece>) -> Set fails { Fault } {
+    let s = film_set(game, hqr.reels.Reels { list: [], bank: .None })?
+    s.name = "LBA$game music"
+    s.films = .None
+    s.count = music.len()
+    for p in music { s.names.push(if p.called.is_empty() { p.name.clone() } else { p.called.clone() }) }
+    s.music = move music
+    s
 }
 
 /// The game's sounds, and its voices.
@@ -817,6 +830,7 @@ pub fn Set.frame(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
 pub fn Set.slot(s: Set, index: u64) -> u64 {
     if s.sounds is .Some(b) { return b.slot(index) }
     if s.films is .Some(f) { return f.list[index].slot }
+    if index < s.music.len() { return s.music[index].number }
     if index < s.screens.len() { return s.screens[index].0.slot }
     if s.atlas is .Some(a) { return a.slot(index) }
     if s.planet is .Some(_) { return hqr.oldmap.TEXTURE_SLOT }

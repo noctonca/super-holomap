@@ -1,0 +1,42 @@
+namespace hqr.pieces
+
+test "a cue sheet's tracks, with a gap or in files of their own" {
+    let list = cues("FILE \"My disc.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\r\n    INDEX 00 00:01:00\r\n    INDEX 01 00:03:05\nFILE B.OGG MP3\n  TRACK 03 AUDIO\n    INDEX 01 00:00:00\n  REM x y z\n")
+    assert list == [
+        Cue { number: 1, file: "My disc.bin", audio: false, start: 0 }, Cue { number: 2, file: "My disc.bin", audio: true, start: 230 },
+        Cue { number: 3, file: "B.OGG", audio: true, start: 0 },
+    ]
+    // Too large, or no numbers at all.
+    assert cues("TRACK x AUDIO\nINDEX 01 9999999999:-1:z")[0].start == 0
+}
+
+/// A CD's image of a second of data, and two tracks that start with loud sound after 2 seconds of silence.
+fn two_tracks() -> Vec<u8> {
+    let out = Vec.filled<u8>(1500 * SECTOR, 0)
+    for (from, to) in [(300u64, 700u64), (850, 1500)] { for i in from * SECTOR..to * SECTOR { out[i] = 100 } }
+    out
+}
+
+test "a track starts after the silence, also where the sheet is late, and ends before the next one's" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/g")?
+        std.sys.Fs.write("/g/A.DOT", two_tracks())?
+        for (second, name) in [("00:11:25", "right"), ("00:13:25", "late")] {
+            std.sys.write_text("/g/A.DAT", ("FILE A.DOT BINARY\nTRACK 02 AUDIO\nINDEX 01 00:04:00\nTRACK 03 AUDIO\nINDEX 01 $second\n"))?
+            let list = find("/g", 1)
+            assert list.len() == 2 && list[0].number == 1 && list[0].name == "Track 2"
+            assert list[1].span.size == (if name == "late" { 650 - BROKEN } else { 650 }) * SECTOR
+            assert list[0].span.size == (if name == "late" { 400 } else { 400 - BROKEN }) * SECTOR
+        }
+    }
+}
+
+test "LBA2's pieces by either of their names" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/Music")?
+        for name in ["TRACK3.ogg", "jadpcm01.wav", "other.ogg"] { std.sys.Fs.write("/h/Music/$name", [0])? }
+        let list = find("/h", 2)
+        assert list.len() == 2 && (list[0].number, list[0].way) == (2, .Vorbis) && (list[1].number, list[1].way) == (5, .Wave)
+        assert list[0].called == "Mosquibees"
+    }
+}

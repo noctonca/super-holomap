@@ -53,6 +53,8 @@ struct Stage {
     /// The open film, if there is one, and the stills of all that have been looked at.
     roll: Vec<Roll> = []
     stills: Stills = Stills {}
+    /// The same of music.
+    music: Tunes = Tunes {}
     played: u64 = 0
     heard: Option<viewer.wave.Heard> = .None
 }
@@ -100,9 +102,11 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
     if g.game != s.game() || g.layout != s.layout || g.sets != s.sets_shown() {
         // All that has been drawn has another size now.
         let was = move g
-        g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sets: s.sets_shown(), sheet: viewer.look.clear(1, 1), room: move was.room, picture: move was.picture, folk: move was.folk, isle: move was.isle, ticked: was.ticked, heard: was.heard, uses: move was.uses, roll: move was.roll, stills: move was.stills }
+        g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sets: s.sets_shown(), sheet: viewer.look.clear(1, 1), room: move was.room, picture: move was.picture, folk: move was.folk, isle: move was.isle, ticked: was.ticked, heard: was.heard, uses: move was.uses, roll: move was.roll, stills: move was.stills, music: move was.music }
         if !g.roll.is_empty() { g.roll[0].bar = .None }
         g.stills.fresh = .None
+        g.music.waved = .None
+        g.music.heard = .None
         dress(mut s, mut sh, g.picture_behind)
     }
     if s.beside is .Some(to) { go_beside(mut s, sets, mut g, to) }
@@ -136,6 +140,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         g.wave = .None
         g.played = 0
         if s.in_films() { film_length(mut s, g) }
+        let known = !s.in_music() || music_length(mut s, g)
         if s.in_sounds() {
             match try viewer.wave.show(mut s, sets[s.tab]) {
                 .Ok(w) => g.wave = .Some(w),
@@ -145,9 +150,10 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         g.life = viewer.life.begin(sets[s.tab], s.picked, if s.in_isles() { viewer.fly.parked_at(s.parked, s.picked) } else { .None }, if s.in_holomap() { viewer.globe.left_at(s.toured, s.leaf(s.picked)) } else { .None })
         g.lives_from = std.sys.Clock.now()
         g.held = .None
-        let detail = if s.in_films() { film_large(s, g) } else if g.wave is .Some(w) { w.image(s, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }
+        let detail = if s.in_films() { film_large(s, g) } else if s.in_music() { music_large(s, g) } else if g.wave is .Some(w) { w.image(s, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }
         s.detail = send(mut sh, s.detail, detail)
-        g.picked = .Some((s.tab, s.picked))
+        // A piece that is still being read is looked at again.
+        g.picked = if known { .Some((s.tab, s.picked)) } else { .None }
         changed = true
     }
     if g.wave is .Some(w) {
@@ -168,6 +174,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         s.labels = []
     }
     if s.in_films() { return show_stills(mut s, mut sh, mut g) || changed }
+    if s.in_music() { return show_shapes(mut s, mut sh, mut g) || changed }
     if g.cells < s.layout.per_page() {
         let until = std.sys.Clock.now() + TURN_NS
         while g.cells < s.layout.per_page() && std.sys.Clock.now() < until {

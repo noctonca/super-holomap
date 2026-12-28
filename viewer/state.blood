@@ -61,10 +61,12 @@ pub enum Msg {
     /// Goes on in a film, or back, or to this part of it.
     Skip(i64)
     Seek(f64)
+    /// Between a piece of music and where it is heard.
+    Tune(Tune)
 }
 
 @derive(Copy, Eq)
-pub enum Kind { Pictures, Screens, Rooms, Models, Sounds, Islands, Holomap, Films }
+pub enum Kind { Pictures, Screens, Rooms, Models, Sounds, Islands, Holomap, Films, Music }
 
 /// Sets that share a row, in the order of the rows.
 @derive(Copy, Eq)
@@ -91,6 +93,10 @@ pub struct Tab {
     pub words: Vec<str> = []
     /// The holomap's globes and plans, with their places.
     pub pages: Vec<viewer.globe.Page> = []
+    /// Of music: the number of each piece, the scenes that play it, and how many of those have been gone to.
+    pub numbers: Vec<u64> = []
+    pub heard: Vec<Vec<u64>> = []
+    pub visited: u64 = 0
 }
 
 /// What `on` changes, and what `refresh` tells `draw` about the chosen picture.
@@ -140,7 +146,7 @@ pub struct State {
     /// The globe or plan that is open, in the same way, and how each was left.
     pub globe: Option<viewer.globe.View> = .None
     pub toured: Vec<(u64, viewer.globe.View)> = []
-    /// The film that is open, in the same way.
+    /// The film or piece of music that is open, in the same way.
     pub film: Option<Film> = .None
     /// The scenes of each game that has the files for them.
     pub stages: Vec<Scenes> = []

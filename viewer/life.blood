@@ -20,7 +20,7 @@ pub enum Life {
 /// What can't be read is still, and so are a sound and a film, which have their own ways of moving.
 /// An island is seen from where it is `parked`, if it is, and a globe as it was `left`.
 pub fn begin(set: hqr.gallery.Set, index: u64, parked: Option<viewer.fly.View> = .None, left: Option<viewer.globe.View> = .None) -> Life {
-    if index >= set.count || set.sounds is .Some(_) || set.films is .Some(_) { return .Still }
+    if index >= set.count || set.sounds is .Some(_) || set.films is .Some(_) || !set.music.is_empty() { return .Still }
     if set.atlas is .Some(a) { return .Globe(viewer.life_globes.begin(a, index, left)) }
     if set.planet is .Some(g) { return .Globe(viewer.life_globes.begin_old(g, left)) }
     if set.cast is .Some(_) { return .Model(viewer.life_models.begin(set, index)) }

@@ -183,6 +183,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Beside(by) => ask_beside(mut s, by),
         .Skip(by) => skip(mut s, by),
         .Seek(part) => seek(mut s, part),
+        .Tune(how) => tune(mut s, how),
         .Play if s.in_sounds() => listen(mut s),
         .Play if s.film is .Some(_) => play_film(mut s),
         .Play => {

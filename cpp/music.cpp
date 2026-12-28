@@ -131,8 +131,8 @@ static void game1(const std::string &dir, std::map<U32, Piece> &ours) {
     for (size_t at = 0; (at = sheet.find("TRACK ", at)) != std::string::npos; at++) {
         int number, m, s, f;
         if (sscanf(&sheet[at], "TRACK %d AUDIO INDEX 01 %d:%d:%d", &number, &m, &s, &f) != 4) continue;
-        // The sheet is 150 sectors late from the second track of sound on.
-        long start = ((m * 60 + s) * 75 + f - (number > 2 ? 150 : 0)) * 2352L;
+        // The sheet is 150 sectors late from the second track of sound on, and the first 3 of those tracks are broken.
+        long start = ((m * 60 + s) * 75 + f - (number > 2 ? 147 : 0)) * 2352L;
         if (!ours.count(number - 1)) refuse("track " + std::to_string(number) + ": missing");
         std::vector<S16> &mine = ours[number - 1].pcm, theirs(mine.size());
         fseek(image, start, SEEK_SET);
@@ -149,6 +149,7 @@ static void two(std::map<U32, Piece> a, std::map<U32, Piece> b) {
     size_t same = 0;
     for (auto &p : a) {
         std::vector<S16> &x = p.second.pcm, &y = b[p.first].pcm;
+        // Of the one, 3 broken sectors of 588 samples were left out at the start.
         // A stretch from the middle of the one, looked for in the other, as far as 1 second away.
         long middle = std::min(x.size(), y.size()) / 4 * 2, by = 0;
         for (long k = 0; k <= 88200 && !by; k += 2)
@@ -159,12 +160,12 @@ static void two(std::map<U32, Piece> a, std::map<U32, Piece> b) {
         size_t from = by < 0 ? -by : 0, to = std::min((long)x.size(), (long)y.size() - by);
         size_t alike = 0;
         for (size_t i = from; i < to; i++) alike += x[i] == y[i + by];
-        if (alike < (to - from) / 10 * 9 || labs(by) / 2 >= 588) refuse("piece " + std::to_string(p.first) + ": differs");
+        if (alike < (to - from) / 10 * 9 || labs(by) / 2 >= 4 * 588) refuse("piece " + std::to_string(p.first) + ": differs");
         same += alike;
         count += to - from;
         far = std::max(far, labs(by) / 2);
     }
-    printf("alike: %.2f%% of %zu samples of LBA1's %zu CD tracks in two releases, which begin at most %ld samples apart, less than a sector\n", 100.0 * same / count, count, a.size(), far);
+    printf("alike: %.2f%% of %zu samples of LBA1's %zu CD tracks in two releases, which begin at most %ld samples apart\n", 100.0 * same / count, count, a.size(), far);
 }
 
 int main(int argc, char **argv) {

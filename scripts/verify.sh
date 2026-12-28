@@ -250,6 +250,27 @@ page() {
     [ -f build/page/viewer.wasm ] || { echo "SKIPPED: the web page, not built"; return 0; }
     node scripts/page_test.mjs $games
 }
+music() {
+    for of in "1 lba1-gog-dosbox/LBA.DOT" "2 lba2-gog-dosbox/LBA2.OGG" "2 lba2-gog-classic/Common/Music/track1.ogg"; do
+        at=$ASSETS/${of#* }
+        [ -f "$at" ] || { echo "SKIPPED: music, no $at"; continue; }
+        case $at in */Music/*) at=${at%/Music/*};; *) at=${at%/*};; esac
+        out=$tmp/music.$(echo "${of#* }" | cut -d/ -f1)
+        ./build/music samples "${of%% *}" "$at" > "$out" & a=$!
+        ./build/music jumps "${of%% *}" "$at" > "$out.jumps" & b=$!
+        wait "$a"; wait "$b"
+        ./build/hqr-cpp-music "${of%% *}" "$at" "$out"
+        tail -1 "$out.jumps"
+    done
+    cd=$ASSETS/lba1-cd/cd
+    if [ -d "$cd" ] && [ -f "$tmp/music.lba1-gog-dosbox" ]; then
+        ./build/music samples 1 "$cd" > "$tmp/music.cd"
+        ./build/hqr-cpp-music same "$tmp/music.lba1-gog-dosbox" "$tmp/music.cd"
+    else echo "SKIPPED: LBA1's CD, no $cd"; fi
+    hurt=$ASSETS/lba2-gog-classic/Common/Music/LOGADPCM.ogg
+    if [ -f "$hurt" ]; then ./build/music hurt 1000 "$hurt"; fi
+    rm -f "$tmp"/music.*
+}
 damage() {
     # Small archives, so that many damaged copies fit in a few seconds.
     for f in lba1-gog-dosbox/INVOBJ lba1-gog-dosbox/MIDI_MI lba1-gog-dosbox/TEXT lba2-gog-dosbox/OBJFIX; do
@@ -274,7 +295,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts people old_films films player page damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts people old_films films player music page damage"
 start seeds tests $short
 finish $short
 start models
