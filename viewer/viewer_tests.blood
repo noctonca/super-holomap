@@ -298,3 +298,26 @@ test "F asks for full screen, once for each press" {
     act(mut s, mut w, mut sh, [.Key { key: .Down }])
     assert sh.fullscreens == 1
 }
+
+priv fn wheel(x: f32, dy: f32, precise: bool) -> ui.Input { .Wheel { x, y: 300.0, dy, dx: 0.0, phase: .None, momentum_phase: .None, precise } }
+
+test "a wheel over the sheet turns a page, a trackpad after a while, and Shift goes ten" {
+    let s = state()
+    s.tabs[0].count = 1000
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    act(mut s, mut w, mut sh, [wheel(100.0, 40.0, false)])
+    assert s.picked == 35
+    // Not over the large picture.
+    act(mut s, mut w, mut sh, [wheel(900.0, 40.0, false)])
+    assert s.picked == 35
+    act(mut s, mut w, mut sh, [wheel(100.0, 70.0, true)])
+    assert s.picked == 35
+    act(mut s, mut w, mut sh, [wheel(100.0, 70.0, true)])
+    assert s.picked == 70
+    act(mut s, mut w, mut sh, [wheel(100.0, -40.0, false), wheel(100.0, -40.0, false), wheel(100.0, -40.0, false)])
+    assert s.picked == 0
+    act(mut s, mut w, mut sh, [.Key { key: .PageDown, mods: ui.Mods { shift: true } }])
+    assert s.page() == 10
+}

@@ -72,6 +72,12 @@ pub fn Layout.slider(l: Layout) -> viewer.look.Area {
     viewer.look.Area { x: sheet.x, y: sheet.y + sheet.h + BELOW, w: sheet.w, h: ROW }
 }
 
+/// Whether a wheel turns pages at this point: over the sheet or its slider.
+pub fn Layout.leafs(l: Layout, x: f32, y: f32) -> bool {
+    let (sheet, slider) = (l.sheet(), l.slider())
+    x >= sheet.x.to_f32() && x < (sheet.x + sheet.w).to_f32() && y >= sheet.y.to_f32() && y < (slider.y + slider.h).to_f32()
+}
+
 pub fn Layout.detail(l: Layout) -> viewer.look.Area {
     viewer.look.Area { x: l.width - MARGIN - l.large, y: TOP, w: l.large, h: l.large }
 }
