@@ -127,11 +127,11 @@ function walk({ key, said, wait, view }, group, outdoors) {
   const same = (a, b) => a.length === b.length && a.every((n, i) => n === b[i])
   const line = () => said().find(t => /\.$/.test(t))
   const press = (code, ms = 100) => { key(code); wait(ms) }
-  const D = 100, T = 116, NEXT = 46
+  const D = 100, T = 116, NEXT = 46, S = 115, L = 108, HOME = 63273
   press(ESCAPE)
   press(49 + group)
   press(ENTER)
-  let through = 0, deep = 0, flown = 0, moved = 0
+  let through = 0, deep = 0, flown = 0, moved = 0, told = 0, same_scripts = 0
   for (let room = 0; room < 20; room++) {
     const here = line(), before = view().rgba.slice()
     wait(300)
@@ -143,6 +143,19 @@ function walk({ key, said, wait, view }, group, outdoors) {
       if (!same(view().rgba, alone)) return `something moves without people in: ${here}`
       press(T)
     }
+    // Everybody's two scripts, for a few of them, and Escape, which closes only that.
+    for (let i = 0; i < 4; i++) {
+      press(S)
+      if (!said().includes('Where to go')) return `S shows nobody in: ${here}`
+      const about = said().join('|')
+      press(L)
+      if (said().join('|') === about) same_scripts++
+      told++
+      if (i < 3) continue
+      press(ESCAPE)
+      if (line() !== here || said().includes('Where to go')) return `Escape from a script gave: ${line()}, not: ${here}`
+    }
+    press(HOME)
     const seen = new Set()
     for (;;) {
       press(D)
@@ -173,8 +186,9 @@ function walk({ key, said, wait, view }, group, outdoors) {
     }
     press(NEXT)
   }
+  if (same_scripts > told / 2) return `${same_scripts} of ${told} have twice the same script`
   if (!through || !moved || outdoors && !flown) return `${through} ways out, ${flown} of them outdoors, and people moving in ${moved} rooms`
-  console.log(`same: every one of ${through} ways out leads somewhere and back, ${flown} of them outdoors, and ${deep} of them two deep; ${moved} of 20 rooms with people moving`)
+  console.log(`same: every one of ${through} ways out leads somewhere and back, ${flown} of them outdoors, and ${deep} of them two deep; ${moved} of 20 rooms with people moving, and ${told} times the scripts of one`)
 }
 
 let failed = 0

@@ -7,6 +7,8 @@ pub struct Scenes {
     pub game: u64
     pub stage: hqr.stage.Stage
     pub isles: Vec<(str, i64)>
+    /// Puts their scripts into words.
+    pub teller: hqr.telling.Teller
 }
 
 /// The scenes of the game in `dir`. Without the files for them there are none, and nothing else misses them.
@@ -15,7 +17,8 @@ fn open_scenes(dir: str, sets: Vec<hqr.gallery.Set>) -> Option<Scenes> needs { s
     let .Some(stage) = (try hqr.stage.open(dir)).ok() else { return .None }
     let isles: Vec<(str, i64)> = []
     if found.0 == 2 { for set in sets { for land in set.lands { isles.push((land.place.file.clone(), land.place.start.2)) } } }
-    .Some(Scenes { game: found.0, stage: move stage, isles: move isles })
+    let teller = hqr.telling.open(dir, stage.units)
+    .Some(Scenes { game: found.0, stage: move stage, isles: move isles, teller: move teller })
 }
 
 /// The scenes of the game being looked at.

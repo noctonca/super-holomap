@@ -1,0 +1,444 @@
+/// Who somebody in an open room is, as far as the files say, and what they are told to do, over a side of the room.
+namespace viewer
+
+/// Darker than other boxes: the room goes on behind the words.
+const PANEL_SHADE: u8 = 215
+const PANEL_EDGE: u64 = 14
+/// A line of a script, its letters, and how far in what is under a condition goes, up to a depth.
+const LINE_H: u64 = 19
+const LINE_FONT: f32 = 15.0
+const DEEPER: u64 = 13
+const DEEPEST: u64 = 7
+/// The rest of a line that didn't fit is this much further in.
+const REST: u64 = 9
+/// The words about them, over the scripts.
+const ABOUT_TOP: u64 = 42
+const ABOUT_H: u64 = 18
+const ABOUT: u64 = 3
+const CHOICE_H: u64 = 28
+const BAR: u64 = 6
+/// A wheel goes on by this many lines at a time.
+const NOTCH: i64 = 3
+/// Somebody without a box is marked with one this wide and high.
+const NO_BOX: (i64, i64) = (200, 800)
+
+/// Everybody in a scene and their scripts: Twinsen's first, then as `Scene.actors` has them.
+pub struct Cast {
+    pub scene: hqr.scene.Scene
+    pub scripts: Vec<hqr.script.Pair>
+}
+
+/// Where one of them is in the room's picture. They are counted as the scripts count, Twinsen as 0.
+pub struct Somebody {
+    pub who: u64
+    /// Their box, as a way out has it.
+    pub corners: Vec<(f64, f64)>
+    /// They can be seen now, and so clicked.
+    pub seen: bool
+}
+
+/// One line on the panel, `x` points in. `names` is whom it names by number.
+@derive(Eq)
+pub struct Row { pub text: str, pub x: u64, pub kind: RowKind, pub step: Option<u64> = .None, pub names: Option<u64> = .None }
+
+@derive(Copy, Eq)
+pub enum RowKind { Order, Said, Heading }
+
+pub struct Panel {
+    pub who: u64
+    /// What they decide is open, not where they go.
+    pub life: bool
+    pub title: str
+    pub about: Vec<str>
+    pub rows: Vec<Row> = []
+    /// The first line that is in view.
+    pub top: u64 = 0
+    pub left: bool = false
+    /// The size it was laid out for.
+    wide: u64 = 0
+    /// How far a trackpad has gone since the last line.
+    rolled: f64 = 0.0
+}
+
+@derive(Copy, Eq)
+pub enum About {
+    /// Opens it about this one.
+    Pick(u64)
+    /// About the next, or with -1 the one before.
+    Next(i64)
+    /// The other of their two scripts.
+    Other
+    /// Pages, and what a wheel says.
+    Turn(i64)
+    Wheel(f64, bool)
+    /// To this part of it, from 0 to 1.
+    To(f64)
+    /// Shows in the room whom a line names, or nobody.
+    Point(Option<u64>)
+    /// Their model, in its own set.
+    See
+}
+
+/// Nobody and no way out, as before a room is open.
+fn State.empty_room(mut s: State) {
+    s.doors = []
+    s.door = .None
+    s.cast = .None
+    s.people = []
+    s.near = .None
+    s.panel = .None
+}
+
+fn about(mut s: State, how: About) {
+    let count = if s.cast is .Some(c) { c.scripts.len() } else { 0 }
+    if count == 0 { return }
+    match how {
+        .Pick(who) => s.open_panel(who),
+        .Next(by) => {
+            // Twinsen, whom the picture doesn't have, comes last.
+            let from = if s.panel is .Some(p) { p.who.to_i64() } else if by > 0 { 0 } else { 1 }
+            s.open_panel(((from + by + count.to_i64()) % count.to_i64()).to_u64())
+        }
+        .Point(whom) => s.near = if whom is .Some(who) && who < count { .Some(who) } else { .None },
+        .See => {
+            let .Some(p) = s.panel else { return }
+            let .Some(slot) = s.model_of(p.who) else { return }
+            if s.set_of(.Models) is .Some(set) && slot < s.tabs[set].count { visit(mut s, set, slot) }
+        }
+        _ => {
+            let .Some(p) = s.panel.take() else { return }
+            let page = s.lines_shown()
+            let most = p.rows.len().saturating_sub(page)
+            match how {
+                .Other => {
+                    p.life = !p.life
+                    p.top = 0
+                    p.rows = s.rows_of(p.who, p.life)
+                }
+                .Turn(by) => p.top = std.num.clamp(p.top.to_i64() + by * (page - 1).to_i64(), 0, most.to_i64()).to_u64(),
+                .Wheel(by, precise) => {
+                    let far = if p.rolled * by < 0.0 { by } else { p.rolled + by }
+                    let lines = if precise { (far / LINE_H.to_f64()).to_i64() } else if by > 0.0 { NOTCH } else { -NOTCH }
+                    p.rolled = if precise { far - lines.to_f64() * LINE_H.to_f64() } else { 0.0 }
+                    p.top = std.num.clamp(p.top.to_i64() + lines, 0, most.to_i64()).to_u64()
+                }
+                .To(part) => p.top = (std.num.clamp(part, 0.0, 1.0) * most.to_f64() + 0.5).to_u64(),
+                _ => {}
+            }
+            s.panel = .Some(move p)
+        }
+    }
+}
+
+/// Opens the panel about `who`, at where they go if they go anywhere.
+priv fn State.open_panel(mut s: State, who: u64) {
+    let .Some(c) = s.cast else { return }
+    if who >= c.scripts.len() { return }
+    let life = !walks(c.scripts[who])
+    let left = if s.panel is .Some(p) { p.left } else { false }
+    let panel = Panel { who, life, title: s.called_who(who), about: s.facts_of(who), wide: s.layout.width * 10000 + s.layout.height, left }
+    panel.rows = s.rows_of(who, life)
+    s.panel = .Some(move panel)
+    s.see_who(who)
+}
+
+/// Whether a track has more than its end.
+priv fn walks(p: hqr.script.Pair) -> bool { p.track.len() > 1 }
+
+/// Lays the panel out again if the window has another size. True if it did.
+fn State.refit(mut s: State) -> bool {
+    let wide = s.layout.width * 10000 + s.layout.height
+    let .Some(p) = s.panel.take() else { return false }
+    let changed = p.wide != wide
+    if changed {
+        p.wide = wide
+        p.rows = s.rows_of(p.who, p.life)
+        p.about = s.facts_of(p.who)
+        p.top = std.num.min(p.top, p.rows.len().saturating_sub(s.lines_shown()))
+    }
+    s.panel = .Some(move p)
+    changed
+}
+
+/// What one of them is called. The files have no names for anybody.
+fn State.called_who(s: State, who: u64) -> str { if who == 0 { "Twinsen" } else { "No. $who" } }
+
+/// Which model one of them has at the start, if any.
+priv fn State.model_of(s: State, who: u64) -> Option<u64> {
+    if who == 0 { return .None }
+    let .Some(c) = s.cast else { return .None }
+    let .Some(p) = s.scenes() else { return .None }
+    if p.stage.look(c.scene, who - 1) is .Model { slot, .. } { .Some(slot) } else { .None }
+}
+
+/// The lines about them, no longer than the panel is wide.
+priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
+    let .Some(c) = s.cast else { return [] }
+    let .Some(p) = s.scenes() else { return [] }
+    let all: Vec<str> = []
+    if who == 0 { all.push("Isn't in the picture, but has scripts in every scene.") } else {
+        let a = c.scene.actors[who - 1]
+        let what = match p.stage.look(c.scene, who - 1) {
+            .Model { slot, .. } => "Model ${slot + 1}",
+            .Sprite { shelf, index } => if shelf == .World { "World sprite ${index + 1}" } else { "Sprite ${index + 1}" },
+            .Frames { animation, .. } => "Animation ${animation + 1}",
+            .Nothing => "Nothing to see at the start",
+            .Missing => "Its picture isn't in the files",
+        }
+        let slides = if a.is_clipped() { ", seen through an opening" } else { "" }
+        let hidden = if a.is_hidden() { ", hidden at the start" } else { "" }
+        all.push("$what$slides$hidden")
+        all.push("At first it is to ${hqr.telling.manner(c.scene.units, who, a)}")
+    }
+    let out: Vec<str> = []
+    for text in all { for line in wrapped(text, s.panel_w(), 14.0) { out.push(line.clone()) } }
+    out.truncate(ABOUT)
+    out
+}
+
+/// How wide the words on the panel can be, beside its bar.
+priv fn State.panel_w(s: State) -> u64 { s.layout.panel(false).w - 2 * PANEL_EDGE - BAR - 4 }
+
+/// Where the script starts on the panel, and how many of its lines it shows.
+priv fn list_top() -> u64 { ABOUT_TOP + ABOUT * ABOUT_H + 6 + CHOICE_H + 10 }
+
+fn State.lines_shown(s: State) -> u64 { (s.layout.panel(false).h - list_top() - PANEL_EDGE) / LINE_H }
+
+/// A script of theirs in lines that fit.
+priv fn State.rows_of(s: State, who: u64, life: bool) -> Vec<Row> {
+    let .Some(c) = s.cast else { return [] }
+    let .Some(p) = s.scenes() else { return [] }
+    let whose = if life { hqr.script.Whose.Life(who) } else { hqr.script.Whose.Track(who) }
+    let sprite = who > 0 && c.scene.actors[who - 1].is_sprite()
+    laid_out(p.teller.tell(c.scripts, whose, c.scene.island, sprite), s.panel_w())
+}
+
+/// Lines of a script as rows of a panel this wide.
+fn laid_out(lines: Vec<hqr.telling.Line>, wide: u64) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for l in lines {
+        if l.heading {
+            // Air over it, but not at the top.
+            if !out.is_empty() { out.push(Row { text: "", x: 0, kind: .Heading }) }
+            out.push(Row { text: l.words.clone(), x: 0, kind: .Heading, step: l.step })
+            continue
+        }
+        let x = std.num.min(l.depth, DEEPEST) * DEEPER
+        let from = out.len()
+        push_rows(mut out, l.words, x, wide, .Order, l.step)
+        for i in from..out.len() { out[i].names = named(l.words) }
+        if !l.says.is_empty() { push_rows(mut out, l.says, x + REST, wide, .Said, l.step) }
+    }
+    if out.is_empty() { out.push(Row { text: "Nothing.", x: 0, kind: .Order }) }
+    out
+}
+
+/// Whom words name first: 12 of "Let no. 12 start track 3".
+priv fn named(words: str) -> Option<u64> {
+    for i in 0..words.len().saturating_sub(4) {
+        if !words.is_char_boundary(i) { continue }
+        if words[i..].starts_with("no. ") || words[i..].starts_with("No. ") {
+            let end = i + 4
+            while end < words.len() && words.byte(end) >= '0' && words.byte(end) <= '9' { end += 1 }
+            return (try std.num.parse_u64(words[i + 4..end])).ok()
+        }
+    }
+    .None
+}
+
+priv fn push_rows(mut out: Vec<Row>, text: str, x: u64, wide: u64, kind: RowKind, step: Option<u64>) {
+    let first = true
+    for part in wrapped(text, wide - x - REST, LINE_FONT.to_f64()) {
+        out.push(Row { text: part.clone(), x: if first || kind == .Said { x } else { x + REST }, kind, step })
+        first = false
+    }
+}
+
+/// How far each letter of the font goes, from a space to `~`, in thousandths of its size.
+const WIDTHS: [u16; 95] = [
+    187, 261, 387, 574, 491, 738, 702, 208, 289, 289, 416, 401, 222, 321, 228, 376, 576, 404, 537, 533, 570, 522, 536, 495, 539, 535, 248, 249, 397, 545, 395, 481,
+    894, 687, 622, 644, 698, 593, 567, 682, 761, 352, 486, 674, 558, 900, 760, 712, 598, 718, 638, 557, 651, 719, 685, 989, 666, 646, 589, 299, 421, 299, 469, 502,
+    440, 506, 551, 471, 570, 483, 343, 568, 581, 299, 265, 553, 285, 876, 593, 523, 571, 551, 441, 459, 398, 585, 527, 760, 537, 530, 477, 299, 244, 299, 568,
+]
+/// Of any other letter.
+const WIDTH: u64 = 560
+
+/// How wide words are, in thousandths of the font's size.
+priv fn width(text: str) -> u64 {
+    let out: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        // Of a letter with several bytes only the first counts.
+        if c >= 32 && c < 127 { out += WIDTHS[(c - 32).to_u64()].to_u64() } else if c >= 192 { out += WIDTH }
+    }
+    out
+}
+
+/// Words in lines that are no wider than `wide` points in letters of this size. A longer word has a line of its own.
+fn wrapped(text: str, wide: u64, size: f64) -> Vec<str> {
+    let most = (wide.to_f64() * 1000.0 / size).to_u64()
+    let out: Vec<str> = []
+    let line = ""
+    for word in text.split(" ") {
+        if word.is_empty() { continue }
+        let longer = if line.is_empty() { word.clone() } else { "$line $word" }
+        if !line.is_empty() && width(longer) > most {
+            out.push(line)
+            line = word.clone()
+        } else { line = move longer }
+    }
+    if !line.is_empty() { out.push(line) }
+    out
+}
+
+/// Where everybody is in the picture, with that part of the room in view.
+fn State.stand(s: State, f: Folk, part: hqr.people.Part) -> Vec<Somebody> {
+    let .Some(c) = s.cast else { return [] }
+    let (units, corner) = (c.scene.units, (f.people.bounds.left, f.people.bounds.top))
+    let out: Vec<Somebody> = []
+    for who in 0..=c.scene.actors.len() {
+        let at = if who == 0 { c.scene.start } else { c.scene.actors[who - 1].at }
+        let (half, high) = NO_BOX
+        let (low, top) = (hqr.scene.Spot { x: at.x - half, y: at.y, z: at.z - half }, hqr.scene.Spot { x: at.x + half, y: at.y + high, z: at.z + half })
+        out.push(Somebody { who, corners: corners_of(units, low, top, corner), seen: false })
+    }
+    for i in 0..f.people.all.len() {
+        let who = f.people.all[i].actor + 1
+        let (a, b) = f.people.box(i)
+        out[who].seen = f.people.shows(i, part)
+        if a[0] == b[0] || a[2] == b[2] { continue }
+        out[who].corners = corners_of(units, hqr.scene.Spot { x: a[0], y: a[1], z: a[2] }, hqr.scene.Spot { x: b[0], y: b[1], z: b[2] }, corner)
+    }
+    out
+}
+
+/// What the mouse is on at a point of the view: a way out or somebody. The smaller one, but a way out is never behind
+/// the door that slides before it.
+fn State.meant(s: State, x: f64, y: f64) -> (Option<u64>, Option<u64>) {
+    let .Some(v) = s.view else { return (.None, .None) }
+    let door = s.door_at(x, y)
+    let least = if door is .Some(d) { extent(s.doors[d].corners) } else { std.f64.MAX }
+    let near: Option<u64> = .None
+    for p in s.people {
+        if !p.seen || !inside(p.corners, v.under(x, y)) { continue }
+        if door is .Some(_) && s.slides(p.who) || extent(p.corners) >= least { continue }
+        least = extent(p.corners)
+        near = .Some(p.who)
+    }
+    if near is .Some(_) { (.None, near) } else { (door, .None) }
+}
+
+priv fn State.slides(s: State, who: u64) -> bool {
+    let .Some(c) = s.cast else { return false }
+    who > 0 && c.scene.actors[who - 1].is_clipped()
+}
+
+/// The boxes to draw: the marked way out, whoever is under the mouse, and whom the panel is about.
+fn State.marks(s: State) -> Vec<Vec<(f64, f64)>> {
+    let out: Vec<Vec<(f64, f64)>> = []
+    if s.door is .Some(d) && d < s.doors.len() { out.push(s.doors[d].corners.clone()) }
+    if s.near is .Some(who) && who < s.people.len() { out.push(s.people[who].corners.clone()) }
+    if s.panel is .Some(p) && s.near != .Some(p.who) && p.who < s.people.len() { out.push(s.people[p.who].corners.clone()) }
+    out
+}
+
+/// Moves the view so that somebody is in it, and the panel to the other side if they are still behind it.
+priv fn State.see_who(mut s: State, who: u64) {
+    let .Some(v) = s.view else { return }
+    let .Some(p) = s.panel.take() else { return }
+    if who < s.people.len() {
+        let c = s.people[who].corners[6]
+        let view = s.layout.view()
+        let free = view.w.to_f64() - s.layout.panel(false).w.to_f64()
+        let middle = if p.left { view.w.to_f64() - free / 2.0 } else { free / 2.0 }
+        let (x, y) = v.over(c.0, c.1)
+        let clear = if p.left { x > view.w.to_f64() - free + 30.0 && x < view.w.to_f64() - 30.0 } else { x > 30.0 && x < free - 30.0 }
+        if !clear || y < 40.0 || y > view.h.to_f64() - 20.0 { v = v.pan(x - middle, y - view.h.to_f64() / 2.0) }
+        let (there, _) = v.over(c.0, c.1)
+        if p.left && there < view.w.to_f64() - free { p.left = false } else if !p.left && there > free { p.left = true }
+        s.view = .Some(v)
+    }
+    s.panel = .Some(move p)
+}
+
+/// Everybody for those who can't see the room, under its picture.
+priv fn folk(s: State, mut v: ui.View<Msg>) {
+    let .Some(view) = s.view else { return }
+    let box = s.layout.view()
+    let here: Option<u64> = if s.panel is .Some(p) { .Some(p.who) } else { .None }
+    for p in s.people {
+        let (x, y) = view.over(p.corners[6].0, p.corners[6].1)
+        if !p.seen || x < 0.0 || y < 0.0 || x >= box.w.to_f64() - 24.0 || y >= box.h.to_f64() - 24.0 { continue }
+        target(mut v, "who${p.who}", viewer.look.Area { x: box.x + x.to_u64(), y: box.y + y.to_u64(), w: 24, h: 24 }, "${s.called_who(p.who)} and its script", here == .Some(p.who), .About(.Pick(p.who)))
+    }
+}
+
+/// The panel, if it is open.
+priv fn panel(s: State, mut v: ui.View<Msg>) {
+    let .Some(p) = s.panel else { return }
+    let a = s.layout.panel(p.left)
+    at(mut v, "panel", a.x, a.y) { mut v =>
+        v.stack("box", ui.Box.fixed(a.w.to_f32(), a.h.to_f32())) { mut v =>
+            v.image("back", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.panel_back)
+            v.rect("grip", ui.Box.fixed(a.w.to_f32(), a.h.to_f32()))
+            v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
+                match ev.kind {
+                    .Wheel { dy, precise, .. } => if dy == 0.0 { .Take } else { .Send(.About(.Wheel(dy.to_f64(), precise))) }
+                    .Down { .. } | .Move => .Take
+                    _ => .Pass
+                }
+            })
+        }
+    }
+    let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
+    at(mut v, "panel_title", x, a.y + 9) { mut v => words(mut v, "words", p.title, 22.0, viewer.look.INK, 0.053) }
+    let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
+    target(mut v, "panel_close", close, "Close", false, .Leave)
+    centred(mut v, "panel_x", "Close", 16.0, close, viewer.look.MENU)
+    if s.model_of(p.who) is .Some(_) {
+        let see = viewer.look.Area { x: close.x - 92, y: close.y, w: 86, h: 26 }
+        target(mut v, "panel_see", see, "See its model", false, .About(.See))
+        centred(mut v, "panel_model", "Its model", 16.0, see, viewer.look.MENU)
+    }
+    for i in 0..p.about.len() { at(mut v, "about$i", x, a.y + ABOUT_TOP + i * ABOUT_H) { mut v => words(mut v, "words", p.about[i], 14.0, viewer.look.VOICE, 0.0) } }
+    let row = viewer.look.Area { x: a.x + PANEL_EDGE - 4, y: a.y + ABOUT_TOP + ABOUT * ABOUT_H + 6, w: a.w - 2 * PANEL_EDGE + 8, h: CHOICE_H }
+    let fill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 1.0)), radius: 4.0 })
+    for i in 0..2u64 {
+        let (b, here, name) = (part(row, 2, i), p.life == (i == 1), if i == 0 { "Where to go" } else { "What to do" })
+        if here { at(mut v, "choice_here", b.x, b.y) { mut v => v.rect("fill", ui.Box { w: .Fixed(b.w.to_f32()), h: .Fixed(b.h.to_f32()), style: fill }) } }
+        if !here { target(mut v, "choice$i", b, name, false, .About(.Other)) }
+        centred(mut v, "choice_name$i", name, 16.0, b, if here { viewer.look.INK } else { viewer.look.VOICE })
+    }
+    let (top, shown) = (a.y + list_top(), s.lines_shown())
+    for i in 0..std.num.min(shown, p.rows.len() - p.top) {
+        let r = p.rows[p.top + i]
+        if r.text.is_empty() { continue }
+        let colour = match r.kind { .Order => viewer.look.INK, .Said => viewer.look.VOICE, .Heading => viewer.look.MENU }
+        // Whom it names is shown in the room under the mouse, and opened by a click.
+        if r.names is .Some(who) {
+            let b = viewer.look.Area { x: x - 4, y: top + i * LINE_H, w: right - BAR - x, h: LINE_H }
+            target(mut v, "names$i", b, r.text, false, .About(.Pick(who)))
+            v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> { if ev.kind is .Move { .Send(.About(.Point(.Some(who)))) } else if ev.kind is .Leave { .Send(.About(.Point(.None))) } else { .Pass } })
+        }
+        at(mut v, "line$i", x + r.x, top + i * LINE_H) { mut v => words(mut v, "words", r.text, LINE_FONT, colour, 0.0) }
+    }
+    if p.rows.len() > shown { rail(mut v, viewer.look.Area { x: right - BAR + 6, y: top, w: BAR, h: shown * LINE_H }, p, shown) }
+}
+
+/// How far down the script the panel is, to drag.
+priv fn rail(mut v: ui.View<Msg>, a: viewer.look.Area, p: Panel, shown: u64) {
+    let style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.FRAME_DARK, 1.0)), radius: 3.0 })
+    let high = std.num.max(a.h * shown / p.rows.len(), 24)
+    let most = p.rows.len() - shown
+    at(mut v, "thumb", a.x, a.y + (a.h - high) * p.top / most) { mut v => v.rect("fill", ui.Box { w: .Fixed(a.w.to_f32()), h: .Fixed(high.to_f32()), style }) }
+    at(mut v, "rail", a.x - 6, a.y) { mut v =>
+        v.rect("grip", ui.Box.fixed((a.w + 12).to_f32(), a.h.to_f32()))
+        v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+            match ev.kind {
+                .Start | .Move => .Some(Msg.About(.To(((ev.y - ev.rect.y) / ev.rect.h).to_f64())))
+                _ => .None
+            }
+        })
+        v.describe(0, "Lines ${p.top + 1} to ${p.top + shown} of ${p.rows.len()}")
+    }
+}
