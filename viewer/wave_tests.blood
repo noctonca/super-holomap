@@ -1,0 +1,110 @@
+namespace viewer.wave
+
+/// A speaker that makes no sound. Each sound is half way when asked, and those numbered 9 are over.
+layer Speaker.Silent: speaker.Speaker {
+    fn start(wav: [u8]) -> Option<speaker.Playing> { if wav.len() > 44 { .Some(speaker.Playing { handle: 7 }) } else { .None } }
+    fn at(p: speaker.Playing) -> Option<f64> { if p.handle == 9 { .None } else { .Some(0.5) } }
+    fn stop(_p: speaker.Playing) {}
+}
+
+/// Two sounds of a second, 4 samples each.
+priv fn sounds() -> hqr.gallery.Set fails { hqr.archive.Fault } {
+    let one: Vec<u8> = [
+        82, 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0, 4, 0, 0, 0, 4, 0, 0, 0, 1, 0, 8, 0,
+        'd', 'a', 't', 'a', 4, 0, 0, 0, 128, 255, 0, 128,
+    ]
+    let data: Vec<u8> = [12, 0, 0, 0, 70, 0, 0, 0, 128, 0, 0, 0]
+    for _ in 0..2 {
+        let head: Vec<u8> = [48, 0, 0, 0, 48, 0, 0, 0, 0, 0]
+        data.append_cloned(head)
+        data.append_cloned(one)
+    }
+    let bank = hqr.bank.sounds(hqr.archive.parse(data.clone())?, 1)
+    hqr.gallery.Set {
+        name: "LBA1 sounds", archive: hqr.archive.parse(move data)?, layout: .Brick, first: 0, count: 2,
+        palette: [], animations: [], rooms: .None, cast: .None, sounds: .Some(move bank),
+    }
+}
+
+priv fn state() -> viewer.State {
+    viewer.State { tabs: [viewer.Tab { name: "LBA1 sounds", title: "Sounds", kind: .Sounds, count: 2 }] }
+}
+
+priv fn say(mut s: viewer.State, msg: viewer.Msg) { let _ = viewer.on(mut s, msg, ui.Cmds.new()) }
+
+test "a sound plays, moves on, and stops when another is chosen" {
+    provide { Speaker.Silent, std.sys.Clock.Fixed } {
+        let s = state()
+        let set = sounds()?
+        let heard: Option<Heard> = .None
+        follow(mut s, set, mut heard)
+        assert heard is .None
+        say(mut s, .Play)
+        follow(mut s, set, mut heard)
+        assert heard is .Some(_) && s.playing && s.moved_ns == 0
+        follow(mut s, set, mut heard)
+        assert s.playing && s.moved_ns == 500_000_000
+        say(mut s, .Move(1))
+        follow(mut s, set, mut heard)
+        assert heard is .None && !s.playing && s.picked == 1
+        // Enter does the same as P, and again it stops.
+        say(mut s, .Explore)
+        assert s.playing && !s.exploring
+        say(mut s, .Explore)
+        assert !s.playing
+    }
+}
+
+test "a sound that is over stops by itself" {
+    provide { Speaker.Silent, std.sys.Clock.Fixed } {
+        let s = state()
+        let set = sounds()?
+        say(mut s, .Play)
+        let heard: Option<Heard> = .Some(Heard { playing: speaker.Playing { handle: 9 }, run: s.run, since: 0, ns: 1 })
+        follow(mut s, set, mut heard)
+        assert heard is .None && !s.playing
+        // Nor does one that went back to its start go on.
+        say(mut s, .Play)
+        s.moved_ns = 600_000_000
+        heard = .Some(Heard { playing: speaker.Playing { handle: 7 }, run: s.run, since: 0, ns: 1_000_000_000 })
+        follow(mut s, set, mut heard)
+        assert heard is .None && !s.playing
+    }
+}
+
+test "the chosen sound's facts, and as much of its wave as has played" {
+    let s = state()
+    let w = show(mut s, sounds()?)?
+    assert s.facts[0].1 == "1.00 s" && s.facts[1].1 == "4 a second"
+    assert s.voice.ends_with("It has no known name.")
+    s.moved_ns = 500_000_000
+    assert w.played(s) == 0
+    s.playing = true
+    assert w.played(s) == w.peaks.len() / 2
+    s.moved_ns = 9_000_000_000
+    assert w.played(s) == w.peaks.len()
+}
+
+test "words are cut at a space, and lengths are read out" {
+    assert cut("Good day, stranger", 13) == "Good day..."
+    assert cut("Hégésipppppppppp", 4) == "Hégé..." && cut("Halt!", 13) == "Halt!"
+    assert seconds(1050) == "1.05 s" && seconds(125_900) == "2 min 05 s"
+}
+
+test "peaks cover every sample, and the loudest stays in its box" {
+    let s = hqr.sound.Sound { rate: 4, channels: 1, form: .Wav, samples: [1, -32768, 32767, 2] }
+    assert peaks(s, 2) == [(-32768, 1), (2, 32767)]
+    assert peaks(s, 8).len() == 8
+    let to = viewer.look.clear(10, 10)
+    draw(mut to, peaks(s, 2), 0, 5, 4, 1)
+    assert to.rgba[3] == 0 && to.rgba[1 * 20 * 4 + 3] == 0 && to.rgba[19 * 20 * 4 + 3] == 255
+}
+
+test "what is written as WAV reads back the same" (seed: u64, mut t: std.Tape) {
+    let data = t.bytes(200)
+    let samples: Vec<i16> = [((seed % 65536).to_i64() - 32768).to_i16()]
+    for b in data { samples.push((b.to_i64() * 257 - 32768).to_i16()) }
+    let s = hqr.sound.Sound { rate: seed % 48000 + 1, channels: 1, form: .Wav, samples: move samples }
+    let back = hqr.sound.decode(wav(s).view_of())?
+    assert back.rate == s.rate && back.samples == s.samples
+}

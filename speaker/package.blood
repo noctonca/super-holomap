@@ -1,0 +1,9 @@
+/// Plays a sound that is in memory, through macOS's own NSSound.
+Package {
+    name: "speaker"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["NSSound", "NSData", "alloc", "initWithBytes:length:", "initWithData:", "play", "stop", "isPlaying", "currentTime", "release"]
+        macos: Link { frameworks: ["AppKit"] }
+    }
+}

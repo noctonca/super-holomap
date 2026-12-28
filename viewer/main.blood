@@ -1,4 +1,4 @@
-/// A window over the sprites, bricks, rooms and models of LBA1 and LBA2: `viewer DIR...`, where each folder
+/// A window over the sprites, bricks, rooms, models and sounds of LBA1 and LBA2: `viewer DIR...`, where each folder
 /// holds one game's archives. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file,
 /// with no window; `--explore` in place of `--shot` draws a room or a model as it is explored. A folder
 /// can also hold the games' own folders, and without one the viewer asks for it.
@@ -73,7 +73,7 @@ pub enum Msg {
 }
 
 @derive(Copy, Eq)
-pub enum Kind { Pictures, Rooms, Models }
+pub enum Kind { Pictures, Rooms, Models, Sounds }
 
 pub struct Tab {
     /// 1 or 2.
@@ -113,6 +113,9 @@ pub struct State {
     pub voice: str = ""
     /// The voice is saying what is wrong.
     pub alert: bool = false
+    /// The words of the chosen voice, and those under the sounds of the page, as far as it is drawn.
+    pub spoken: str = ""
+    pub labels: Vec<str> = []
     pub facts: Vec<(str, str)> = []
     pub back: ui.ImageId = ui.ImageId.none()
     pub cursor: ui.ImageId = ui.ImageId.none()
@@ -133,12 +136,17 @@ fn State.animated(s: State) -> bool { s.loop_last > s.loop_first }
 
 fn State.in_models(s: State) -> bool { s.tabs[s.tab].kind == .Models }
 
+fn State.in_sounds(s: State) -> bool { s.tabs[s.tab].kind == .Sounds }
+
+/// Whether what is in this set can be opened.
+fn State.has_inside(s: State) -> bool { s.tabs[s.tab].kind == .Rooms || s.in_models() }
+
 /// Whether the choice can be opened.
-fn State.opens(s: State) -> bool { s.tabs[s.tab].kind != .Pictures && !s.alert }
+fn State.opens(s: State) -> bool { s.has_inside() && !s.alert }
 
 fn State.legend(s: State) -> Vec<(str, str)> {
     if s.exploring { return if s.in_models() { TURN_KEYS[..].to_vec() } else { EXPLORE_KEYS[..].to_vec() } }
-    if s.tabs[s.tab].kind != .Pictures { ROOM_KEYS[..].to_vec() } else { PICTURE_KEYS[..].to_vec() }
+    if s.has_inside() { ROOM_KEYS[..].to_vec() } else { PICTURE_KEYS[..].to_vec() }
 }
 
 fn State.page(s: State) -> u64 { s.picked / viewer.render.PER_PAGE }
@@ -199,7 +207,15 @@ priv fn browse(s: State, mut v: ui.View<Msg>) {
         target(mut v, "open", DETAIL, hint, false, .Explore)
         button(s, mut v, label, .Explore)
     }
-    if s.animated() { button(s, mut v, if s.playing { "Stop" } else { "Play" }, .Play) }
+    if s.in_sounds() && !s.alert {
+        target(mut v, "listen", DETAIL, "Play or stop this sound", false, .Play)
+        // A voice's words go under its wave.
+        at(mut v, "spoken", DETAIL.x + 16, DETAIL.y + 144) { mut v =>
+            let style = v.style(ui.Style { font: ui.Font.sized(17.0, FONT), color: .Some(ui.Color.from_rgb(viewer.look.INK, 1.0)) })
+            v.text_box("text", s.spoken, .Fixed((DETAIL.w - 32).to_f32()), .Fixed(140.0), style)
+        }
+    }
+    if s.animated() || s.in_sounds() && !s.alert { button(s, mut v, if s.playing { "Stop" } else { "Play" }, .Play) }
 }
 
 /// A room or model to drag around. Scrolling moves it too, and a mouse's wheel zooms.
@@ -355,7 +371,7 @@ priv fn legend(s: State, mut v: ui.View<Msg>) {
     let legend = s.legend()
     let chips = if s.exploring {
         if s.in_models() { s.turn_chips } else { s.explore_chips }
-    } else if s.tabs[s.tab].kind != .Pictures { s.room_chips } else { s.picture_chips }
+    } else if s.has_inside() { s.room_chips } else { s.picture_chips }
     at(mut v, "chips", BAND.x, BAND.y) { mut v => v.image("image", ui.Size { w: BAND.w.to_f32(), h: BAND.h.to_f32() }, chips) }
     for i in 0..legend.len() {
         let (keys, word) = legend[i]
@@ -437,8 +453,12 @@ priv fn sheet(s: State, mut v: ui.View<Msg>) {
         if start + i < s.tabs[s.tab].count {
             let a = viewer.look.Area { x: SHEET.x + i % viewer.render.COLUMNS * cell, y: SHEET.y + i / viewer.render.COLUMNS * cell, w: cell, h: cell }
             // A second click on a room or model opens it.
-            let msg = if i == chosen && s.opens() { Msg.Explore } else { Msg.Pick(start + i) }
-            target(mut v, "cell$i", a, "Picture ${start + i + 1}", i == chosen, msg)
+            let msg = if i == chosen && s.opens() { Msg.Explore } else if i == chosen && s.in_sounds() { Msg.Play } else { Msg.Pick(start + i) }
+            target(mut v, "cell$i", a, "${if s.in_sounds() { "Sound" } else { "Picture" }} ${start + i + 1}", i == chosen, msg)
+            if s.in_sounds() && i < s.labels.len() {
+                let style = v.style(ui.Style { font: ui.Font.sized(13.0, FONT), color: .Some(ui.Color.from_rgb(viewer.look.MENU, 1.0)) })
+                at(mut v, "label$i", a.x + 6, a.y + 75) { mut v => v.text("text", s.labels[i], style) }
+            }
         }
     }
 }
@@ -471,6 +491,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 stop(mut s)
             }
         }
+        .Explore if s.in_sounds() => listen(mut s),
         .Explore => {
             s.exploring = s.opens()
             s.playing = s.exploring && s.in_models()
@@ -502,6 +523,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 s.playing = true
             }
         }
+        .Play if s.in_sounds() => listen(mut s),
         .Play => {
             if s.exploring { s.playing = s.in_models() && !s.playing } else if s.playing { stop(mut s) } else if s.animated() {
                 s.playing = true
@@ -520,6 +542,13 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
 }
 
 priv fn stop(mut s: State) { s.playing = false }
+
+/// Plays the chosen sound from its start, or stops it.
+priv fn listen(mut s: State) {
+    s.playing = !s.playing && !s.alert
+    s.moved_ns = 0
+    if s.playing { s.run += 1 }
+}
 
 /// Goes to another set, at what was chosen there last.
 priv fn open(mut s: State, set: u64) {
@@ -561,7 +590,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             let dirs = find_games(if args.is_empty() { [ask()?] } else { args[..].to_vec() })?
             let s = open_state(dirs)?
             let picture = menu_picture(dirs)?
-            provide { ui.WindowHost } { run(move s.0, s.1, move picture)? }
+            provide { ui.WindowHost, speaker.Speaker.Live, speaker.Cocoa } { run(move s.0, s.1, move picture)? }
         }
         0
     } catch {
@@ -651,7 +680,7 @@ priv fn open_state(dirs: [str]) -> (State, Vec<hqr.gallery.Set>) needs { std.sys
     let tabs: Vec<Tab> = []
     let scenes = read_names("${beside()}/names/lba2-scenes.txt")
     for set in sets {
-        let kind = if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else { Kind.Pictures }
+        let kind = if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else { Kind.Pictures }
         let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
         // "LBA2 bricks" is "Bricks" under its game's title.
         let title = "${std.text.ascii_upper_str(set.name[5..6].clone())}${set.name[6..]}"
@@ -666,7 +695,7 @@ priv fn open_state(dirs: [str]) -> (State, Vec<hqr.gallery.Set>) needs { std.sys
 
 /// Where a set goes: by game, then what is most fun to look at first.
 priv fn rank(set: hqr.gallery.Set) -> u64 {
-    let place: u64 = match set.name[5..] { "models" => 0, "rooms" => 1, "sprites" => 2, "world" => 3, "animated" => 4, _ => 5 }
+    let place: u64 = match set.name[5..] { "models" => 0, "rooms" => 1, "sprites" => 2, "world" => 3, "animated" => 4, "sounds" => 6, "voices" => 7, _ => 5 }
     (if set.name.starts_with("LBA1") { 0 } else { 10 }) + place
 }
 
@@ -727,6 +756,10 @@ struct Stage {
     turned: Option<(viewer.turn.View, u64, u64)> = .None
     /// When the open model's time was last counted.
     ticked: Option<u64> = .None
+    /// The chosen sound, how much of it is drawn as played, and what the speaker is playing.
+    wave: Option<viewer.wave.Shown> = .None
+    played: u64 = 0
+    heard: Option<viewer.wave.Heard> = .None
 }
 
 fn Stage.new(move behind: Option<Vec<u8>>) -> Stage { Stage { picture_behind: move behind, sheet: viewer.look.clear(1, 1) } }
@@ -786,21 +819,38 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
     let changed = false
     if g.picked != .Some((s.tab, s.picked)) {
         describe(mut s, sets[s.tab])
-        let detail = viewer.render.detail(sets[s.tab], s.picked) ?? viewer.look.clear(1, 1)
+        g.wave = .None
+        g.played = 0
+        if s.in_sounds() {
+            match try viewer.wave.show(mut s, sets[s.tab]) {
+                .Ok(w) => g.wave = .Some(w),
+                .Err(f) => wrong(mut s, f),
+            }
+        }
+        let detail = if g.wave is .Some(w) { w.image(0) } else { viewer.render.detail(sets[s.tab], s.picked) ?? viewer.look.clear(1, 1) }
         s.detail = send(mut sh, s.detail, detail)
         g.picked = .Some((s.tab, s.picked))
         changed = true
+    }
+    if g.wave is .Some(w) {
+        let played = w.played(s)
+        if played != g.played {
+            g.played = played
+            s.detail = send(mut sh, s.detail, w.image(played))
+            changed = true
+        }
     }
     let start = s.page() * viewer.render.PER_PAGE
     if g.page != .Some((s.tab, start)) {
         g.page = .Some((s.tab, start))
         g.sheet = viewer.look.clear(SHEET.w, SHEET.h)
         g.cells = 0
+        s.labels = []
     }
     if g.cells < viewer.render.PER_PAGE {
         let until = std.sys.Clock.now() + TURN_NS
         while g.cells < viewer.render.PER_PAGE && std.sys.Clock.now() < until {
-            viewer.render.cell(mut g.sheet, sets[s.tab], start, g.cells)
+            if s.in_sounds() { s.labels.push(viewer.wave.cell(mut g.sheet, sets[s.tab], start, g.cells)) } else { viewer.render.cell(mut g.sheet, sets[s.tab], start, g.cells) }
             g.cells += 1
         }
         s.sheet = send(mut sh, s.sheet, g.sheet)
@@ -866,7 +916,7 @@ priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage
 fn State.called(s: State) -> str {
     let t = s.tabs[s.tab]
     if s.picked < t.names.len() && !t.names[s.picked].is_empty() { return "${t.names[s.picked]}." }
-    let kind = match t.kind { .Rooms => "room", .Models => "model", .Pictures => "picture" }
+    let kind = match t.kind { .Rooms => "room", .Models => "model", .Pictures => "picture", .Sounds => if t.title == "Voices" { "voice" } else { "sound" } }
     "${t.name}, $kind ${s.picked + 1} of ${t.count}."
 }
 
@@ -900,6 +950,7 @@ pub fn describe(mut s: State, set: hqr.gallery.Set) {
         }
         return
     }
+    if set.sounds is .Some(_) { return }
     match try set.picture(s.picked) {
         .Ok(p) => {
             s.facts.push(("Size", "${p.width} x ${p.height}"))
@@ -919,11 +970,11 @@ priv fn wrong(mut s: State, f: hqr.gallery.Fault) {
     s.voice = "Can't be read. ${f.reason()}"
 }
 
-fn run(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>) needs { ui.WindowHost, std.sys.Env, std.sys.Clock } fails { Refused } {
+fn run(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>) needs { ui.WindowHost, std.sys.Env, std.sys.Clock, speaker.Speaker } fails { Refused } {
     let sh = ui.Window.open(WIDTH, HEIGHT, "Little Big Adventure", .Dark, .Standard { min_w_pt: WIDTH, min_h_pt: HEIGHT })
     if !sh.is_open() { fail Refused { text: "no window could be opened" } }
     dress(mut s, mut sh)
-    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let w = ui.Scene.open<Msg>(1024, WIDTH, HEIGHT)
     let events: Vec<ui.engine.HostEvent> = Vec.filled(16, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let text = ui.OutlineText {}
     let stage = Stage.new(move picture)
@@ -932,6 +983,7 @@ fn run(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>)
     let open = true
     while open {
         let now = std.sys.Clock.now() - start
+        viewer.wave.follow(mut s, sets[s.tab], mut stage.heard)
         let changed = refresh(mut s, sets, mut sh, mut stage)
         if changed || drawn == 0 || now - drawn >= PLASMA_NS {
             plasma(mut s, mut sh, now.to_f64() / 1e9)
@@ -942,6 +994,7 @@ fn run(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>)
         if !(kind is .Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
         open = sh.poll_inputs_with(WAIT_MS, mut events, mut w, mut s, text, draw, on)
     }
+    viewer.wave.hush(mut stage.heard)
     sh.close()
 }
 
@@ -949,7 +1002,7 @@ fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>
     let sh = ui.Window.open(WIDTH, HEIGHT, "Little Big Adventure", .Dark, .Headless {})
     if !sh.is_open() { fail Refused { text: "no GPU surface could be opened" } }
     dress(mut s, mut sh)
-    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let w = ui.Scene.open<Msg>(1024, WIDTH, HEIGHT)
     let stage = Stage.new(move picture)
     // Nothing moves in a picture.
     s.moved_ns = SHOT_NS

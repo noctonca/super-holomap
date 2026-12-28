@@ -90,26 +90,45 @@ test "a thing stands on the ground, unless the story hides it" {
     assert draw(isle, view, 64, 48).pixels[24 * 64 + 32] != 33
 }
 
-test "any square is drawn from anywhere" (seed: u64, mut t: std.Tape) {
-    let p = parts(1, 3)
-    for slot in [3u64, 5, 7, 8] {
-        for hit in t.bytes(6) {
-            // In runs, so that whole pieces of ground go wrong.
-            let at = hit.to_u64() * 256 % p[slot].len()
-            for j in at..std.num.min(at + 90, p[slot].len()) { p[slot][j] = hit ^ (j % 7).to_u8() }
+/// Not a seeded test: those aren't compiled, and an island is too large for that.
+test "any square is drawn from anywhere" {
+    let state: u64 = 1
+    let whole = parts(1, 3)
+    let (waves, shades) = (Vec.filled<u8>(65536, 9), look())
+    let drawn: u64 = 0
+    for case in 0..2000 {
+        let p = whole.clone()
+        for slot in [3u64, 5, 7, 8] {
+            for _ in 0..next(mut state) % 7 {
+                // In runs, so that whole pieces of ground go wrong.
+                let hit = (next(mut state) % 256).to_u8()
+                let at = next(mut state) % p[slot].len()
+                for j in at..std.num.min(at + 90, p[slot].len()) { p[slot][j] = hit ^ (j % 7).to_u8() }
+            }
         }
-    }
-    let isle = match try parse(p, [], Vec.filled<u8>(65536, 9), look()) {
-        .Ok(isle) => isle
-        // It may now have things on it, without their models.
-        .Err(fault) => {
-            assert fault is .NoBody(_) || fault is .Truncated { slot: 4, .. }
-            return
+        let isle = match try parse(p, [], waves, shades) {
+            .Ok(isle) => isle
+            // It may now have things on it, without their models.
+            .Err(fault) => {
+                assert fault is .NoBody(_) || fault is .Truncated { slot: 4, .. }
+                continue
+            }
         }
+        let spot = [any(mut state, 40000), any(mut state, 9000), any(mut state, 40000)]
+        let e = eye(turning(any(mut state, 4096), any(mut state, 4096)), spot, 20 + case.to_i64() % 90, 16, 12)
+        let screen = hqr.depth.Screen.new(16, 12, 0)
+        ground(mut screen, isle, isle.squares[0], e, 12)
+        assert screen.pixels.len() == 16 * 12
+        drawn += 1
     }
-    let s = seed.to_i64()
-    let e = eye(turning((s * 91) % 4096, (s * 577) % 4096), [(s * 7919) % 40000, (s * 131) % 9000, (s * 104729) % 40000], 20 + s % 90, 16, 12)
-    let screen = hqr.depth.Screen.new(16, 12, 0)
-    ground(mut screen, isle, isle.squares[0], e, 12)
-    assert screen.pixels.len() == 16 * 12
+    assert drawn > 500
 }
+
+priv fn next(mut state: u64) -> u64 {
+    state = state ^ (state << 13)
+    state = state ^ (state >> 7)
+    state = state ^ (state << 17)
+    state
+}
+
+priv fn any(mut state: u64, below: u64) -> i64 { (next(mut state) % below).to_i64() }

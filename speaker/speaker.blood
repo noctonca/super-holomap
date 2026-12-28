@@ -1,0 +1,58 @@
+namespace speaker
+
+/// A sound being played. `stop` it once, also when it has come to its end.
+@derive(Copy, Eq)
+pub struct Playing { pub handle: u64 }
+
+pub service Speaker {
+    /// Starts a WAV file. `.None` if it can't be played.
+    fn start(wav: [u8]) -> Option<Playing>;
+    /// How many seconds in it is, or `.None` once it has stopped by itself. The system can be late to say
+    /// so, and then this is 0 again.
+    fn at(p: Playing) -> Option<f64>;
+    fn stop(p: Playing);
+}
+
+@repr(transparent) @derive(Copy)
+pub struct Class { priv raw: u64 }
+@repr(transparent) @derive(Copy)
+pub struct Object { priv raw: u64 }
+
+pub extern service Cocoa {
+    @objc_class("NSSound") fn sound() -> Class
+    @objc_class("NSData") fn data() -> Class
+    @objc("alloc") fn alloc(on: Class) -> Option<Object>
+    /// The bytes are copied.
+    @objc("initWithBytes:length:") fn with_bytes(on: Object, bytes: [u8]) -> Option<Object>
+    @objc("initWithData:") fn with_data(on: Object, data: Object) -> Option<Object>
+    @objc("play") fn play(on: Object) -> bool
+    @objc("stop") fn stop(on: Object) -> bool
+    @objc("isPlaying") fn playing(on: Object) -> bool
+    @objc("currentTime") fn time(on: Object) -> f64
+    @objc("release") fn release(on: Object)
+}
+
+pub layer Speaker.Live: Speaker needs { Cocoa } {
+    fn start(wav: [u8]) -> Option<Playing> {
+        let data = Cocoa.with_bytes(Cocoa.alloc(Cocoa.data())?, wav)?
+        let made = open(data)
+        Cocoa.release(data)
+        let sound = made?
+        if !Cocoa.play(sound) {
+            Cocoa.release(sound)
+            return .None
+        }
+        .Some(Playing { handle: sound.raw })
+    }
+    fn at(p: Playing) -> Option<f64> {
+        let sound = Object { raw: p.handle }
+        if Cocoa.playing(sound) { .Some(Cocoa.time(sound)) } else { .None }
+    }
+    fn stop(p: Playing) {
+        let sound = Object { raw: p.handle }
+        let _ = Cocoa.stop(sound)
+        Cocoa.release(sound)
+    }
+}
+
+priv fn open(data: Object) -> Option<Object> needs { Cocoa } { Cocoa.with_data(Cocoa.alloc(Cocoa.sound())?, data) }

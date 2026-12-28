@@ -82,6 +82,8 @@ pub struct Set {
     pub rooms: Option<Rooms>
     /// Set when they are models.
     pub cast: Option<Cast>
+    /// Set when they are sounds or voices.
+    pub sounds: Option<hqr.bank.Bank> = .None
 }
 
 pub enum Fault {
@@ -94,6 +96,7 @@ pub enum Fault {
     Room { slot: u64, fault: hqr.room.Fault }
     Model { slot: u64, fault: hqr.model.Fault }
     Isle { path: str, fault: hqr.isle.Fault }
+    Sound { slot: u64, fault: hqr.sound.Fault }
 }
 
 pub fn Fault.text(f: Fault) -> str {
@@ -105,6 +108,7 @@ pub fn Fault.text(f: Fault) -> str {
         .Room { slot, fault } => "slot $slot: $fault",
         .Model { slot, fault } => "slot $slot: $fault",
         .Isle { path, fault } => "$path: $fault",
+        .Sound { slot, fault } => "slot $slot: $fault",
     }
 }
 
@@ -117,13 +121,14 @@ pub fn Fault.reason(f: Fault) -> str {
         .Room { fault, .. } => "$fault",
         .Model { fault, .. } => "$fault",
         .Isle { fault, .. } => "$fault",
+        .Sound { fault, .. } => "$fault",
         _ => f.text(),
     }
 }
 
 /// Files of each game's that the sets come from. The first tells the game by itself.
-const LBA1_FILES: [str; 8] = ["LBA_GRI.HQR", "LBA_BRK.HQR", "LBA_BLL.HQR", "SPRITES.HQR", "BODY.HQR", "ANIM.HQR", "FILE3D.HQR", "RESS.HQR"]
-const LBA2_FILES: [str; 7] = ["LBA_BKG.HQR", "SPRIRAW.HQR", "ANIM3DS.HQR", "SPRITES.HQR", "BODY.HQR", "ANIM.HQR", "RESS.HQR"]
+const LBA1_FILES: [str; 9] = ["LBA_GRI.HQR", "LBA_BRK.HQR", "LBA_BLL.HQR", "SPRITES.HQR", "BODY.HQR", "ANIM.HQR", "FILE3D.HQR", "RESS.HQR", "SAMPLES.HQR"]
+const LBA2_FILES: [str; 8] = ["LBA_BKG.HQR", "SPRIRAW.HQR", "ANIM3DS.HQR", "SPRITES.HQR", "BODY.HQR", "ANIM.HQR", "RESS.HQR", "SAMPLES.HQR"]
 
 /// Which of the games, 1 or 2, has archives in `dir`, and how many of those used here.
 pub fn game_in(dir: str) -> Option<(u64, u64)> needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -157,6 +162,7 @@ priv fn open_lba1(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
     if has(dir, ["LBA_BRK.HQR"])? { out.push(whole("LBA1 bricks", "$dir/LBA_BRK.HQR", .Brick, palette)?) }
     if has(dir, ["LBA_BRK.HQR", "LBA_BLL.HQR"])? { out.push(open_lba1_rooms(dir, palette)?) }
     if has(dir, ["BODY.HQR", "ANIM.HQR", "FILE3D.HQR"])? { out.push(open_lba1_models(dir, palette)?) }
+    add_sounds(dir, 1, palette, mut out)?
     out
 }
 
@@ -169,7 +175,29 @@ priv fn open_lba2(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
     out.push(open_lba2_bricks("$dir/LBA_BKG.HQR", palette)?)
     out.push(open_lba2_rooms(dir)?)
     if has(dir, ["BODY.HQR", "ANIM.HQR"])? { out.push(open_lba2_models(dir)?) }
+    add_sounds(dir, 2, palette, mut out)?
     out
+}
+
+/// The game's sounds, and its voices.
+priv fn add_sounds(dir: str, game: u64, palette: Vec<u8>, mut out: Vec<Set>) needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let path = "$dir/SAMPLES.HQR"
+    if !has(dir, ["SAMPLES.HQR"])? { return }
+    let s = whole("LBA$game sounds", path, .Brick, palette)?
+    let sounds = hqr.bank.sounds(open_archive(path)?, game)
+    s.count = sounds.count()
+    s.sounds = .Some(move sounds)
+    if s.count > 0 { out.push(move s) }
+    let found = hqr.bank.voices(dir, game) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        fault => fail Fault.Archive { path: "$dir/VOX", fault },
+    }
+    if found is .Some(voices) {
+        let v = whole("LBA$game voices", path, .Brick, palette)?
+        v.count = voices.count()
+        v.sounds = .Some(move voices)
+        if v.count > 0 { out.push(move v) }
+    }
 }
 
 /// The last entry names the animations.
@@ -538,7 +566,14 @@ pub fn Set.picture(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
 }
 
 pub fn Set.slot(s: Set, index: u64) -> u64 {
+    if s.sounds is .Some(b) { return b.slot(index) }
     if s.cast is .Some(c) { c.slots[index] } else { s.first + index }
+}
+
+/// Sound `index` of a set of sounds or voices.
+pub fn Set.sound(s: Set, index: u64) -> hqr.sound.Sound fails { Fault } {
+    let .Some(b) = s.sounds else { fail Fault.Odd(s.name.clone()) }
+    b.sound(index) catch { fault => fail Fault.Sound { slot: b.slot(index), fault } }
 }
 
 /// Model `index` of a set of models.
