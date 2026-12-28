@@ -1,12 +1,13 @@
-/// A program that checks how `smacker` reads LBA2's films. It is apart from `hqr`, so that only what plays
+/// A program that checks how `smacker` reads LBA2's films, and how `player` plays those of both games. It is apart from `hqr`, so that only what plays
 /// films has the C library in it.
 Package {
     name: "reel"
     version: "0.1.0"
     entry: "reel.main"
-    caps: [.Fs, .Env, .Stdio]
+    caps: [.Fs, .Env, .Stdio, .Clock]
     deps: [
         Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
         Dep { name: "smacker", allow_ffi: true }
+        Dep { name: "player", caps: [.Fs, .Env, .Stdio, .Clock], allow_ffi: true }
     ]
 }

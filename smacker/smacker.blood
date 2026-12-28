@@ -19,6 +19,7 @@ pub linear struct Film {
     /// Red, green and blue of each of the 256 colours.
     pub palette: Vec<u8>
     priv handle: Handle
+    priv pictures: bool = true
 }
 
 /// The library keeps something of its own between films, so only one thread may read films at a time.
@@ -31,6 +32,9 @@ pub service Smacker {
     /// The sound that came with the last frame read, of the track at `track` in `tracks`, channel by channel
     /// within each moment. The first frame's is a second long, so sound comes well before its picture.
     fn heard(f: Film, track: u64) -> Vec<i16>;
+    /// Goes back to before the first frame. From there on only these tracks are heard, and there are pictures or not.
+    /// What isn't asked for takes no time.
+    fn over(mut f: Film, pictures: bool, tracks: [u64]);
     /// All of a track's sound. Only before the first `step`, and the film is there again after it.
     fn sound(mut f: Film, track: u64) -> Vec<i16> fails { smacker.guard.Fault };
     fn close(move f: Film);
@@ -72,6 +76,7 @@ pub layer Smacker.Live: Smacker needs { Library } {
     fn step(mut f: Film) -> bool fails { smacker.guard.Fault } {
         if f.at == f.frames { return false }
         advance(mut f)?
+        if !f.pictures { return true }
         // The library has room for just these many bytes, by its own account of the same header.
         if Library.pixels(f.handle) is .Some(p) { copy(p, mut f.pixels) }
         if Library.palette(f.handle) is .Some(p) { copy(p, mut f.palette) }
@@ -82,15 +87,15 @@ pub layer Smacker.Live: Smacker needs { Library } {
         if f.at != 0 { hear(f, track, mut out) }
         out
     }
+    fn over(mut f: Film, pictures: bool, tracks: [u64]) { again(mut f, pictures, tracks) }
     fn sound(mut f: Film, track: u64) -> Vec<i16> fails { smacker.guard.Fault } {
         let out: Vec<i16> = []
         if f.at != 0 { fail .Refused }
-        let _ = Library.show(f.handle, 0)
-        for t in f.tracks { let _ = Library.listen(f.handle, t.number.to_u8(), if t.number == f.tracks[track].number { 1 } else { 0 }) }
+        again(mut f, false, [track])
         defer {
-            f.at = 0
-            let _ = Library.show(f.handle, 1)
-            for t in f.tracks { let _ = Library.listen(f.handle, t.number.to_u8(), 1) }
+            let all: Vec<u64> = []
+            for i in 0..f.tracks.len() { all.push(i) }
+            again(mut f, true, all)
         }
         for _ in 0..f.frames {
             advance(mut f)?
@@ -102,6 +107,13 @@ pub layer Smacker.Live: Smacker needs { Library } {
         let Film { handle, .. } = move f
         Library.close(handle)
     }
+}
+
+priv fn again(mut f: Film, pictures: bool, tracks: [u64]) needs { Library } {
+    f.at = 0
+    f.pictures = pictures
+    let _ = Library.show(f.handle, if pictures { 1 } else { 0 })
+    for i in 0..f.tracks.len() { let _ = Library.listen(f.handle, f.tracks[i].number.to_u8(), if tracks.any({ t => t == i }) { 1 } else { 0 }) }
 }
 
 /// `smk_next` before `smk_first` would leave out the first frame.

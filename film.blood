@@ -137,6 +137,55 @@ pub fn Film.step(mut f: Film) -> Option<Vec<Event>> fails { Fault } {
     .Some(events)
 }
 
+/// What frame `i` does beside changing the picture, without painting it. Ends early at a block that is refused.
+pub fn Film.asks(f: Film, i: u64) -> Vec<Event> {
+    let events: Vec<Event> = []
+    let start = f.frames[i]
+    let at = start + FRAME_BYTES
+    let end = at + std.bytes.load_u32_le(f.data, start + 2).to_u64()
+    for _ in 0..f.data[start] {
+        if at + BLOCK_BYTES > end { break }
+        let from = at + BLOCK_BYTES
+        let to = from + u16_at(f.data, at + 2)
+        if to > end { break }
+        match f.data[at] {
+            1 => events.push(.Palette),
+            6 | 8 => {}
+            kind => match try event(kind, f.data[from..to]) {
+                .Ok(e) => if e is .Some(one) { events.push(one) },
+                .Err(_) => break,
+            },
+        }
+        at = to
+    }
+    events
+}
+
+/// Goes back to before the first frame.
+pub fn Film.back(mut f: Film) {
+    f.at = 0
+    f.pixels = Vec.filled<u8>(WIDTH * HEIGHT, 0)
+    f.palette = Vec.filled<u8>(768, 0)
+}
+
+/// The film that the first bytes of one hold: as many of its frames as are there whole. `.None` without any.
+pub fn cut(move data: Vec<u8>) -> Option<Vec<u8>> {
+    let len = data.len()
+    if len < HEADER_BYTES { return .None }
+    let at = HEADER_BYTES + u16_at(data, 16) * CUE_BYTES
+    let count: u64 = 0
+    while count < std.bytes.load_u32_le(data, 6).to_u64() && at + FRAME_BYTES <= len {
+        let next = at + FRAME_BYTES + std.bytes.load_u32_le(data, at + 2).to_u64()
+        if next > len { break }
+        at = next
+        count += 1
+    }
+    if count == 0 { return .None }
+    for i in 0..4 { data[6 + i] = ((count >> (i * 8).to_u8()) & 255).to_u8() }
+    data.truncate(at)
+    .Some(move data)
+}
+
 /// What a block that doesn't paint asks for. Of the kinds the game knows, 7 (black) and 9 (a picture as it
 /// is) are in no film.
 priv fn event(kind: u8, block: [u8]) -> Option<Event> fails { Fault } {

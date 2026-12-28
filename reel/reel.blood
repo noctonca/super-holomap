@@ -1,13 +1,18 @@
-/// The command line of the checks on LBA2's films. FILE is `VIDEO.HQR`, and a film goes by its slot in it.
+/// The command line of the checks on films. FILE is `VIDEO.HQR`, and a film goes by its slot in it. DIR is a folder with the
+/// files of GAME, 1 or 2, and a film goes by its name.
 namespace reel
 
-const USAGE: str = "usage: reel names RESS.HQR | frames FILE SLOT... | bench FILE SLOT | hurt FROM TO FILE SLOT"
+const USAGE: str = "usage: reel names RESS.HQR | frames FILE SLOT... | bench FILE SLOT | hurt FROM TO FILE SLOT | play GAME DIR OUTDIR NAME..."
+
+/// How long the player may take at a time, as in the viewer.
+const TURN_NS: u64 = 12_000_000
+const JUMPS: u64 = 12
 
 pub struct Refused { pub text: str }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
     try {
-        provide { smacker.Library, smacker.Smacker.Live } { run(std.os.args())? }
+        provide { smacker.Library, smacker.Smacker.Live, player.Player.Live } { run(std.os.args())? }
         0
     } catch {
         Refused { text } => complain(text),
@@ -20,7 +25,7 @@ priv fn complain(text: str) -> u8 needs { std.sys.Stdio } {
     1
 }
 
-fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, smacker.Smacker } fails { Refused, std.sys.IoError } {
+fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, smacker.Smacker, player.Player } fails { Refused, std.sys.IoError } {
     let n = args.len()
     if n == 2 && args[0] == "names" {
         let ress = archive(args[1])?
@@ -30,6 +35,7 @@ fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, smacker.Smacker } fail
     if n >= 3 && args[0] == "frames" { return frames(args[1], args[2..])? }
     if n == 3 && args[0] == "bench" { return bench(args[1], args[2])? }
     if n == 5 && args[0] == "hurt" { return hurt(number(args[1])?, number(args[2])?, args[3], args[4])? }
+    if n >= 4 && args[0] == "play" { return play(number(args[1])?, args[2], args[3], args[4..])? }
     fail Refused { text: USAGE }
 }
 
@@ -147,4 +153,55 @@ fn hurt(from: u64, to: u64, path: str, slot: str) needs { std.sys.Fs, std.sys.St
         }
     }
     std.sys.Stdio.write_out("film $slot, ${to - from} damaged copies: $refused refused, $read read, $stopped stopped by the library\n")?
+}
+
+/// Plays films with a clock that goes by thousandths of a second, as fast as it can. For each its length, and then
+/// for every change on the screen when it came, and the FNV-1a of the picture and its colours; its sound goes to
+/// OUTDIR. Then it jumps about in the film, back and forth, and what it shows there has to be what it showed before.
+/// Without a name it plays all there are.
+fn play(game: u64, dir: str, to: str, names: [str]) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, player.Player } fails { Refused, std.sys.IoError } {
+    let list = if game == 1 { [] } else { hqr.film.lba2_names(archive("$dir/RESS.HQR")?.get(hqr.film.LBA2_NAMES) ?? []) }
+    let films = hqr.reels.find(dir, game, list)
+    let state: u64 = 1
+    let played: u64 = 0
+    for reel in films.list {
+        if !names.is_empty() && !names.any({ n => n == reel.name }) { continue }
+        played += 1
+        let start = std.sys.Clock.now()
+        let long = player.Player.open(.Whole, reel, films.bank) catch { f => fail Refused { text: "${reel.name}: ${f.reason()}" } }
+        let opened = std.sys.Clock.now() - start
+        let sound: Option<Vec<u8>> = .None
+        let turns: u64 = 0
+        while sound is .None {
+            sound = player.Player.sound(std.sys.Clock.now() + TURN_NS)
+            turns += 1
+        }
+        let heard = std.sys.Clock.now() - start - opened
+        if sound is .Some(wav) { std.sys.Fs.write("$to/${reel.name}.wav", wav.clone())? }
+        let out = "film ${reel.name} $long"
+        let seen: Vec<(u64, u64, u64)> = []
+        let (all, slowest): (u64, u64) = (0, 0)
+        for ms in 0..(long + 999) / 1000 {
+            let from = std.sys.Clock.now()
+            let shown = player.Player.show(.Whole, ms * 1000, std.u64.MAX)
+            let took = std.sys.Clock.now() - from
+            all += took
+            slowest = std.num.max(slowest, took)
+            if shown is .Picture { pixels, palette } {
+                seen.push((ms, std.hash.fnv1a(pixels), std.hash.fnv1a(palette)))
+                out.push("\n$ms ${std.hash.fnv1a(pixels)} ${std.hash.fnv1a(palette)}")
+            }
+        }
+        std.sys.Stdio.write_out("$out\n")?
+        for _ in 0..JUMPS {
+            let ms = next(mut state) % ((long + 999) / 1000)
+            let i = seen.len() - 1
+            while seen[i].0 > ms { i -= 1 }
+            if player.Player.show(.Whole, ms * 1000, std.u64.MAX) is .Picture { pixels, palette } {
+                if (std.hash.fnv1a(pixels), std.hash.fnv1a(palette)) != (seen[i].1, seen[i].2) { fail Refused { text: "${reel.name}: another picture at $ms ms after a jump" } }
+            }
+        }
+        std.sys.Stdio.eprintln("${reel.name}: ${long / 1000} ms, opened in ${opened / 1000} us, sound in ${heard / 1000} us and $turns turns, ${seen.len()} pictures in ${all / seen.len() / 1000} us each, the slowest ${slowest / 1000} us")
+    }
+    if played == 0 { fail Refused { text: "no such films in $dir" } }
 }

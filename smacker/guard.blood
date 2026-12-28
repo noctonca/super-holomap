@@ -55,6 +55,36 @@ pub struct Header {
 
 priv fn u32_at(data: [u8], at: u64) -> u64 { std.bytes.load_u32_le(data, at).to_u64() }
 
+/// The film that the first bytes of one hold: as many of its frames as are there whole. `.None` without any.
+/// It has still to be checked.
+pub fn cut(data: [u8]) -> Option<Vec<u8>> {
+    let len = data.len()
+    if len < HEADER_BYTES { return .None }
+    let frames = u32_at(data, 12)
+    let types = HEADER_BYTES + (frames + (u32_at(data, 20) & 1)) * 4
+    let trees = types + frames + (u32_at(data, 20) & 1)
+    let first = trees + u32_at(data, 52)
+    if first > len { return .None }
+    let (count, end): (u64, u64) = (0, first)
+    while count < frames {
+        let next = end + (u32_at(data, HEADER_BYTES + count * 4) & 0xFFFF_FFFC)
+        if next > len { break }
+        end = next
+        count += 1
+    }
+    if count == 0 { return .None }
+    let out = std.bytes.Bytes.with_capacity(end)
+    out.push_bytes(data[..12])
+    out.push_u32_le(count.to_u32())
+    out.push_bytes(data[16..20])
+    // It doesn't lead back to its first frame.
+    out.push_u32_le(0)
+    out.push_bytes(data[24..HEADER_BYTES + count * 4])
+    out.push_bytes(data[types..types + count])
+    out.push_bytes(data[trees..end])
+    .Some(std.bytes.Bytes.into_vec(move out))
+}
+
 /// Checks all of `data`.
 pub fn check(data: [u8]) -> Header fails { Fault } {
     let len = data.len()
