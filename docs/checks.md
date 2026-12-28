@@ -73,6 +73,20 @@ decoder; LBA2's are WAV files, plain or IMA ADPCM, checked against lba2cc's. ffm
 tried by hand, all 17 ADPCM ones among them. A long voice is in up to five pieces, joined here. The words
 beside the voices follow the games' source and were only read through in places.
 
+Every scene of both games, 120 and 222 of them, is read as the games' own loaders read it (`cpp/scenes.cpp`,
+`cpp/scenes1.c`): `LoadScene` of lba2cc and of lba1-classic runs on the same files, and every light, sound, actor,
+zone, point and patch is compared as text, with where each script starts and where the scene ends. The bytes
+the loaders skip are not compared. The games' own code (`StartInitAllObjs`) then says which model, animation or sprite each of the
+4,011 actors shows at the start, and `InitGrille` and `InitGrilleExt` which room or island goes with the scene.
+All of them are in the files. LBA2's loader changes a few values as it reads (a turning speed, some values of zones);
+`scene.blood` keeps the file's, and `hqr scenes` makes the same changes, written again there, before comparing.
+Where an actor goes in a room is compared with lba2cc's projection for LBA2. LBA1's is assembly, so `cpp/scenes1.c` has it
+written again, and `scripts/lba1.py` runs the original in `RELENT.EXE` for the 729 models. How the corner of a sprite and
+the window of a sliding door follow from that is written again on both sides, from the drawing code, for LBA1, and so is that of
+windows and animated sprites for LBA2. Places on islands are only checked to be on squares with land. What scripts do is not looked into: an actor
+that the story hides or changes as soon as the scene runs is still shown as the scene starts it.
+`hurt-scenes` damages every scene 100 times; each copy has to be read or refused.
+
 **Fast.** 66.9 MB of packed entries unpacked from memory, one thread, 8 turns of 5 rounds:
 
 | Version | Median MB/s |

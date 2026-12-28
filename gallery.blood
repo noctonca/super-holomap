@@ -16,7 +16,7 @@ const INSIDE: u8 = 1
 const ROOM_LOOK_SLOT: u64 = 42
 const TEXTURE_SLOT: u64 = 6
 /// Which models and animations each character has, and the kinds of record in it.
-const CHARACTERS_SLOT: u64 = 44
+pub const CHARACTERS_SLOT: u64 = 44
 const LOOK: u8 = 1
 const MOTION: u8 = 3
 const END: u8 = 255
@@ -374,14 +374,14 @@ priv fn whole(name: str, path: str, layout: hqr.sprite.Layout, palette: Vec<u8>)
     Set { name: name.clone(), archive: move archive, layout, first: 0, count, palette: palette.clone(), animations: [], rooms: .None, cast: .None }
 }
 
-priv fn open_archive(path: str) -> hqr.archive.Archive needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+fn open_archive(path: str) -> hqr.archive.Archive needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     let data = std.sys.Fs.read(path)?
     hqr.archive.parse(move data) catch {
         fault => fail Fault.Archive { path: path.clone(), fault },
     }
 }
 
-priv fn read(a: hqr.archive.Archive, slot: u64, path: str) -> Vec<u8> fails { Fault } {
+fn read(a: hqr.archive.Archive, slot: u64, path: str) -> Vec<u8> fails { Fault } {
     a.get(slot) catch { fault => fail Fault.Archive { path: path.clone(), fault } }
 }
 

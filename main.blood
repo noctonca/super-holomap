@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | holomap DIR | old-holomap DIR | texts FILE GAME"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | holomap DIR | old-holomap DIR | texts FILE GAME"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -39,6 +39,8 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 3 && args[0] == "hurt-isles" { return hurt_isles(args[2], number(args[1])?)? }
     if n == 4 && args[0] == "isles" { return isles(args[3], args[1], number(args[2])?)? }
     if n >= 2 && args[0] == "sounds" { return sounds(args[1..])? }
+    if n == 2 && args[0] == "scenes" { return scenes(args[1])? }
+    if n == 3 && args[0] == "hurt-scenes" { return hurt_scenes(args[2], number(args[1])?)? }
     if n == 2 && args[0] == "moves" { return moves(args[1])? }
     if n == 2 && args[0] == "holomap" { return holomap(args[1])? }
     if n == 2 && args[0] == "old-holomap" { return old_holomap(args[1])? }
@@ -194,6 +196,162 @@ fn fuzz(cases: u64, path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refus
         }
     }
     std.sys.Stdio.write_out("cases $cases refused $refused unpacked $good not-unpacked $bad digest $digest\n")?
+}
+
+/// Every scene of the game in `dir` as text: all that is in it, the room or islands it goes with, and
+/// what each actor shows at the start and where in the room. `cpp/scenes.cpp` and `cpp/scenes1.c` write the
+/// same of what the games' own loaders made of it. LBA2's changes a few numbers as it reads them; so does
+/// this. Then, to stderr, what there is.
+fn scenes(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let stage = stage_in(dir)?
+    let old = stage.units == .Lba1
+    let out = std.bytes.Bytes.new()
+    let (hidden, actors, points): (u64, u64, u64) = (0, 0, 0)
+    // Models, sprites, animated sprites, nothing, missing.
+    let shown: [u64; 5] = [0; 5]
+    let kinds: [u64; 10] = [0; 10]
+    for n in 0..stage.len() {
+        let s = stage.scene(n) catch { f => fail Refused { text: f.text() } }
+        out.push_str("scene $n island ${s.island}")
+        out.push_str(if old { " over ${s.over}\n" } else { " square ${s.square.0} ${s.square.1} shadow ${s.shadow} maze ${bit(s.maze)} outdoors ${bit(s.outdoors)}\n" })
+        out.push_str("light ${s.light.0} ${s.light.1} every ${s.every.0} ${s.every.1} music ${s.music}\n")
+        for q in s.noises { out.push_str("sound ${q.sample} ${q.repeat} ${q.vary}${if old { "" } else { " ${q.pitch} ${q.volume}" }}\n") }
+        out.push_str("hero ${spot(s.start)} track ${s.track.at} life ${s.life.at}\n")
+        for i in 0..s.actors.len() {
+            let a = s.actors[i]
+            // The loader clears the lowest option.
+            let options = a.options - (a.options & 1)
+            let speed = if old { a.speed } else { loaded_speed(a) }
+            out.push_str("object ${i + 1} flags ${a.flags} file ${a.who} body ${a.look} anim ${a.doing} sprite ${a.sprite} at ${spot(a.at)}")
+            out.push_str(" hit ${a.hit} options $options turn ${a.beta} speed $speed move ${a.mode} info ${a.info[0]} ${a.info[1]} ${a.info[2]} ${a.info[3]}")
+            out.push_str(" bonus ${a.bonus} colour ${a.colour}")
+            if a.playing is .Some(p) { out.push_str(" animated ${p.0} ${p.1}") }
+            out.push_str(" armour ${a.armour} points ${a.points} track ${a.track.at} life ${a.life.at}\n")
+        }
+        if !old { out.push_str("checksum ${s.checksum}\n") }
+        for z in s.zones {
+            let info = if old { z.info } else { loaded_info(z) }
+            out.push_str("zone ${z.kind} ${z.number} from ${spot(z.low)} to ${spot(z.high)} info")
+            let values: u64 = if old { 4 } else { 8 }
+            for v in info[..values] { out.push_str(" $v") }
+            out.push_str("\n")
+            if z.kind >= 0 && z.kind < 10 { kinds[z.kind.to_u64()] += 1 }
+        }
+        for p in s.points { out.push_str("point ${spot(p)}\n") }
+        for p in s.patches { out.push_str("patch ${p.0} ${p.1}\n") }
+        out.push_str("end ${s.end}\n")
+        let room = stage.room_of(n)
+        if !old && room is .Some(r) { out.push_str("room $r\n") }
+        let isles = hqr.stage.isles_of(s)
+        // Early and late in the story.
+        if !isles.is_empty() { out.push_str("isle ${isles[0].lower()}\nisle ${isles[isles.len() - 1].lower()}\n") }
+        if room is .Some(r) && !stage.scenes_in(r).contains(n) { fail Refused { text: "scene $n isn't among those of room $r" } }
+        for i in 0..s.actors.len() {
+            let a = s.actors[i]
+            let look = stage.look(s, i)
+            let (body, moves, last): (i64, i64, Option<u64>) = match look {
+                .Model { slot, moves } => (slot.to_i64(), match moves { .Some(m) => m.to_i64(), .None => -1 }, .None),
+                .Sprite { index, .. } => (index.to_i64(), -1, .None),
+                .Frames { first, last, .. } => (first.to_i64(), -1, .Some(last)),
+                _ => (-1, -1, .None),
+            }
+            out.push_str("start ${i + 1} body $body")
+            // The games disagree on whether something without a model has an animation. It doesn't show.
+            if body >= 0 { out.push_str(" anim $moves facing ${hqr.stage.turn(stage.units, a)}") }
+            out.push_str(" shown ${bit(body >= 0 && !a.is_hidden())}")
+            if last is .Some(frame) { out.push_str(" to $frame") }
+            if body >= 0 && room is .Some(_) {
+                let (x, y) = hqr.stage.in_room(stage.units, a.at)
+                let (dx, dy) = stage.corner(look, body.to_u64())
+                out.push_str(" on ${x + dx} ${y + dy}")
+                if a.is_clipped() {
+                    let w = hqr.stage.window(stage.units, a)
+                    out.push_str(" window ${w.0} ${w.1} ${w.2} ${w.3}")
+                }
+            }
+            out.push_str("\n")
+            let kind: u64 = match look { .Model { .. } => 0, .Sprite { .. } => 1, .Frames { .. } => 2, .Nothing => 3, .Missing => 4 }
+            shown[kind] += 1
+            if kind < 3 && a.is_hidden() { hidden += 1 }
+        }
+        actors += s.actors.len()
+        points += s.points.len()
+    }
+    std.sys.Stdio.write_out(out)?
+    if !old { scenes_on_land(dir, stage)? }
+    let found = "${if old { "LBA1" } else { "LBA2" }}: ${stage.len()} scenes, $actors actors: ${shown[0]} models, ${shown[1]} sprites, ${shown[2]} animated sprites, ${shown[3]} without a look, ${shown[4]} not in the files; $hidden of them hidden; $points points; zones:"
+    for k in 0..10 { if kinds[k] > 0 { found.push(" ${kinds[k]} ${hqr.scene.zone_name(k.to_i64())},") } }
+    std.sys.Stdio.eprintln(found)
+}
+
+/// Every scene outdoors is on a square of land, of each of its islands.
+priv fn scenes_on_land(dir: str, stage: hqr.stage.Stage) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    for place in hqr.gallery.isles_in(dir)? {
+        let opened = hqr.gallery.open_isle(dir, place) catch {
+            std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+            f => fail Refused { text: f.text() },
+        }
+        let land = opened.0.squares_at()
+        for n in 0..stage.len() {
+            let s = stage.scene(n) catch { f => fail Refused { text: f.text() } }
+            if !hqr.stage.isles_of(s).contains(place.file) { continue }
+            let at = hqr.stage.on_isle(s, s.start)
+            if !land.contains((at.x / hqr.isle.SQUARE, at.z / hqr.isle.SQUARE)) {
+                fail Refused { text: "scene $n isn't on land of ${place.file}" }
+            }
+        }
+    }
+}
+
+priv fn stage_in(dir: str) -> hqr.stage.Stage needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    hqr.stage.open(dir) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        f => fail Refused { text: f.text() },
+    }
+}
+
+priv fn bit(b: bool) -> u64 { if b { 1 } else { 0 } }
+priv fn spot(p: hqr.scene.Spot) -> str { "${p.x} ${p.y} ${p.z}" }
+
+/// LBA2's loader turns what the file says about how fast somebody turns into a speed.
+priv fn loaded_speed(a: hqr.scene.Actor) -> i64 {
+    if a.is_sprite() || a.mode == 8 || a.speed == 0 { return a.speed }
+    51200 / (if a.speed == 1 { 2 } else { a.speed })
+}
+
+/// And it gets a zone's values ready for play.
+priv fn loaded_info(z: hqr.scene.Zone) -> [i64; 8] {
+    let v = z.info
+    if z.kind == 0 { for i in 5..7 { v[i] = (v[i] & ~2) | ((v[i] & 1) << 1) } }
+    if z.kind == 0 || z.kind == 1 { v[7] = (v[7] & ~6) | ((v[7] & 1) << 1) }
+    if z.kind == 3 { v[1] = 0 }
+    if z.kind == 4 { v[2] = 0 }
+    if z.kind == 6 || z.kind == 9 { v[1] = v[0] }
+    if z.kind == 8 { v[3] = 0 }
+    v
+}
+
+/// Every scene of the game in `dir` with `cases` kinds of damage. Each is read or refused.
+fn hurt_scenes(dir: str, cases: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let stage = stage_in(dir)?
+    let state: u64 = 1
+    let (good, refused): (u64, u64) = (0, 0)
+    for n in 0..stage.len() {
+        let whole = stage.bytes(n) catch { f => fail Refused { text: f.text() } }
+        for _ in 0..cases {
+            match try hqr.scene.parse(damage(whole, mut state), stage.units) {
+                .Err(_) => refused += 1
+                .Ok(s) => {
+                    for i in 0..s.actors.len() {
+                        let _ = stage.corner(stage.look(s, i), next(mut state) % 1000)
+                        let _ = hqr.stage.window(stage.units, s.actors[i])
+                    }
+                    good += 1
+                }
+            }
+        }
+    }
+    std.sys.Stdio.write_out("damaged scenes: $good read, $refused refused\n")?
 }
 
 /// Every sprite and brick of the games in `dirs`: its number, width, height and hotspot, then two
