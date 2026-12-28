@@ -130,3 +130,7 @@ test "a plan is drawn in a window that is higher than it is wide" {
     let out = v.spread(flat(), pixels, Vec.filled<u8>(768, 9), .None, viewer.look.Area { x: 0, y: 0, w: 700, h: 900 })
     assert (out.width, out.height) == (1400, 1800) && v.spots.len() == 3
 }
+
+test "the first place is one that is there" {
+    assert first_of(round().stops) == 1 && first_of(round().stops[..1]) == 0 && first_of([]) == 0
+}
