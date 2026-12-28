@@ -1,6 +1,6 @@
 # The web page
 
-`build/page` is the same viewer in WebAssembly, 1.3 MB, for any plain web server. Choose or drop the folder
+`build/page` is the same viewer in WebAssembly, 1.6 MB, for any plain web server. Choose or drop the folder
 of your games: the page reads the files on your computer and sends nothing anywhere. Building it needs
 LLVM's `wasm-ld`, which emscripten brings along; without it `scripts/build.sh` leaves the page out.
 
