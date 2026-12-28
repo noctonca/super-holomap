@@ -4,7 +4,7 @@ namespace viewer
 @derive(Copy, Eq)
 pub enum Msg {
     Open(u64)
-    /// Opens a group at the set last looked at there. In the group already, its next set.
+    /// Opens a group at the set last looked at there. In the group already, its next set, or the sheet if one of it is open.
     Group(Group)
     /// The other game, at the same kind of set if it has one.
     Switch

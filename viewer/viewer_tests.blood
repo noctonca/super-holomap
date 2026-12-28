@@ -457,3 +457,19 @@ test "a brick's room opens, and Escape goes back to the brick" {
     say(mut s, .Leave)
     assert s.tab == 0 && s.picked == 7 && !s.exploring && s.came is .None
 }
+
+test "the row and the key of the open set go back to its sheet, however it was opened" {
+    let s = state()
+    say(mut s, .Group(.Rooms))
+    say(mut s, .Pick(2))
+    say(mut s, .Explore)
+    say(mut s, .Group(.Rooms))
+    assert s.tab == 1 && s.picked == 2 && !s.exploring
+    s.tabs[0].kind = .Models
+    s.tabs[0].group = .Models
+    say(mut s, .Group(.Models))
+    say(mut s, .Explore)
+    visit(mut s, 1, 1)
+    say(mut s, .Group(.Rooms))
+    assert s.tab == 1 && s.picked == 1 && !s.exploring && s.came is .None
+}
