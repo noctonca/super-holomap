@@ -30,8 +30,8 @@ pub enum Paint {
     /// A texture that starts at byte `at` of the page. `mask` keeps `v` (high byte) and `u` (low
     /// byte) inside it. If `cut`, texel 0 is see-through.
     Texture { at: u64, mask: u64, shade: Shade, cut: bool }
-    /// A texture that is right in perspective, lit by one row of the shade table.
-    Deep { at: u64, mask: u64, row: u64, cut: bool }
+    /// A texture that is right in perspective, lit by one row of the shade table, or not at all.
+    Deep { at: u64, mask: u64, row: Option<u64>, cut: bool }
 }
 
 pub struct Canvas {
@@ -312,7 +312,7 @@ priv fn texture(mut c: Canvas, y: i64, x: i64, end: i64, start: Steps, across: S
     }
 }
 
-priv fn deep(mut c: Canvas, y: i64, x: i64, end: i64, start: Steps, across: Steps, base: u64, mask: u64, row: u64, cut: bool, skin: Skin) {
+priv fn deep(mut c: Canvas, y: i64, x: i64, end: i64, start: Steps, across: Steps, base: u64, mask: u64, row: Option<u64>, cut: bool, skin: Skin) {
     let w = not_tiny(signed_word(start.w))
     let near = hqr.chop.div(256.0, w.to_f64())
     let (over_u, over_v) = (signed_word(start.u), signed_word(start.v))
@@ -334,7 +334,7 @@ priv fn deep(mut c: Canvas, y: i64, x: i64, end: i64, start: Steps, across: Step
         for i in at..std.num.min(at + STRETCH, end) {
             let texel = (((both >> 16) & 0xFF00) | ((both >> 8) & 255)).to_u64() & mask
             let colour = byte(skin.page, base + texel)
-            if !cut || colour != 0 { c.put(i, y, byte(skin.shades, (row << 8) | colour.to_u64())) }
+            if !cut || colour != 0 { c.put(i, y, if row is .Some(r) { byte(skin.shades, (r << 8) | colour.to_u64()) } else { colour }) }
             both = (both + step) & WORD
         }
         u = next_u

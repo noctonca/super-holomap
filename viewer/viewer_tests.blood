@@ -394,3 +394,29 @@ test "a group's key opens the set last looked at there, and then the next one" {
     act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '1' } }])
     assert s.tab == 1 && s.layout.split
 }
+
+test "a screen opens whole, zooms and moves, and Escape goes back" {
+    let s = state()
+    s.tabs[1] = Tab { name: "LBA2 screens", title: "Screens", kind: .Screens, count: 3, names: ["Title", "", "Menu"] }
+    s.tab = 1
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    act(mut s, mut w, mut sh, [.Key { key: .Enter }])
+    assert s.exploring && s.called() == "Title." && s.tabs[1].open_legend().len() == SCREEN_KEYS.len()
+    s.view = .Some(viewer.explore.View.of(640, 480, 1, s.layout.view()))
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let .Some(first) = s.view else { fail Refused { text: "no view" } }
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '=' } }, .Key { key: .Down }])
+    let .Some(v) = s.view else { fail Refused { text: "no view" } }
+    assert v.percent() > first.percent() && v != first
+    act(mut s, mut w, mut sh, [.Key { key: .Escape }])
+    assert !s.exploring && s.view is .None
+}
+
+test "objects have no animations, so an open one names no keys for them" {
+    let models = Tab { name: "LBA1 models", title: "Models", kind: .Models, count: 1 }
+    let objects = Tab { name: "LBA1 objects", title: "Objects", kind: .Models, count: 1 }
+    assert objects.open_legend().len() < models.open_legend().len()
+    for k in objects.open_legend() { assert k.1 != "Play" && k.1 != "Action" }
+}

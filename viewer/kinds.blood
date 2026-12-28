@@ -18,7 +18,7 @@ fn Kind.group(k: Kind) -> Group {
         .Rooms => .Rooms,
         .Models => .Models,
         .Islands => .Islands,
-        .Pictures => .Pictures,
+        .Pictures | .Screens => .Pictures,
         .Sounds => .Sounds,
     }
 }
@@ -27,9 +27,10 @@ fn Kind.group(k: Kind) -> Group {
 fn Tab.one(t: Tab) -> str {
     match t.kind {
         .Rooms => "room",
-        .Models => "model",
+        .Models => if t.title == "Objects" { "object" } else { "model" },
         .Islands => "island",
         .Pictures => if t.animated { "animation" } else { "picture" },
+        .Screens => "picture",
         .Sounds => if t.title == "Voices" { "voice" } else { "sound" },
     }
 }
@@ -39,16 +40,18 @@ fn Kind.opening(k: Kind) -> Option<(str, str)> {
     match k {
         .Rooms => .Some(("Explore", "Explore this room")),
         .Models => .Some(("Open", "Open this model")),
+        .Screens => .Some(("Open", "Open this picture")),
         .Islands => .Some(("Explore", "Fly over this island")),
         .Pictures | .Sounds => .None,
     }
 }
 
 /// The band's keys for one that is open.
-fn Kind.open_legend(k: Kind) -> Vec<(str, str)> {
-    match k {
+fn Tab.open_legend(t: Tab) -> Vec<(str, str)> {
+    match t.kind {
         .Rooms => EXPLORE_KEYS[..].to_vec(),
-        .Models => TURN_KEYS[..].to_vec(),
+        .Models => if t.title == "Objects" { OBJECT_KEYS[..].to_vec() } else { TURN_KEYS[..].to_vec() },
+        .Screens => SCREEN_KEYS[..].to_vec(),
         .Islands => FLY_KEYS[..].to_vec(),
         .Pictures | .Sounds => [],
     }
@@ -60,6 +63,7 @@ fn open_keys(s: State, mut v: ui.View<Msg>) {
         .Rooms => room_keys(mut v),
         .Models => model_keys(mut v),
         .Islands => isle_keys(mut v),
+        .Screens => pan_keys(mut v, PAN),
         .Pictures | .Sounds => {}
     }
 }
@@ -70,6 +74,7 @@ fn show_open(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage
         .Rooms => explore(mut s, set, mut sh, mut g),
         .Models => turn(mut s, set, mut sh, mut g),
         .Islands => fly(mut s, set, mut sh, mut g),
+        .Screens => show_screen(mut s, set, mut sh, mut g),
         .Pictures | .Sounds => false,
     }
 }
@@ -89,13 +94,14 @@ priv fn facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
         .Models => model_facts(mut s, set)?,
         .Islands => isle_facts(mut s, set)?,
         .Pictures => picture_facts(mut s, set)?,
+        .Screens => screen_facts(mut s, set)?,
         // Theirs come with the wave.
         .Sounds => {}
     }
 }
 
 fn State.legend(s: State) -> Vec<(str, str)> {
-    if s.exploring { return s.tabs[s.tab].kind.open_legend() }
+    if s.exploring { return s.tabs[s.tab].open_legend() }
     let out: Vec<(str, str)> = []
     if s.has_inside() { out.push(("Enter", "Open")) }
     if s.rooms_of() is .Some(_) { out.push(("Enter", "Room")) }

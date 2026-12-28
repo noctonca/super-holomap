@@ -1,0 +1,39 @@
+/// What is special about the pictures that fill the screen: looking at one as a room is looked at, but in one piece.
+namespace viewer
+
+const SCREEN_KEYS: [(str, str); 5] = [("Esc", "Back"), ("-", "Zoom"), ("+", ""), (".", "Next"), (",", "")]
+
+/// The same for the picture that is open, or is opening.
+priv fn show_screen(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost } {
+    if s.view is .None || g.picture is .None {
+        let picture = set.picture(s.picked) catch {
+            f => {
+                leave(mut s)
+                wrong(mut s, f)
+                return true
+            }
+        }
+        spread(mut s, mut g, move picture)
+    }
+    let .Some(was) = s.view else { return false }
+    let view = was.within(s.layout.view())
+    s.view = .Some(view.clone())
+    let changed = s.say("${s.called()} ${view.percent()}%.")
+    if g.seen == .Some(view.clone()) { return changed }
+    g.seen = .Some(view.clone())
+    if g.picture is .Some(picture) { s.room = send(mut sh, s.room, view.render(picture, set.colours(s.picked), s.layout.view())) }
+    true
+}
+
+/// Shows a picture that was read, as large as fits.
+fn spread(mut s: State, mut g: Stage, move picture: hqr.sprite.Sprite) {
+    s.view = .Some(viewer.explore.View.of(picture.width, picture.height, 1, s.layout.view()))
+    g.picture = .Some(move picture)
+    g.seen = .None
+}
+
+priv fn screen_facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
+    let p = set.picture(s.picked)?
+    s.facts.push(("Palette", "Slot ${set.screens[s.picked].0.palette}"))
+    s.facts.push(("Size", "${p.width} x ${p.height}"))
+}

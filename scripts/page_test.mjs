@@ -1,5 +1,5 @@
 // Runs the web page's program without a browser and compares it with the desktop viewer: the open island,
-// room and model of each game have to be the same to the pixel. Usage: page_test.mjs DIR...
+// model, object, room and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR...
 import { readFileSync, readdirSync, statSync, mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { inflateSync } from 'node:zlib'
@@ -42,6 +42,12 @@ function png(path) {
   return { w, h, n, out }
 }
 
+/** The sets of each group, in their order. Those a game doesn't have aren't on its screen. */
+const SETS = {
+  Islands: ['Islands'], Models: ['Models', 'Objects'], Rooms: ['Rooms'],
+  Pictures: ['Sprites', 'World', 'Animated', 'Bricks', 'Screens'], Sounds: ['Sounds', 'Voices'],
+}
+const OPENED = ['Islands', 'Models', 'Objects', 'Rooms', 'Screens']
 let failed = 0
 const temporary = mkdtempSync(join(tmpdir(), 'page-'))
 for (const dir of process.argv.slice(2)) {
@@ -61,12 +67,16 @@ for (const dir of process.argv.slice(2)) {
   const key = code => { viewer.post(EVENT.key, 0, code, code); viewer.frame() }
   const said = () => shown.filter(t => t.kind === 'text').map(t => t.text)
   viewer.frame()
-  const tabs = said().filter(t => ['Islands', 'Models', 'Rooms'].includes(t))
-  for (const tab of new Set(tabs)) {
-    // Shadows and words are one text each, so a set's row is its place among those with their number.
-    const names = [...new Set(said())]
-    const set = names.filter(t => /^(Islands|Models|Rooms|Pictures|Sounds)$/.test(t)).indexOf(tab)
-    key(49 + set)
+  // Shadows and words are one text each, so a group's row is its place among those with their number.
+  const groups = [...new Set(said())].filter(t => SETS[t])
+  let set = -1
+  for (const [i, tab] of groups.flatMap((group, i) => SETS[group].map(tab => [i, tab]))) {
+    // A group's key opens its first set, and in the group already its next one.
+    const first = tab === SETS[groups[i]][0]
+    if (!first && !said().includes(tab)) continue
+    if (i > 0 || !first) key(49 + i)
+    set++
+    if (!OPENED.includes(tab)) continue
     key(63235)
     key(13)
     clock += SHOT_MS

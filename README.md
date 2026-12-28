@@ -18,7 +18,9 @@ No game files are included. You need either game, or both; the GOG releases and 
 | **Islands** | as rooms | 14, with their water moving |
 | **Rooms** | 120 | 148 |
 | **Models** | 132, with their animations | 469, with their animations |
+| **Objects** | 28, from the inventory | 99, the inventory and more |
 | **Sprites and bricks** | all | all, and the animated ones |
+| **Full-screen pictures** | 9 | 39 |
 | **Sounds** | 230 | 607 |
 | **Voices** | with the words they say | with the words they say |
 
@@ -31,7 +33,7 @@ and there is no music.
 | | |
 |---|---|
 | **Tab** | The other game |
-| **1** to **5** | Islands, models, rooms and so on; again for the next kind of pictures or sounds |
+| **1** to **5** | Islands, models, rooms and so on; again for the next kind of models, pictures or sounds |
 | **Arrows**, **Page Up**, **Page Down** | Choose |
 | **Enter**, **Escape** | Open, and go back |
 | **,** and **.** | With something open, the one before and the next |
@@ -70,8 +72,8 @@ build/hqr-blood extract FILE SLOT OUT
 `scripts/build.sh` builds all of it and the programs it is checked against, and `scripts/verify.sh` runs the
 checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`), and checkouts of
 [lba2-classic-community](https://github.com/LBALab/lba2-classic-community) (`LBA2CC`),
-[lba1-classic](https://github.com/LBALab/lba1-classic) (`LBA1CLASSIC`) and
-[flade](https://github.com/noctonca/flade) (`FLADE`) beside this one.
+[lba1-classic](https://github.com/LBALab/lba1-classic) (`LBA1SRC`) and [flade](https://github.com/noctonca/flade)
+(`FLADE`) beside this one.
 
 - [Using the viewer](docs/viewer.md)
 - [How it was checked, and how fast it is](docs/checks.md)

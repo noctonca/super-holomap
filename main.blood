@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | scenes DIR | hurt-scenes CASES DIR"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -31,8 +31,11 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 3 && args[0] == "fuzz" { return fuzz(number(args[1])?, args[2])? }
     if n >= 2 && args[0] == "pictures" { return pictures(args[1..])? }
     if n >= 2 && args[0] == "rooms" { return rooms(args[1..])? }
-    if n == 2 && args[0] == "models" { return models(args[1])? }
-    if n == 4 && args[0] == "old-models" { return old_models(args[3], number(args[1])?, number(args[2])?)? }
+    if n == 2 && args[0] == "models" { return models(args[1], false)? }
+    if n == 4 && args[0] == "old-models" { return old_models(args[3], number(args[1])?, number(args[2])?, false)? }
+    if n == 2 && args[0] == "objects" { return models(args[1], true)? }
+    if n == 4 && args[0] == "old-objects" { return old_models(args[3], number(args[1])?, number(args[2])?, true)? }
+    if n >= 2 && args[0] == "screens" { return screens(args[1..])? }
     if n == 3 && args[0] == "hurt-isles" { return hurt_isles(args[2], number(args[1])?)? }
     if n == 4 && args[0] == "isles" { return isles(args[3], args[1], number(args[2])?)? }
     if n >= 2 && args[0] == "sounds" { return sounds(args[1..])? }
@@ -357,7 +360,7 @@ fn pictures(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, st
             f => fail Refused { text: f.text() },
         }
         for s in sets {
-            if s.rooms is .Some(_) || s.cast is .Some(_) || s.sounds is .Some(_) || !s.lands.is_empty() { continue }
+            if s.rooms is .Some(_) || s.cast is .Some(_) || s.sounds is .Some(_) || !s.lands.is_empty() || !s.screens.is_empty() { continue }
             let out = std.bytes.Bytes.new()
             let count = std.num.max(s.count, s.frames)
             for i in 0..count {
@@ -371,6 +374,36 @@ fn pictures(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, st
             }
             std.sys.Stdio.write_out(out)?
             std.sys.Stdio.eprintln("${s.name}: $count pictures, ${s.animations.len()} animations")
+        }
+    }
+}
+
+priv fn objects_of(dir: str, game: u64) -> hqr.gallery.Cast needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    hqr.gallery.open_objects(dir, game) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        f => fail Refused { text: f.text() },
+    }
+}
+
+/// Every picture that fills the screen of the games in `dirs`: its slot, its palette and its pixels, as `cpp/screens.cpp`
+/// has them.
+fn screens(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    for dir in dirs {
+        let sets = hqr.gallery.open(dir) catch {
+            std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+            f => fail Refused { text: f.text() },
+        }
+        for s in sets {
+            if s.screens.is_empty() { continue }
+            let out = std.bytes.Bytes.new()
+            for i in 0..s.count {
+                let p = s.picture(i) catch { f => fail Refused { text: "${s.name}: ${f.text()}" } }
+                out.push_u32_le(s.slot(i).to_u32())
+                out.push_bytes(s.colours(i))
+                out.push_bytes(p.pixels)
+            }
+            std.sys.Stdio.write_out(out)?
+            std.sys.Stdio.eprintln("${s.name}: ${s.count} pictures")
         }
     }
 }
@@ -407,13 +440,14 @@ const MODELS_TOP: i64 = -540
 /// Every model that can be drawn, from the views that `cpp/models.cpp` takes: 32 at rest, then 32 in
 /// the first picture of animation 0, whoever's it is. Each is written as `rooms` writes a room, with
 /// 64 numbers for each slot. The slots go to stderr, each with its model's reach, which sets the
-/// distance it is seen from.
-fn models(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+/// distance it is seen from. With `objects` they are those of `OBJFIX.HQR` in place of `BODY.HQR`.
+fn models(dir: str, objects: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     let cast = hqr.gallery.open_models(dir) catch {
         std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
         f => fail Refused { text: f.text() },
     }
     let poses: [Vec<hqr.model.Joint>; 2] = [[], (cast.moves(0) catch { f => fail Refused { text: f.text() } }).pose(0)]
+    if objects { cast = objects_of(dir, 2)? }
     let zooms: [i64; 3] = [400, 700, 1000]
     let tilts: [i64; 4] = [0, 100, 300, 4000]
     let names = ""
@@ -437,18 +471,20 @@ fn models(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys
         }
         std.sys.Stdio.write_out(out)?
     }
-    std.sys.Stdio.eprintln("LBA2 models: ${cast.slots.len()}:$names")
+    std.sys.Stdio.eprintln("LBA2 ${if objects { "objects" } else { "models" }}: ${cast.slots.len()}:$names")
 }
 
 /// Every `parts`th model of LBA1 from 64 sides, distances and heights: 32 at rest, then 32 at a frame of
 /// an animation of its own. A view starts with twelve numbers: the slot, the view, the zoom (0 as in a
 /// room), the distance, the tilt, the turn, the animation (-1 at rest), its frame, and the picture's
 /// place and size. Then come its pixels. `scripts/lba1.py` draws the same with the game's program.
-fn old_models(dir: str, part: u64, parts: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+/// With `objects` they are those of `INVOBJ.HQR`, which have no animations.
+fn old_models(dir: str, part: u64, parts: u64, objects: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     let cast = hqr.gallery.open_lba1_cast(dir) catch {
         std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
         f => fail Refused { text: f.text() },
     }
+    if objects { cast = objects_of(dir, 1)? }
     let zooms: [i64; 3] = [300, 420, 600]
     let tilts: [i64; 5] = [0, 100, 300, 1000, 4000]
     for slot in cast.slots {

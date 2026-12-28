@@ -109,7 +109,7 @@ pub fn cell(mut out: Image, set: hqr.gallery.Set, start: u64, i: u64, at: viewer
             let scale = sheet_scale(s, set.is_bricks(), room)
             let in_x = (cell - s.width * scale) / 2
             let in_y = (cell - s.height * scale) / 2
-            blit(mut out, s, set.palette, left + in_x, top + in_y, scale)
+            blit(mut out, s, set.colours(start + i), left + in_x, top + in_y, scale)
         }
         .Err(_) => blit(mut out, unreadable(), [0xb3, 0x2b, 0x27], left + cell / 4, top + cell / 4, cell / 2),
     }

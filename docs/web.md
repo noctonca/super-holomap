@@ -10,8 +10,8 @@ sounds. The program is entered once and never returns. The page keeps the functi
 that for each frame. Of voices only the first language is read. In a window under 1024 by 710 points
 everything is drawn smaller. Rooms have no names there, as the list they come from has no licence.
 
-`scripts/page_test.mjs` runs the page's program in Node and compares an open island, room and model of each
-game with the desktop viewer, to the pixel; `verify.sh` includes it. `scripts/browser_test.mjs` opens the real
+`scripts/page_test.mjs` runs the page's program in Node and compares an open island, room, model, object and
+screen of each game with the desktop viewer, to the pixel; `verify.sh` includes it. `scripts/browser_test.mjs` opens the real
 page in Firefox without a window and saves what it shows; Firefox is the only browser it has been run in. An
 island held about 56 frames a second there.
 
