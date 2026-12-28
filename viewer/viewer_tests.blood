@@ -2,7 +2,7 @@ namespace viewer
 
 /// Two sets of 100 and 3 pictures.
 priv fn state() -> State {
-    State { tabs: [Tab { name: "LBA1 sprites", count: 100 }, Tab { name: "LBA1 rooms", kind: .Rooms, count: 3 }] }
+    State { tabs: [Tab { name: "LBA1 sprites", count: 100 }, Tab { name: "LBA1 rooms", kind: .Rooms, group: .Rooms, count: 3 }] }
 }
 
 priv fn say(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
@@ -369,4 +369,28 @@ test "Enter on a brick goes to the first room with it, once that is known" {
     assert s.tab == 1 && s.picked == 2 && !s.exploring
     say(mut s, .Open(0))
     assert s.picked == 40
+}
+
+test "a group's key opens the set last looked at there, and then the next one" {
+    let s = state()
+    s.tabs.insert(1, Tab { name: "LBA1 bricks", title: "Bricks", count: 5 })?
+    s.tabs.push(Tab { game: 2, name: "LBA2 sprites", count: 5 })
+    s.split()
+    assert s.groups().len() == 2 && s.sets_shown() == 2 && s.layout.split
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    // A click on the other set, and its key around to the first again.
+    let .Some(r) = w.rect_of(ui.key("root").child("set1").child("box")) else { fail Refused { text: "no row for the set" } }
+    act(mut s, mut w, mut sh, [.Down { x: r.x + 5.0, y: r.y + 5.0 }, .Up { x: r.x + 5.0, y: r.y + 5.0 }])
+    assert s.tab == 1
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '1' } }])
+    assert s.tab == 0
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '1' } }, .Key { key: .Char { ch: '2' } }])
+    assert s.tab == 2 && !s.layout.split && w.rect_of(ui.key("root").child("set0")) is .None
+    // Its own key does nothing to a group with one set.
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '2' } }])
+    assert s.tab == 2
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '1' } }])
+    assert s.tab == 1 && s.layout.split
 }

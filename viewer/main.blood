@@ -30,6 +30,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             s.0.layout = layout
             let picture = menu_picture(dirs)?
             s.0.tab = number(args[2], s.0.tabs.len())?
+            s.0.split()
             s.0.picked = number(args[3], s.0.tabs[s.0.tab].count)?
             s.0.exploring = args[0] == "--explore" && s.0.opens()
             provide { ui.WindowHost } { shot(move s.0, s.1, move picture, args[1])? }
@@ -130,6 +131,7 @@ pub fn Show.open(move s: State, move sets: Vec<hqr.gallery.Set>, move picture: O
 /// Draws what has changed.
 pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Speaker } {
     p.s.layout = fitted(p.sh, p.s.layout)
+    p.s.split()
     let now = std.sys.Clock.now() - p.start
     viewer.wave.follow(mut p.s, p.sets[p.s.tab], mut p.stage.heard)
     let changed = refresh(mut p.s, p.sets, mut p.sh, mut p.stage)

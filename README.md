@@ -31,7 +31,7 @@ and there is no music.
 | | |
 |---|---|
 | **Tab** | The other game |
-| **1** to **9** | Islands, models, rooms and so on |
+| **1** to **5** | Islands, models, rooms and so on; again for the next kind of pictures or sounds |
 | **Arrows**, **Page Up**, **Page Down** | Choose |
 | **Enter**, **Escape** | Open, and go back |
 | **,** and **.** | With something open, the one before and the next |

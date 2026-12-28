@@ -4,6 +4,8 @@ namespace viewer
 @derive(Copy, Eq)
 pub enum Msg {
     Open(u64)
+    /// Opens a group at the set last looked at there. In the group already, its next set.
+    Group(Group)
     /// The other game, at the same kind of set if it has one.
     Switch
     Pick(u64)
@@ -53,16 +55,23 @@ pub enum Msg {
 @derive(Copy, Eq)
 pub enum Kind { Pictures, Rooms, Models, Sounds, Islands }
 
+/// Sets that share a row, in the order of the rows.
+@derive(Copy, Eq)
+pub enum Group { Islands, Models, Rooms, Pictures, Sounds }
+
 pub struct Tab {
     /// 1 or 2.
     pub game: u64 = 1
     /// The set alone, as its row has it: "Bricks".
     pub title: str = ""
     pub name: str
+    /// Of its group, the one looked at last.
+    pub latest: bool = false
     /// What was chosen here last.
     pub picked: u64 = 0
     pub count: u64
     pub kind: Kind = .Pictures
+    pub group: Group = .Pictures
     /// The pictures are animations.
     pub animated: bool = false
     /// What each picture is called, for those that have a name.
@@ -167,6 +176,41 @@ fn State.shown(s: State) -> Vec<u64> {
     out
 }
 
+fn State.group(s: State) -> Group { s.tabs[s.tab].group }
+
+/// The groups of the game being looked at.
+fn State.groups(s: State) -> Vec<Group> {
+    let out: Vec<Group> = []
+    for i in s.shown() { if out.is_empty() || out[out.len() - 1] != s.tabs[i].group { out.push(s.tabs[i].group) } }
+    out
+}
+
+/// The sets of a group.
+fn State.within(s: State, group: Group) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in s.shown() { if s.tabs[i].group == group { out.push(i) } }
+    out
+}
+
+/// The set to open for a group.
+fn State.entry(s: State, group: Group) -> Option<u64> {
+    let sets = s.within(group)
+    if sets.is_empty() { return .None }
+    if group == s.group() {
+        for i in 0..sets.len() { if sets[i] == s.tab { return .Some(sets[(i + 1) % sets.len()]) } }
+    }
+    for i in sets { if s.tabs[i].latest { return .Some(i) } }
+    .Some(sets[0])
+}
+
+/// How many sets the row over the sheet has. A group's only set needs none.
+fn State.sets_shown(s: State) -> u64 {
+    let count = s.within(s.group()).len()
+    if count > 1 { count } else { 0 }
+}
+
+fn State.split(mut s: State) { s.layout.split = s.sets_shown() > 0 }
+
 fn State.two_games(s: State) -> bool {
     for t in s.tabs { if t.game != s.game() { return true } }
     false
@@ -190,7 +234,9 @@ priv fn stop(mut s: State) {
 /// Goes to another set, at what was chosen there last.
 priv fn open(mut s: State, set: u64) {
     s.tabs[s.tab].picked = s.picked
+    for i in s.within(s.tabs[set].group) { s.tabs[i].latest = i == set }
     s.tab = set
+    s.split()
     s.picked = s.tabs[set].picked
     s.find = .None
     stop(mut s)

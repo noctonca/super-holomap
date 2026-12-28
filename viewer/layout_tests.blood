@@ -32,3 +32,14 @@ test "a choice stays put at the edges, and pages keep its place" {
     // Ten pages on, or as many as there are.
     assert moved(5, 35, 10, 999) == 355 && moved(75, 35, -10, 999) == 5 && moved(75, 35, 10, 99) == 75
 }
+
+test "a row of sets takes its height from the sheet, and moves nothing else" {
+    for (width, height) in [(1024u64, 710u64), (1512, 982), (3840, 2160)] {
+        let whole = Layout.of(width, height)
+        let l = Layout { split: true, ..whole }
+        let (sets, sheet) = (l.sets(), l.sheet())
+        assert sets.y == whole.sheet().y && sets.w == sheet.w && sets.y + sets.h + BELOW == sheet.y
+        assert sheet.y + sheet.h == whole.sheet().y + whole.sheet().h && l.slider() == whole.slider()
+        for i in 0..l.per_page() { assert l.cell(i).h >= 88 }
+    }
+}

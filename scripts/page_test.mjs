@@ -65,7 +65,7 @@ for (const dir of process.argv.slice(2)) {
   for (const tab of new Set(tabs)) {
     // Shadows and words are one text each, so a set's row is its place among those with their number.
     const names = [...new Set(said())]
-    const set = names.filter(t => /^(Islands|Models|Rooms|Sprites|World|Animated|Bricks|Sounds|Voices)$/.test(t)).indexOf(tab)
+    const set = names.filter(t => /^(Islands|Models|Rooms|Pictures|Sounds)$/.test(t)).indexOf(tab)
     key(49 + set)
     key(63235)
     key(13)

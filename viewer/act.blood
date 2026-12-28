@@ -11,8 +11,8 @@ const PAN: f64 = 48.0
 priv fn keys(s: State, mut v: ui.View<Msg>) {
     if viewer.find.keys(s, mut v) { return }
     let none = ui.Mods {}
-    let shown = s.shown()
-    for i in 0..shown.len() { v.key(.Char { ch: '1' + i.to_u32() }, none, .Open(shown[i])) }
+    let groups = s.groups()
+    for i in 0..groups.len() { v.key(.Char { ch: '1' + i.to_u32() }, none, .Group(groups[i])) }
     if s.two_games() { v.key(.Tab, none, .Switch) }
     v.key(.Char { ch: 'f' }, none, .Full)
     if s.exploring {
@@ -56,6 +56,9 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
     match msg {
         .Open(i) => {
             if i < s.tabs.len() { open(mut s, i) }
+        }
+        .Group(group) => {
+            if s.entry(group) is .Some(i) && i != s.tab { open(mut s, i) }
         }
         .Switch => {
             let to: Option<u64> = .None

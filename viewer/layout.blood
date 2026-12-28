@@ -12,6 +12,8 @@ const BESIDE: u64 = 16
 const BELOW: u64 = 8
 const TOP: u64 = 96
 const ROW: u64 = 40
+/// A group's row of sets, over the sheet.
+const SETS: u64 = 28
 /// A cell and the large picture's box in the smallest window.
 const CELL: f64 = 96.0
 const LARGE: f64 = 296.0
@@ -30,6 +32,8 @@ pub struct Layout {
     pub rows: u64 = 5
     /// The large picture's box, squared.
     pub large: u64 = 296
+    /// There is a row of sets over the sheet.
+    pub split: bool = false
 }
 
 /// A smaller window is laid out as the smallest, and cut off.
@@ -56,8 +60,12 @@ pub fn Layout.switch(l: Layout) -> viewer.look.Area { viewer.look.Area { x: l.wi
 
 pub fn Layout.tabs(l: Layout) -> viewer.look.Area { viewer.look.Area { x: MARGIN, y: 48, w: l.width - 2 * MARGIN, h: ROW } }
 
+/// The sets of a group that has several, where `split` says there are.
+pub fn Layout.sets(l: Layout) -> viewer.look.Area { viewer.look.Area { x: MARGIN, y: TOP, w: l.width - 2 * MARGIN - BESIDE - l.large, h: SETS } }
+
 pub fn Layout.sheet(l: Layout) -> viewer.look.Area {
-    viewer.look.Area { x: MARGIN, y: TOP, w: l.width - 2 * MARGIN - BESIDE - l.large, h: l.body() }
+    let down = if l.split { SETS + BELOW } else { 0 }
+    viewer.look.Area { x: MARGIN, y: TOP + down, w: l.width - 2 * MARGIN - BESIDE - l.large, h: l.body() - down }
 }
 
 /// Cell `i` of the sheet, counted in the sheet itself. What doesn't divide is spread over the cells.

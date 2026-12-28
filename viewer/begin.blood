@@ -58,7 +58,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
         let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
         // "LBA2 bricks" is "Bricks" under its game's title.
         let title = "${std.text.ascii_upper_str(set.name[5..6].clone())}${set.name[6..]}"
-        let tab = Tab { game, title, name: set.name.clone(), count: set.count, kind, animated: !set.animations.is_empty() }
+        let tab = Tab { game, title, name: set.name.clone(), count: set.count, kind, group: kind.group(), animated: !set.animations.is_empty() }
         if kind == .Rooms && tab.name.starts_with("LBA2") {
             for i in 0..set.count { tab.names.push(name_of(scenes, set.scene(i))) }
         }
@@ -67,7 +67,9 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
         if set.sounds is .Some(b) { for i in 0..set.count { tab.words.push(b.says(i)) } }
         tabs.push(move tab)
     }
-    (State { tabs: move tabs }, move sets)
+    let s = State { tabs: move tabs }
+    s.split()
+    (move s, move sets)
 }
 
 /// Where a set goes: by game, then what is most fun to look at first.

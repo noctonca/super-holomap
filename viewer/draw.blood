@@ -9,8 +9,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         keys(s, mut v)
         v.image("back", ui.Size { w: s.layout.width.to_f32(), h: s.layout.height.to_f32() }, if s.exploring { s.room_back } else { s.back })
         titles(s, mut v)
-        let shown = s.shown()
-        for i in 0..shown.len() { tab(s, mut v, i, shown[i]) }
+        let groups = s.groups()
+        for i in 0..groups.len() { tab(s, mut v, i, groups[i]) }
         if s.exploring { room(s, mut v) } else { browse(s, mut v) }
         let voice = if s.alert { viewer.look.ALERT } else { viewer.look.VOICE }
         at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
@@ -29,6 +29,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 /// The sheet, its slider, and the chosen picture with its facts.
 priv fn browse(s: State, mut v: ui.View<Msg>) {
     if s.light && s.in_pictures() { for a in [s.layout.sheet(), s.layout.detail()] { backing(mut v, a) } }
+    if s.layout.split { sets(s, mut v) }
     sheet(s, mut v)
     slider(s, mut v)
     at(mut v, "large", s.layout.detail().x + 4, s.layout.detail().y + 4) { mut v =>
@@ -99,26 +100,34 @@ priv fn titles(s: State, mut v: ui.View<Msg>) {
 
 priv fn title(game: u64) -> str { if game == 1 { "Little Big Adventure" } else { "Little Big Adventure 2" } }
 
-/// A set's row is this wide.
-fn State.tab_w(s: State) -> u64 {
-    let count = s.shown().len()
-    (s.layout.tabs().w - GAP * (count - 1)) / count
+/// Where the row of group `i` is.
+fn State.tab_at(s: State, i: u64) -> viewer.look.Area { part(s.layout.tabs(), s.groups().len(), i) }
+
+/// Part `i` of a row in `count` parts. What doesn't divide goes into the gaps, so the last ends where the boxes do.
+fn part(row: viewer.look.Area, count: u64, i: u64) -> viewer.look.Area {
+    let w = (row.w - GAP * (count - 1)) / count
+    viewer.look.Area { x: row.x + i * (row.w - w) / std.num.max(count - 1, 1), y: row.y, w, h: row.h }
 }
 
-/// Row `i` of those shown. What doesn't divide goes into the gaps, so the last row ends where the boxes
-/// do.
-fn State.tab_x(s: State, i: u64) -> u64 {
-    s.layout.tabs().x + i * (s.layout.tabs().w - s.tab_w()) / std.num.max(s.shown().len() - 1, 1)
+/// Row `i`, for a group.
+priv fn tab(s: State, mut v: ui.View<Msg>, i: u64, group: Group) {
+    let a = s.tab_at(i)
+    let here = group == s.group()
+    if here { at(mut v, "cursor", a.x, a.y) { mut v => v.image("plasma", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.cursor) } }
+    target(mut v, "tab$i", a, group.title(), here, .Group(group))
+    centred(mut v, "name$i", group.title(), 19.0, a)
 }
 
-/// Row `i`, for set `set`.
-priv fn tab(s: State, mut v: ui.View<Msg>, i: u64, set: u64) {
-    let a = viewer.look.Area { x: s.tab_x(i), y: s.layout.tabs().y, w: s.tab_w(), h: s.layout.tabs().h }
-    if set == s.tab {
-        at(mut v, "cursor", a.x, a.y) { mut v => v.image("plasma", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.cursor) }
+/// The sets of the group, over the sheet, the open one on the colour that chosen things have.
+priv fn sets(s: State, mut v: ui.View<Msg>) {
+    let sets = s.within(s.group())
+    let fill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 1.0)), radius: 4.0 })
+    for i in 0..sets.len() {
+        let (a, here) = (part(s.layout.sets(), sets.len(), i), sets[i] == s.tab)
+        if here { at(mut v, "set_here", a.x + 1, a.y + 1) { mut v => v.rect("fill", ui.Box { w: .Fixed((a.w - 2).to_f32()), h: .Fixed((a.h - 2).to_f32()), style: fill }) } }
+        target(mut v, "set$i", a, s.tabs[sets[i]].name, here, .Open(sets[i]))
+        centred(mut v, "set_name$i", s.tabs[sets[i]].title, 16.0, a, if here { viewer.look.INK } else { viewer.look.VOICE })
     }
-    target(mut v, "tab$i", a, s.tabs[set].name, set == s.tab, .Open(set))
-    centred(mut v, "name$i", s.tabs[set].title, 19.0, a)
 }
 
 /// A name at the left of the panel and its value at the right, as the options pages have them.
@@ -222,13 +231,11 @@ priv fn legend(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-/// What never changes behind the sheet or behind a room: the scene and the empty boxes.
-fn backdrop(s: State, picture: Option<Vec<u8>>, boxes: [viewer.look.Area]) -> viewer.render.Image {
+/// What never changes behind the sheet or behind a room: the scene and the empty boxes, with rows for this many sets.
+fn backdrop(s: State, picture: Option<Vec<u8>>, sets: u64, boxes: [viewer.look.Area]) -> viewer.render.Image {
     let out = viewer.look.scene(picture, s.layout.width, s.layout.height)
-    for i in 0..s.shown().len() {
-        let a = viewer.look.Area { x: s.tab_x(i), y: s.layout.tabs().y, w: s.tab_w(), h: s.layout.tabs().h }
-        viewer.look.frame(mut out, a, .Shade { alpha: viewer.look.ROW_SHADE })
-    }
+    for i in 0..s.groups().len() { viewer.look.frame(mut out, s.tab_at(i), .Shade { alpha: viewer.look.ROW_SHADE }) }
+    for i in 0..sets { viewer.look.frame(mut out, part(s.layout.sets(), sets, i), .Shade { alpha: viewer.look.ROW_SHADE }) }
     for a in boxes { viewer.look.frame(mut out, a, .Shade { alpha: viewer.look.BOX_SHADE }) }
     out
 }

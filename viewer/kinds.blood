@@ -2,6 +2,27 @@
 /// kind doesn't compile until all of them have an answer for it. The answers are in the `tab_` files.
 namespace viewer
 
+fn Group.title(g: Group) -> str {
+    match g {
+        .Islands => "Islands",
+        .Models => "Models",
+        .Rooms => "Rooms",
+        .Pictures => "Pictures",
+        .Sounds => "Sounds",
+    }
+}
+
+/// The group that sets of a kind are in.
+fn Kind.group(k: Kind) -> Group {
+    match k {
+        .Rooms => .Rooms,
+        .Models => .Models,
+        .Islands => .Islands,
+        .Pictures => .Pictures,
+        .Sounds => .Sounds,
+    }
+}
+
 /// What one of them is called.
 fn Tab.one(t: Tab) -> str {
     match t.kind {
@@ -83,6 +104,6 @@ fn State.legend(s: State) -> Vec<(str, str)> {
     out.push(("PgDn", "Page"))
     out.push(("PgUp", ""))
     out.push(("<>", "Move"))
-    out.push(("1-${s.shown().len()}", "Set"))
+    out.push(("1-${s.groups().len()}", "Set"))
     out
 }

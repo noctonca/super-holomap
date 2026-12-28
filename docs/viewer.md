@@ -5,7 +5,9 @@ asks. Of several copies of a game it takes the one with the most of its files. A
 there is left out, so LBA2's demo opens too, without its animated sprites.
 
 With both games, Tab or a click on a title goes to the other one, at the same kind of set where it has
-one. Keys 1 to 9 pick a set of the game you are in, and each set remembers what you chose.
+one. The rows under the titles are groups, and keys 1 to 5 open them. A group with more than one set has a row for
+each over its pictures; click one, or press the group's key again for the next. Each group opens at the set you
+were last at, and each set remembers what you chose.
 
 The large picture moves once you stay on something: a model turns, doing its first animation and then walking if it
 can, an island is flown around, a room is built up from its lowest layer, and an animation plays. A model opens as
