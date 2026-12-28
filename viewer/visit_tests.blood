@@ -25,3 +25,18 @@ test "there is no way to an island without a file, or without scenes" {
     let s = State { tabs: [Tab { name: "LBA2 rooms", kind: .Rooms, group: .Rooms, count: 3 }] }
     assert !visit_scene(mut s, 0) && !s.exploring
 }
+
+test "a piece's scenes are gone to one after the other, and a room's own piece is known" {
+    let s = State { tabs: [
+        Tab { name: "LBA2 rooms", kind: .Rooms, group: .Rooms, count: 3 }
+        Tab { name: "LBA2 music", kind: .Music, group: .Sounds, count: 2, names: ["A", "B"], numbers: [4, 9], heard: [[], [2, 5]] }
+    ] }
+    s.tab = 1
+    s.picked = 1
+    // No scene can be opened here, and nothing happens.
+    assert s.places_heard() == [2, 5] && s.place_heard() is .None && s.own_music() is .None
+    s.exploring = true
+    tune(mut s, .Place)
+    tune(mut s, .Own)
+    assert s.tab == 1 && s.exploring
+}

@@ -211,8 +211,6 @@ films() {
     [ "$(cat "$tmp"/smk.reel.* | grep -c '^film')" = 34 ]
     # What the library says about them on stderr is long.
     ./build/reel hurt 0 1000 "$video" 18 2> /dev/null
-    [ -f build/reel.wasm ] || { echo "SKIPPED: a film in WebAssembly, not built"; return 0; }
-    node scripts/reel_test.mjs "$video" 18 "$tmp/smk.reel.16"
 }
 player() {
     # All of LBA1's, and of LBA2's the longest, which has a voice, and a few more, off the CD's image. Nothing is played aloud.

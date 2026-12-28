@@ -1,5 +1,5 @@
 // Runs the web page's program without a browser and compares it with the desktop viewer: the open island,
-// model, object, room and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR...
+// model, object, room, film and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR...
 import { readFileSync, readdirSync, statSync, mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { inflateSync } from 'node:zlib'
@@ -8,6 +8,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { open, EVENT } from '../web/page/core.js'
 import { pick, read } from '../web/page/files.js'
+import { compare, reels, LOOK_BYTES } from './page_films.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const module = new WebAssembly.Module(readFileSync(join(root, 'build/page/viewer.wasm')))
@@ -18,7 +19,7 @@ const RESTED_MS = Number(/RESTED_MS: u64 = (\d+)/.exec(readFileSync(join(root, '
 
 const under = (dir, path = '/') => readdirSync(dir).flatMap(name => {
   const at = join(dir, name), stat = statSync(at)
-  return stat.isDirectory() ? under(at, `${path}${name}/`) : [{ path: path + name, file: { size: stat.size, arrayBuffer: async () => readFileSync(at) } }]
+  return stat.isDirectory() ? under(at, `${path}${name}/`) : [{ path: path + name, file: { at, size: stat.size, arrayBuffer: async () => readFileSync(at) } }]
 })
 
 /** The pixels of an 8-bit PNG without interlacing, as RGBA. */
@@ -47,10 +48,13 @@ function png(path) {
 /** The sets of each group, in their order. Those a game doesn't have aren't on its screen. */
 const SETS = {
   Holomap: ['Holomap'],
-  Islands: ['Islands'], Models: ['Models', 'Objects'], Rooms: ['Rooms'],
+  Islands: ['Islands'], Models: ['Models', 'Objects'], Rooms: ['Rooms'], Films: ['Films'],
   Pictures: ['Sprites', 'World', 'Animated', 'Bricks', 'Screens'], Sounds: ['Sounds', 'Voices'],
 }
 const OPENED = ['Holomap', 'Islands', 'Models', 'Objects', 'Rooms', 'Screens']
+/** How wide these are on the screen, in points: the sheet, and an open film. */
+const SHEET = 672, FILM = 800
+const LONG_FILM = 8
 const ENTER = 13, ESCAPE = 27, RIGHT = 63235, UP = 63232
 /** From a globe to a plan, to a place outdoors on its island, about there, and back again; twice. Says what is wrong. */
 function travel({ key, said, wait, view }) {
@@ -193,9 +197,23 @@ function walk({ key, said, wait, view }, group, outdoors) {
 
 let failed = 0
 const temporary = mkdtempSync(join(tmpdir(), 'page-'))
-/** The page's program with a screen of its own, what is on that, and a clock to turn. */
-function begin(files) {
+/** A speaker whose sound is where the clock is. It gives nothing but the last thing it was given. */
+function tape(now) {
+  let given = null, at = 0, since = null
+  return {
+    given: () => given,
+    play(wav) { given = wav; at = 0; since = now(); return 1 },
+    heard: () => since === null ? at : at + (now() - since) / 1000,
+    hold() { at = this.heard(); since = null },
+    go(id, seconds) { at = seconds; since = now() },
+    hush() { given = null; since = null },
+  }
+}
+/** The page's program with a screen of its own, what is on that, and a clock to turn. `large` are the files with films. */
+function begin(files, large = []) {
   let clock = 0, shown = [], last = 0, shape = { width: 1024, height: 710, scale: 2 }
+  const all = new Map(files), films = large.length ? reels(large) : null
+  for (const [path, list] of films?.lists ?? []) all.set(path, list)
   const images = new Map()
   const screen = {
     size: () => shape,
@@ -205,21 +223,106 @@ function begin(files) {
     present(things) { shown = things },
     fullscreen() {},
   }
-  const viewer = open(module, files, screen, { play: () => 0, heard: () => -1, hush() {} }, () => clock)
-  viewer.frame()
+  const sounds = films ? tape(() => clock) : { play: () => 0, heard: () => -1, hold() {}, go() {}, hush() {} }
+  const viewer = open(module, all, screen, sounds, () => clock, films?.films)
+  // What is asked of the films is there by the next frame.
+  const frame = () => { viewer.frame(); films?.run() }
+  frame()
   return {
-    key(code) { viewer.post(EVENT.key, 0, code, code); viewer.frame() },
-    resize(width, height) { shape = { width, height, scale: 2 }; viewer.frame(); viewer.frame() },
+    films, sounds, frame,
+    /** A picture that is this wide on the screen, in points. */
+    image: wide => { const t = shown.find(t => t.kind === 'image' && t.rect[2] === wide); return t && { ...images.get(t.id), rect: t.rect } },
+    key(code) { viewer.post(EVENT.key, 0, code, code); frame() },
+    resize(width, height) { shape = { width, height, scale: 2 }; frame(); frame() },
     said: () => shown.filter(t => t.kind === 'text').map(t => t.text),
-    wait(ms) { clock += ms; viewer.frame(); viewer.frame() },
+    wait(ms) { clock += ms; frame(); frame() },
     view: () => images.get(shown.find(t => t.kind === 'image' && t.rect[2] === 984)?.id),
   }
 }
+/** How many pixels of a picture on the page aren't what the desktop has there. What it covers with something else is left out. */
+function different(mine, theirs, covered = () => false) {
+  let count = 0
+  const [left, top] = mine.rect.map(n => Math.round(n * 2))
+  for (let y = 0; y < mine.h; y++) for (let x = 0; x < mine.w; x++) {
+    const at = (y * mine.w + x) * 4, from = ((y + top) * theirs.w + x + left) * theirs.n
+    if (mine.rgba[at + 3] === 255 && !covered(x, y) && [0, 1, 2].some(i => mine.rgba[at + i] !== theirs.out[from + i])) count++
+  }
+  return count
+}
+/** The sheet's stills, and an open film ten seconds in, with its sound, pause, skips and the next one. Says what is wrong. */
+function cinema(page, dir, group) {
+  const { key, said, wait, frame, image, films, sounds } = page
+  const line = () => said().find(t => /\.$/.test(t)) ?? ''
+  const shot = (...what) => {
+    const to = join(temporary, 'film.png')
+    execFileSync(join(root, 'build/viewer'), [...what.map(w => w === '' ? to : w), dir])
+    return png(to)
+  }
+  const SPACE = 32, LEFT = 63234, HOME = 63273, NEXT = 46
+  key(49 + group)
+  // The chosen one's small picture has a clock of its own, and it stands still here.
+  const before = films.read.bytes
+  const names = films.lists.flatMap(([, list]) => new TextDecoder().decode(list).trim().split('\n').map(line => line.split('\t')[0])).filter(Boolean)
+  const there = () => names.filter(n => said().includes(n)).length
+  for (let i = 0; i < 1000 && there() < names.length; i++) frame()
+  if (there() < names.length) return `${there()} stills of ${names.length}`
+  if (films.read.bytes - before > LOOK_BYTES * names.length) return `${films.read.bytes - before} bytes read for the stills`
+  const sheet = shot('--shot', '', 'Films', '0'), stills = image(SHEET)
+  if (!stills) return 'no sheet'
+  // Names lie over the sheet, below the stills, and the chosen one's frame around it.
+  const wrong = different(stills, sheet)
+  if (wrong) return `${wrong} pixels of the stills`
+  // Not all are ten seconds long, but this one is, in both games.
+  for (let i = 0; i < LONG_FILM; i++) key(RIGHT)
+  key(ENTER)
+  wait(16)
+  wait(16)
+  if (sounds.given() !== films.films.wav() || !sounds.given()) return 'the speaker did not get the sound'
+  wait(3000)
+  if (!line().includes('0:03 of')) return `after 3 seconds: ${line()}`
+  key(SPACE)
+  wait(1000)
+  if (!line().includes('0:03 of') || !line().includes('Paused')) return `held: ${line()}`
+  key(HOME)
+  key(RIGHT)
+  key(RIGHT)
+  key(RIGHT)
+  key(LEFT)
+  wait(0)
+  const film = image(FILM)
+  const theirs = shot('--explore', '', 'Films', String(LONG_FILM))
+  if (!film) return 'no picture'
+  const off = different(film, theirs)
+  if (off) return `${off} pixels of the open film, ${line()}`
+  key(SPACE)
+  wait(1000)
+  const first = line()
+  key(NEXT)
+  wait(16)
+  wait(16)
+  if (line() === first || !line().includes('0:00 of')) return `the next one: ${line()}`
+  key(ESCAPE)
+  wait(16)
+  if (sounds.given()) return 'Escape left the sound on'
+  // Gone before it is there.
+  key(ENTER)
+  key(ESCAPE)
+  wait(16)
+  if (sounds.given() || !said().includes('Films')) return 'a film came after Escape'
+  console.log(`same: the stills and an open film of ${dir.split('/').at(-1)}, "${first}"`)
+}
+
 for (const dir of process.argv.slice(2)) {
-  const files = await read(pick(under(dir)), () => {})
+  const picked = pick(under(dir)), files = await read(picked, () => {})
   const { key, said, wait, view, resize } = begin(files)
-  // The page can't read films, so it has no row for them.
-  if (said().includes('Films')) { failed++; console.log('DIFFERENT: the page has films') }
+  // Without the large files there is no row for films, and with them all else is as it was.
+  if (said().includes('Films')) { failed++; console.log('DIFFERENT: the page has films without their files') }
+  if (picked.films.length) {
+    const page = begin(files, picked.films)
+    const rows = [...new Set(page.said())].filter(t => SETS[t])
+    const bad = !rows.includes('Films') ? 'no row for them' : cinema(page, dir, rows.indexOf('Films')) ?? compare(said().includes('Islands') ? 2 : 1, dir, picked.films)
+    if (bad) { failed++; console.log(`DIFFERENT: films: ${bad}`) }
+  }
   // A game with a holomap starts with it open.
   if (said().includes('Holomap')) {
     // LBA1 has no islands to fly over.

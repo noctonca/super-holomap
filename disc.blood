@@ -160,6 +160,9 @@ pub fn plain(path: str) -> Span needs { std.sys.Fs } fails { std.sys.IoError } {
     Span { path: path.clone(), size: std.sys.Fs.size(fd)?, layout: (SECTOR, 0), start: 0 }
 }
 
+/// Bytes that somebody else reads, who knows them by `path`.
+pub fn elsewhere(path: str, size: u64) -> Span { Span { path: path.clone(), size, layout: (SECTOR, 0), start: 0 } }
+
 /// `size` bytes of it, `from` its start on.
 pub fn Span.part(s: Span, from: u64, size: u64) -> Span fails { Fault } {
     if from > s.size || size > s.size - from { fail Fault.PastEnd { sector: (s.start + from) / SECTOR, size } }

@@ -122,7 +122,7 @@ priv fn music_facts(mut s: State, set: hqr.gallery.Set) {
 }
 
 /// The scenes that play the chosen piece.
-priv fn State.places_heard(s: State) -> Vec<u64> {
+fn State.places_heard(s: State) -> Vec<u64> {
     let t = s.tabs[s.tab]
     if s.picked < t.heard.len() { t.heard[s.picked].clone() } else { [] }
 }

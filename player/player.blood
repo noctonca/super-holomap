@@ -19,6 +19,8 @@ pub enum Fault {
     Bank { fault: hqr.archive.Fault }
     /// Films aren't played here.
     Nowhere
+    /// What another program that reads them said.
+    Said { text: str }
 }
 
 pub fn Fault.reason(f: Fault) -> str {
@@ -30,6 +32,7 @@ pub fn Fault.reason(f: Fault) -> str {
         .Film { fault: .Size { width, height } } => "Its pictures are $width x $height",
         .Bank { fault } => "$fault",
         .Nowhere => "Films can't be played here",
+        .Said { text } => text.clone(),
     }
 }
 
@@ -40,8 +43,9 @@ pub struct Length { pub us: u64, pub whole: u64 }
 pub service Player {
     /// The films of the game whose files are in `dir`, or none.
     fn find(dir: str, game: u64) -> hqr.reels.Reels;
-    /// Opens a film in place of the one that is in this place. If it can't be read, that one stays.
-    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault };
+    /// Opens a film in place of the one that is in this place. If it can't be read, that one stays. `.None` while it is
+    /// being opened: ask again.
+    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Option<Length> fails { Fault };
     /// Makes some of the whole film's sound, until the clock is at `until`. Once it is all there, gives it as a WAV
     /// file, which is empty for a film without sound. Before that nothing can be shown of it.
     fn sound(until: u64) -> Option<Vec<u8>>;
@@ -56,7 +60,7 @@ pub layer Player.None: Player {
         let _ = dir.len() + game
         hqr.reels.Reels { list: [], bank: .None }
     }
-    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault } {
+    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Option<Length> fails { Fault } {
         let _ = place
         let _ = reel.slot
         let _ = bank is .None
@@ -82,11 +86,11 @@ pub layer Player.Live: Player needs { smacker.Smacker, std.sys.Fs, std.sys.Clock
         let called: Vec<str> = if game == 1 { [] } else { names(dir) }
         hqr.reels.find(dir, game, called)
     }
-    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault } {
+    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Option<Length> fails { Fault } {
         let (strip, whole) = read(place, reel, bank)?
         let long = Length { us: strip.long(), whole: if whole > strip.time.len() { strip.long() * whole / strip.time.len() } else { strip.long() } }
         kept.with { mut k => put(mut k, place, .Some(move strip)) }
-        long
+        .Some(long)
     }
     fn sound(until: u64) -> Option<Vec<u8>> {
         kept.with { mut k =>
