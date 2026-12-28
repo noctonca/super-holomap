@@ -3,7 +3,7 @@ Package {
     name: "viewer"
     version: "0.1.0"
     entry: "viewer.main"
-    caps: [.Fs, .Env, .Stdio]
+    caps: [.Fs, .Env, .Stdio, .Clock]
     deps: [
         Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }

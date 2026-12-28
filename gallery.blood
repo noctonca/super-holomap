@@ -4,6 +4,10 @@ namespace hqr.gallery
 
 const PALETTE_BYTES: u64 = 768
 
+/// LBA2's menu picture, 640 by 480, in `SCREEN.HQR`. Its own palette is the slot after.
+const MENU_SLOT: u64 = 4
+const MENU_BYTES: u64 = 307200
+
 /// Frames `first` to `last` of a set, played in a loop by the game.
 pub struct Animation { pub name: str, pub first: u64, pub last: u64 }
 
@@ -33,6 +37,16 @@ pub fn Fault.text(f: Fault) -> str {
         .Archive { path, fault } => "$path: $fault",
         .Odd(path) => "$path: not what the game ships",
         .Picture { slot, fault } => "slot $slot: $fault",
+    }
+}
+
+/// The same, short, for beside the picture it is about.
+pub fn Fault.reason(f: Fault) -> str {
+    match f {
+        .Archive { fault: .Unpack { fault, .. }, .. } => "$fault",
+        .Archive { fault, .. } => "$fault",
+        .Picture { fault, .. } => "$fault",
+        _ => f.text(),
     }
 }
 
@@ -135,4 +149,22 @@ pub fn Set.animation_at(s: Set, index: u64) -> Option<u64> {
         if index >= s.animations[i].first && index <= s.animations[i].last { return .Some(i) }
     }
     .None
+}
+
+/// The picture behind LBA2's menus as 640 by 480 RGB, if `dir` has it.
+pub fn menu_picture(dir: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let path = "$dir/SCREEN.HQR"
+    if !std.sys.Fs.exists(path)? { return .None }
+    let archive = open_archive(path)?
+    let pixels = read(archive, MENU_SLOT, path)?
+    let palette = read(archive, MENU_SLOT + 1, path)?
+    if pixels.len() != MENU_BYTES || palette.len() != PALETTE_BYTES { fail Fault.Odd(move path) }
+    let out = Vec.with_capacity<u8>(MENU_BYTES * 3)
+    for p in pixels {
+        let at = p.to_u64() * 3
+        out.push(palette[at])
+        out.push(palette[at + 1])
+        out.push(palette[at + 2])
+    }
+    .Some(move out)
 }

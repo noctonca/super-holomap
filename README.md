@@ -20,8 +20,13 @@ The scripts look for the games' archives in `../assets` (`ASSETS`) and for lba2c
 
 Give it a folder for either game or both. Click a picture or use the arrow keys, Page Up and Page
 Down, Home and End; drag the slider to leaf through. P plays an LBA2 animation, at 80 ms a frame,
-which is a guess and not the game's own timing. A picture that can't be read is a red square, with
-the reason beside it. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window.
+which is a guess and not the game's own timing. Keys 1 to 6 change the set. A picture that can't be
+read is a red square, with the reason in the band below. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window.
+
+It looks like the games' menus, after the LBA2 menu prototype and the "LBA Classic UI" design system:
+colours from LBA2's menu palette, one bevelled frame, plasma on the chosen row and red plasma on the
+slider. The sea behind is LBA2's menu picture, read from your `SCREEN.HQR`; with LBA1 alone it is
+dark blue. The plasma and the letters on the keys were made for this, not taken from lba2cc.
 
 It uses `ui`, Blood's own GPU toolkit, and needs Xcode to build. It has only been run on macOS.
 
@@ -72,4 +77,5 @@ The two programs and their tests differ, so read the columns separately. After a
 
 `rust/src/lz.rs` is copied unchanged from opar at 89e4cc3 (MIT OR Apache-2.0, texts in `rust/`).
 `lz.blood` follows it. The programs in `cpp/` include lba2cc's GPL-2.0 `LZ.CPP`, `GRAPH.CPP` and
-`SCALESPI.CPP` from a checkout at build time; they are not copied here. No licence has been chosen for the rest.
+`SCALESPI.CPP` from a checkout at build time; they are not copied here. `viewer/fonts/`
+holds Zilla Slab Bold (SIL Open Font License, `OFL.txt` there). No licence has been chosen for the rest.

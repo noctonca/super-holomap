@@ -8,6 +8,8 @@ svga=$(cd "$LBA2CC/LIB386/SVGA" && pwd)
 mkdir -p build
 "${BLOOD:-$HOME/.blood/bin/blood}" build hqr.main -o build/hqr-blood
 "${BLOOD:-$HOME/.blood/bin/blood}" build viewer.main -o build/viewer
+mkdir -p build/fonts
+cp viewer/fonts/ZillaSlab-Bold.ttf build/fonts/
 cargo build -q --manifest-path rust/Cargo.toml --release
 cargo build -q --manifest-path rust/Cargo.toml --profile checked
 cp rust/target/release/hqr-rust build/hqr-rust

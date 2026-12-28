@@ -4,20 +4,37 @@
 namespace viewer
 
 const USAGE: str = "usage: viewer DIR... | viewer --shot OUT.png SET PICTURE DIR..."
+const FONT: u8 = ui.FACE_USER
+
+/// The window, in points: a row of sets, the sheet and its page slider, the large picture and its
+/// facts, then a band with what the game says and the keys.
 const WIDTH: f32 = 1024.0
-const HEIGHT: f32 = 624.0
-/// The window has no title bar of its own: the close button and its neighbours sit over the top.
-const TOP: f32 = 40.0
+const HEIGHT: f32 = 710.0
+const TABS: viewer.look.Area = viewer.look.Area { x: 20, y: 48, w: 984, h: 40 }
+const SHEET: viewer.look.Area = viewer.look.Area { x: 20, y: 96, w: 672, h: 480 }
+const SLIDER: viewer.look.Area = viewer.look.Area { x: 20, y: 584, w: 672, h: 40 }
+const DETAIL: viewer.look.Area = viewer.look.Area { x: 708, y: 96, w: 296, h: 296 }
+const FACTS: viewer.look.Area = viewer.look.Area { x: 708, y: 400, w: 296, h: 176 }
+const PLAY: viewer.look.Area = viewer.look.Area { x: 708, y: 584, w: 296, h: 40 }
+const BAND: viewer.look.Area = viewer.look.Area { x: 20, y: 640, w: 984, h: 50 }
+const GAP: u64 = 6
+
 const FRAME_MS: i64 = 80
 const WAIT_MS: u64 = 12
+/// The plasma is redrawn this often.
+const PLASMA_NS: u64 = 50_000_000
 
+/// The keys in the band, right to left: each chip's text, and the words after the group.
+const LEGEND: [(str, str); 5] = [("P", "Play"), ("PgDn", "Page"), ("PgUp", ""), ("<>", "Move"), ("1-6", "Set")]
+const LEGEND_WORD: u64 = 50
 @derive(Copy, Eq)
 pub enum Msg {
     Open(u64)
     Pick(u64)
     /// Moves the choice this many pictures on, stopping at either end.
     Move(i64)
-    Page(f32)
+    /// Goes to this page, from 0.
+    Page(u64)
     Play
     /// The next frame, if playing has not been stopped since run `run` began.
     Tick(u64)
@@ -35,8 +52,14 @@ pub struct State {
     /// The first and last frame of the animation the choice belongs to.
     pub loop_first: u64 = 0
     pub loop_last: u64 = 0
-    pub title: str = ""
-    pub facts: Vec<str> = []
+    pub voice: str = ""
+    /// The voice is saying what is wrong.
+    pub alert: bool = false
+    pub facts: Vec<(str, str)> = []
+    pub back: ui.ImageId = ui.ImageId.none()
+    pub cursor: ui.ImageId = ui.ImageId.none()
+    pub slider: ui.ImageId = ui.ImageId.none()
+    pub row: ui.ImageId = ui.ImageId.none()
     pub sheet: ui.ImageId = ui.ImageId.none()
     pub detail: ui.ImageId = ui.ImageId.none()
 }
@@ -47,40 +70,149 @@ fn State.page(s: State) -> u64 { s.picked / viewer.render.PER_PAGE }
 
 fn State.pages(s: State) -> u64 { (s.tabs[s.tab].count + viewer.render.PER_PAGE - 1) / viewer.render.PER_PAGE }
 
+/// A set's row is this wide.
+fn State.tab_w(s: State) -> u64 { (TABS.w - GAP * (s.tabs.len() - 1)) / s.tabs.len() }
+
 pub fn draw(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let muted = v.style(ui.Style { color: .Some(t.muted) })
-    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets { left: 20.0, top: TOP, right: 20.0, bottom: 20.0 } })
-    let names: Vec<str> = []
-    for tab in s.tabs { names.push(tab.name.clone()) }
-    let sheet_w = (viewer.render.CELL_PT * viewer.render.COLUMNS).to_f32()
-    v.col("root", ui.Box { h: .Fill, gap: 16.0, style: root }) { mut v =>
+    v.stack("root", ui.Box.fill()) { mut v =>
         keys(mut v)
-        ui.kit.segments(mut v, "sets", names, s.tab, WIDTH - 40.0, .Dark) { i => Msg.Open(i) }
-        v.row("body", ui.Box { gap: 24.0 }) { mut v =>
-            v.col("left", ui.Box { w: .Fixed(sheet_w), gap: 12.0 }) { mut v =>
-                sheet(s, mut v)
-                v.row("pages", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                    v.text("page", "Page ${s.page() + 1} of ${s.pages()}", muted)
-                    v.space()
-                    if s.pages() > 1 {
-                        let spec = ui.kit.SliderSpec { min: 0.0, max: (s.pages() - 1).to_f32(), step: 1.0, width: 480.0 }
-                        ui.kit.slider(mut v, "slider", "Page", s.page().to_f32(), spec, .Dark) { x => Msg.Page(x) }
-                    }
-                }
-            }
-            v.col("right", ui.Box { gap: 10.0 }) { mut v =>
-                let side = viewer.render.DETAIL_PT.to_f32()
-                v.image("detail", ui.Size { w: side, h: side }, s.detail)
-                v.text("title", s.title, v.style(ui.Style { font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }))
-                for i in 0..s.facts.len() { v.text("fact$i", s.facts[i], muted) }
-                if s.animated() {
-                    let label = if s.playing { "Stop" } else { "Play" }
-                    ui.kit.button(mut v, "play", label, ui.kit.ButtonStyle { kind: .Primary }, .Dark, .Play)
-                }
+        v.image("back", ui.Size { w: WIDTH, h: HEIGHT }, s.back)
+        centred(mut v, "heading", "LBA sprites", 26.0, viewer.look.Area { x: 0, y: 8, w: WIDTH.to_u64(), h: 36 })
+        for i in 0..s.tabs.len() { tab(s, mut v, i) }
+        sheet(s, mut v)
+        slider(s, mut v)
+        at(mut v, "large", DETAIL.x + 4, DETAIL.y + 4) { mut v =>
+            let side = viewer.render.DETAIL_PT.to_f32()
+            v.image("detail", ui.Size { w: side, h: side }, s.detail)
+        }
+        for i in 0..s.facts.len() { fact(mut v, i, s.facts[i].0, s.facts[i].1) }
+        if s.animated() { play(s, mut v) }
+        let voice = if s.alert { viewer.look.ALERT } else { viewer.look.VOICE }
+        at(mut v, "band", BAND.x + 16, BAND.y + 12) { mut v => words(mut v, "voice", s.voice, 20.0, voice, 0.053) }
+        legend(mut v)
+    }
+}
+
+/// Puts what `body` draws at a point of the window.
+priv fn at(mut v: ui.View<Msg>, key: str, x: u64, y: u64, body: |mut ui.View<Msg>| -> ()) {
+    let pad = ui.Insets { left: x.to_f32(), top: y.to_f32(), right: 0.0, bottom: 0.0 }
+    v.col(key, ui.Box { w: .Hug, pad }) { mut v => body(mut v) }
+}
+
+/// Words over their own black shadow, `shadow` of the size to the right and twice that down.
+priv fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, colour: u32, shadow: f32) {
+    let font = ui.Font.sized(size, FONT)
+    let under = v.style(ui.Style { font, color: .Some(ui.Color.from_rgb(0, 1.0)) })
+    let over = v.style(ui.Style { font, color: .Some(ui.Color.from_rgb(colour, 1.0)) })
+    v.stack(key, ui.Box.hug()) { mut v =>
+        if shadow > 0.0 {
+            let pad = ui.Insets { left: size * shadow, top: size * shadow * 2.0, right: 0.0, bottom: 0.0 }
+            v.col("shadow", ui.Box { w: .Hug, pad }) { mut v =>
+                v.text("text", text, under)
+                v.decorative()
             }
         }
+        v.text("text", text, over)
     }
+}
+
+/// White words in the middle of a box.
+priv fn centred(mut v: ui.View<Msg>, key: str, text: str, size: f32, a: viewer.look.Area) {
+    at(mut v, key, a.x, a.y) { mut v =>
+        v.row("box", ui.Box { w: .Fixed(a.w.to_f32()), h: .Fixed(a.h.to_f32()), align: .Center, justify: .Center }) { mut v =>
+            words(mut v, "words", text, size, viewer.look.INK, 0.053)
+        }
+    }
+}
+
+/// A clear box that takes clicks, tinted under the mouse.
+priv fn target(mut v: ui.View<Msg>, key: str, a: viewer.look.Area, label: str, chosen: bool, msg: Msg) {
+    let tint = ui.Color.from_rgb(viewer.look.SELECTED, if chosen { 0.0 } else { 0.6 })
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(tint), radius: 5.0 })
+    at(mut v, key, a.x, a.y) { mut v =>
+        v.rect("box", ui.Box { w: .Fixed(a.w.to_f32()), h: .Fixed(a.h.to_f32()), style })
+        v.on_click(msg)
+        v.describe(if chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, label)
+    }
+}
+
+priv fn tab(s: State, mut v: ui.View<Msg>, i: u64) {
+    let a = viewer.look.Area { x: TABS.x + i * (s.tab_w() + GAP), y: TABS.y, w: s.tab_w(), h: TABS.h }
+    if i == s.tab {
+        at(mut v, "cursor", a.x, a.y) { mut v => v.image("plasma", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.cursor) }
+    }
+    target(mut v, "tab$i", a, s.tabs[i].name, i == s.tab, .Open(i))
+    centred(mut v, "name$i", s.tabs[i].name, 19.0, a)
+}
+
+/// A name at the left of the panel and its value at the right, as the options pages have them.
+priv fn fact(mut v: ui.View<Msg>, i: u64, name: str, value: str) {
+    at(mut v, "fact$i", FACTS.x + 16, FACTS.y + 12 + i * 40) { mut v =>
+        v.row("line", ui.Box { w: .Fixed((FACTS.w - 32).to_f32()), h: .Fixed(32.0), align: .Center }) { mut v =>
+            words(mut v, "name", name, 19.0, viewer.look.INK, 0.0)
+            v.space()
+            words(mut v, "value", value, 19.0, viewer.look.INK, 0.0)
+        }
+    }
+}
+
+priv fn play(s: State, mut v: ui.View<Msg>) {
+    let label = if s.playing { "Stop" } else { "Play" }
+    at(mut v, "row", PLAY.x, PLAY.y) { mut v => v.image("box", ui.Size { w: PLAY.w.to_f32(), h: PLAY.h.to_f32() }, s.row) }
+    target(mut v, "play", PLAY, label, false, .Play)
+    centred(mut v, "label", label, 19.0, PLAY)
+}
+
+/// The page, as the game's volume rows are: the words on the row, and the row itself the slider.
+priv fn slider(s: State, mut v: ui.View<Msg>) {
+    let pages = s.pages()
+    let size = ui.Box.fixed(SLIDER.w.to_f32(), SLIDER.h.to_f32())
+    at(mut v, "slider", SLIDER.x, SLIDER.y) { mut v =>
+        v.stack("box", size) { mut v =>
+            v.image("plasma", ui.Size { w: SLIDER.w.to_f32(), h: SLIDER.h.to_f32() }, s.slider)
+            v.rect("grip", size)
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                match ev.kind {
+                    .Start | .Move => .Some(Msg.Page(std.num.min((ev.ratio_x() * pages.to_f32()).to_u64(), pages - 1)))
+                    _ => .None
+                }
+            })
+            v.describe(0, "Page ${s.page() + 1} of $pages")
+        }
+    }
+    centred(mut v, "page", "Page ${s.page() + 1} of $pages", 19.0, SLIDER)
+}
+
+/// Where each group of the legend starts: the chip's left edge, for the scene and for the words.
+priv fn legend_at(i: u64) -> u64 {
+    let x = BAND.x + BAND.w - 12
+    for j in 0..=i {
+        let (keys, word) = LEGEND[j]
+        x -= viewer.look.chip_w(keys) + (if word.is_empty() { 4 } else { LEGEND_WORD + 6 })
+    }
+    x
+}
+
+priv fn legend(mut v: ui.View<Msg>) {
+    for i in 0..LEGEND.len() {
+        let (keys, word) = LEGEND[i]
+        if !word.is_empty() {
+            let x = legend_at(i) + viewer.look.chip_w(keys) + 6
+            at(mut v, "legend$i", x, BAND.y + 15) { mut v => words(mut v, "word", word, 15.0, viewer.look.MENU, 0.0) }
+        }
+    }
+}
+
+/// Everything that never changes: the scene, the empty boxes and the key chips.
+fn backdrop(s: State, picture: Option<Vec<u8>>) -> viewer.render.Image {
+    let out = viewer.look.scene(picture, WIDTH.to_u64(), HEIGHT.to_u64())
+    for i in 0..s.tabs.len() {
+        let x = TABS.x + i * (s.tab_w() + GAP)
+        viewer.look.frame(mut out, viewer.look.Area { x, y: TABS.y, w: s.tab_w(), h: TABS.h }, .Shade { alpha: viewer.look.ROW_SHADE })
+    }
+    for a in [SHEET, DETAIL, FACTS, BAND] { viewer.look.frame(mut out, a, .Shade { alpha: viewer.look.BOX_SHADE }) }
+    for i in 0..LEGEND.len() { viewer.look.chip(mut out, legend_at(i), BAND.y + 15, LEGEND[i].0) }
+    out
 }
 
 priv fn keys(mut v: ui.View<Msg>) {
@@ -96,33 +228,25 @@ priv fn keys(mut v: ui.View<Msg>) {
     v.key(.Home, none, .Pick(0))
     v.key(.End, none, .Pick(std.u64.MAX))
     v.key(.Char { ch: 'p' }, none, .Play)
+    for i in 0..6 { v.key(.Char { ch: '1' + i.to_u32() }, none, .Open(i)) }
 }
 
-/// The page's image, with a clickable box over each picture.
+/// The page's image over the chosen picture's fill, with a clickable box over each picture.
 priv fn sheet(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let side = viewer.render.CELL_PT.to_f32()
-    let w = side * viewer.render.COLUMNS.to_f32()
-    let h = side * viewer.render.ROWS.to_f32()
-    let plain = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.text.with_alpha(0.08)) })
-    let chosen = v.style(ui.Style { bg: .Some(ui.Color.clear()), border: .Some(t.accent), border_w: 2.0, radius: 4.0 })
+    let cell = viewer.render.CELL_PT
     let start = s.page() * viewer.render.PER_PAGE
-    v.stack("sheet", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        v.image("image", ui.Size { w, h }, s.sheet)
-        v.col("cells", ui.Box { h: .Fill }) { mut v =>
-            for row in 0..viewer.render.ROWS {
-                v.row_ix(row, ui.Box { h: .Fixed(side) }) { mut v =>
-                    for column in 0..viewer.render.COLUMNS {
-                        let i = start + row * viewer.render.COLUMNS + column
-                        if i < s.tabs[s.tab].count {
-                            let style = if i == s.picked { chosen } else { plain }
-                            v.rect("cell$column", ui.Box { w: .Fixed(side), h: .Fixed(side), style })
-                            v.on_click(.Pick(i))
-                            v.describe(if i == s.picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "Picture $i")
-                        }
-                    }
-                }
-            }
+    let chosen = s.picked - start
+    let fill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 1.0)), radius: 5.0 })
+    at(mut v, "chosen", SHEET.x + chosen % viewer.render.COLUMNS * cell + 2, SHEET.y + chosen / viewer.render.COLUMNS * cell + 2) { mut v =>
+        v.rect("fill", ui.Box { w: .Fixed((cell - 4).to_f32()), h: .Fixed((cell - 4).to_f32()), style: fill })
+    }
+    at(mut v, "sheet", SHEET.x, SHEET.y) { mut v =>
+        v.image("image", ui.Size { w: SHEET.w.to_f32(), h: SHEET.h.to_f32() }, s.sheet)
+    }
+    for i in 0..viewer.render.PER_PAGE {
+        if start + i < s.tabs[s.tab].count {
+            let a = viewer.look.Area { x: SHEET.x + i % viewer.render.COLUMNS * cell, y: SHEET.y + i / viewer.render.COLUMNS * cell, w: cell, h: cell }
+            target(mut v, "cell$i", a, "Picture ${start + i + 1}", i == chosen, .Pick(start + i))
         }
     }
 }
@@ -131,9 +255,11 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
     let last = s.tabs[s.tab].count - 1
     match msg {
         .Open(i) => {
-            s.tab = i
-            s.picked = 0
-            stop(mut s)
+            if i < s.tabs.len() {
+                s.tab = i
+                s.picked = 0
+                stop(mut s)
+            }
         }
         .Pick(i) => {
             s.picked = std.num.min(i, last)
@@ -143,9 +269,11 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             s.picked = std.num.clamp(s.picked.to_i64() + by, 0, last.to_i64()).to_u64()
             stop(mut s)
         }
-        .Page(x) => {
-            s.picked = std.num.min(x.to_u64() * viewer.render.PER_PAGE, last)
-            stop(mut s)
+        .Page(page) => {
+            if page != s.page() {
+                s.picked = std.num.min(page * viewer.render.PER_PAGE, last)
+                stop(mut s)
+            }
         }
         .Play => {
             if s.playing { stop(mut s) } else if s.animated() {
@@ -168,18 +296,20 @@ priv fn stop(mut s: State) { s.playing = false }
 
 pub struct Refused { pub text: str }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
     let args = std.os.args()
     try {
         if args.len() >= 5 && args[0] == "--shot" {
             let s = open_state(args[4..])?
+            let picture = menu_picture(args[4..])?
             s.0.tab = number(args[2], s.0.tabs.len())?
             s.0.picked = number(args[3], s.0.tabs[s.0.tab].count)?
-            provide { ui.WindowHost } { shot(move s.0, s.1, args[1])? }
+            provide { ui.WindowHost } { shot(move s.0, s.1, picture, args[1])? }
         } else {
             if args.is_empty() || args[0].starts_with("-") { fail Refused { text: USAGE } }
             let s = open_state(args[..])?
-            provide { ui.WindowHost } { run(move s.0, s.1)? }
+            let picture = menu_picture(args[..])?
+            provide { ui.WindowHost } { run(move s.0, s.1, picture)? }
         }
         0
     } catch {
@@ -214,70 +344,122 @@ priv fn open_state(dirs: [str]) -> (State, Vec<hqr.gallery.Set>) needs { std.sys
     (State { tabs: move tabs }, move sets)
 }
 
+/// The first menu picture any of the folders has.
+priv fn menu_picture(dirs: [str]) -> Option<Vec<u8>> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    for dir in dirs {
+        let picture = hqr.gallery.menu_picture(dir) catch {
+            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+            f => fail Refused { text: f.text() },
+        }
+        if picture is .Some(_) { return move picture }
+    }
+    .None
+}
+
 /// Which images are on the GPU: the set, the page's first picture and the chosen one.
 @derive(Copy, Eq)
 struct Shown { tab: u64, start: u64, picked: u64 }
+
+/// Uploads `image` in place of `old`.
+priv fn send(mut sh: ui.Window, old: ui.ImageId, image: viewer.render.Image) -> ui.ImageId needs { ui.WindowHost } {
+    sh.replace_image(old, image.rgba, image.width, image.height)
+}
+
+/// Sets the font and uploads what never changes. The font file is beside the program; without
+/// it the system's font is used.
+fn dress(mut s: State, mut sh: ui.Window, picture: Option<Vec<u8>>) needs { ui.WindowHost, std.sys.Env } {
+    let program = std.text.from_utf8_lossy((std.os.argv0_bytes() ?? std.bytes.Bytes.new()).view_of())
+    if (try program.rfind("/")).ok() is .Some(slash) { let _ = sh.font(FONT, "${program[..slash]}/fonts/ZillaSlab-Bold.ttf", 3) }
+    s.back = send(mut sh, s.back, backdrop(s, picture))
+    let row = viewer.look.clear(PLAY.w, PLAY.h)
+    viewer.look.frame(mut row, viewer.look.Area { x: 0, y: 0, w: PLAY.w, h: PLAY.h }, .Shade { alpha: viewer.look.ROW_SHADE })
+    s.row = send(mut sh, s.row, row)
+}
+
+/// Draws the two moving images, `time` seconds in.
+fn plasma(mut s: State, mut sh: ui.Window, time: f64) needs { ui.WindowHost } {
+    let w = s.tab_w()
+    let cursor = viewer.look.clear(w, TABS.h)
+    viewer.look.frame(mut cursor, viewer.look.Area { x: 0, y: 0, w, h: TABS.h }, .Cursor { time })
+    s.cursor = send(mut sh, s.cursor, cursor)
+    let slider = viewer.look.clear(SLIDER.w, SLIDER.h)
+    let to = SLIDER.w * viewer.look.DENSITY * (s.page() + 1) / s.pages()
+    viewer.look.frame(mut slider, viewer.look.Area { x: 0, y: 0, w: SLIDER.w, h: SLIDER.h }, .Value { to, time })
+    s.slider = send(mut sh, s.slider, slider)
+}
 
 /// Draws and uploads what the state asks for and `was` doesn't cover. True if anything changed.
 fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut was: Option<Shown>) -> bool needs { ui.WindowHost } {
     let now = Shown { tab: s.tab, start: s.page() * viewer.render.PER_PAGE, picked: s.picked }
     if was == .Some(now) { return false }
     let same_page = if was is .Some(w) { w.tab == now.tab && w.start == now.start } else { false }
-    if !same_page {
-        let image = viewer.render.sheet(sets[s.tab], now.start)
-        s.sheet = sh.replace_image(s.sheet, image.rgba, image.width, image.height)
-    }
+    if !same_page { s.sheet = send(mut sh, s.sheet, viewer.render.sheet(sets[s.tab], now.start)) }
     describe(mut s, sets[s.tab])
-    let image = viewer.render.detail(sets[s.tab], s.picked) ?? viewer.render.board(1, 1)
-    s.detail = sh.replace_image(s.detail, image.rgba, image.width, image.height)
+    let detail = viewer.render.detail(sets[s.tab], s.picked) ?? viewer.look.clear(1, 1)
+    s.detail = send(mut sh, s.detail, detail)
     was = .Some(now)
     true
 }
 
-/// The words beside the large picture.
+/// The words about the chosen picture.
 pub fn describe(mut s: State, set: hqr.gallery.Set) {
-    s.title = "${set.name}, ${s.picked + 1} of ${set.count}"
-    s.facts = ["Slot ${set.first + s.picked}"]
+    s.voice = "${set.name}, picture ${s.picked + 1} of ${set.count}."
+    s.alert = false
+    s.facts = [("Slot", "${set.first + s.picked}")]
     match try set.picture(s.picked) {
         .Ok(p) => {
-            s.facts.push("${p.width} by ${p.height} pixels")
-            s.facts.push("Hotspot ${p.hot_x}, ${p.hot_y}")
+            s.facts.push(("Size", "${p.width} x ${p.height}"))
+            s.facts.push(("Hotspot", "${p.hot_x}, ${p.hot_y}"))
         }
-        .Err(f) => s.facts.push("Can't be read: ${f.text()}"),
+        .Err(f) => {
+            s.alert = true
+            s.voice = "Can't be read. ${f.reason()}"
+        }
     }
     s.loop_first = s.picked
     s.loop_last = s.picked
     if set.animation_at(s.picked) is .Some(i) {
         s.loop_first = set.animations[i].first
         s.loop_last = set.animations[i].last
-        s.facts.push("Animation ${set.animations[i].name}, frame ${s.picked - s.loop_first + 1} of ${s.loop_last - s.loop_first + 1}")
+        s.facts.push((set.animations[i].name.clone(), "${s.picked - s.loop_first + 1} of ${s.loop_last - s.loop_first + 1}"))
     }
 }
 
-fn run(move s: State, sets: Vec<hqr.gallery.Set>) needs { ui.WindowHost } fails { Refused } {
+fn run(move s: State, sets: Vec<hqr.gallery.Set>, picture: Option<Vec<u8>>) needs { ui.WindowHost, std.sys.Env, std.sys.Clock } fails { Refused } {
     let sh = ui.Window.open(WIDTH, HEIGHT, "LBA sprites", .Dark, .Standard { min_w_pt: WIDTH, min_h_pt: HEIGHT })
     if !sh.is_open() { fail Refused { text: "no window could be opened" } }
-    let w = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
+    dress(mut s, mut sh, picture)
+    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
     let events: Vec<ui.engine.HostEvent> = Vec.filled(16, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let text = ui.OutlineText {}
     let was: Option<Shown> = .None
+    let start = std.sys.Clock.now()
+    let drawn: u64 = 0
     let open = true
     while open {
-        if refresh(mut s, sets, mut sh, mut was) { w.invalidate() }
-        let kind = w.step_with(s, mut sh, text, draw)
+        let now = std.sys.Clock.now() - start
+        let changed = refresh(mut s, sets, mut sh, mut was)
+        if changed || drawn == 0 || now - drawn >= PLASMA_NS {
+            plasma(mut s, mut sh, now.to_f64() / 1e9)
+            drawn = std.num.max(now, 1)
+            w.invalidate()
+        }
+        let kind = w.step_host_text_with(s, mut sh, sh.host_text(), draw)
         if !(kind is .Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
         open = sh.poll_inputs_with(WAIT_MS, mut events, mut w, mut s, text, draw, on)
     }
     sh.close()
 }
 
-fn shot(move s: State, sets: Vec<hqr.gallery.Set>, path: str) needs { ui.WindowHost } fails { Refused } {
+fn shot(move s: State, sets: Vec<hqr.gallery.Set>, picture: Option<Vec<u8>>, path: str) needs { ui.WindowHost, std.sys.Env } fails { Refused } {
     let sh = ui.Window.open(WIDTH, HEIGHT, "LBA sprites", .Dark, .Headless {})
     if !sh.is_open() { fail Refused { text: "no GPU surface could be opened" } }
-    let w = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
+    dress(mut s, mut sh, picture)
+    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
     let was: Option<Shown> = .None
     let _ = refresh(mut s, sets, mut sh, mut was)
-    let kind = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    plasma(mut s, mut sh, 0.0)
+    let kind = w.step_host_text_with(s, mut sh, sh.host_text(), draw)
     let _ = sh.present_offscreen(mut w, kind, false)
     let ok = sh.screenshot(path)
     sh.close()

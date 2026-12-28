@@ -1,0 +1,194 @@
+/// The look of the games' menus, after the LBA2 menu prototype and the "LBA Classic UI" design
+/// system: the menu picture behind, boxes that darken it inside one bevelled frame, and plasma on
+/// the row that is chosen. Colours are entries of LBA2's menu palette, by the design system's names.
+namespace viewer.look
+
+pub const INK: u32 = 0xffffff
+/// What the game says, and small words beside keys.
+pub const VOICE: u32 = 0x67a7cb
+pub const MENU: u32 = 0x83e3e3
+pub const ALERT: u32 = 0xffb3af
+pub const SELECTED: u32 = 0x074753
+
+const FRAME_LIGHT: u32 = 0xabffff
+const FRAME_DARK: u32 = 0x136b77
+const NIGHT: u32 = 0x071327
+
+/// The cursor's plasma (palette bank 12) and the slider's (bank 4), dark to light.
+const CURSOR: [u32; 11] = [
+    0x071327, 0x0f1733, 0x0f273f, 0x17334b, 0x1b3f57, 0x1b4b67, 0x1f5777, 0x236787, 0x237797, 0x2787a7, 0x3b8fb3,
+]
+const VALUE: [u32; 11] = [
+    0x2f0000, 0x3f0000, 0x4f0000, 0x5f0000, 0x6f0000, 0x7f0000, 0x8b0707, 0x97130f, 0xa71b1b, 0xb32b27, 0xbf3b37,
+]
+
+/// How much black goes over the picture, of 255: menu rows, then boxes that hold pictures or say something.
+pub const ROW_SHADE: u8 = 143
+pub const BOX_SHADE: u8 = 190
+
+/// Image pixels to a point, on a Retina display.
+pub const DENSITY: u64 = 2
+const RADIUS: f64 = 10.0
+const LINE: f64 = 2.0
+/// The plasma is this coarse, in image pixels, like the game's.
+const BLOCK: u64 = 4
+
+const PICTURE_W: u64 = 640
+const PICTURE_H: u64 = 480
+/// Left out at each side: the picture's last columns are nearly black.
+const PICTURE_EDGE: u64 = 8
+
+@derive(Copy)
+pub enum Fill {
+    /// Black, this strong, over what is behind.
+    Shade { alpha: u8 }
+    Cursor { time: f64 }
+    /// A slider, filled from the left up to `to`, in image pixels.
+    Value { to: u64, time: f64 }
+}
+
+/// A box in points.
+@derive(Copy, Eq)
+pub struct Area { pub x: u64, pub y: u64, pub w: u64, pub h: u64 }
+
+/// See-through everywhere.
+pub fn clear(w: u64, h: u64) -> viewer.render.Image {
+    let (width, height) = (w * DENSITY, h * DENSITY)
+    viewer.render.Image { width, height, rgba: Vec.filled<u8>(width * height * 4, 0) }
+}
+
+/// The menu picture scaled evenly to cover the window and cropped at the edges, never stretched.
+/// Without a picture, the darkest blue.
+pub fn scene(picture: Option<Vec<u8>>, w: u64, h: u64) -> viewer.render.Image {
+    let out = clear(w, h)
+    // Picture pixels to an image pixel, in 1/65536ths.
+    let step = std.num.min((PICTURE_W - 2 * PICTURE_EDGE) * 65536 / out.width, PICTURE_H * 65536 / out.height)
+    let left = (PICTURE_W * 65536 - step * out.width) / 2
+    let top = (PICTURE_H * 65536 - step * out.height) / 2
+    for y in 0..out.height {
+        for x in 0..out.width {
+            let colour = match picture {
+                .Some(p) => {
+                    let from = ((top + y * step) / 65536 * PICTURE_W + (left + x * step) / 65536) * 3
+                    p[from].to_u32() << 16 | p[from + 1].to_u32() << 8 | p[from + 2].to_u32()
+                }
+                .None => NIGHT,
+            }
+            put(mut out, x, y, colour, 255)
+        }
+    }
+    out
+}
+
+/// A filled box in the one frame every box has: a line, light above and left, dark below and
+/// right, with small round corners.
+pub fn frame(mut to: viewer.render.Image, a: Area, fill: Fill) {
+    let (w, h) = (a.w * DENSITY, a.h * DENSITY)
+    let steps: Vec<u64> = match fill {
+        .Shade(_) => [],
+        .Cursor(time) => plasma(w, h, time),
+        .Value { time, .. } => plasma(w, h, time),
+    }
+    let across = (w + BLOCK - 1) / BLOCK
+    for y in 0..h {
+        for x in 0..w {
+            let inside = depth(x, y, w, h)
+            if inside > 0.0 {
+                // Light where the top or left edge is nearest, so the corners split on the diagonal.
+                let (colour, alpha): (u32, u8) = if inside < LINE {
+                    let lit = std.num.min(x, y) <= std.num.min(w - 1 - x, h - 1 - y)
+                    (if lit { FRAME_LIGHT } else { FRAME_DARK }, 255)
+                } else {
+                    match fill {
+                        .Shade(alpha) => (0, alpha),
+                        .Cursor(_) => (CURSOR[steps[y / BLOCK * across + x / BLOCK]], 255),
+                        .Value { to: end, .. } => (if x < end { VALUE[steps[y / BLOCK * across + x / BLOCK]] } else { SELECTED }, 255),
+                    }
+                }
+                put(mut to, a.x * DENSITY + x, a.y * DENSITY + y, colour, alpha)
+            }
+        }
+    }
+}
+
+/// How far a pixel is inside a box with round corners; 0 or less is outside.
+priv fn depth(x: u64, y: u64, w: u64, h: u64) -> f64 {
+    let fx = std.num.min(x, w - 1 - x).to_f64() + 0.5
+    let fy = std.num.min(y, h - 1 - y).to_f64() + 0.5
+    if fx >= RADIUS || fy >= RADIUS { return std.num.min(fx, fy) }
+    let (dx, dy) = (RADIUS - fx, RADIUS - fy)
+    RADIUS - std.f64.sqrt(dx * dx + dy * dy)
+}
+
+/// Slow bright and dark pools that drift sideways: one of 11 steps for each block of a box `w` by
+/// `h`. This is a likeness: the game's own plasma is GPL code, and isn't used here.
+priv fn plasma(w: u64, h: u64, time: f64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for row in 0..(h + BLOCK - 1) / BLOCK {
+        let v = row.to_f64() * 0.17
+        for column in 0..(w + BLOCK - 1) / BLOCK {
+            let u = column.to_f64() * 0.05
+            let wave = std.f64.sin(u + time * 0.9) + std.f64.sin(u * 0.53 - time * 0.6 + v * 1.7)
+                + std.f64.sin(v * 1.3 + std.f64.sin(u * 0.8 + time * 0.4) * 1.6)
+            out.push(std.num.clamp((wave + 3.0) / 6.0 * 11.0, 0.0, 10.0).to_u64())
+        }
+    }
+    out
+}
+
+priv fn put(mut to: viewer.render.Image, x: u64, y: u64, colour: u32, alpha: u8) {
+    let at = (y * to.width + x) * 4
+    let a = alpha.to_u32()
+    if to.rgba[at + 3] == 255 && a < 255 {
+        for i in 0..3 {
+            let over = colour >> (16 - i.to_u32() * 8) & 255
+            to.rgba[at + i] = ((over * a + to.rgba[at + i].to_u32() * (255 - a)) / 255).to_u8()
+        }
+        return
+    }
+    to.rgba[at] = (colour >> 16 & 255).to_u8()
+    to.rgba[at + 1] = (colour >> 8 & 255).to_u8()
+    to.rgba[at + 2] = (colour & 255).to_u8()
+    to.rgba[at + 3] = alpha
+}
+
+const CHIP_H: u64 = 20
+
+/// How wide the key chip for `text` is, in points.
+pub fn chip_w(text: str) -> u64 { text.len() * 8 + 12 }
+
+/// A key's name in a small frame, in letters 8 pixels square, one point to a pixel.
+pub fn chip(mut to: viewer.render.Image, x: u64, y: u64, text: str) {
+    frame(mut to, Area { x, y, w: chip_w(text), h: CHIP_H }, .Shade { alpha: 255 })
+    for i in 0..text.len() {
+        let rows = letter(text.byte(i))
+        for row in 0..8 {
+            for column in 0..8 {
+                if rows[row] >> (7 - column.to_u8()) & 1 == 1 {
+                    let (px, py) = ((x + 6 + i * 8 + column) * DENSITY, (y + 6 + row) * DENSITY)
+                    for dy in 0..DENSITY {
+                        for dx in 0..DENSITY { put(mut to, px + dx, py + dy, INK, 255) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The letters the chips need, drawn for this. `<` and `>` are the arrow keys.
+priv fn letter(c: u8) -> [u8; 8] {
+    match c {
+        '<' => [0x04, 0x0C, 0x1C, 0x3C, 0x1C, 0x0C, 0x04, 0x00],
+        '>' => [0x20, 0x30, 0x38, 0x3C, 0x38, 0x30, 0x20, 0x00],
+        '-' => [0x00, 0x00, 0x00, 0x7C, 0x00, 0x00, 0x00, 0x00],
+        '1' => [0x18, 0x38, 0x18, 0x18, 0x18, 0x18, 0x7E, 0x00],
+        '6' => [0x3C, 0x60, 0x60, 0x7C, 0x66, 0x66, 0x3C, 0x00],
+        'P' => [0x7C, 0x66, 0x66, 0x7C, 0x60, 0x60, 0x60, 0x00],
+        'U' => [0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x3C, 0x00],
+        'D' => [0x78, 0x6C, 0x66, 0x66, 0x66, 0x6C, 0x78, 0x00],
+        'g' => [0x00, 0x00, 0x3E, 0x66, 0x66, 0x3E, 0x06, 0x3C],
+        'p' => [0x00, 0x00, 0x7C, 0x66, 0x66, 0x7C, 0x60, 0x60],
+        'n' => [0x00, 0x00, 0x7C, 0x66, 0x66, 0x66, 0x66, 0x00],
+        _ => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+    }
+}
