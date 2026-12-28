@@ -20,7 +20,7 @@ all of the one that is opened. That runs on a thread of its own, as only there c
 some frames later; `web/page/films.js` is both sides of that. The sound never enters the viewer's own program: it
 is a WAV that the browser plays, and the picture follows it. Where the browser refuses to play it, the film goes on silent.
 
-Measured on an M-series Mac in Firefox without a window, at 1024 by 710 points on a double-density screen: 59 or 60 frames a second while a
+Measured on an M-series Mac in Firefox without a window, at 1024 by 710 points on a double-density screen: 55 to 60 frames a second while a
 film plays, opens or goes back, with now and then one of 33 to 50 ms. The longest film, 76 MB, opens in about half a second, and
 the band says so. Reading the films takes 158 MB of memory at most then, which stays taken until the page is closed. The page
 itself opens as fast as without films, 0.3 s.
