@@ -1,0 +1,141 @@
+/// Finding a voice, or anything else that has words, by typing some of them. While it goes on every letter
+/// belongs to what is looked for, and none is a key of the viewer's own.
+namespace viewer.find
+
+/// More than this doesn't fit in the band.
+const TEXT_MAX: u64 = 24
+
+@derive(Copy, Eq)
+pub enum Key {
+    Begin
+    Letter(u32)
+    /// Takes back the last letter.
+    Rub
+    /// To the next one that has the words, or with -1 to the one before.
+    Step(i64)
+    End
+}
+
+pub struct Find {
+    text: str = ""
+    /// What each thing of the set says, folded.
+    words: Vec<str>
+    /// Those that have the text.
+    hits: Vec<u64> = []
+    /// What was chosen when it began.
+    from: u64
+}
+
+/// Letters from U+00E0 on without their accents.
+const PLAIN: str = "aaaaaaaceeeeiiiidnooooo ouuuuyty"
+
+/// What someone would type for `text`: small letters without accents, digits, and one space for all the rest.
+/// An apostrophe is nothing. There is a space at both ends, so that a typed space finds the end of a word.
+fn fold(text: str) -> str {
+    let out = " "
+    for c in text.chars() {
+        // A capital with an accent is 32 before the small one.
+        let small: u32 = if c >= 'A' && c <= 'Z' || c >= 0xC0 && c < 0xDF { c + 32 } else { c }
+        if small == '\'' || small == 0x2019 { continue }
+        let one: u32 = if small >= 0xE0 && small <= 0xFF { PLAIN.byte((small - 0xE0).to_u64()).to_u32() } else if small == 0xDF { 's' } else { small }
+        if one >= 'a' && one <= 'z' || one >= '0' && one <= '9' { out.push(std.text.from_scalar(one)) } else if !out.ends_with(" ") { out.push(" ") }
+    }
+    if !out.ends_with(" ") { out.push(" ") }
+    out
+}
+
+/// Whether what `text` says has what is looked for. Not before there is something to look for.
+pub fn Find.has(f: Find, text: str) -> bool { !f.text.is_empty() && fold(text).contains(f.text) }
+
+/// What the band says meanwhile.
+pub fn Find.says(f: Find, picked: u64) -> str {
+    if f.text.is_empty() { return "Find: type some of the words. Esc ends." }
+    if f.hits.is_empty() { return "Find \"${f.text}\": nothing has that." }
+    let count = "${f.hits.len()} found"
+    for i in 0..f.hits.len() { if f.hits[i] == picked { count = "${i + 1} of ${f.hits.len()}" } }
+    "Find \"${f.text}\": $count. Enter goes to the next, Esc ends."
+}
+
+/// The keys while finding, or the one that begins it. True if they are all the keys there are.
+pub fn keys(s: viewer.State, mut v: ui.View<viewer.Msg>) -> bool {
+    let (none, shift) = (ui.Mods {}, ui.Mods { shift: true })
+    if s.find is .None {
+        // Where `/` is on a 7 or so, it comes with shift.
+        for mods in [none, shift] { if s.findable() { v.key(.Char { ch: '/' }, mods, .Find(.Begin)) } }
+        return false
+    }
+    for mods in [none, shift] {
+        for c in 97..123u32 { v.key(.Char { ch: c }, mods, .Find(.Letter(c))) }
+        for c in 48..58u32 { v.key(.Char { ch: c }, mods, .Find(.Letter(c))) }
+        // Words are looked for with a space in place of anything else.
+        let marks: [u32; 5] = ['-', ',', '.', '!', '?']
+        for c in marks { v.key(.Char { ch: c }, mods, .Find(.Letter(' '))) }
+        v.key(.Space, mods, .Find(.Letter(' ')))
+        v.key(.Backspace, mods, .Find(.Rub))
+    }
+    v.key(.Enter, none, .Find(.Step(1)))
+    v.key(.Enter, shift, .Find(.Step(-1)))
+    for k in [ui.KeyIn.Down, ui.KeyIn.Right] { v.key(k, none, .Find(.Step(1))) }
+    for k in [ui.KeyIn.Up, ui.KeyIn.Left] { v.key(k, none, .Find(.Step(-1))) }
+    v.key(.Escape, none, .Find(.End))
+    true
+}
+
+/// Whether the set has words to look for.
+pub fn viewer.State.findable(s: viewer.State) -> bool {
+    if s.exploring { return false }
+    for w in s.tabs[s.tab].words { if !w.is_empty() { return true } }
+    false
+}
+
+/// Takes one key.
+pub fn press(mut s: viewer.State, key: Key) {
+    if key == .Begin {
+        if !s.findable() { return }
+        let words: Vec<str> = []
+        for w in s.tabs[s.tab].words { words.push(if w.is_empty() { "" } else { fold(w) }) }
+        s.find = .Some(Find { words: move words, from: s.picked })
+        return
+    }
+    let was = s.picked
+    if std.mem.take(mut s.find) is .Some(f) {
+        let f = move f
+        match key {
+            .Letter(c) => {
+                let again = c == ' ' && (f.text.is_empty() || f.text.ends_with(" "))
+                if !again && f.text.len() < TEXT_MAX { f.text.push(std.text.from_scalar(c)) }
+                s.picked = f.seek()
+            }
+            .Rub => {
+                if !f.text.is_empty() { f.text = f.text[..f.text.len() - 1].clone() }
+                s.picked = f.seek()
+            }
+            .Step(by) => s.picked = f.step(was, by),
+            .Begin => {}
+            .End => return,
+        }
+        s.find = .Some(move f)
+    }
+    if s.picked != was { s.playing = false }
+}
+
+/// Looks through all of them, and gives the first at or after where it began, or before that if there is none.
+fn Find.seek(mut f: Find) -> u64 {
+    f.hits = []
+    if f.text.is_empty() { return f.from }
+    for i in 0..f.words.len() { if f.words[i].contains(f.text) { f.hits.push(i) } }
+    for h in f.hits { if h >= f.from { return h } }
+    if f.hits.is_empty() { f.from } else { f.hits[0] }
+}
+
+/// The hit after `at`, or the one before; past either end it goes on from the other.
+fn Find.step(f: Find, at: u64, by: i64) -> u64 {
+    let count = f.hits.len()
+    if count == 0 { return at }
+    if by > 0 {
+        for h in f.hits { if h > at { return h } }
+        return f.hits[0]
+    }
+    for i in 0..count { if f.hits[count - 1 - i] < at { return f.hits[count - 1 - i] } }
+    f.hits[count - 1]
+}

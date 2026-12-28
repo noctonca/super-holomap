@@ -76,6 +76,8 @@ pub enum Msg {
     Zoom(bool, f64, f64)
     /// Puts a layer back, or takes one off. For a model, the animation before, or the next.
     Peel(bool)
+    /// Looks for a thing by its words.
+    Find(viewer.find.Key)
 }
 
 @derive(Copy, Eq)
@@ -95,6 +97,8 @@ pub struct Tab {
     pub animated: bool = false
     /// What each picture is called, for those that have a name.
     pub names: Vec<str> = []
+    /// What each says or is called, to be found by.
+    pub words: Vec<str> = []
 }
 
 /// What `on` changes, and what `refresh` tells `draw` about the chosen picture.
@@ -136,6 +140,8 @@ pub struct State {
     pub spoken: str = ""
     pub labels: Vec<str> = []
     pub facts: Vec<(str, str)> = []
+    /// What is being looked for.
+    pub find: Option<viewer.find.Find> = .None
     /// Once it is known: a set of bricks and a brick, how many rooms have it, and the first of them.
     pub built: Option<(u64, u64, u64, u64)> = .None
     pub back: ui.ImageId = ui.ImageId.none()
@@ -144,6 +150,8 @@ pub struct State {
     pub row: ui.ImageId = ui.ImageId.none()
     pub sheet: ui.ImageId = ui.ImageId.none()
     pub detail: ui.ImageId = ui.ImageId.none()
+    /// What of the chosen sound's cell has been played.
+    pub filled: ui.ImageId = ui.ImageId.none()
     pub room_back: ui.ImageId = ui.ImageId.none()
     pub room: ui.ImageId = ui.ImageId.none()
     pub leaf_chips: ui.ImageId = ui.ImageId.none()
@@ -177,6 +185,8 @@ fn State.room_of(s: State) -> Option<(u64, u64)> {
 }
 
 fn State.in_sounds(s: State) -> bool { s.tabs[s.tab].kind == .Sounds }
+
+fn State.in_voices(s: State) -> bool { s.in_sounds() && s.tabs[s.tab].title == "Voices" }
 
 /// Whether what is in this set can be opened.
 fn State.has_inside(s: State) -> bool { s.tabs[s.tab].kind == .Rooms || s.in_models() || s.in_isles() }
@@ -237,8 +247,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         for i in 0..shown.len() { tab(s, mut v, i, shown[i]) }
         if s.exploring { room(s, mut v) } else { browse(s, mut v) }
         let voice = if s.alert { viewer.look.ALERT } else { viewer.look.VOICE }
-        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", s.voice, 20.0, voice, 0.053) }
-        legend(s, mut v)
+        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
+        // Its keys are in what the band says.
+        if s.find is .None { legend(s, mut v) }
     }
     // Under the pictures' own boxes, which only take clicks.
     v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
@@ -465,6 +476,7 @@ fn chips(band: viewer.look.Area, legend: [(str, str)]) -> viewer.render.Image {
 }
 
 priv fn keys(s: State, mut v: ui.View<Msg>) {
+    if viewer.find.keys(s, mut v) { return }
     let none = ui.Mods {}
     let shown = s.shown()
     for i in 0..shown.len() { v.key(.Char { ch: '1' + i.to_u32() }, none, .Open(shown[i])) }
@@ -520,6 +532,17 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Enter, none, .Explore)
 }
 
+/// What `index` says or is called, or nothing.
+fn Tab.says(t: Tab, index: u64) -> str { if index < t.words.len() { t.words[index].clone() } else { "" } }
+
+/// A cell for those who can't see it: a voice by its words, and a sound by its name where it has one.
+fn State.cell_label(s: State, index: u64) -> str {
+    let tab = s.tabs[s.tab]
+    let kind = if !s.in_sounds() { "Picture" } else if s.in_voices() { "Voice" } else { "Sound" }
+    let said = tab.says(index)
+    if s.in_sounds() && !said.is_empty() { "$kind ${index + 1}: $said" } else { "$kind ${index + 1}" }
+}
+
 /// The page's image over the chosen picture's fill, with a clickable box over each picture.
 priv fn sheet(s: State, mut v: ui.View<Msg>) {
     let sheet = s.layout.sheet()
@@ -533,16 +556,24 @@ priv fn sheet(s: State, mut v: ui.View<Msg>) {
     at(mut v, "sheet", s.layout.sheet().x, s.layout.sheet().y) { mut v =>
         v.image("image", ui.Size { w: s.layout.sheet().w.to_f32(), h: s.layout.sheet().h.to_f32() }, s.sheet)
     }
+    if s.in_sounds() && s.playing {
+        at(mut v, "filled", sheet.x + c.x, sheet.y + c.y) { mut v => v.image("image", ui.Size { w: c.w.to_f32(), h: c.h.to_f32() }, s.filled) }
+    }
     for i in 0..s.layout.per_page() {
         if start + i < s.tabs[s.tab].count {
             let c = s.layout.cell(i)
             let a = viewer.look.Area { x: sheet.x + c.x, y: sheet.y + c.y, w: c.w, h: c.h }
             // A second click on a room or model opens it.
             let msg = if i == chosen && s.opens() { Msg.Explore } else if i == chosen && s.in_sounds() { Msg.Play } else { Msg.Pick(start + i) }
-            target(mut v, "cell$i", a, "${if s.in_sounds() { "Sound" } else { "Picture" }} ${start + i + 1}", i == chosen, msg)
+            target(mut v, "cell$i", a, s.cell_label(start + i), i == chosen, msg)
             if s.in_sounds() && i < s.labels.len() {
                 let style = v.style(ui.Style { font: ui.Font.sized(13.0, FONT), color: .Some(ui.Color.from_rgb(viewer.look.MENU, 1.0)) })
-                at(mut v, "label$i", a.x + 6, a.y + a.h - 21) { mut v => v.text("text", s.labels[i], style) }
+                if !s.in_voices() {
+                    at(mut v, "label$i", a.x + 6, a.y + a.h - 21) { mut v => v.text("text", s.labels[i], style) }
+                } else {
+                    let top = viewer.wave.WORDS_TOP
+                    at(mut v, "label$i", a.x + 6, a.y + top) { mut v => v.text_box("text", s.labels[i], .Fixed((a.w - 11).to_f32()), .Fixed((a.h - top).to_f32()), style) }
+                }
             }
         }
     }
@@ -600,11 +631,13 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         }
         .Explore => {
             s.exploring = s.opens()
+            s.find = .None
             s.playing = s.exploring && s.in_models()
             s.motion = 0
             s.moved_ns = 0
         }
         .Leave => leave(mut s),
+        .Find(key) => viewer.find.press(mut s, key),
         .Full => cmds.fullscreen(),
         .Pan(x, y) => pan(mut s, x, y),
         .Spin => s.spinning = !s.spinning,
@@ -665,6 +698,7 @@ priv fn open(mut s: State, set: u64) {
     s.tabs[s.tab].picked = s.picked
     s.tab = set
     s.picked = s.tabs[set].picked
+    s.find = .None
     stop(mut s)
     leave(mut s)
 }
@@ -820,6 +854,8 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
             for i in 0..set.count { tab.names.push(name_of(scenes, set.scene(i))) }
         }
         for land in set.lands { tab.names.push(land.place.name.clone()) }
+        tab.words = tab.names.clone()
+        if set.sounds is .Some(b) { for i in 0..set.count { tab.words.push(b.says(i)) } }
         tabs.push(move tab)
     }
     (State { tabs: move tabs }, move sets)
@@ -894,7 +930,7 @@ struct Stage {
     flown: Option<(hqr.isle.View, u64)> = .None
     /// When the time of the open model or island was last counted.
     ticked: Option<u64> = .None
-    /// The chosen sound, how much of it is drawn as played, and what the speaker is playing.
+    /// The chosen sound, which of its pictures is drawn, and what the speaker is playing.
     wave: Option<viewer.wave.Shown> = .None
     /// The large picture's own movement, and since when it has been there.
     life: viewer.life.Life = .Still
@@ -984,18 +1020,20 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         g.life = viewer.life.begin(sets[s.tab], s.picked)
         g.lives_from = std.sys.Clock.now()
         g.held = .None
-        let detail = if g.wave is .Some(w) { w.image(0, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }
+        let detail = if g.wave is .Some(w) { w.image(s, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }
         s.detail = send(mut sh, s.detail, detail)
         g.picked = .Some((s.tab, s.picked))
         changed = true
     }
     if g.wave is .Some(w) {
-        let played = w.played(s)
+        let played = w.step(s)
         if played != g.played {
             g.played = played
-            s.detail = send(mut sh, s.detail, w.image(played, s.layout.picture()))
+            s.detail = send(mut sh, s.detail, w.image(s, s.layout.picture()))
+            s.filled = send(mut sh, s.filled, w.filled(s))
             changed = true
         }
+        s.spoken = w.says(s)
     }
     let start = s.page() * s.layout.per_page()
     if g.page != .Some((s.tab, start)) {

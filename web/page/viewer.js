@@ -6,7 +6,7 @@ const FONT = 'Zilla Slab'
 /** The smallest window the viewer is laid out for. In a smaller one it is drawn smaller. */
 const WIDTH = 1024, HEIGHT = 710
 const KEYS = {
-  Tab: 9, Enter: 13, Escape: 27, ' ': 32, ArrowUp: 63232, ArrowDown: 63233, ArrowLeft: 63234, ArrowRight: 63235,
+  Tab: 9, Enter: 13, Backspace: 127, Escape: 27, ' ': 32, ArrowUp: 63232, ArrowDown: 63233, ArrowLeft: 63234, ArrowRight: 63235,
   Home: 63273, End: 63275, PageUp: 63276, PageDown: 63277,
 }
 
@@ -26,6 +26,13 @@ function wrap(text, width) {
     for (const word of part.split(' ')) {
       const longer = line ? `${line} ${word}` : word
       if (line && ink.measureText(longer).width > width) { lines.push(line); line = word } else line = longer
+      // A word that is wider than the box goes on in the next line.
+      while (line.length > 1 && ink.measureText(line).width > width) {
+        let fits = line.length - 1
+        while (fits > 1 && ink.measureText(line.slice(0, fits)).width > width) fits--
+        lines.push(line.slice(0, fits))
+        line = line.slice(fits)
+      }
     }
     lines.push(line)
   }
