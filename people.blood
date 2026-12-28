@@ -1,0 +1,516 @@
+/// The people and things of a scene in the picture of its room, as the games put them there. They are painted from the
+/// furthest to the nearest, and over each one the room's own pixels again wherever a brick stands before it. LBA1 does
+/// it in `AffScene` of `SOURCES/OBJECT.C` and in `SOURCES/GRILLE.C`, LBA2 in the files of the same names in lba2cc,
+/// with the order from `SOURCES/SORT.CPP`. Neither the hero nor any shadow is here.
+namespace hqr.people
+
+/// An actor's flags: it becomes part of the room, and, in LBA2's last room only, it counts as in front of its cell.
+const BAKED: u64 = 1 << 13
+const CAGED: u64 = 3 << 20
+/// A cell of a room is this far along x and z, and this high.
+const CELL: i64 = 512
+const STOREY: i64 = 256
+/// The bricks are kept by how far across they are, in steps of this many pixels.
+const STEP: i64 = 24
+/// No brick is wider or higher than this.
+const BRICK: i64 = 64
+
+pub enum Fault {
+    Gallery { fault: hqr.gallery.Fault }
+    Model { actor: u64, fault: hqr.model.Fault }
+}
+
+pub fn Fault.text(f: Fault) -> str {
+    match f {
+        .Gallery(fault) => fault.text(),
+        .Model { actor, fault } => "actor $actor: $fault",
+    }
+}
+
+/// A part of the picture, counted as `hqr.room.Placed` counts. The last column and row are in it.
+@derive(Copy, Eq, Show)
+pub struct Area { pub left: i64, pub top: i64, pub right: i64, pub bottom: i64 }
+
+pub fn Area.is_empty(a: Area) -> bool { a.right < a.left || a.bottom < a.top }
+
+pub fn Area.within(a: Area, b: Area) -> Area {
+    Area { left: std.num.max(a.left, b.left), top: std.num.max(a.top, b.top), right: std.num.min(a.right, b.right), bottom: std.num.min(a.bottom, b.bottom) }
+}
+
+pub fn Area.with(a: Area, b: Area) -> Area {
+    if a.is_empty() { return b }
+    if b.is_empty() { return a }
+    Area { left: std.num.min(a.left, b.left), top: std.num.min(a.top, b.top), right: std.num.max(a.right, b.right), bottom: std.num.max(a.bottom, b.bottom) }
+}
+
+priv fn area(s: hqr.sprite.Sprite) -> Area {
+    Area { left: s.hot_x, top: s.hot_y, right: s.hot_x + s.width.to_i64() - 1, bottom: s.hot_y + s.height.to_i64() - 1 }
+}
+
+/// Which bricks are in front of somebody, from the cell they are in.
+@derive(Copy, Eq, Show)
+enum Before {
+    /// LBA1's people: those nearer the view, no lower.
+    Nearer { x: i64, y: i64, z: i64 }
+    /// LBA2's: those in front both ways. One that is only on one side counts if the way past it is shut.
+    Around { x: i64, y: i64, z: i64 }
+    /// Things: any that is further along x or z; above `top` also those level with it.
+    Beyond { x: i64, y: i64, z: i64, top: i64 }
+}
+
+/// A box in the scene, from and to along each way.
+@derive(Copy, Eq, Show)
+struct Box { low: [i64; 3], high: [i64; 3] }
+
+priv enum Shown {
+    Old { model: hqr.old.Model }
+    New { model: hqr.model.Model }
+    /// One picture, or the frames of an animated sprite.
+    Flat { frames: Vec<Flat>, rate: i64 }
+}
+
+/// A sprite in its place: the picture, where it may be painted, and where the bricks go over it.
+priv struct Flat { picture: hqr.sprite.Sprite, paint: Area, hide: Area, box: Box }
+
+pub struct Person {
+    /// Its place in `Scene.actors`.
+    pub actor: u64
+    /// The game has it but doesn't draw it.
+    pub hidden: bool
+    at: hqr.scene.Spot
+    box: Box
+    shown: Shown
+    moves: Option<hqr.model.Moves> = .None
+    turn: i64
+    before: Before
+    baked: bool
+}
+
+/// Everybody in one room, and what the room is built of.
+pub struct People {
+    units: hqr.model.Units
+    light: (i64, i64)
+    skin: hqr.fill.Skin
+    pub all: Vec<Person>
+    room: hqr.gallery.Room
+    front: (u64, u64)
+    solids: Vec<u8>
+    /// The bricks that show something, by `STEP`s across from `left`.
+    columns: Vec<Vec<u64>>
+    left: i64
+    /// What the picture takes in: the room, and everybody as they start.
+    pub bounds: Area
+}
+
+/// What of a room is looked at: so many layers, without so many rows from the front, and whether with those the game
+/// hides, or nobody.
+@derive(Copy, Eq, Show)
+pub struct Part { pub layers: u64 = hqr.room.LAYERS, pub cut: u64 = 0, pub hidden: bool = false, pub people: bool = true }
+
+/// Everybody in scene `number`, which has to be a room. The pictures come from the game's `sets`. Who can't be read is
+/// left out.
+pub fn gather(stage: hqr.stage.Stage, number: u64, sets: Vec<hqr.gallery.Set>) -> Option<People> {
+    let .Some(place) = stage.room_of(number) else { return .None }
+    let .Some(scene) = (try stage.scene(number)).ok() else { return .None }
+    let game = if stage.units == .Lba1 { "LBA1" } else { "LBA2" }
+    let .Some(rooms) = named(sets, "$game rooms") else { return .None }
+    if place >= sets[rooms].count { return .None }
+    let .Some(room) = (try sets[rooms].room(place)).ok() else { return .None }
+    let .Some(solids) = (try sets[rooms].solids(place)).ok() else { return .None }
+    let scale: i64 = if stage.units == .Lba1 { 4 } else { 1 }
+    let p = People {
+        units: stage.units, light: (scene.light.0 * scale, scene.light.1 * scale), skin: hqr.fill.Skin { page: [], shades: [] },
+        all: [], front: hqr.room.front(room.placed, room.bank), solids: move solids, columns: [], left: 0,
+        bounds: Area { left: 0, top: 0, right: -1, bottom: -1 }, room: move room,
+    }
+    p.sort_bricks()
+    if named(sets, "$game models") is .Some(i) && sets[i].cast is .Some(cast) { p.skin = cast.skin.clone() }
+    for i in 0..scene.actors.len() {
+        if (try person(stage, scene, i, sets)).ok() is .Some(.Some(who)) {
+            p.all.push(who)
+            p.bounds = p.bounds.with(p.reach(p.all.len() - 1))
+        }
+    }
+    .Some(move p)
+}
+
+priv fn named(sets: Vec<hqr.gallery.Set>, name: str) -> Option<u64> {
+    for i in 0..sets.len() { if sets[i].name == name { return .Some(i) } }
+    .None
+}
+
+priv fn People.sort_bricks(mut p: People) {
+    let (x, y, width, height) = hqr.room.bounds(p.room.placed, p.room.bank)
+    p.left = x
+    p.bounds = Area { left: x, top: y, right: x + width.to_i64() - 1, bottom: y + height.to_i64() - 1 }
+    for _ in 0..width.to_i64() / STEP + 1 { p.columns.push([]) }
+    for i in 0..p.room.placed.len() {
+        let b = p.room.placed[i]
+        if p.room.bank[b.brick] is .Some(s) { p.columns[((b.x + s.hot_x - x) / STEP).to_u64()].push(i) }
+    }
+}
+
+/// How far somebody may reach in the picture.
+priv fn People.reach(p: People, i: u64) -> Area {
+    let who = p.all[i]
+    match who.shown {
+        .Flat { frames, .. } => {
+            let out = frames[0].hide
+            for f in frames { out = out.with(f.hide) }
+            out
+        }
+        .Old { model } => around(p.units, who.at, model.middle, model.reach)
+        .New { model } => around(p.units, who.at, model.middle, model.reach)
+    }
+}
+
+/// What a model fills whose points are within `reach` of its middle, and some more, as it moves.
+priv fn around(units: hqr.model.Units, at: hqr.scene.Spot, middle: i64, reach: i64) -> Area {
+    let (x, y) = hqr.stage.in_room(units, hqr.scene.Spot { x: at.x, y: at.y + middle, z: at.z })
+    let far = reach * 48 / CELL + 8
+    Area { left: x - far, top: y - far, right: x + far, bottom: y + far }
+}
+
+priv fn moved(at: hqr.scene.Spot, box: [i64; 6]) -> Box {
+    Box { low: [at.x + box[0], at.y + box[2], at.z + box[4]], high: [at.x + box[1], at.y + box[3], at.z + box[5]] }
+}
+
+/// What actor `index` is like when the scene starts; none if there is nothing to see.
+priv fn person(stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, sets: Vec<hqr.gallery.Set>) -> Option<Person> fails { Fault } {
+    let a = scene.actors[index]
+    let look = stage.look(scene, index)
+    let game = if stage.units == .Lba1 { "LBA1" } else { "LBA2" }
+    let moves: Option<hqr.model.Moves> = .None
+    let body: [i64; 6] = [0, 0, 0, 0, 0, 0]
+    let shown = match look {
+        .Nothing | .Missing => return .None
+        .Model { slot, moves: found } => {
+            let .Some(i) = named(sets, "$game models") else { return .None }
+            let .Some(cast) = sets[i].cast else { return .None }
+            if found is .Some(m) { moves = (try cast.moves(m)).ok() }
+            if stage.units == .Lba1 {
+                let model = cast.old_model(slot) catch { fault => fail Fault.Gallery(fault) }
+                body = model.box
+                Shown.Old { model: move model }
+            } else {
+                let model = cast.model(slot) catch { fault => fail Fault.Gallery(fault) }
+                body = model.box
+                Shown.New { model: move model }
+            }
+        }
+        .Sprite { shelf, index: picture } => {
+            let .Some(i) = named(sets, if shelf == .World { "$game world" } else { "$game sprites" }) else { return .None }
+            Shown.Flat { frames: [flat(stage, scene, index, look, picture, sets[i])?], rate: 0 }
+        }
+        .Frames { first, last, rate, .. } => {
+            let .Some(i) = named(sets, "$game animated") else { return .None }
+            let frames: Vec<Flat> = []
+            for f in first..=std.num.max(first, last) { frames.push(flat(stage, scene, index, look, f, sets[i])?) }
+            Shown.Flat { frames: move frames, rate }
+        }
+    }
+    let box = if shown is .Flat { frames, .. } { frames[0].box } else { moved(a.at, stage.box(scene, index, look, 0, body)) }
+    .Some(Person {
+        actor: index, hidden: a.is_hidden(), at: a.at, box, before: before(stage.units, a, box), shown: move shown,
+        moves: move moves, turn: hqr.stage.turn(stage.units, a), baked: a.flags & BAKED != 0,
+    })
+}
+
+priv fn flat(stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, look: hqr.stage.Look, frame: u64, set: hqr.gallery.Set) -> Flat fails { Fault } {
+    let a = scene.actors[index]
+    let picture = set.frame(frame) catch { fault => fail Fault.Gallery(fault) }
+    let (x, y) = hqr.stage.in_room(stage.units, a.at)
+    let corner = stage.corner(look, frame)
+    picture.hot_x += x + corner.0
+    picture.hot_y += y + corner.1
+    let full = area(picture)
+    let hide = full
+    if stage.units == .Lba1 {
+        // Counted from the corner without the picture's own hotspot, and one too many each way.
+        let (left, top) = (x + corner.0, y + corner.1)
+        hide = Area { left, top, right: left + picture.width.to_i64(), bottom: top + picture.height.to_i64() }
+    } else if look is .Sprite { shelf: .World, .. } {
+        hide.right += 1
+        hide.bottom += 1
+    }
+    let paint = if stage.units == .Lba1 { hide } else { full }
+    if a.is_clipped() {
+        let w = hqr.stage.window(stage.units, a)
+        let window = Area { left: w.0, top: w.1, right: w.2, bottom: w.3 }
+        paint = window
+        // Only LBA2 takes all of a sprite again there, and not of an animated one.
+        if stage.units == .Lba1 || look is .Frames { .. } { hide = window }
+    }
+    Flat { picture: move picture, paint, hide, box: moved(a.at, stage.box(scene, index, look, frame, [0, 0, 0, 0, 0, 0])) }
+}
+
+priv fn before(units: hqr.model.Units, a: hqr.scene.Actor, box: Box) -> Before {
+    // LBA1 takes the middle of a cell for where it is.
+    let half = if units == .Lba1 { CELL / 2 } else { 0 }
+    let y = a.at.y / STOREY
+    let caged = units == .Lba2 && a.flags & CAGED != 0
+    if a.is_sprite() || caged {
+        let corner = if a.is_clipped() { (a.at.x, a.at.z) } else { (box.high[0], box.high[2]) }
+        let top = if units == .Lba1 || caged { std.i64.MAX } else { box.high[1] / STOREY }
+        return .Beyond { x: (corner.0 + half) / CELL, y: if caged { std.num.max(y, 1) } else { y }, z: (corner.1 + half) / CELL, top }
+    }
+    let (x, z) = ((a.at.x + half) / CELL, (a.at.z + half) / CELL)
+    if units == .Lba1 { .Nearer { x, y, z } } else { .Around { x, y, z } }
+}
+
+/// How the cell stops people; outside the room nothing does.
+priv fn People.solid(p: People, x: i64, y: i64, z: i64) -> u8 {
+    let side = hqr.room.SIDE.to_i64()
+    if x < 0 || z < 0 || x >= side || z >= side { return 0 }
+    p.solids[((z * side + x) * hqr.room.LAYERS.to_i64() + y).to_u64()]
+}
+
+/// `DrawOverBrick` and `DrawOverBrick3`.
+priv fn People.covers(p: People, b: hqr.room.Placed, before: Before) -> bool {
+    let (bx, by, bz) = (b.east.to_i64(), b.layer.to_i64(), b.south.to_i64())
+    match before {
+        .Nearer { x, y, z } => by >= y && bx + bz > x + z
+        .Beyond { x, y, z, top } => if by > top { bx >= x || bz >= z } else { by >= y && (bx > x || bz > z || bx == x && bz == z) }
+        .Around { x, y, z } => {
+            // A slope has to be higher than who stands on it.
+            if by < (if p.solid(bx, by, bz) > 1 { y + 1 } else { y }) { return false }
+            if bx >= x && bz >= z { return true }
+            if bx > x { return p.solid(bx - 1, by, bz) != 1 && p.solid(bx, by, bz + 1) >= 1 }
+            bz > z && p.solid(bx, by, bz - 1) != 1 && p.solid(bx + 1, by, bz) >= 1
+        }
+    }
+}
+
+/// Whether somebody is in that part of the room: whoever stands on what is taken off goes with it.
+pub fn People.shows(p: People, i: u64, part: Part) -> bool {
+    let who = p.all[i]
+    if !part.people || who.hidden && !part.hidden { return false }
+    // In a whole room somebody can be above every brick.
+    if part.layers < hqr.room.LAYERS && who.at.y > part.layers.to_i64() * STOREY { return false }
+    if part.cut == 0 { return true }
+    let half = if p.units == .Lba1 { CELL / 2 } else { 0 }
+    let (east, south) = (p.front.0.to_i64() - (who.at.x + half) / CELL, p.front.1.to_i64() - (who.at.z + half) / CELL)
+    std.num.min(east, south) >= part.cut.to_i64()
+}
+
+/// Whether nobody here ever moves.
+pub fn People.still(p: People) -> bool {
+    for who in p.all { if who.moves is .Some(_) || who.shown is .Flat { frames, rate } && rate > 0 && frames.len() > 1 { return false } }
+    true
+}
+
+/// Where a spot of the scene is, counted as the picture is.
+pub fn People.spot(p: People, at: hqr.scene.Spot) -> (i64, i64) { hqr.stage.in_room(p.units, at) }
+
+/// A room's picture with people in it, which changes as they move.
+pub struct Scenery {
+    pub part: Part
+    /// The room alone; the same with those that are part of it; and all of it.
+    bare: hqr.sprite.Sprite
+    behind: hqr.sprite.Sprite
+    pub picture: hqr.sprite.Sprite
+    /// Where somebody is.
+    taken: Vec<Area>
+}
+
+/// That part of the room, without anybody yet. The size is the same for every part.
+pub fn People.scenery(p: People, part: Part) -> Scenery {
+    let room = p.room.draw(part.layers, part.cut)
+    let (width, height) = ((p.bounds.right - p.bounds.left + 1).to_u64(), (p.bounds.bottom - p.bounds.top + 1).to_u64())
+    let bare = hqr.sprite.Sprite {
+        width, height, hot_x: p.bounds.left, hot_y: p.bounds.top, pixels: Vec.filled<u8>(width * height, 0), solid: Vec.filled<u8>(width * height, 0),
+    }
+    if !p.room.placed.is_empty() { put(mut bare, room, area(room)) }
+    Scenery { part, picture: bare.clone(), behind: bare.clone(), bare: move bare, taken: [] }
+}
+
+/// Copies what `from` has there, see-through or not.
+priv fn put(mut to: hqr.sprite.Sprite, from: hqr.sprite.Sprite, there: Area) {
+    let a = there.within(area(to)).within(area(from))
+    if a.is_empty() { return }
+    let width = (a.right - a.left + 1).to_u64()
+    for y in a.top..=a.bottom {
+        let into = ((y - to.hot_y) * to.width.to_i64() + a.left - to.hot_x).to_u64()
+        let out = ((y - from.hot_y) * from.width.to_i64() + a.left - from.hot_x).to_u64()
+        lay(mut to.pixels, into, from.pixels, out, width)
+        lay(mut to.solid, into, from.solid, out, width)
+    }
+}
+
+priv fn lay(mut to: Vec<u8>, into: u64, from: [u8], out: u64, count: u64) { to.copy_from_slice(into, from, out, count) }
+
+/// Paints `s` over what is there, within `part`.
+priv fn over(mut to: hqr.sprite.Sprite, s: hqr.sprite.Sprite, part: Area) {
+    let a = part.within(area(to)).within(area(s))
+    if a.is_empty() { return }
+    for y in a.top..=a.bottom {
+        let into = ((y - to.hot_y) * to.width.to_i64() + a.left - to.hot_x).to_u64()
+        let out = ((y - s.hot_y) * s.width.to_i64() + a.left - s.hot_x).to_u64()
+        for x in 0..(a.right - a.left + 1).to_u64() {
+            let solid = s.solid[out + x]
+            if solid == 0 { continue }
+            to.pixels[into + x] = if solid == hqr.sprite.GLASS { s.pixels[out + x] & 0xF0 | to.pixels[into + x] & 15 } else { s.pixels[out + x] }
+            to.solid[into + x] = 1
+        }
+    }
+}
+
+/// Everybody in the scenery, `ms` after they began to move, and where the picture isn't what it was.
+pub fn People.show(p: People, mut to: Scenery, ms: u64) -> Vec<Area> fails { Fault } {
+    let changed = to.taken.clone()
+    for a in changed {
+        put(mut to.picture, to.bare, a)
+        put(mut to.behind, to.bare, a)
+    }
+    to.taken = []
+    let there: Vec<u64> = []
+    for i in 0..p.all.len() { if p.shows(i, to.part) { there.push(i) } }
+    for i in p.order(there, ms) {
+        let who = p.all[i]
+        let hide = p.paint(mut to.picture, who, ms)?.within(area(to.picture))
+        if hide.is_empty() { continue }
+        p.hide(mut to, hide, who.before)
+        if who.baked { put(mut to.behind, to.picture, hide) }
+        to.taken.push(hide)
+        changed.push(hide)
+    }
+    changed
+}
+
+/// Paints one of them, and says where bricks can be before them. A model's picture is all of that.
+priv fn People.paint(p: People, mut to: hqr.sprite.Sprite, who: Person, ms: u64) -> Area fails { Fault } {
+    let lens = hqr.model.Lens.Room { at: (who.at.x, who.at.y, who.at.z), light: p.light }
+    let pose = if who.moves is .Some(m) { m.pose(ms) } else { [] }
+    let drawn = match who.shown {
+        .Flat { frames, rate } => {
+            let f = frames[frame_at(frames.len(), rate, ms)]
+            over(mut to, f.picture, f.paint)
+            return if f.paint == f.hide { f.hide } else { f.hide.with(f.paint) }
+        }
+        .Old { model } => hqr.old.draw(model, pose, who.turn, lens) catch { fault => fail Fault.Model { actor: who.actor, fault } }
+        .New { model } => hqr.model.draw(model, pose, who.turn, lens, p.skin) catch { fault => fail Fault.Model { actor: who.actor, fault } }
+    }
+    over(mut to, drawn, area(drawn))
+    area(drawn)
+}
+
+/// The frame of `count` that is shown after `ms`, at `rate` a second.
+priv fn frame_at(count: u64, rate: i64, ms: u64) -> u64 {
+    if rate <= 0 || count < 2 { return 0 }
+    let round = std.num.max(count * 1000 / rate.to_u64(), 1)
+    ms % round * count / round
+}
+
+/// The room's pixels again where a brick is before somebody, within `a`.
+priv fn People.hide(p: People, mut to: Scenery, a: Area, before: Before) {
+    let from = std.num.max((a.left - p.left - BRICK) / STEP, 0)
+    for column in from..=(a.right - p.left) / STEP {
+        if column.to_u64() >= p.columns.len() { return }
+        for i in p.columns[column.to_u64()] {
+            let b = p.room.placed[i]
+            if b.layer >= to.part.layers || to.part.cut > 0 && b.behind(p.front) < to.part.cut { continue }
+            if b.y > a.bottom || b.y + BRICK < a.top || !p.covers(b, before) { continue }
+            if p.room.bank[b.brick] is .Some(s) { again(mut to, s, b, a) }
+        }
+    }
+}
+
+priv fn again(mut to: Scenery, s: hqr.sprite.Sprite, b: hqr.room.Placed, part: Area) {
+    let (x, y) = (b.x + s.hot_x, b.y + s.hot_y)
+    let a = part.within(Area { left: x, top: y, right: x + s.width.to_i64() - 1, bottom: y + s.height.to_i64() - 1 })
+    if a.is_empty() { return }
+    for row in a.top..=a.bottom {
+        let into = ((row - to.picture.hot_y) * to.picture.width.to_i64() + a.left - to.picture.hot_x).to_u64()
+        let out = ((row - y) * s.width.to_i64() + a.left - x).to_u64()
+        for i in 0..(a.right - a.left + 1).to_u64() { if s.solid[out + i] == 1 { to.picture.pixels[into + i] = to.behind.pixels[into + i] } }
+    }
+}
+
+/// These in the order they are painted in.
+fn People.order(p: People, some: Vec<u64>, ms: u64) -> Vec<u64> {
+    let boxes: Vec<Box> = []
+    let depths: Vec<i64> = []
+    for i in some {
+        let who = p.all[i]
+        boxes.push(if who.shown is .Flat { frames, rate } { frames[frame_at(frames.len(), rate, ms)].box } else { who.box })
+        depths.push(who.at.x + who.at.z)
+    }
+    let out: Vec<u64> = []
+    for i in if p.units == .Lba1 { by_depth(depths) } else { by_boxes(boxes) } { out.push(some[i]) }
+    out
+}
+
+/// `SmallSort`: the least of what is left changes places with the first of it, so equal ones can end up either way.
+fn by_depth(move depths: Vec<i64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..depths.len() { out.push(i) }
+    for i in 0..depths.len() {
+        let least = i
+        for j in i + 1..depths.len() { if depths[j] < depths[least] { least = j } }
+        depths.swap(i, least)
+        out.swap(i, least)
+    }
+    out
+}
+
+/// `BaseSort`: of two boxes the one with the gap between them on its far side comes first. Where that goes around in a
+/// ring, the link between the two that are furthest apart is given up.
+fn by_boxes(boxes: Vec<Box>) -> Vec<u64> {
+    let n = boxes.len()
+    // `first[j * n + i]`: box i comes after box j.
+    let first = Vec.filled<bool>(n * n, false)
+    for j in 0..n {
+        for i in 0..j {
+            let side = gap(boxes[i], boxes[j]) - gap(boxes[j], boxes[i])
+            if side > 0 { first[j * n + i] = true }
+            if side < 0 { first[i * n + j] = true }
+        }
+    }
+    let out: Vec<u64> = []
+    let gone = Vec.filled<bool>(n, false)
+    for i in 0..n {
+        while !gone[i] {
+            let next = nothing_before(boxes, mut first, i)
+            gone[next] = true
+            for k in 0..n { first[next * n + k] = false }
+            out.push(next)
+        }
+    }
+    out
+}
+
+/// How far `a` begins past the end of `b`, along the axis where that is most.
+priv fn gap(a: Box, b: Box) -> i64 {
+    std.num.max(std.num.max(a.low[0] - b.high[0], a.low[1] - b.high[1]), a.low[2] - b.high[2])
+}
+
+/// `BaseFindFirst`.
+priv fn nothing_before(boxes: Vec<Box>, mut first: Vec<bool>, start: u64) -> u64 {
+    let n = boxes.len()
+    let at = start
+    let seen = Vec.filled<bool>(n, false)
+    let (widest, link): (i64, (u64, u64)) = (-1, (0, 0))
+    loop {
+        if seen[at] {
+            first[link.0 * n + link.1] = false
+            at = link.0
+            seen = Vec.filled<bool>(n, false)
+            widest = -1
+        }
+        seen[at] = true
+        let next = n
+        for i in 0..n {
+            if first[i * n + at] {
+                next = i
+                break
+            }
+        }
+        if next == n { return at }
+        let far = std.num.max(std.num.max(gap(boxes[at], boxes[next]), gap(boxes[next], boxes[at])), 0)
+        if far > widest {
+            widest = far
+            link = (next, at)
+        }
+        at = next
+    }
+}

@@ -17,6 +17,7 @@ PARTS = 4
 W, H = 640, 480
 LEFT, TOP, WIDE, HIGH = 170, 50, 301, 281
 ESCAPE = 1
+SORT, SORT_BYTES = 0x2e4fc, 0x1a9
 ARROWS, TIMER, HERO = 0x4ca08, 'TimerRef', 'NumCube'
 # Nothing of these can be seen in a picture.
 QUIET = '''SaveTimer RestoreTimer FadeToBlack FadeToPal HQ_StopSample Cls Flip CopyScreen DrawTitle InitDial TestCoulDial
@@ -30,28 +31,32 @@ class Game:
         sys.path.insert(0, TOOLS)
         from hqr import entries
         from l1render import L1Render
-        from unicorn import UC_HOOK_CODE
-        from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ESP
+        from unicorn import UC_HOOK_INTR
+        from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESP
         self.r = L1Render()
         self.e = self.r.e
         self.ress = dict(entries('%s/RESS.HQR' % GAME))
-        self.regs = UC_X86_REG_EAX, UC_X86_REG_ESP
+        self.regs = UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESP
         self.answers = {name: lambda *_: 0 for name in QUIET}
         self.answers['Load_HQR'] = self.load
         self.answers['NextDialCar'] = lambda *_: 2  # all of the text is there
         self.at = {}
         for name in [*self.answers, 'CopyBlockPhys']:
             a = self.e.names[name]
-            self.at[a] = name
-            self.e.uc.mem_write(a, b'\xc3')  # goes back at once
-            self.e.uc.hook_add(UC_HOOK_CODE, self.answer, begin=a, end=a)
+            self.at[a + 2] = name
+            self.e.uc.mem_write(a, b'\xcd\x80\xc3')
+        self.e.uc.hook_add(UC_HOOK_INTR, self.answer)
+        # The sort sets ES to what DS is, which the emulator has no table for; it is so already.
+        code = self.e.mem(SORT, SORT_BYTES)
+        for old, new in ((b'\x06\x1e\x07', b'\x90' * 3), (b'\x75\xf7\x07', b'\x75\xf7\x90')): code = code.replace(old, new)
+        self.e.uc.mem_write(SORT, code)
         self.screen = self.e.alloc(W * H + 65536)
         self.e.wr(0x4c268, self.screen, '<I')
 
-    def answer(self, uc, address, _size, _data):
-        eax, esp = self.regs
+    def answer(self, uc, _number, _data):
+        eax, eip, esp = self.regs
         args = struct.unpack('<4I', uc.mem_read(uc.reg_read(esp) + 4, 16))
-        uc.reg_write(eax, self.answers[self.at[address]](*args) & 0xffffffff)
+        uc.reg_write(eax, self.answers[self.at[uc.reg_read(eip)]](*args) & 0xffffffff)
 
     def load(self, _file, to, slot, _):
         data = bytes(self.ress[slot])

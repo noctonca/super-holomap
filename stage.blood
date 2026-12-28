@@ -19,6 +19,10 @@ const PENGUIN: u64 = 1
 const LOOK: u8 = 1
 const MOTION: u8 = 3
 const END: u8 = 255
+/// In a record of a look: a box follows.
+const BOX: u8 = 14
+/// An actor's flag: its box is square on the model's narrow side.
+const SLIM: u64 = 1 << 15
 /// The names of an animation in `ANIM3DS.HQR`'s last entry: four letters, then the first and last frame.
 const NAME_BYTES: u64 = 8
 
@@ -265,13 +269,8 @@ priv fn has(slots: [bool], index: u64) -> bool { index < slots.len() && slots[in
 /// How far from its spot in the room a sprite's corner is, before the sprite's own hotspot; for an animated
 /// sprite, that of `frame`. A model's picture counts from its middle, `middle` above the spot.
 pub fn Stage.corner(s: Stage, look: Look, frame: u64) -> (i64, i64) {
-    let (table, index): (u64, u64) = match look {
-        .Sprite { shelf, index } => (if shelf == .World { 1 } else { 0 }, index),
-        .Frames { .. } => (2, frame),
-        _ => return (0, 0),
-    }
-    if table >= s.corners.len() || (index + 1) * CORNER_BYTES > s.corners[table].len() { return (0, 0) }
-    (signed(s.corners[table], index * CORNER_BYTES), signed(s.corners[table], index * CORNER_BYTES + 2))
+    let .Some((table, at)) = s.shelf(look, frame) else { return (0, 0) }
+    (signed(s.corners[table], at), signed(s.corners[table], at + 2))
 }
 
 priv fn signed(data: [u8], at: u64) -> i64 {
@@ -279,17 +278,56 @@ priv fn signed(data: [u8], at: u64) -> i64 {
     if n >= 32768 { n - 65536 } else { n }
 }
 
-/// The slot that a character's records give for its number `use`: `SearchBody` and `SearchAnim`. A record is
-/// its kind, the number (two bytes for LBA2's animations), its length from there, and the slot.
+/// The slot that a character's records give for its number `use`: `SearchBody` and `SearchAnim`.
 priv fn record(person: [u8], kind: u8, use: u64, units: hqr.model.Units) -> Option<u64> {
+    if entry(person, kind, use, units) is .Some(at) { .Some(std.bytes.load_u16_le(person, at + 1).to_u64()) } else { .None }
+}
+
+/// Where that record has its length. A record is its kind, the number (two bytes for LBA2's animations), its length
+/// from there, and the slot.
+priv fn entry(person: [u8], kind: u8, use: u64, units: hqr.model.Units) -> Option<u64> {
     let at: u64 = 0
     while at < person.len() && person[at] != END {
         let wide: u64 = if person[at] == MOTION && units == .Lba2 { 1 } else { 0 }
         let length = at + 2 + wide
         if length + 3 > person.len() { return .None }
         let number = person[at + 1].to_u64() + (if wide == 1 { person[at + 2].to_u64() * 256 } else { 0 })
-        if person[at] == kind && number == use { return .Some(std.bytes.load_u16_le(person, length + 1).to_u64()) }
+        if person[at] == kind && number == use { return .Some(length) }
         at = length + person[length].to_u64()
     }
     .None
+}
+
+/// The box that what an actor shows fills about its spot: from and to along x, y and z. `frame` is that of an animated
+/// sprite. A character's records can give a box for a look; a model's own is `body`, which `InitBody` makes square.
+pub fn Stage.box(s: Stage, scene: hqr.scene.Scene, index: u64, look: Look, frame: u64, body: [i64; 6]) -> [i64; 6] {
+    let a = scene.actors[index]
+    let out: [i64; 6] = [0, 0, 0, 0, 0, 0]
+    if look is .Model { .. } {
+        let person = s.people[a.who.to_u64()][..]
+        let found = entry(person, LOOK, a.look, s.units) ?? entry(person, LOOK, 0, s.units) ?? 0
+        if found + 17 <= person.len() && person[found + 3] != 0 && person[found + 4] == BOX {
+            for i in 0..3 {
+                out[i * 2] = signed(person, found + 5 + i * 2)
+                out[i * 2 + 1] = signed(person, found + 11 + i * 2)
+            }
+            return out
+        }
+        let (wide, deep) = (body[1] - body[0], body[5] - body[4])
+        let size = if a.flags & SLIM != 0 { std.num.min(wide, deep) / 2 } else { (wide + deep) / 4 }
+        return [-size, size, body[2], body[3], -size, size]
+    }
+    if s.shelf(look, frame) is .Some(at) { for i in 0..6 { out[i] = signed(s.corners[at.0], at.1 + 4 + i * 2) } }
+    out
+}
+
+/// Which table has a sprite's corner and box, and from which byte on.
+priv fn Stage.shelf(s: Stage, look: Look, frame: u64) -> Option<(u64, u64)> {
+    let (table, index): (u64, u64) = match look {
+        .Sprite { shelf, index } => (if shelf == .World { 1 } else { 0 }, index),
+        .Frames { .. } => (2, frame),
+        _ => return .None,
+    }
+    if table >= s.corners.len() || (index + 1) * CORNER_BYTES > s.corners[table].len() { return .None }
+    .Some((table, index * CORNER_BYTES))
 }

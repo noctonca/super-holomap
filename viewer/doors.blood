@@ -1,0 +1,184 @@
+/// The ways out of an open room: each is marked under the mouse or by its key, and goes where it leads in the game.
+namespace viewer
+
+/// A press that moves no further than this, in points, is a click.
+const STILL: f32 = 4.0
+/// How wide the line around a marked way out is, in image pixels.
+const LINE: i64 = 3
+/// No walk is remembered further back than this many rooms.
+const WALK: u64 = 100
+
+pub struct Door {
+    /// The scene it leads to, and what the band calls that.
+    pub scene: u64
+    pub name: str
+    /// Where in that scene one comes in, and the middle of the way out itself.
+    pub to: hqr.scene.Spot
+    pub from: hqr.scene.Spot
+    /// Its box in the room's picture: around it from the back, and last the corner in the middle.
+    pub corners: Vec<(f64, f64)>
+}
+
+@derive(Copy, Eq)
+pub enum Way {
+    /// The next one, or with -1 the one before.
+    Next(i64)
+    /// The mouse is here, in points of the view, or has gone.
+    Under(f32, f32)
+    Gone
+    /// The mouse was let go here.
+    Click(f32, f32)
+    /// Through this one, or the marked one.
+    Into(u64)
+    Marked
+}
+
+/// The ways out of a scene that lead somewhere. The picture starts at `corner`, counted as `hqr.room.Placed` counts.
+fn State.doors_of(s: State, scene: hqr.scene.Scene, corner: (i64, i64)) -> Vec<Door> {
+    let out: Vec<Door> = []
+    for z in scene.zones {
+        if z.kind != 0 || z.number < 0 { continue }
+        let to = z.number.to_u64()
+        let .Some(name) = s.scene_name(to) else { continue }
+        let (a, b) = (z.low, z.high)
+        let corners: Vec<(f64, f64)> = []
+        for at in [(a.x, b.y, a.z), (b.x, b.y, a.z), (b.x, a.y, a.z), (b.x, a.y, b.z), (a.x, a.y, b.z), (a.x, b.y, b.z), (b.x, b.y, b.z)] {
+            let (x, y) = hqr.stage.in_room(scene.units, hqr.scene.Spot { x: at.0, y: at.1, z: at.2 })
+            corners.push(((x - corner.0).to_f64(), (y - corner.1).to_f64()))
+        }
+        // Who walks through keeps where they are in it: `CheckZoneSce`.
+        let half = hqr.scene.Spot { x: (b.x - a.x) / 2, y: 0, z: (b.z - a.z) / 2 }
+        out.push(Door {
+            scene: to, name, corners: move corners, to: hqr.scene.Spot { x: z.info[0] + half.x, y: z.info[1], z: z.info[2] + half.z },
+            from: hqr.scene.Spot { x: a.x + half.x, y: a.y, z: a.z + half.z },
+        })
+    }
+    out
+}
+
+/// What a scene is called here, if it can be opened: its room by name or number, or its island.
+fn State.scene_name(s: State, scene: u64) -> Option<str> {
+    let .Some(p) = s.scenes() else { return .None }
+    let (kind, pick): (Kind, u64) = (.Rooms, 0)
+    if p.stage.room_of(scene) is .Some(room) { pick = room } else {
+        let .Some(found) = (try p.stage.scene(scene)).ok() else { return .None }
+        let .Some(o) = over(p.isles, found, found.start, false) else { return .None }
+        kind = .Islands
+        pick = o.0
+    }
+    let .Some(set) = s.set_of(kind) else { return .None }
+    let t = s.tabs[set]
+    if pick >= t.count { return .None }
+    .Some(if pick < t.names.len() && !t.names[pick].is_empty() { t.names[pick].clone() } else { "${t.one()} ${pick + 1}" })
+}
+
+fn way(mut s: State, how: Way) {
+    let count = s.doors.len()
+    match how {
+        .Next(by) => {
+            if count == 0 { return }
+            let to = if s.door is .Some(d) { (d.to_i64() + by + count.to_i64()) % count.to_i64() } else if by > 0 { 0 } else { count.to_i64() - 1 }
+            s.door = .Some(to.to_u64())
+            s.see_door(to.to_u64())
+        }
+        .Under(x, y) => s.door = s.door_at(x.to_f64(), y.to_f64()),
+        .Gone => s.door = .None,
+        .Click(x, y) => if s.press is .Some(_) && s.door_at(x.to_f64(), y.to_f64()) is .Some(d) { walk(mut s, d) },
+        .Into(d) => walk(mut s, d),
+        .Marked => if s.door is .Some(d) { walk(mut s, d) },
+    }
+}
+
+/// The way out at a point of the view. Of several, the smallest, which a larger one would hide.
+fn State.door_at(s: State, x: f64, y: f64) -> Option<u64> {
+    let .Some(v) = s.view else { return .None }
+    let at = v.under(x, y)
+    let best: Option<(u64, f64)> = .None
+    for i in 0..s.doors.len() {
+        let c = s.doors[i].corners
+        if !inside(c, at) { continue }
+        let size = (c[1].0 - c[5].0) * (c[3].1 - c[0].1)
+        if best is .None || best is .Some(b) && size < b.1 { best = .Some((i, size)) }
+    }
+    if best is .Some(b) { .Some(b.0) } else { .None }
+}
+
+/// Whether a point is within the first six corners, which go around one way.
+fn inside(corners: Vec<(f64, f64)>, at: (f64, f64)) -> bool {
+    for i in 0..6u64 {
+        let (a, b) = (corners[i], corners[(i + 1) % 6])
+        if (b.0 - a.0) * (at.1 - a.1) - (b.1 - a.1) * (at.0 - a.0) < 0.0 { return false }
+    }
+    true
+}
+
+/// Moves the view so that a way out is in it.
+priv fn State.see_door(mut s: State, d: u64) {
+    let .Some(v) = s.view else { return }
+    let c = s.doors[d].corners[6]
+    let (x, y) = v.over(c.0, c.1)
+    let (w, h) = (s.layout.view().w.to_f64(), s.layout.view().h.to_f64())
+    if x < 0.0 || y < 0.0 || x > w || y > h { s.view = .Some(v.pan(x - w / 2.0, y - h / 2.0)) }
+}
+
+/// Goes through a way out. Escape comes back through it, and so does the way back in the game.
+priv fn walk(mut s: State, d: u64) {
+    if d >= s.doors.len() { return }
+    let (scene, to, from) = (s.doors[d].scene, s.doors[d].to, s.doors[d].from)
+    let here = (s.tab, s.picked, from)
+    let trail = s.trail.clone()
+    if !visit_scene(mut s, scene, .Some(to)) { return }
+    let last = if trail.is_empty() { here } else { trail[trail.len() - 1] }
+    if !trail.is_empty() && last.0 == s.tab && last.1 == s.picked { let _ = trail.pop() ?? here } else { trail.push(here) }
+    if trail.len() > WALK { trail = trail[1..].to_vec() }
+    s.trail = move trail
+    s.arrive = .Some(to)
+}
+
+/// Back through the last way out. False if there was none.
+fn walk_back(mut s: State) -> bool {
+    let trail = s.trail.clone()
+    let .Some(last) = (try trail.pop()).ok() else { return false }
+    visit(mut s, last.0, last.1)
+    s.trail = move trail
+    s.arrive = .Some(last.2)
+    true
+}
+
+/// Marks a way out in the picture of the view: the edges of its box that are in front.
+fn mark(mut out: viewer.render.Image, v: viewer.explore.View, door: Door) {
+    let c = door.corners
+    for e in [(0u64, 1u64), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0), (1, 6), (3, 6), (5, 6)] {
+        let (a, b) = (v.over(c[e.0].0, c[e.0].1), v.over(c[e.1].0, c[e.1].1))
+        line(mut out, a, b)
+    }
+}
+
+/// From one point of the view to another.
+priv fn line(mut out: viewer.render.Image, a: (f64, f64), b: (f64, f64)) {
+    let scale = viewer.look.DENSITY.to_f64()
+    let (x, y, dx, dy) = (a.0 * scale, a.1 * scale, (b.0 - a.0) * scale, (b.1 - a.1) * scale)
+    let steps = std.num.max(std.num.max(dx.abs(), dy.abs()).to_u64(), 1)
+    for i in 0..=steps {
+        let t = i.to_f64() / steps.to_f64()
+        let (cx, cy) = ((x + dx * t).to_i64(), (y + dy * t).to_i64())
+        for py in cy - LINE / 2..=cy + LINE / 2 {
+            for px in cx - LINE / 2..=cx + LINE / 2 {
+                if px < 0 || py < 0 || px.to_u64() >= out.width || py.to_u64() >= out.height || viewer.explore.cut(px.to_u64(), py.to_u64(), out.width, out.height) { continue }
+                viewer.look.put(mut out, px.to_u64(), py.to_u64(), viewer.look.MENU, 255)
+            }
+        }
+    }
+}
+
+/// The ways out for those who can't see the room, under its picture.
+priv fn doors(s: State, mut v: ui.View<Msg>) {
+    let .Some(view) = s.view else { return }
+    let box = s.layout.view()
+    for i in 0..s.doors.len() {
+        let c = s.doors[i].corners[6]
+        let (x, y) = view.over(c.0, c.1)
+        if x < 0.0 || y < 0.0 || x >= box.w.to_f64() - 24.0 || y >= box.h.to_f64() - 24.0 { continue }
+        target(mut v, "door$i", viewer.look.Area { x: box.x + x.to_u64(), y: box.y + y.to_u64(), w: 24, h: 24 }, "To ${s.doors[i].name}", s.door == .Some(i), .Way(.Into(i)))
+    }
+}

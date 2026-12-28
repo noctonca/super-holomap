@@ -109,6 +109,19 @@ written again, and `scripts/lba1.py` runs the original in `RELENT.EXE` for the 7
 the window of a sliding door follow from that is written again on both sides, from the drawing code, for LBA1, and so is that of
 windows and animated sprites for LBA2. Places on islands are only checked to be on squares with land. What scripts do is not looked into: an actor
 that the story hides or changes as soon as the scene runs is still shown as the scene starts it.
+
+**Rooms with their people.** All 148 rooms of LBA2 with the 1,413 people and things in them are the same to the pixel as lba2cc
+draws them (`cpp/people.cpp`): its own `LoadScene`, `StartInitAllObjs` and `AffScene`, with shadows off and without the hero.
+For LBA1, `scripts/people1.py` runs `RELENT.EXE` itself in an emulator, on 734 screens with all 968 of them; four screens differ, and
+are named there with the reason, which each time is how the game cuts off a screen. `verify.sh` does every fifth LBA1 room, and all with
+`PEOPLE_EVERY=1`. Each room is drawn at the start, 700 ms later and at the start again before it is compared, so drawing only
+what changed gives the same picture, and nothing changes outside the areas that are said to. How they look later on is only checked by
+the models' own check, not in a room.
+
+`scripts/page_test.mjs` goes through the ways out of 20 rooms of each game in the page's program and back with Escape.
+In Node, a step of a room with everybody moving takes about 3 ms at 1024 by 710 and 10 ms in the fullest. In a window of
+1728 by 1080 that is 5 and 17 ms. Opening one takes 16 to 24 ms, 45 at most.
+
 `hurt-scenes` damages every scene 100 times; each copy has to be read or refused.
 
 **Fast.** 66.9 MB of packed entries unpacked from memory, one thread, 8 turns of 5 rounds:
