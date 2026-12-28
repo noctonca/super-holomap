@@ -1,0 +1,18 @@
+namespace viewer.turn
+
+test "a model that leaves the view is followed, by no more than it takes" {
+    // The view shows from -96 to 96.
+    assert follow(-50, 100, 200) == 0 && follow(-96, 192, 200) == 0
+    assert follow(20, 100, 200) == 24 && follow(-130, 100, 200) == -34
+    // Too long to fit: it only has to leave no gap.
+    assert follow(-150, 300, 200) == 0 && follow(-90, 300, 200) == 6 && follow(-300, 300, 200) == -96
+}
+
+test "following never jumps" {
+    for size in 1..500u64 {
+        for from in -400i64..400 {
+            let by = follow(from + 1, size, 200) - follow(from, size, 200)
+            assert by == 0 || by == 1
+        }
+    }
+}

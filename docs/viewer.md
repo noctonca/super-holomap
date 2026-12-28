@@ -37,7 +37,7 @@ and the one before, and P stops and starts. The game's character table says whic
 what for, up to its number 47 (24 in LBA1); past that they have only their number, as in "Animation 212". Both
 games have a character for each way Twinsen can behave, so "Walking, Sporty" is his walk in that one; one that he
 has in several says none. A model that several characters share has the animations of all of them. It stays in place: the steps that an animation takes through
-the world, and turns of the whole body, are left out.
+the world, and turns of the whole body, are left out. Seen whole, a model whose pose reaches out of view is followed.
 
 All 469 of LBA2's models are here. Coloured glass tints what is behind it; with nothing behind, it is
 drawn as over a black screen, so it comes out nearly black. LBA1's 132 have

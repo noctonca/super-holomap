@@ -41,15 +41,28 @@ pub fn View.percent(v: View) -> i64 { ZOOMS[v.zoom] * 50 }
 /// The model in the middle of the open view's box, `doing` an animation for so many milliseconds.
 pub fn View.render(v: View, set: hqr.gallery.Set, index: u64, doing: Option<(hqr.gallery.Motion, u64)>, box: viewer.look.Area) -> viewer.render.Image fails { hqr.gallery.Fault } {
     let s = set.turned(index, doing, v.turn, v.tilt, box.h.to_i64() * ZOOMS[v.zoom] / 2)?
+    // Seen whole, a model that its animation takes out of view is followed.
+    let (x, y) = if v.zoom == 0 { (follow(s.hot_x, s.width, box.w), follow(s.hot_y, s.height, box.h)) } else { (0i64, 0i64) }
     // Shares the room's way of leaving the frame clear, with the model's middle in the view's.
     let place = viewer.explore.View {
         width: s.width,
         height: s.height,
         top: 1,
         layers: 1,
-        x: (-s.hot_x).to_f64(),
-        y: (-s.hot_y).to_f64(),
+        x: (x - s.hot_x).to_f64(),
+        y: (y - s.hot_y).to_f64(),
         zoom: GAME_SIZE,
     }
     place.render(s, set.palette, box)
+}
+
+/// Kept between a followed model and the view's edge.
+const EDGE: i64 = 4
+
+/// How far the view moves so that a picture `size` long, which starts at `from` counted from the middle, is inside
+/// its `room`. One that is longer fills it.
+fn follow(from: i64, size: u64, room: u64) -> i64 {
+    let half = room.to_i64() / 2 - EDGE
+    let (before, after) = (from + half, from + size.to_i64() - half)
+    if size.to_i64() > 2 * half { std.num.clamp(0, before, after) } else { std.num.clamp(0, after, before) }
 }
