@@ -78,6 +78,8 @@ pub struct Set {
     pub count: u64
     pub palette: Vec<u8>
     pub animations: Vec<Animation>
+    /// How many frames they have, when the pictures are animations.
+    pub frames: u64 = 0
     /// Set when the pictures are whole rooms.
     pub rooms: Option<Rooms>
     /// Set when they are models.
@@ -265,6 +267,11 @@ priv fn open_lba2_animated(path: str, palette: Vec<u8>) -> Set needs { std.sys.F
     if s.count == 0 { fail Fault.Odd(path.clone()) }
     let names = read(s.archive, s.count, path)?
     s.animations = read_animations(names, s.count)
+    // A picture is an animation; without their names, each frame is one.
+    if !s.animations.is_empty() {
+        s.frames = s.count
+        s.count = s.animations.len()
+    }
     s
 }
 
@@ -620,14 +627,19 @@ pub fn Set.picture(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
     if s.rooms is .Some(_) { return s.room(index)?.draw(hqr.room.LAYERS) }
     if index < s.lands.len() { return s.lands[index].picture()? }
     if s.cast is .Some(_) { return s.turned(index, .None, TURN, TILT, MODEL_SIDE)? }
-    let slot = s.slot(index)
+    s.frame(if s.animations.is_empty() { index } else { s.animations[index].first })?
+}
+
+/// A frame of a set of animations, counted through all of them. Of other sets, a picture.
+pub fn Set.frame(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
+    let slot = s.first + index
     let data = read(s.archive, slot, s.name)?
     hqr.sprite.decode(data, s.layout) catch { fault => fail Fault.Picture { slot, fault } }
 }
 
 pub fn Set.slot(s: Set, index: u64) -> u64 {
     if s.sounds is .Some(b) { return b.slot(index) }
-    if s.cast is .Some(c) { c.slots[index] } else { s.first + index }
+    if s.cast is .Some(c) { c.slots[index] } else if s.animations.is_empty() { s.first + index } else { s.animations[index].first }
 }
 
 /// Sound `index` of a set of sounds or voices.
@@ -695,14 +707,6 @@ pub fn Set.room(s: Set, index: u64) -> Room fails { Fault } {
 pub fn Set.scene(s: Set, index: u64) -> Option<u64> {
     let .Some(r) = s.rooms else { return .None }
     r.scenes[index]
-}
-
-/// The animation that picture `index` is a frame of.
-pub fn Set.animation_at(s: Set, index: u64) -> Option<u64> {
-    for i in 0..s.animations.len() {
-        if index >= s.animations[i].first && index <= s.animations[i].last { return .Some(i) }
-    }
-    .None
 }
 
 /// The picture behind LBA2's menus as 640 by 480 RGB, if `dir` has it.

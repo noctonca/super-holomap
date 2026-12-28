@@ -12,7 +12,6 @@ const FONT_FILE: str = "fonts/ZillaSlab-Bold.ttf"
 
 const GAP: u64 = 6
 
-const FRAME_MS: i64 = 80
 /// A moving model is redrawn this often.
 const MODEL_NS: u64 = 33_000_000
 /// Moving water has a new picture this often, as in the game.
@@ -47,8 +46,6 @@ pub enum Msg {
     /// Goes to this page, from 0.
     Page(u64)
     Play
-    /// The next frame, if playing has not been stopped since run `run` began.
-    Tick(u64)
     /// Opens the chosen room or model, and goes back.
     Explore
     Leave
@@ -96,9 +93,8 @@ pub struct State {
     /// The large picture moves once it has been there for a moment.
     pub lively: bool = true
     pub run: u64 = 0
-    /// The first and last frame of the animation the choice belongs to.
-    pub loop_first: u64 = 0
-    pub loop_last: u64 = 0
+    /// The chosen animation is held at the frame it is at.
+    pub paused: bool = false
     /// The room being explored. `.None` also while it is opening, and `exploring` is set.
     pub view: Option<viewer.explore.View> = .None
     /// The model being turned, in the same way.
@@ -134,7 +130,7 @@ pub struct State {
     pub switch_chip: ui.ImageId = ui.ImageId.none()
 }
 
-fn State.animated(s: State) -> bool { s.loop_last > s.loop_first }
+fn State.animated(s: State) -> bool { s.tabs[s.tab].animated && !s.alert }
 
 fn State.in_models(s: State) -> bool { s.tabs[s.tab].kind == .Models }
 
@@ -228,7 +224,7 @@ priv fn browse(s: State, mut v: ui.View<Msg>) {
             v.text_box("text", s.spoken, .Fixed((s.layout.detail().w - 32).to_f32()), .Fixed(140.0), style)
         }
     }
-    if s.animated() || s.in_sounds() && !s.alert { button(s, mut v, if s.playing { "Stop" } else { "Play" }, .Play) }
+    if s.animated() || s.in_sounds() && !s.alert { button(s, mut v, if s.playing || s.animated() && !s.paused { "Stop" } else { "Play" }, .Play) }
 }
 
 /// A room or model to drag around. Scrolling moves it too, and a mouse's wheel zooms.
@@ -557,23 +553,16 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         }
         .Play if s.in_sounds() => listen(mut s),
         .Play => {
-            if s.exploring { s.playing = s.in_models() && !s.playing } else if s.playing { stop(mut s) } else if s.animated() {
-                s.playing = true
-                s.run += 1
-                cmds.after(std.time.millis(FRAME_MS), .Tick(s.run))
-            }
-        }
-        .Tick(run) => {
-            if s.playing && run == s.run {
-                s.picked = if s.picked >= s.loop_last { s.loop_first } else { s.picked + 1 }
-                cmds.after(std.time.millis(FRAME_MS), .Tick(run))
-            }
+            if s.exploring { s.playing = s.in_models() && !s.playing } else if s.animated() { s.paused = !s.paused }
         }
     }
     move cmds
 }
 
-priv fn stop(mut s: State) { s.playing = false }
+priv fn stop(mut s: State) {
+    s.playing = false
+    s.paused = false
+}
 
 /// Plays the chosen sound from its start, or stops it.
 priv fn listen(mut s: State) {
@@ -820,6 +809,8 @@ struct Stage {
     /// The large picture's own movement, and since when it has been there.
     life: viewer.life.Life = .Still
     lives_from: u64 = 0
+    /// How long it had moved for when it was paused.
+    held: Option<u64> = .None
     played: u64 = 0
     heard: Option<viewer.wave.Heard> = .None
 }
@@ -900,6 +891,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         }
         g.life = viewer.life.begin(sets[s.tab], s.picked)
         g.lives_from = std.sys.Clock.now()
+        g.held = .None
         let detail = if g.wave is .Some(w) { w.image(0, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }
         s.detail = send(mut sh, s.detail, detail)
         g.picked = .Some((s.tab, s.picked))
@@ -931,9 +923,13 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
     }
     // The page comes first, and what is played by hand moves by itself.
     if s.lively && !s.playing {
-        let ms = (std.sys.Clock.now() - g.lives_from) / 1_000_000
+        let now = std.sys.Clock.now()
+        g.held = if s.paused { .Some(g.held ?? now - g.lives_from) } else { .None }
+        if g.held is .Some(held) { g.lives_from = now - held }
+        let ms = (now - g.lives_from) / 1_000_000
         if ms > viewer.life.REST_MS && alive(sets[s.tab], s, mut g, ms - viewer.life.REST_MS) is .Some(next) {
             s.detail = send(mut sh, s.detail, next)
+            if g.life is .Frames(l) { s.facts = l.facts(sets[s.tab], s.picked) }
             changed = true
         }
     }
@@ -1042,7 +1038,7 @@ priv fn fly(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage)
 fn State.called(s: State) -> str {
     let t = s.tabs[s.tab]
     if s.picked < t.names.len() && !t.names[s.picked].is_empty() { return "${t.names[s.picked]}." }
-    let kind = match t.kind { .Rooms => "room", .Models => "model", .Islands => "island", .Pictures => "picture", .Sounds => if t.title == "Voices" { "voice" } else { "sound" } }
+    let kind = match t.kind { .Rooms => "room", .Models => "model", .Islands => "island", .Pictures => if t.animated { "animation" } else { "picture" }, .Sounds => if t.title == "Voices" { "voice" } else { "sound" } }
     "${t.name}, $kind ${s.picked + 1} of ${t.count}."
 }
 
@@ -1051,8 +1047,6 @@ pub fn describe(mut s: State, set: hqr.gallery.Set) {
     s.voice = s.called()
     s.alert = false
     s.facts = [("Slot", "${set.slot(s.picked)}")]
-    s.loop_first = s.picked
-    s.loop_last = s.picked
     if s.picked < set.lands.len() {
         s.facts = [("File", set.lands[s.picked].place.file.clone())]
         match try set.isle(s.picked) {
@@ -1098,10 +1092,9 @@ pub fn describe(mut s: State, set: hqr.gallery.Set) {
         }
         .Err(f) => wrong(mut s, f),
     }
-    if set.animation_at(s.picked) is .Some(i) {
-        s.loop_first = set.animations[i].first
-        s.loop_last = set.animations[i].last
-        s.facts.push((set.animations[i].name.clone(), "${s.picked - s.loop_first + 1} of ${s.loop_last - s.loop_first + 1}"))
+    if s.picked < set.animations.len() {
+        let a = set.animations[s.picked]
+        s.facts.push((a.name.clone(), "Frame 1 of ${a.last - a.first + 1}"))
     }
 }
 

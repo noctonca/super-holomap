@@ -125,33 +125,26 @@ pub fn boxed(s: hqr.sprite.Sprite, palette: [u8], points: u64) -> Image {
     out
 }
 
-/// Picture `index`, as large as fits in a box of `points` squared. A frame of an animation is placed by its hotspot, at a
-/// scale that suits all the frames, so the animation holds still while it plays.
-pub fn detail(set: hqr.gallery.Set, index: u64, points: u64) -> Image fails { hqr.gallery.Fault } {
-    let side = points * viewer.look.DENSITY
-    let out = viewer.look.clear(points, points)
-    let s = set.picture(index)?
-    if std.num.max(s.width, s.height) > side - 2 * MARGIN {
-        shrink(mut out, s, set.colours(index), MARGIN, MARGIN, side - 2 * MARGIN)
-        return out
-    }
-    let (first, last) = match set.animation_at(index) {
-        .Some(a) => (set.animations[a].first, set.animations[a].last),
-        .None => (index, index),
-    }
+/// Picture `index`, as large as fits in a box of `points` squared.
+pub fn detail(set: hqr.gallery.Set, index: u64, points: u64) -> Image fails { hqr.gallery.Fault } { boxed(set.picture(index)?, set.colours(index), points) }
+
+/// Frame `at` of an animation, placed by its hotspot, at a scale that suits all the frames, so the animation holds
+/// still while it plays.
+pub fn frame(frames: Vec<hqr.sprite.Sprite>, at: u64, palette: [u8], points: u64) -> Image {
+    let s = frames[at]
     let (x0, y0, x1, y1) = (s.hot_x, s.hot_y, s.hot_x, s.hot_y)
-    for i in first..=last {
-        let f = set.picture(i)?
+    for f in frames {
         x0 = std.num.min(x0, f.hot_x)
         y0 = std.num.min(y0, f.hot_y)
         x1 = std.num.max(x1, f.hot_x + f.width.to_i64())
         y1 = std.num.max(y1, f.hot_y + f.height.to_i64())
     }
-    let width = (x1 - x0).to_u64()
-    let height = (y1 - y0).to_u64()
-    let scale = fit(width, height, side - 2 * MARGIN, DETAIL_SCALE_MAX)
-    let left = side.saturating_sub(width * scale) / 2 + (s.hot_x - x0).to_u64() * scale
-    let top = side.saturating_sub(height * scale) / 2 + (s.hot_y - y0).to_u64() * scale
-    blit(mut out, s, set.palette, left, top, scale)
+    let (width, height) = ((x1 - x0).to_u64(), (y1 - y0).to_u64())
+    let out = viewer.look.clear(points, points)
+    if std.num.max(width, height) > out.width - 2 * MARGIN { return boxed(s, palette, points) }
+    let scale = fit(width, height, out.width - 2 * MARGIN, DETAIL_SCALE_MAX)
+    let left = (out.width - width * scale) / 2 + (s.hot_x - x0).to_u64() * scale
+    let top = (out.height - height * scale) / 2 + (s.hot_y - y0).to_u64() * scale
+    blit(mut out, s, palette, left, top, scale)
     out
 }

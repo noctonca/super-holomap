@@ -52,9 +52,9 @@ pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points:
         }
         .Frames(was) => {
             let one = move was
-            let next = try one.draw(set, index, ms, points)
+            let next = one.draw(set, ms, points)
             l = .Frames(move one)
-            next?
+            next
         }
     }
 }
