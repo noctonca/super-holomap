@@ -1,0 +1,180 @@
+/// What has been drawn and uploaded, and keeping that up with the state.
+namespace viewer
+
+/// The plasma is redrawn this often.
+const PLASMA_NS: u64 = 50_000_000
+/// Loading a page of rooms gives way to the window after this long.
+const TURN_NS: u64 = 25_000_000
+
+/// What has been drawn so far: the page (its set and first picture) and how many of its cells, the
+/// picture the facts are about, and the open room with the part of it that is on screen.
+struct Stage {
+    /// The menus' picture, and the game whose rows the backdrops have.
+    picture_behind: Option<Vec<u8>> = .None
+    game: u64 = 0
+    layout: viewer.layout.Layout = viewer.layout.Layout {}
+    page: Option<(u64, u64)> = .None
+    sheet: viewer.render.Image
+    cells: u64 = 0
+    /// The set whose keys the band has.
+    leaf: Option<u64> = .None
+    picked: Option<(u64, u64)> = .None
+    room: Option<hqr.gallery.Room> = .None
+    /// The room drawn with this many layers, and this many rows cut off.
+    picture: Option<hqr.sprite.Sprite> = .None
+    left: Option<(u64, u64)> = .None
+    seen: Option<viewer.explore.View> = .None
+    /// How the open model was last drawn: from where, and at which step of which animation.
+    turned: Option<(viewer.turn.View, u64, u64)> = .None
+    /// The open island, if there is one; its water moves. And how it was last drawn: from where, at which step, and
+    /// whether with the map.
+    isle: Vec<hqr.isle.Isle> = []
+    flown: Option<(hqr.isle.View, u64, bool)> = .None
+    /// When the time of the open model or island was last counted.
+    ticked: Option<u64> = .None
+    /// The chosen sound, which of its pictures is drawn, and what the speaker is playing.
+    wave: Option<viewer.wave.Shown> = .None
+    /// The large picture's own movement, and since when it has been there.
+    life: viewer.life.Life = .Still
+    lives_from: u64 = 0
+    /// How long it had moved for when it was paused.
+    held: Option<u64> = .None
+    /// The rooms of each game's bricks, as far as they have been looked at.
+    uses: Vec<viewer.uses.Uses> = []
+    played: u64 = 0
+    heard: Option<viewer.wave.Heard> = .None
+}
+
+fn Stage.new(move behind: Option<Vec<u8>>) -> Stage { Stage { picture_behind: move behind, sheet: viewer.look.clear(1, 1) } }
+
+/// Uploads `image` in place of `old`.
+priv fn send(mut sh: ui.Window, old: ui.ImageId, image: viewer.render.Image) -> ui.ImageId needs { ui.WindowHost } {
+    sh.replace_image(old, image.rgba, image.width, image.height)
+}
+
+/// Uploads what only changes with the window's size or the game.
+priv fn dress(mut s: State, mut sh: ui.Window, picture: Option<Vec<u8>>) needs { ui.WindowHost } {
+    let l = s.layout
+    s.back = send(mut sh, s.back, backdrop(s, picture, [l.sheet(), l.detail(), l.facts(), l.band()]))
+    s.room_back = send(mut sh, s.room_back, backdrop(s, picture, [l.view(), l.band()]))
+    s.explore_chips = send(mut sh, s.explore_chips, chips(s.layout.band(), EXPLORE_KEYS[..]))
+    s.turn_chips = send(mut sh, s.turn_chips, chips(s.layout.band(), TURN_KEYS[..]))
+    s.fly_chips = send(mut sh, s.fly_chips, chips(s.layout.band(), FLY_KEYS[..]))
+    let chip = viewer.look.clear(s.layout.switch().w, s.layout.switch().h)
+    let w = viewer.look.chip_w("Tab")
+    viewer.look.chip(mut chip, (s.layout.switch().w - w) / 2, 0, "Tab")
+    s.switch_chip = send(mut sh, s.switch_chip, chip)
+    let row = viewer.look.clear(s.layout.play().w, s.layout.play().h)
+    viewer.look.frame(mut row, viewer.look.Area { x: 0, y: 0, w: s.layout.play().w, h: s.layout.play().h }, .Shade { alpha: viewer.look.ROW_SHADE })
+    s.row = send(mut sh, s.row, row)
+}
+
+/// Draws the two moving images, `time` seconds in.
+fn plasma(mut s: State, mut sh: ui.Window, time: f64) needs { ui.WindowHost } {
+    let w = s.tab_w()
+    let cursor = viewer.look.clear(w, s.layout.tabs().h)
+    viewer.look.frame(mut cursor, viewer.look.Area { x: 0, y: 0, w, h: s.layout.tabs().h }, .Cursor { time })
+    s.cursor = send(mut sh, s.cursor, cursor)
+    let slider = viewer.look.clear(s.layout.slider().w, s.layout.slider().h)
+    let to = s.layout.slider().w * viewer.look.DENSITY * (s.page() + 1) / s.pages()
+    viewer.look.frame(mut slider, viewer.look.Area { x: 0, y: 0, w: s.layout.slider().w, h: s.layout.slider().h }, .Value { to, time })
+    s.slider = send(mut sh, s.slider, slider)
+}
+
+/// Draws and uploads what the state asks for and `g` doesn't have. True if anything changed. A page
+/// that takes long comes a few pictures at a time.
+fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+    if g.game != s.game() || g.layout != s.layout {
+        // All that has been drawn has another size now.
+        let was = move g
+        g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sheet: viewer.look.clear(1, 1), room: move was.room, isle: move was.isle, ticked: was.ticked, heard: was.heard, uses: move was.uses }
+        dress(mut s, mut sh, g.picture_behind)
+    }
+    if s.beside is .Some(to) { go_beside(mut s, sets[s.tab], mut g, to) }
+    if s.exploring { return show_open(mut s, sets[s.tab], mut sh, mut g) }
+    if g.room is .Some(_) || g.turned is .Some(_) || !g.isle.is_empty() {
+        // Back from a room or model: the voice was saying something about it.
+        g.room = .None
+        g.turned = .None
+        g.isle = []
+        g.flown = .None
+        g.ticked = .None
+        g.picture = .None
+        g.picked = .None
+    }
+    let changed = false
+    if g.leaf != .Some(s.tab) {
+        g.leaf = .Some(s.tab)
+        s.leaf_chips = send(mut sh, s.leaf_chips, chips(s.layout.band(), s.legend()))
+        changed = true
+    }
+    if g.picked != .Some((s.tab, s.picked)) {
+        describe(mut s, sets[s.tab])
+        g.wave = .None
+        g.played = 0
+        if s.in_sounds() {
+            match try viewer.wave.show(mut s, sets[s.tab]) {
+                .Ok(w) => g.wave = .Some(w),
+                .Err(f) => wrong(mut s, f),
+            }
+        }
+        g.life = viewer.life.begin(sets[s.tab], s.picked, if s.in_isles() { viewer.fly.parked_at(s.parked, s.picked) } else { .None })
+        g.lives_from = std.sys.Clock.now()
+        g.held = .None
+        let detail = if g.wave is .Some(w) { w.image(s, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }
+        s.detail = send(mut sh, s.detail, detail)
+        g.picked = .Some((s.tab, s.picked))
+        changed = true
+    }
+    if g.wave is .Some(w) {
+        let played = w.step(s)
+        if played != g.played {
+            g.played = played
+            s.detail = send(mut sh, s.detail, w.image(s, s.layout.picture()))
+            s.filled = send(mut sh, s.filled, w.filled(s))
+            changed = true
+        }
+        s.spoken = w.says(s)
+    }
+    let start = s.page() * s.layout.per_page()
+    if g.page != .Some((s.tab, start)) {
+        g.page = .Some((s.tab, start))
+        g.sheet = viewer.look.clear(s.layout.sheet().w, s.layout.sheet().h)
+        g.cells = 0
+        s.labels = []
+    }
+    if g.cells < s.layout.per_page() {
+        let until = std.sys.Clock.now() + TURN_NS
+        while g.cells < s.layout.per_page() && std.sys.Clock.now() < until {
+            if s.in_sounds() { s.labels.push(viewer.wave.cell(mut g.sheet, sets[s.tab], start, g.cells, s.layout.cell(g.cells))) } else { viewer.render.cell(mut g.sheet, sets[s.tab], start, g.cells, s.layout.cell(g.cells)) }
+            g.cells += 1
+        }
+        s.sheet = send(mut sh, s.sheet, g.sheet)
+        return true
+    }
+    if s.rooms_of() is .Some(rooms) && !s.alert && look(mut s, sets, rooms, mut g.uses) { changed = true }
+    // The page comes first, and what is played by hand moves by itself.
+    if s.lively && !s.playing {
+        let now = std.sys.Clock.now()
+        g.held = if s.paused { .Some(g.held ?? now - g.lives_from) } else { .None }
+        if g.held is .Some(held) { g.lives_from = now - held }
+        let ms = (now - g.lives_from) / 1_000_000
+        if ms > viewer.life.REST_MS && alive(sets[s.tab], s, mut g, ms - viewer.life.REST_MS) is .Some(next) {
+            s.detail = send(mut sh, s.detail, next)
+            if g.life is .Frames(l) { s.facts = l.facts(sets[s.tab], s.picked) }
+            changed = true
+        }
+    }
+    changed
+}
+
+/// The large picture `ms` after it began to move, if it is a new one.
+priv fn alive(set: hqr.gallery.Set, s: State, mut g: Stage, ms: u64) -> Option<viewer.render.Image> {
+    match try g.life.draw(set, s.picked, ms, s.layout.picture()) {
+        .Ok(image) => image,
+        .Err(_) => {
+            g.life = .Still
+            .None
+        }
+    }
+}

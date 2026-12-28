@@ -1,0 +1,9 @@
+/// What is special about sounds and voices: playing one.
+namespace viewer
+
+/// Plays the chosen sound from its start, or stops it.
+priv fn listen(mut s: State) {
+    s.playing = !s.playing && !s.alert
+    s.moved_ns = 0
+    if s.playing { s.run += 1 }
+}

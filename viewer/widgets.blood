@@ -1,0 +1,60 @@
+/// The pieces that every part of the window is made of.
+namespace viewer
+
+const FONT: u8 = ui.FACE_USER
+
+/// Puts what `body` draws at a point of the window.
+priv fn at(mut v: ui.View<Msg>, key: str, x: u64, y: u64, body: |mut ui.View<Msg>| -> ()) {
+    let pad = ui.Insets { left: x.to_f32(), top: y.to_f32(), right: 0.0, bottom: 0.0 }
+    v.col(key, ui.Box { w: .Hug, pad }) { mut v => body(mut v) }
+}
+
+/// Words over their own black shadow, `shadow` of the size to the right and twice that down.
+priv fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, colour: u32, shadow: f32) {
+    let font = ui.Font.sized(size, FONT)
+    let under = v.style(ui.Style { font, color: .Some(ui.Color.from_rgb(0, 1.0)) })
+    let over = v.style(ui.Style { font, color: .Some(ui.Color.from_rgb(colour, 1.0)) })
+    v.stack(key, ui.Box.hug()) { mut v =>
+        if shadow > 0.0 {
+            let pad = ui.Insets { left: size * shadow, top: size * shadow * 2.0, right: 0.0, bottom: 0.0 }
+            v.col("shadow", ui.Box { w: .Hug, pad }) { mut v =>
+                v.text("text", text, under)
+                v.decorative()
+            }
+        }
+        v.text("text", text, over)
+    }
+}
+
+/// Words in the middle of a box.
+priv fn centred(mut v: ui.View<Msg>, key: str, text: str, size: f32, a: viewer.look.Area, colour: u32 = viewer.look.INK) {
+    at(mut v, key, a.x, a.y) { mut v =>
+        v.row("box", ui.Box { w: .Fixed(a.w.to_f32()), h: .Fixed(a.h.to_f32()), align: .Center, justify: .Center }) { mut v =>
+            words(mut v, "words", text, size, colour, 0.053)
+        }
+    }
+}
+
+/// A clear box that takes clicks, tinted under the mouse.
+priv fn target(mut v: ui.View<Msg>, key: str, a: viewer.look.Area, label: str, chosen: bool, msg: Msg) {
+    let tint = ui.Color.from_rgb(viewer.look.SELECTED, if chosen { 0.0 } else { 0.6 })
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(tint), radius: 5.0 })
+    at(mut v, key, a.x, a.y) { mut v =>
+        v.rect("box", ui.Box { w: .Fixed(a.w.to_f32()), h: .Fixed(a.h.to_f32()), style })
+        v.on_click(msg)
+        v.describe(if chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, label)
+    }
+}
+
+/// The row under the facts.
+priv fn button(s: State, mut v: ui.View<Msg>, label: str, msg: Msg) {
+    at(mut v, "row", s.layout.play().x, s.layout.play().y) { mut v => v.image("box", ui.Size { w: s.layout.play().w.to_f32(), h: s.layout.play().h.to_f32() }, s.row) }
+    target(mut v, "button", s.layout.play(), label, false, msg)
+    centred(mut v, "label", label, 19.0, s.layout.play())
+}
+
+/// A light box inside a frame.
+priv fn backing(mut v: ui.View<Msg>, a: viewer.look.Area) {
+    let style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.LIGHT, 1.0)), radius: 4.0 })
+    at(mut v, "light${a.x}", a.x + 1, a.y + 1) { mut v => v.rect("fill", ui.Box { w: .Fixed((a.w - 2).to_f32()), h: .Fixed((a.h - 2).to_f32()), style }) }
+}

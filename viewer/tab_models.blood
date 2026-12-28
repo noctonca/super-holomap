@@ -1,0 +1,53 @@
+/// What is special about models: turning one, and its animations.
+namespace viewer
+
+/// A moving model is redrawn this often.
+const MODEL_NS: u64 = 33_000_000
+const TURN_KEYS: [(str, str); 9] = [("Esc", "Back"), ("P", "Play"), ("PgDn", "Action"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Turn"), (".", "Next"), (",", "")]
+
+/// The same for the model that is open, or is opening. Its animation goes by the clock.
+priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+    if s.turn is .None { s.motions = set.motions(s.picked) }
+    let view = s.turn ?? g.life.view()
+    let now = std.sys.Clock.now()
+    if s.playing && g.ticked is .Some(then) { s.moved_ns += now - then }
+    if s.spinning && g.ticked is .Some(then) {
+        view = view.spin(s.spun_ns / 1_000_000, (s.spun_ns + now - then) / 1_000_000)
+        s.spun_ns += now - then
+    }
+    s.turn = .Some(view)
+    g.ticked = .Some(now)
+    let seen = (view, s.motion, s.moved_ns / MODEL_NS)
+    let doing: Option<(hqr.gallery.Motion, u64)> = if s.motion < s.motions.len() { .Some((s.motions[s.motion], s.moved_ns / 1_000_000)) } else { .None }
+    let said = if doing is .Some(d) { "${d.0.name()}, ${s.motion + 1} of ${s.motions.len()}." } else { s.called() }
+    let changed = s.say(if view.percent() == 100 { said } else { "$said ${view.percent()}%." })
+    if g.turned == .Some(seen) { return changed }
+    g.turned = .Some(seen)
+    let image = view.render(set, s.picked, doing, s.layout.view()) catch {
+        f => {
+            leave(mut s)
+            wrong(mut s, f)
+            return true
+        }
+    }
+    s.room = send(mut sh, s.room, image)
+    true
+}
+
+priv fn model_facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
+    let m = set.model(s.picked)?
+    s.facts.push(("Shapes", "${m.0}"))
+    s.facts.push(("Moving parts", "${m.1}"))
+    s.facts.push(("Animations", "${set.motions(s.picked).len()}"))
+}
+
+priv fn model_keys(mut v: ui.View<Msg>) {
+    // The view of a room goes the arrow's way; a model turns that way itself.
+    pan_keys(mut v, -PAN)
+    v.key(.Char { ch: 'r' }, ui.Mods {}, .Spin)
+    let shift = ui.Mods { shift: true }
+    v.key(.Left, shift, .Slide(-PAN, 0.0))
+    v.key(.Right, shift, .Slide(PAN, 0.0))
+    v.key(.Up, shift, .Slide(0.0, -PAN))
+    v.key(.Down, shift, .Slide(0.0, PAN))
+}

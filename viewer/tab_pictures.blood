@@ -1,0 +1,43 @@
+/// What is special about sprites and bricks: the light behind them, and the rooms a brick is in.
+namespace viewer
+
+/// Looking for bricks in rooms gives way after this long.
+const LOOK_NS: u64 = 8_000_000
+
+/// For a set of bricks, the set of rooms built of them.
+fn State.rooms_of(s: State) -> Option<u64> {
+    if s.tabs[s.tab].title != "Bricks" { return .None }
+    for i in s.shown() { if s.tabs[i].kind == .Rooms { return .Some(i) } }
+    .None
+}
+
+/// The first room with the chosen brick, if one has it, and how many do.
+fn State.room_of(s: State) -> Option<(u64, u64)> {
+    let .Some(b) = s.built else { return .None }
+    if b.0 == s.tab && b.1 == s.picked && b.2 > 0 { .Some((b.3, b.2)) } else { .None }
+}
+
+/// Finds the rooms of the chosen brick, some rooms at a time. True until they are known.
+priv fn look(mut s: State, sets: Vec<hqr.gallery.Set>, rooms: u64, mut uses: Vec<viewer.uses.Uses>) -> bool needs { std.sys.Clock } {
+    if s.built is .Some(b) && b.0 == s.tab && b.1 == s.picked { return false }
+    let mine = uses.len()
+    for i in 0..uses.len() { if uses[i].tab == s.tab { mine = i } }
+    if mine == uses.len() { uses.push(viewer.uses.Uses.of(s.tab, s.tabs[s.tab].count)) }
+    let until = std.sys.Clock.now() + LOOK_NS
+    while uses[mine].step(sets[rooms]) { if std.sys.Clock.now() >= until { return true } }
+    let (count, first) = uses[mine].rooms(s.picked)
+    s.built = .Some((s.tab, s.picked, count, first))
+    s.facts.push(("Rooms with it", "$count"))
+    true
+}
+
+priv fn picture_facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
+    let p = set.picture(s.picked)?
+    s.facts.push(("Size", "${p.width} x ${p.height}"))
+    s.facts.push(("Hotspot", "${p.hot_x}, ${p.hot_y}"))
+    if p.is_empty() { s.voice = "${s.called()} It's empty." }
+    if s.picked < set.animations.len() {
+        let a = set.animations[s.picked]
+        s.facts.push((a.name.clone(), "Frame 1 of ${a.last - a.first + 1}"))
+    }
+}

@@ -1,0 +1,215 @@
+/// What the viewer is showing, and what the user can ask of it.
+namespace viewer
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Open(u64)
+    /// The other game, at the same kind of set if it has one.
+    Switch
+    Pick(u64)
+    /// Moves the choice this many steps on, each of so many pictures: 1, a row or a page.
+    Move(u64, i64)
+    /// A wheel or trackpad went this far over the sheet, and whether it goes by points.
+    Scroll(f64, bool)
+    /// Light behind the pictures, or dark again.
+    Backing
+    /// Goes to this page, from 0.
+    Page(u64)
+    Play
+    /// Opens the chosen room or model, and goes back.
+    Explore
+    Leave
+    /// Into full screen, or out of it.
+    Full
+    /// Moves over the room, or around the model, by this many points.
+    Pan(f64, f64)
+    /// Lets the open model turn by itself, or stops it.
+    Spin
+    /// Moves over a model that is seen from close by, by this many points.
+    Slide(f64, f64)
+    /// Starts to fly this way over the island, 1 or -1, or goes on.
+    Fly(viewer.fly.Way, i64)
+    /// What the story hides at its start on an island, or not.
+    Reveal
+    /// The small map over an island, or none.
+    Map
+    /// The mouse took hold of what is open here, or has dragged it here.
+    Grab(f32, f32)
+    Drag(f32, f32)
+    /// Closer or further, about a point this far from the middle of the view.
+    Zoom(bool, f64, f64)
+    /// Puts a layer back, or takes one off. For a model, the animation before, or the next.
+    Peel(bool)
+    /// Cuts another row off the front of a room, or puts one back.
+    Cut(bool)
+    /// All of a room again, or only its floor. An island is seen from where it was at first again.
+    All(bool)
+    /// Opens the room, model or island this many further on in place of the one that is open.
+    Beside(i64)
+    /// Looks for a thing by its words.
+    Find(viewer.find.Key)
+}
+
+@derive(Copy, Eq)
+pub enum Kind { Pictures, Rooms, Models, Sounds, Islands }
+
+pub struct Tab {
+    /// 1 or 2.
+    pub game: u64 = 1
+    /// The set alone, as its row has it: "Bricks".
+    pub title: str = ""
+    pub name: str
+    /// What was chosen here last.
+    pub picked: u64 = 0
+    pub count: u64
+    pub kind: Kind = .Pictures
+    /// The pictures are animations.
+    pub animated: bool = false
+    /// What each picture is called, for those that have a name.
+    pub names: Vec<str> = []
+    /// What each says or is called, to be found by.
+    pub words: Vec<str> = []
+}
+
+/// What `on` changes, and what `refresh` tells `draw` about the chosen picture.
+pub struct State {
+    pub layout: viewer.layout.Layout = viewer.layout.Layout {}
+    pub tabs: Vec<Tab>
+    pub tab: u64 = 0
+    pub picked: u64 = 0
+    /// Sprites and bricks are shown on a light colour, for dark ones.
+    pub light: bool = false
+    /// How far a trackpad has scrolled since the page last turned.
+    pub scrolled: f64 = 0.0
+    pub playing: bool = false
+    /// The large picture moves once it has been there for a moment.
+    pub lively: bool = true
+    pub run: u64 = 0
+    /// The chosen animation is held at the frame it is at.
+    pub paused: bool = false
+    /// The room being explored. `.None` also while it is opening, and `exploring` is set.
+    pub view: Option<viewer.explore.View> = .None
+    /// What to open in place of what is open, and what was last asked for and couldn't be read.
+    pub beside: Option<u64> = .None
+    pub refused: Option<u64> = .None
+    /// The model being turned, in the same way.
+    pub turn: Option<viewer.turn.View> = .None
+    /// The island being flown over, in the same way.
+    pub fly: Option<viewer.fly.View> = .None
+    /// Where each island was left that has been flown over.
+    pub parked: Vec<(u64, viewer.fly.View)> = []
+    pub exploring: bool = false
+    /// The open model's animations, which one it is doing, and for how long.
+    pub motions: Vec<hqr.gallery.Motion> = []
+    pub motion: u64 = 0
+    pub moved_ns: u64 = 0
+    /// The open model turns by itself, and for how long it has.
+    pub spinning: bool = false
+    pub spun_ns: u64 = 0
+    pub grab_x: f32 = 0.0
+    pub grab_y: f32 = 0.0
+    pub voice: str = ""
+    /// The voice is saying what is wrong.
+    pub alert: bool = false
+    /// The words of the chosen voice, and those under the sounds of the page, as far as it is drawn.
+    pub spoken: str = ""
+    pub labels: Vec<str> = []
+    pub facts: Vec<(str, str)> = []
+    /// What is being looked for.
+    pub find: Option<viewer.find.Find> = .None
+    /// Once it is known: a set of bricks and a brick, how many rooms have it, and the first of them.
+    pub built: Option<(u64, u64, u64, u64)> = .None
+    pub back: ui.ImageId = ui.ImageId.none()
+    pub cursor: ui.ImageId = ui.ImageId.none()
+    pub slider: ui.ImageId = ui.ImageId.none()
+    pub row: ui.ImageId = ui.ImageId.none()
+    pub sheet: ui.ImageId = ui.ImageId.none()
+    pub detail: ui.ImageId = ui.ImageId.none()
+    /// What of the chosen sound's cell has been played.
+    pub filled: ui.ImageId = ui.ImageId.none()
+    pub room_back: ui.ImageId = ui.ImageId.none()
+    pub room: ui.ImageId = ui.ImageId.none()
+    pub leaf_chips: ui.ImageId = ui.ImageId.none()
+    pub explore_chips: ui.ImageId = ui.ImageId.none()
+    pub turn_chips: ui.ImageId = ui.ImageId.none()
+    pub fly_chips: ui.ImageId = ui.ImageId.none()
+    pub switch_chip: ui.ImageId = ui.ImageId.none()
+}
+
+fn State.animated(s: State) -> bool { s.tabs[s.tab].animated && !s.alert }
+
+fn State.in_models(s: State) -> bool { s.tabs[s.tab].kind == .Models }
+
+fn State.in_isles(s: State) -> bool { s.tabs[s.tab].kind == .Islands }
+
+fn State.in_pictures(s: State) -> bool { s.tabs[s.tab].kind == .Pictures }
+
+fn State.in_sounds(s: State) -> bool { s.tabs[s.tab].kind == .Sounds }
+
+fn State.in_voices(s: State) -> bool { s.in_sounds() && s.tabs[s.tab].title == "Voices" }
+
+/// Whether what is in this set can be opened.
+fn State.has_inside(s: State) -> bool { s.tabs[s.tab].kind.opening() is .Some(_) }
+
+/// Whether the choice can be opened.
+fn State.opens(s: State) -> bool { s.has_inside() && !s.alert }
+
+fn State.page(s: State) -> u64 { s.picked / s.layout.per_page() }
+
+fn State.pages(s: State) -> u64 { (s.tabs[s.tab].count + s.layout.per_page() - 1) / s.layout.per_page() }
+
+fn State.game(s: State) -> u64 { s.tabs[s.tab].game }
+
+/// The sets of the game being looked at. The other game's have no rows.
+fn State.shown(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.tabs.len() { if s.tabs[i].game == s.game() { out.push(i) } }
+    out
+}
+
+fn State.two_games(s: State) -> bool {
+    for t in s.tabs { if t.game != s.game() { return true } }
+    false
+}
+
+/// What the chosen picture is called, as a sentence.
+fn State.called(s: State) -> str {
+    let t = s.tabs[s.tab]
+    if s.picked < t.names.len() && !t.names[s.picked].is_empty() { return "${t.names[s.picked]}." }
+    "${t.name}, ${t.one()} ${s.picked + 1} of ${t.count}."
+}
+
+/// What `index` says or is called, or nothing.
+fn Tab.says(t: Tab, index: u64) -> str { if index < t.words.len() { t.words[index].clone() } else { "" } }
+
+priv fn stop(mut s: State) {
+    s.playing = false
+    s.paused = false
+}
+
+/// Goes to another set, at what was chosen there last.
+priv fn open(mut s: State, set: u64) {
+    s.tabs[s.tab].picked = s.picked
+    s.tab = set
+    s.picked = s.tabs[set].picked
+    s.find = .None
+    stop(mut s)
+    leave(mut s)
+}
+
+priv fn leave(mut s: State) {
+    if s.exploring { stop(mut s) }
+    s.exploring = false
+    s.spinning = false
+    s.motions = []
+    s.beside = .None
+    s.refused = .None
+    s.view = .None
+    s.turn = .None
+    s.fly = .None
+}
+
+priv fn wrong(mut s: State, f: hqr.gallery.Fault) {
+    s.alert = true
+    s.voice = "Can't be read. ${f.reason()}"
+}

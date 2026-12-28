@@ -1,0 +1,106 @@
+/// Finding the games and opening their sets.
+namespace viewer
+
+/// How many folders deep to look for a game.
+const DEEP: u64 = 2
+
+/// The folder of each game in `dirs` or their folders. Of several copies of a game, the one with the
+/// most of its files is taken, so a demo loses to the whole game.
+pub fn find_games(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let best: Vec<(u64, u64, str)> = []
+    let level = dirs.clone()
+    for _ in 0..=DEEP {
+        let below: Vec<str> = []
+        for dir in level {
+            if hqr.gallery.game_in(dir)? is .Some(found) {
+                keep(mut best, found.0, found.1, dir)
+                continue
+            }
+            for e in std.sys.Fs.list(dir) ?? [] {
+                if e.kind != .File && !e.hidden { below.push("$dir/${e.name}") }
+            }
+        }
+        // Copies further down don't count once there is one.
+        if !best.is_empty() { break }
+        below.sort()
+        level = move below
+    }
+    if best.is_empty() { fail Refused { text: "$NOTHING ${dirs[0]}" } }
+    let out: Vec<str> = []
+    for b in best { out.push(b.2.clone()) }
+    out
+}
+
+priv fn keep(mut best: Vec<(u64, u64, str)>, game: u64, count: u64, dir: str) {
+    for i in 0..best.len() {
+        if best[i].0 == game {
+            if count > best[i].1 { best[i] = (game, count, dir.clone()) }
+            return
+        }
+    }
+    best.push((game, count, dir.clone()))
+}
+
+/// The sets of the games in these folders. `scenes` has names for LBA2's rooms.
+pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let sets: Vec<hqr.gallery.Set> = []
+    for dir in dirs {
+        let more = hqr.gallery.open(dir) catch {
+            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+            f => fail Refused { text: f.text() },
+        }
+        sets.append_move(move more)
+    }
+    sets.sort_by { a, b => rank(a).cmp(rank(b)) }
+    let tabs: Vec<Tab> = []
+    for set in sets {
+        let kind = if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else { Kind.Pictures }
+        let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
+        // "LBA2 bricks" is "Bricks" under its game's title.
+        let title = "${std.text.ascii_upper_str(set.name[5..6].clone())}${set.name[6..]}"
+        let tab = Tab { game, title, name: set.name.clone(), count: set.count, kind, animated: !set.animations.is_empty() }
+        if kind == .Rooms && tab.name.starts_with("LBA2") {
+            for i in 0..set.count { tab.names.push(name_of(scenes, set.scene(i))) }
+        }
+        for land in set.lands { tab.names.push(land.place.name.clone()) }
+        tab.words = tab.names.clone()
+        if set.sounds is .Some(b) { for i in 0..set.count { tab.words.push(b.says(i)) } }
+        tabs.push(move tab)
+    }
+    (State { tabs: move tabs }, move sets)
+}
+
+/// Where a set goes: by game, then what is most fun to look at first.
+priv fn rank(set: hqr.gallery.Set) -> u64 {
+    let place: u64 = match set.name[5..] { "islands" => 0, "models" => 1, "rooms" => 2, "sprites" => 3, "world" => 4, "animated" => 5, "sounds" => 7, "voices" => 8, _ => 6 }
+    (if set.name.starts_with("LBA1") { 0 } else { 10 }) + place
+}
+
+/// Lines of a scene's number, a tab and its name. Without the file there are no names.
+priv fn read_names(path: str) -> Vec<(u64, str)> needs { std.sys.Fs } {
+    let out: Vec<(u64, str)> = []
+    let text = std.sys.Fs.read_text(path) ?? ""
+    for line in text.lines() {
+        if (try line.find("\t")).ok() is .Some(tab) {
+            if (try std.num.parse_u64(line[..tab])).ok() is .Some(scene) { out.push((scene, line[tab + 1..].clone())) }
+        }
+    }
+    out
+}
+
+priv fn name_of(scenes: Vec<(u64, str)>, scene: Option<u64>) -> str {
+    for s in scenes { if scene == .Some(s.0) { return s.1.clone() } }
+    ""
+}
+
+/// The first menu picture any of the folders has.
+pub fn menu_picture(dirs: [str]) -> Option<Vec<u8>> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    for dir in dirs {
+        let picture = hqr.gallery.menu_picture(dir) catch {
+            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+            f => fail Refused { text: f.text() },
+        }
+        if picture is .Some(_) { return move picture }
+    }
+    .None
+}

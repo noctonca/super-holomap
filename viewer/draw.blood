@@ -1,0 +1,241 @@
+/// The window: the sets' rows, the sheet with its slider, the chosen picture with its facts, and the band.
+namespace viewer
+
+const GAP: u64 = 6
+const LEGEND_WORD: u64 = 50
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.stack("root", ui.Box.fill()) { mut v =>
+        keys(s, mut v)
+        v.image("back", ui.Size { w: s.layout.width.to_f32(), h: s.layout.height.to_f32() }, if s.exploring { s.room_back } else { s.back })
+        titles(s, mut v)
+        let shown = s.shown()
+        for i in 0..shown.len() { tab(s, mut v, i, shown[i]) }
+        if s.exploring { room(s, mut v) } else { browse(s, mut v) }
+        let voice = if s.alert { viewer.look.ALERT } else { viewer.look.VOICE }
+        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
+        // Its keys are in what the band says.
+        if s.find is .None { legend(s, mut v) }
+    }
+    // Under the pictures' own boxes, which only take clicks.
+    v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
+        match ev.kind {
+            .Wheel { dy, precise, .. } if !s.exploring && s.layout.leafs(ev.x, ev.y) => .Send(.Scroll(dy.to_f64(), precise))
+            _ => .Pass
+        }
+    })
+}
+
+/// The sheet, its slider, and the chosen picture with its facts.
+priv fn browse(s: State, mut v: ui.View<Msg>) {
+    if s.light && s.in_pictures() { for a in [s.layout.sheet(), s.layout.detail()] { backing(mut v, a) } }
+    sheet(s, mut v)
+    slider(s, mut v)
+    at(mut v, "large", s.layout.detail().x + 4, s.layout.detail().y + 4) { mut v =>
+        let side = s.layout.picture().to_f32()
+        v.image("detail", ui.Size { w: side, h: side }, s.detail)
+    }
+    for i in 0..s.facts.len() { fact(mut v, s.layout.facts(), i, s.facts[i].0, s.facts[i].1) }
+    if s.opens() && s.tabs[s.tab].kind.opening() is .Some((label, hint)) {
+        target(mut v, "open", s.layout.detail(), hint, false, .Explore)
+        button(s, mut v, label, .Explore)
+    }
+    if s.room_of() is .Some(r) { button(s, mut v, if r.1 == 1 { "See its room" } else { "See the first of its rooms" }, .Explore) }
+    if s.in_sounds() && !s.alert {
+        target(mut v, "listen", s.layout.detail(), "Play or stop this sound", false, .Play)
+        // A voice's words go under its wave.
+        at(mut v, "spoken", s.layout.detail().x + 16, s.layout.detail().y + 144) { mut v =>
+            let style = v.style(ui.Style { font: ui.Font.sized(17.0, FONT), color: .Some(ui.Color.from_rgb(viewer.look.INK, 1.0)) })
+            v.text_box("text", s.spoken, .Fixed((s.layout.detail().w - 32).to_f32()), .Fixed(140.0), style)
+        }
+    }
+    if s.animated() || s.in_sounds() && !s.alert { button(s, mut v, if s.playing || s.animated() && !s.paused { "Stop" } else { "Play" }, .Play) }
+}
+
+/// A room or model to drag around. Scrolling moves it too, and a mouse's wheel zooms.
+priv fn room(s: State, mut v: ui.View<Msg>) {
+    let a = s.layout.view()
+    at(mut v, "room", a.x, a.y) { mut v =>
+        v.stack("box", ui.Box.fixed(a.w.to_f32(), a.h.to_f32())) { mut v =>
+            v.image("image", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.room)
+            v.rect("grip", ui.Box.fixed(a.w.to_f32(), a.h.to_f32()))
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                match ev.kind {
+                    .Start => .Some(Msg.Grab(ev.x, ev.y))
+                    .Move => .Some(Msg.Drag(ev.x, ev.y))
+                    _ => .None
+                }
+            })
+            v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
+                match ev.kind {
+                    .Wheel { dx, dy, precise } => {
+                        if precise { return .Send(.Pan(dx.to_f64(), dy.to_f64())) }
+                        if dy == 0.0 { return .Take }
+                        .Send(.Zoom(dy < 0.0, (ev.x - ev.rect.w / 2.0).to_f64(), (ev.y - ev.rect.h / 2.0).to_f64()))
+                    }
+                    _ => .Pass
+                }
+            })
+            v.describe(0, s.voice)
+        }
+    }
+}
+
+/// The game's title, or both with the one being looked at in white and a key between them.
+priv fn titles(s: State, mut v: ui.View<Msg>) {
+    if !s.two_games() {
+        centred(mut v, "title", title(s.game()), 22.0, s.layout.titles())
+        return
+    }
+    at(mut v, "switch", s.layout.switch().x, s.layout.switch().y) { mut v => v.image("chip", ui.Size { w: s.layout.switch().w.to_f32(), h: s.layout.switch().h.to_f32() }, s.switch_chip) }
+    for game in 1..=2 {
+        let x = if game == 1 { s.layout.titles().x } else { s.layout.switch().x + s.layout.switch().w + 8 }
+        let a = viewer.look.Area { x, y: s.layout.titles().y, w: s.layout.switch().x - 8 - s.layout.titles().x, h: s.layout.titles().h }
+        let here = game == s.game()
+        if !here { target(mut v, "other", a, title(game), false, .Switch) }
+        centred(mut v, "title$game", title(game), 22.0, a, if here { viewer.look.INK } else { viewer.look.VOICE })
+    }
+}
+
+priv fn title(game: u64) -> str { if game == 1 { "Little Big Adventure" } else { "Little Big Adventure 2" } }
+
+/// A set's row is this wide.
+fn State.tab_w(s: State) -> u64 {
+    let count = s.shown().len()
+    (s.layout.tabs().w - GAP * (count - 1)) / count
+}
+
+/// Row `i` of those shown. What doesn't divide goes into the gaps, so the last row ends where the boxes
+/// do.
+fn State.tab_x(s: State, i: u64) -> u64 {
+    s.layout.tabs().x + i * (s.layout.tabs().w - s.tab_w()) / std.num.max(s.shown().len() - 1, 1)
+}
+
+/// Row `i`, for set `set`.
+priv fn tab(s: State, mut v: ui.View<Msg>, i: u64, set: u64) {
+    let a = viewer.look.Area { x: s.tab_x(i), y: s.layout.tabs().y, w: s.tab_w(), h: s.layout.tabs().h }
+    if set == s.tab {
+        at(mut v, "cursor", a.x, a.y) { mut v => v.image("plasma", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.cursor) }
+    }
+    target(mut v, "tab$i", a, s.tabs[set].name, set == s.tab, .Open(set))
+    centred(mut v, "name$i", s.tabs[set].title, 19.0, a)
+}
+
+/// A name at the left of the panel and its value at the right, as the options pages have them.
+priv fn fact(mut v: ui.View<Msg>, a: viewer.look.Area, i: u64, name: str, value: str) {
+    at(mut v, "fact$i", a.x + 16, a.y + 12 + i * 40) { mut v =>
+        v.row("line", ui.Box { w: .Fixed((a.w - 32).to_f32()), h: .Fixed(32.0), align: .Center }) { mut v =>
+            words(mut v, "name", name, 19.0, viewer.look.INK, 0.0)
+            v.space()
+            words(mut v, "value", value, 19.0, viewer.look.INK, 0.0)
+        }
+    }
+}
+
+/// The page, as the game's volume rows are: the words on the row, and the row itself the slider.
+priv fn slider(s: State, mut v: ui.View<Msg>) {
+    let pages = s.pages()
+    let size = ui.Box.fixed(s.layout.slider().w.to_f32(), s.layout.slider().h.to_f32())
+    at(mut v, "slider", s.layout.slider().x, s.layout.slider().y) { mut v =>
+        v.stack("box", size) { mut v =>
+            v.image("plasma", ui.Size { w: s.layout.slider().w.to_f32(), h: s.layout.slider().h.to_f32() }, s.slider)
+            v.rect("grip", size)
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                match ev.kind {
+                    .Start | .Move => .Some(Msg.Page(std.num.min((ev.ratio_x() * pages.to_f32()).to_u64(), pages - 1)))
+                    _ => .None
+                }
+            })
+            v.describe(0, "Page ${s.page() + 1} of $pages")
+        }
+    }
+    centred(mut v, "page", "Page ${s.page() + 1} of $pages", 19.0, s.layout.slider())
+}
+
+/// The page's image over the chosen picture's fill, with a clickable box over each picture.
+priv fn sheet(s: State, mut v: ui.View<Msg>) {
+    let sheet = s.layout.sheet()
+    let start = s.page() * s.layout.per_page()
+    let chosen = s.picked - start
+    let fill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 1.0)), radius: 5.0 })
+    let c = s.layout.cell(chosen)
+    at(mut v, "chosen", sheet.x + c.x + 2, sheet.y + c.y + 2) { mut v =>
+        v.rect("fill", ui.Box { w: .Fixed((c.w - 4).to_f32()), h: .Fixed((c.h - 4).to_f32()), style: fill })
+    }
+    at(mut v, "sheet", s.layout.sheet().x, s.layout.sheet().y) { mut v =>
+        v.image("image", ui.Size { w: s.layout.sheet().w.to_f32(), h: s.layout.sheet().h.to_f32() }, s.sheet)
+    }
+    if s.in_sounds() && s.playing {
+        at(mut v, "filled", sheet.x + c.x, sheet.y + c.y) { mut v => v.image("image", ui.Size { w: c.w.to_f32(), h: c.h.to_f32() }, s.filled) }
+    }
+    for i in 0..s.layout.per_page() {
+        if start + i < s.tabs[s.tab].count {
+            let c = s.layout.cell(i)
+            let a = viewer.look.Area { x: sheet.x + c.x, y: sheet.y + c.y, w: c.w, h: c.h }
+            // A second click on a room or model opens it.
+            let msg = if i == chosen && s.opens() { Msg.Explore } else if i == chosen && s.in_sounds() { Msg.Play } else { Msg.Pick(start + i) }
+            target(mut v, "cell$i", a, s.cell_label(start + i), i == chosen, msg)
+            if s.in_sounds() && i < s.labels.len() {
+                let style = v.style(ui.Style { font: ui.Font.sized(13.0, FONT), color: .Some(ui.Color.from_rgb(viewer.look.MENU, 1.0)) })
+                if !s.in_voices() {
+                    at(mut v, "label$i", a.x + 6, a.y + a.h - 21) { mut v => v.text("text", s.labels[i], style) }
+                } else {
+                    let top = viewer.wave.WORDS_TOP
+                    at(mut v, "label$i", a.x + 6, a.y + top) { mut v => v.text_box("text", s.labels[i], .Fixed((a.w - 11).to_f32()), .Fixed((a.h - top).to_f32()), style) }
+                }
+            }
+        }
+    }
+}
+
+/// A cell for those who can't see it: a voice by its words, and a sound by its name where it has one.
+fn State.cell_label(s: State, index: u64) -> str {
+    let tab = s.tabs[s.tab]
+    let kind = if !s.in_sounds() { "Picture" } else if s.in_voices() { "Voice" } else { "Sound" }
+    let said = tab.says(index)
+    if s.in_sounds() && !said.is_empty() { "$kind ${index + 1}: $said" } else { "$kind ${index + 1}" }
+}
+
+/// Where each group of a legend starts: the chip's left edge, for the scene and for the words.
+priv fn legend_at(band: viewer.look.Area, legend: [(str, str)], i: u64) -> u64 {
+    let x = band.x + band.w - 12
+    for j in 0..=i {
+        let (keys, word) = legend[j]
+        x -= viewer.look.chip_w(keys) + (if word.is_empty() { 4 } else { LEGEND_WORD + 6 })
+    }
+    x
+}
+
+/// The chips are images, one for each set of keys, and the words are over them.
+priv fn legend(s: State, mut v: ui.View<Msg>) {
+    let legend = s.legend()
+    let chips = if s.exploring {
+        if s.in_isles() { s.fly_chips } else if s.in_models() { s.turn_chips } else { s.explore_chips }
+    } else { s.leaf_chips }
+    at(mut v, "chips", s.layout.band().x, s.layout.band().y) { mut v => v.image("image", ui.Size { w: s.layout.band().w.to_f32(), h: s.layout.band().h.to_f32() }, chips) }
+    for i in 0..legend.len() {
+        let (keys, word) = legend[i]
+        if !word.is_empty() {
+            let x = legend_at(s.layout.band(), legend, i) + viewer.look.chip_w(keys) + 6
+            at(mut v, "legend$i", x, s.layout.band().y + 15) { mut v => words(mut v, "word", word, 15.0, viewer.look.MENU, 0.0) }
+        }
+    }
+}
+
+/// What never changes behind the sheet or behind a room: the scene and the empty boxes.
+fn backdrop(s: State, picture: Option<Vec<u8>>, boxes: [viewer.look.Area]) -> viewer.render.Image {
+    let out = viewer.look.scene(picture, s.layout.width, s.layout.height)
+    for i in 0..s.shown().len() {
+        let a = viewer.look.Area { x: s.tab_x(i), y: s.layout.tabs().y, w: s.tab_w(), h: s.layout.tabs().h }
+        viewer.look.frame(mut out, a, .Shade { alpha: viewer.look.ROW_SHADE })
+    }
+    for a in boxes { viewer.look.frame(mut out, a, .Shade { alpha: viewer.look.BOX_SHADE }) }
+    out
+}
+
+/// A legend's key chips, on a clear image the size of the band.
+fn chips(band: viewer.look.Area, legend: [(str, str)]) -> viewer.render.Image {
+    let out = viewer.look.clear(band.w, band.h)
+    for i in 0..legend.len() { viewer.look.chip(mut out, legend_at(band, legend, i) - band.x, 15, legend[i].0) }
+    out
+}

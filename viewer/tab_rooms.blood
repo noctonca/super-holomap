@@ -1,0 +1,49 @@
+/// What is special about rooms: looking around in one.
+namespace viewer
+
+/// The keys in the band, right to left: each chip's text, and the words after the group.
+const EXPLORE_KEYS: [(str, str); 9] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("]", "Cut"), ("[", ""), ("-", "Zoom"), ("+", ""), (".", "Next"), (",", "")]
+
+/// The same for the room that is open, or is opening.
+priv fn explore(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost } {
+    if s.view is .None || g.room is .None {
+        let room = set.room(s.picked) catch {
+            f => {
+                leave(mut s)
+                wrong(mut s, f)
+                return true
+            }
+        }
+        enter(mut s, mut g, move room)
+    }
+    let .Some(was) = s.view else { return false }
+    let view = was.within(s.layout.view())
+    s.view = .Some(view.clone())
+    let .Some(room) = g.room else { return false }
+    let changed = s.say(s.of_room(view))
+    if g.picture is .None || g.left != .Some((view.layers, view.cut)) {
+        g.picture = .Some(room.draw(view.layers, view.cut))
+        g.left = .Some((view.layers, view.cut))
+    } else if g.seen == .Some(view.clone()) { return changed }
+    g.seen = .Some(view.clone())
+    if g.picture is .Some(picture) { s.room = send(mut sh, s.room, view.render(picture, set.palette, s.layout.view())) }
+    true
+}
+
+priv fn room_facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
+    let r = set.room(s.picked)?
+    let (width, height) = r.size()
+    if set.scene(s.picked) is .Some(scene) { s.facts.push(("Scene", "$scene")) }
+    s.facts.push(("Size", "$width x $height"))
+    s.facts.push(("Layers", "${r.layers()}"))
+}
+
+priv fn room_keys(mut v: ui.View<Msg>) {
+    let (none, shift) = (ui.Mods {}, ui.Mods { shift: true })
+    pan_keys(mut v, PAN)
+    v.key(.Char { ch: ']' }, none, .Cut(true))
+    v.key(.Char { ch: '[' }, none, .Cut(false))
+    // Many keyboards have the brackets behind Alt.
+    v.key(.PageDown, shift, .Cut(true))
+    v.key(.PageUp, shift, .Cut(false))
+}
