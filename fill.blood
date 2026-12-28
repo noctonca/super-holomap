@@ -56,7 +56,7 @@ pub fn Canvas.new(width: u64, height: u64, left: i64) -> Canvas {
 /// Before each shape: its hatching starts afresh.
 pub fn Canvas.start(mut c: Canvas) { c.hatch = 0 }
 
-priv fn Canvas.put(mut c: Canvas, x: i64, y: i64, colour: u8) {
+fn Canvas.put(mut c: Canvas, x: i64, y: i64, colour: u8) {
     if x < 0 || y < 0 || x >= c.width.to_i64() || y >= c.height.to_i64() { return }
     let at = y.to_u64() * c.width + x.to_u64()
     c.pixels[at] = colour
@@ -64,7 +64,7 @@ priv fn Canvas.put(mut c: Canvas, x: i64, y: i64, colour: u8) {
 }
 
 /// Where nothing solid is behind, only the ramp is known: `solid` is `GLASS` there.
-priv fn Canvas.tint(mut c: Canvas, x: i64, y: i64, ramp: u8) {
+fn Canvas.tint(mut c: Canvas, x: i64, y: i64, ramp: u8) {
     if x < 0 || y < 0 || x >= c.width.to_i64() || y >= c.height.to_i64() { return }
     let at = y.to_u64() * c.width + x.to_u64()
     c.pixels[at] = (c.pixels[at] & 15) | ramp

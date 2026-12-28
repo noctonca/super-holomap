@@ -1,0 +1,302 @@
+/// Fills shapes as LBA1 does, to the pixel: first the outline goes into a table with the left and right
+/// end of each row, then the rows are painted. Follows `LIB386/LIB_SVGA` of the LBA1 sources, odd
+/// corners included.
+namespace hqr.oldfill
+
+/// The rows' ends, and the light there in 256ths of a shade. Both ends belong to the row. A row that a
+/// shape doesn't set keeps what an earlier shape left, as in the game.
+pub struct Rows { left: Vec<i64>, right: Vec<i64>, left_light: Vec<i64>, right_light: Vec<i64> }
+
+/// A corner on the canvas. Light is in whole shades, added to the colour.
+@derive(Copy)
+pub struct Corner { pub x: i64, pub y: i64, pub light: i64 = 0 }
+
+/// From here on a fill's light goes from corner to corner.
+pub const LIT: u64 = 7
+
+const ONE: i64 = 65536
+const ALMOST_HALF: i64 = 0x7FFF
+/// Where the grain of `television` starts.
+const GRAIN: i64 = 17371
+
+pub fn Rows.new(height: u64) -> Rows {
+    Rows {
+        left: Vec.filled<i64>(height, 1),
+        right: Vec.filled<i64>(height, 0),
+        left_light: Vec.filled<i64>(height, 0),
+        right_light: Vec.filled<i64>(height, 0),
+    }
+}
+
+/// `count` corners from `first` on, all on the canvas. Sides that go down are on the left.
+pub fn shape(mut c: hqr.fill.Canvas, mut rows: Rows, corners: [Corner], fill: u64, colour: i64) {
+    if corners.is_empty() { return }
+    let (top, bottom) = (corners[0].y, corners[0].y)
+    for i in 0..corners.len() {
+        let next = corners[if i + 1 == corners.len() { 0 } else { i + 1 }]
+        top = std.num.min(top, next.y)
+        bottom = std.num.max(bottom, next.y)
+        side(mut rows, corners[i], next, fill >= LIT)
+    }
+    paint(mut c, rows, top, bottom, fill, colour)
+}
+
+/// Steps along the side from the end from which x grows on the left, and shrinks on the right.
+priv fn side(mut rows: Rows, from: Corner, to: Corner, lit: bool) {
+    if from.y == to.y { return }
+    let down = to.y > from.y
+    let kept = if down { from.x <= to.x } else { from.x >= to.x }
+    let (start, end) = if kept { (from, to) } else { (to, from) }
+    let high = std.i64.abs(end.y - start.y)
+    let way: i64 = if end.y > start.y { 1 } else { -1 }
+    let wide = std.i64.abs(end.x - start.x) * ONE
+    let (step, half) = (wide / high, wide % high / 2)
+    let at = start.x * ONE + ALMOST_HALF + (if down { half } else { -half })
+    if !down { step = -step }
+
+    let (light, light_step): (i64, i64) = (0, 0)
+    if lit {
+        let (first, last) = (start.light & 255, end.light & 255)
+        let change = std.i64.abs(last - first) * 256
+        // The game halves only the low byte of what is left over.
+        let rest = (change % high & 255) >> 1
+        let up = last >= first
+        light = first * 256 + 127 + (if up { rest } else { -rest })
+        light_step = if up { change / high } else { -(change / high) }
+    }
+    for i in 0..=high {
+        let row = (start.y + way * i).to_u64()
+        if down { rows.left[row] = at >> 16 } else { rows.right[row] = at >> 16 }
+        if lit { if down { rows.left_light[row] = light & 65535 } else { rows.right_light[row] = light & 65535 } }
+        at += step
+        light += light_step
+    }
+}
+
+/// A disc of `radius` around a point. Its rows can have any fill too.
+pub fn disc(mut c: hqr.fill.Canvas, mut rows: Rows, x: i64, y: i64, radius: i64, fill: u64, colour: i64) {
+    let (wide, high): (i64, i64) = (radius, 0)
+    let sum = -radius
+    while high <= wide {
+        for row in [y + high, y - high] {
+            rows.left[row.to_u64()] = x - wide
+            rows.right[row.to_u64()] = x + wide
+        }
+        let below = sum < 0
+        sum += high
+        if below && sum >= 0 {
+            for row in [y + wide, y - wide] {
+                rows.left[row.to_u64()] = x - high
+                rows.right[row.to_u64()] = x + high
+            }
+            wide -= 1
+            sum -= wide
+        }
+        high += 1
+    }
+    paint(mut c, rows, y - radius, y + radius, fill, colour)
+}
+
+/// Fill 0 is even, and so is any that LBA1 doesn't have.
+priv fn paint(mut c: hqr.fill.Canvas, rows: Rows, top: i64, bottom: i64, fill: u64, colour: i64) {
+    match fill {
+        1 => television(mut c, rows, top, bottom, colour)
+        2 => bands(mut c, rows, top, bottom, colour, 1)
+        3 => bands(mut c, rows, top, bottom, colour, 2)
+        4 => marble(mut c, rows, top, bottom, colour)
+        5 => glass(mut c, rows, top, bottom, colour)
+        6 => hatch(mut c, rows, top, bottom, colour)
+        7 => ramp(mut c, rows, top, bottom)
+        8 => dither(mut c, rows, top, bottom)
+        _ => {
+            for y in top..=bottom {
+                let (left, right) = rows.ends(y)
+                for x in left..=right { c.put(x, y, (colour & 255).to_u8()) }
+            }
+        }
+    }
+}
+
+priv fn Rows.ends(r: Rows, y: i64) -> (i64, i64) { (r.left[y.to_u64()], r.right[y.to_u64()]) }
+
+/// Noise in four shades. The grain goes on from row to row, but depends on the column too.
+priv fn television(mut c: hqr.fill.Canvas, rows: Rows, top: i64, bottom: i64, colour: i64) {
+    let grain = GRAIN
+    for y in top..=bottom {
+        let (left, right) = rows.ends(y)
+        let sum = left + c.left
+        for x in left..=right {
+            sum = ((sum + grain) & 3) + colour
+            c.put(x, y, (sum & 255).to_u8())
+            grain = (((grain << 2) | (grain >> 14)) + 1) & 65535
+        }
+    }
+}
+
+/// Goes up the ramp and down again, a shade every `thick` rows. Bands one row thick leave out the last
+/// pixel of some rows, as in the game.
+priv fn bands(mut c: hqr.fill.Canvas, rows: Rows, top: i64, bottom: i64, colour: i64, thick: u64) {
+    let shade = colour & 255
+    let left_over = thick
+    let up = true
+    for y in top..=bottom {
+        let (left, right) = rows.ends(y)
+        let drawn = right >= left
+        if drawn {
+            let end = right
+            let odd = (left + c.left) & 1
+            if thick == 1 && (right - left + 1 - odd) & 1 == 1 { end -= 1 }
+            for x in left..=end { c.put(x, y, (shade & 255).to_u8()) }
+            left_over -= 1
+        }
+        if up {
+            if !drawn || left_over > 0 { continue }
+            left_over = thick
+            shade += 1
+            if shade & 15 != 0 { continue }
+            up = false
+        } else if drawn && left_over > 0 { continue }
+        left_over = thick
+        shade -= 1
+        if shade & 15 == 0 { up = true }
+    }
+}
+
+/// Each row goes from one colour to another. They are the two bytes of `colour`.
+priv fn marble(mut c: hqr.fill.Canvas, rows: Rows, top: i64, bottom: i64, colour: i64) {
+    let (first, last) = (colour & 255, (colour >> 8) & 255)
+    for y in top..=bottom {
+        let (left, right) = rows.ends(y)
+        if right == left { c.put(left, y, last.to_u8()) }
+        if right <= left { continue }
+        let change = ((((last - first) * 256 + 1) & 65535) ^ 32768) - 32768
+        let step = (change / (right - left + 1)) & 65535
+        // The game holds the shade in the low byte and its fraction in the high one, and carries
+        // from each into the other.
+        let turned = ((step & 255) << 8) | (step >> 8)
+        let at = (step & 255) << 8 | first
+        let carry: i64 = 0
+        for x in left..=right {
+            c.put(x, y, (at & 255).to_u8())
+            at += turned + carry
+            carry = at >> 16
+            at &= 65535
+        }
+    }
+}
+
+priv fn glass(mut c: hqr.fill.Canvas, rows: Rows, top: i64, bottom: i64, colour: i64) {
+    for y in top..=bottom {
+        let (left, right) = rows.ends(y)
+        for x in left..=right { c.tint(x, y, (colour & 0xF0).to_u8()) }
+    }
+}
+
+/// Every second pixel, like a chessboard.
+priv fn hatch(mut c: hqr.fill.Canvas, rows: Rows, top: i64, bottom: i64, colour: i64) {
+    let odd: i64 = 0
+    for y in top..=bottom {
+        let (left, right) = rows.ends(y)
+        let count = (right - left + 1) / 2
+        if count <= 0 { continue }
+        odd ^= 1
+        let first = left + (((left + c.left) & 1) ^ odd)
+        for i in 0..count { c.put(first + i * 2, y, (colour & 255).to_u8()) }
+    }
+}
+
+/// The light at both ends of the row, and moves on. A row with nothing to paint doesn't, so the rows
+/// after it get the light of the one before.
+priv fn Rows.lights(r: Rows, mut at: u64) -> (i64, i64) {
+    at += 1
+    (r.left_light[at - 1], r.right_light[at - 1])
+}
+
+priv fn ramp(mut c: hqr.fill.Canvas, rows: Rows, top: i64, bottom: i64) {
+    let lit = top.to_u64()
+    for y in top..=bottom {
+        let (left, right) = rows.ends(y)
+        let wide = right - left
+        if wide < 0 { continue }
+        let (first, last) = rows.lights(mut lit)
+        let middle = (first + last) >> 9
+        if wide == 0 {
+            c.put(left, y, (middle & 255).to_u8())
+            continue
+        }
+        if wide <= 2 {
+            c.put(right, y, (last >> 8).to_u8())
+            if wide == 2 { c.put(left + 1, y, (middle & 255).to_u8()) }
+            c.put(left, y, (first >> 8).to_u8())
+            continue
+        }
+        let step = (last - first) / wide
+        let light = first
+        for x in left..=right {
+            c.put(x, y, ((light >> 8) & 255).to_u8())
+            light += step
+        }
+    }
+}
+
+/// The fraction of each pixel's light goes to the next, and is turned round every two pixels.
+priv fn dither(mut c: hqr.fill.Canvas, rows: Rows, top: i64, bottom: i64) {
+    let lit = top.to_u64()
+    for y in top..=bottom {
+        let (left, right) = rows.ends(y)
+        let wide = right - left
+        if wide < 0 { continue }
+        let (light, last) = rows.lights(mut lit)
+        if wide == 0 {
+            c.put(left, y, (((light + last) >> 9) & 255).to_u8())
+            continue
+        }
+        let change = (((last - light) & 65535) ^ 32768) - 32768
+        let step = if wide > 2 { change / wide } else { change }
+        let sum = light
+        let pairs = (wide + 1) / 2
+        let x = left
+        if (wide + 1) & 1 == 1 {
+            if wide == 2 { step >>= 1 }
+            sum = turned(sum, pairs) + light
+            c.put(x, y, ((sum >> 8) & 255).to_u8())
+            light += step
+            x += 1
+        }
+        while pairs > 0 {
+            sum = (sum & 255) + (light & 65535)
+            c.put(x, y, ((sum >> 8) & 255).to_u8())
+            light += step
+            sum = turned(sum, pairs) + (light & 65535)
+            c.put(x + 1, y, ((sum >> 8) & 255).to_u8())
+            if wide > 2 { light += step }
+            x += 2
+            pairs -= 1
+        }
+    }
+}
+
+/// The low byte turned left by `by` bits, wrapping round.
+priv fn turned(x: i64, by: i64) -> i64 {
+    let (low, n) = (x & 255, by & 7)
+    ((low << n) | (low >> (8 - n))) & 255
+}
+
+/// Both ends are drawn. The walk starts at the left one.
+pub fn line(mut c: hqr.fill.Canvas, from: Corner, to: Corner, colour: u8) {
+    let (a, b) = if from.x <= to.x { (from, to) } else { (to, from) }
+    let (wide, high) = (b.x - a.x, std.i64.abs(b.y - a.y))
+    let down: i64 = if b.y < a.y { -1 } else { 1 }
+    let flat = wide >= high
+    let (long, short) = if flat { (wide, high) } else { (high, wide) }
+    let (x, y) = (a.x, a.y)
+    let sum = long
+    for _ in 0..=long {
+        c.put(x, y, colour)
+        sum -= short * 2
+        let aside = sum < 0
+        if aside { sum += long * 2 }
+        if flat || aside { x += 1 }
+        if !flat || aside { y += down }
+    }
+}

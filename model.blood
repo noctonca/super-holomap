@@ -148,7 +148,7 @@ priv fn points(data: [u8], field: u64) -> Vec<Point> fails { Fault } {
 }
 
 /// Three signed 16-bit numbers.
-priv fn signed(data: [u8], at: u64) -> Point fails { Fault } {
+fn signed(data: [u8], at: u64) -> Point fails { Fault } {
     Point { x: short(word(data, at)?.to_i64()), y: short(word(data, at + 2)?.to_i64()), z: short(word(data, at + 4)?.to_i64()) }
 }
 
@@ -246,7 +246,12 @@ pub struct Moves {
     frames: Vec<Frame>
     /// The frame that follows the last one.
     back_to: u64
+    units: Units
 }
+
+/// LBA1 counts 1024 steps to a turn and 20 ms to a tick, LBA2 4096 and single milliseconds.
+@derive(Copy, Eq)
+pub enum Units { Lba1, Lba2 }
 
 /// `wait` is in milliseconds, from the frame before.
 struct Frame { wait: u64, joints: Vec<Joint> }
@@ -254,12 +259,14 @@ struct Frame { wait: u64, joints: Vec<Joint> }
 /// After a header of 8 bytes, a frame is 8 bytes, the first two its wait, then 8 for each group: the way
 /// it changes and three numbers. The first group's are about the whole model, which stays where it is
 /// here.
-pub fn parse_moves(data: [u8]) -> Moves fails { Fault } {
+pub fn parse_moves(data: [u8], units: Units) -> Moves fails { Fault } {
     let (count, groups, back_to) = (word(data, 0)?, word(data, 2)?, word(data, 4)?)
     let size = (groups + 1) * RECORD_BYTES
     need(data, RECORD_BYTES + std.num.max(count, 1) * size)?
-    if back_to >= count { fail Fault.BadFrame(back_to) }
-    let m = Moves { frames: [], back_to }
+    if count == 0 || back_to > count || back_to == count && units == .Lba2 { fail Fault.BadFrame(back_to) }
+    // One of LBA1's goes back to the frame after its last, which the game reads out of bounds. Here it
+    // stays at the last.
+    let m = Moves { frames: [], back_to: std.num.min(back_to, count - 1), units }
     for f in 0..count {
         let at = RECORD_BYTES + f * size
         let joints: Vec<Joint> = []
@@ -268,10 +275,12 @@ pub fn parse_moves(data: [u8]) -> Moves fails { Fault } {
             let to = signed(data, r + 2)?
             joints.push(Joint { moves: word(data, r)? & 1 == 1, x: to.x, y: to.y, z: to.z })
         }
-        m.frames.push(Frame { wait: word(data, at)?, joints: move joints })
+        m.frames.push(Frame { wait: word(data, at)? * tick(units), joints: move joints })
     }
     m
 }
+
+priv fn tick(units: Units) -> u64 { if units == .Lba1 { 20 } else { 1 } }
 
 pub fn Moves.frames_len(m: Moves) -> u64 { m.frames.len() }
 
@@ -305,8 +314,32 @@ pub fn Moves.pose(m: Moves, ms: u64) -> Vec<Joint> {
     let part = ((left << 16) + (wait + 1) / 2) / wait
     let out: Vec<Joint> = []
     let (from, to) = (m.frames[last].joints[..], m.frames[next].joints[..])
+    if m.units == .Lba1 {
+        let (gone, all) = ((left / 20).to_i64(), (wait / 20).to_i64())
+        for i in 0..to.len() { out.push(old_between(from[i], to[i], gone, all)) }
+        return out
+    }
     for i in 0..to.len() { out.push(between(from[i], to[i], part.to_i64())) }
     out
+}
+
+/// `gone` of `all` ticks along, cut toward zero. Half a turn goes the way it is written.
+priv fn old_between(from: Joint, to: Joint, gone: i64, all: i64) -> Joint {
+    if to.moves {
+        return Joint {
+            moves: true,
+            x: short(from.x + (to.x - from.x) * gone / all),
+            y: short(from.y + (to.y - from.y) * gone / all),
+            z: short(from.z + (to.z - from.z) * gone / all),
+        }
+    }
+    Joint { x: old_swing(from.x, to.x, gone, all), y: old_swing(from.y, to.y, gone, all), z: old_swing(from.z, to.z, gone, all) }
+}
+
+priv fn old_swing(from: i64, to: i64, gone: i64, all: i64) -> i64 {
+    let by = (to & 1023) - (from & 1023)
+    if by < -512 { by += 1024 } else if by > 512 { by -= 1024 }
+    ((from & 1023) + by * gone / all) & 1023
 }
 
 /// `part` 65536ths of the way. Turns go the short way round.
@@ -601,13 +634,13 @@ priv fn dot(p: Point, row: [f32; 3]) -> f64 {
 priv fn nearest(x: f64) -> i64 { std.f64.round_ties_even(x).to_i64() }
 
 /// The number's low 16 bits, with a sign.
-priv fn short(x: i64) -> i64 { ((x & 65535) ^ 32768) - 32768 }
+fn short(x: i64) -> i64 { ((x & 65535) ^ 32768) - 32768 }
 
-priv fn word(data: [u8], at: u64) -> u64 fails { Fault } {
+fn word(data: [u8], at: u64) -> u64 fails { Fault } {
     need(data, at + 2)?
     std.bytes.load_u16_le(data, at).to_u64()
 }
 
-priv fn need(data: [u8], end: u64) fails { Fault } {
+fn need(data: [u8], end: u64) fails { Fault } {
     if end > data.len() { fail Fault.Truncated { need: end, have: data.len() } }
 }

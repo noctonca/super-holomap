@@ -5,6 +5,7 @@
 set -eu
 . "$(dirname "$0")/common.sh"
 CASES=${CASES:-2000}
+LBA1RE=${LBA1RE:-../lba1-re/tools}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 games="$ASSETS/lba1-gog-dosbox $ASSETS/lba2-gog-dosbox"
 
@@ -61,6 +62,10 @@ moves() {
     grep -q "LBA2 moves: 2083 animations" "$tmp/vnames"
     echo "same: $(($(wc -c < "$tmp/vb"))) bytes of poses from every LBA2 animation, as lba2cc moves them"
 }
+old() {
+    [ -d "$LBA1RE" ] || { echo "SKIPPED: LBA1 against its own program, no $LBA1RE"; return 0; }
+    uv run -q --with unicorn==2.1.4 --with capstone python scripts/lba1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE"
+}
 damage() {
     # Small archives, so that many damaged copies fit in a few seconds.
     for f in lba1-gog-dosbox/INVOBJ lba1-gog-dosbox/MIDI_MI lba1-gog-dosbox/TEXT lba2-gog-dosbox/OBJFIX; do
@@ -73,7 +78,7 @@ damage() {
 }
 
 # The parts don't depend on each other. The models keep every core busy, so they come after.
-parts="tests entries pictures rooms moves damage"
+parts="tests entries pictures rooms moves old damage"
 for p in $parts; do (set -e; "$p" "$@") > "$tmp/$p.log" 2>&1 & echo $! > "$tmp/$p.pid"; done
 failed=
 for p in $parts; do

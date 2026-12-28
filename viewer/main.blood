@@ -892,8 +892,8 @@ pub fn describe(mut s: State, set: hqr.gallery.Set) {
     if set.cast is .Some(_) {
         match try set.model(s.picked) {
             .Ok(m) => {
-                s.facts.push(("Shapes", "${m.shapes_len()}"))
-                s.facts.push(("Moving parts", "${m.groups_len()}"))
+                s.facts.push(("Shapes", "${m.0}"))
+                s.facts.push(("Moving parts", "${m.1}"))
                 s.facts.push(("Animations", "${set.motions(s.picked).len()}"))
             }
             .Err(f) => wrong(mut s, f),

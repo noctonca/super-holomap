@@ -1,0 +1,132 @@
+namespace hqr.old
+
+priv fn put(mut to: Vec<u8>, values: [i64]) {
+    for v in values {
+        to.push((v & 255).to_u8())
+        to.push(((v >> 8) & 255).to_u8())
+    }
+}
+
+/// A square from -100 to 100 facing the view, with a ball 50 above its first corner in a group of its
+/// own, and a line across. `kind` is the square's.
+priv fn body(kind: i64) -> Vec<u8> {
+    let d: Vec<u8> = []
+    put(mut d, [2, -100, 100, -100, 100, 0, 0, 0])
+    put(mut d, [5, -100, -100, 0, 100, -100, 0, 100, 100, 0, -100, 100, 0, 0, 50, 0])
+    put(mut d, [2])
+    put(mut d, [0, 4, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    put(mut d, [24, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    put(mut d, [1, 0, 0, 64, 64])
+    put(mut d, [1, kind | 1024, 0x2520])
+    if kind == 7 || kind == 8 { put(mut d, [0]) }
+    for p in [0i64, 6, 12, 18] {
+        if kind >= 9 { put(mut d, [0]) }
+        put(mut d, [p])
+    }
+    put(mut d, [1, 55 << 8, 0, 0, 12])
+    put(mut d, [1, 44 << 8, 0, 20, 24])
+    d
+}
+
+/// At this distance a unit is a pixel.
+const FLAT: hqr.model.Lens = hqr.model.Lens.Camera { zoom: 1000, distance: 1000, tilt: 0 }
+
+test "reads a body and draws it where its groups are" {
+    let m = parse(body(0))?
+    assert m.groups_len() == 2 && m.points.len() == 5 && m.shapes_len() == 3
+    assert m.middle == 0 && m.reach == 100
+    let s = draw(m, [], 0, FLAT)?
+    assert s.hot_x == -120 && s.hot_y == -100
+    // The square, the ball at (-100, -50), and the line from corner to corner.
+    assert s.pixels[60 * s.width + 120] == 0x20 && s.pixels[150 * s.width + 5] == 44 && s.pixels[100 * s.width + 120] == 55
+    // Both ends of a row belong to it.
+    assert s.width == 221 && s.pixels[60 * s.width + 220] == 0x20
+}
+
+test "a group turns about the point it hangs from, or moves from it" {
+    let m = parse(body(0))?
+    let s = draw(m, [hqr.model.Joint { z: 512 }], 0, FLAT)?
+    assert s.height == 100 + 150 + 20 + 1
+    let moved = draw(m, [hqr.model.Joint { moves: true, y: -300 }], 0, FLAT)?
+    assert moved.height == 100 + 350 + 20 + 1
+}
+
+test "the back of a shape isn't drawn" {
+    let m = parse(body(0))?
+    let s = draw(m, [], 2048, FLAT)?
+    for p in s.pixels { assert p != 0x20 }
+}
+
+test "every fill paints the square in its own way" {
+    for kind in 0i64..=10 {
+        let s = draw(parse(body(kind))?, [], 0, FLAT)?
+        let row = s.pixels[60 * s.width + 20..61 * s.width]
+        let (solid, low, high): (u64, u8, u8) = (0, 255, 0)
+        for i in 0..row.len() {
+            if s.solid[60 * s.width + 20 + i] == 0 || row[i] == 55 || row[i] == 44 { continue }
+            solid += 1
+            low = std.num.min(low, row[i])
+            high = std.num.max(high, row[i])
+        }
+        // Hatching has every second pixel. Only marble goes past the ramp's 16 shades, to 0x25 here.
+        let least: u64 = if kind == 6 { 95 } else { 190 }
+        assert solid >= least && low >= 0x20 && high <= 0x7F
+        if kind == 4 { assert low == 0x20 && high >= 0x24 }
+        if kind == 1 { assert high - low == 3 }
+    }
+}
+
+test "refuses groups and shapes that point past the end, and kinds LBA1 lacks" {
+    let bad = body(0)
+    // The second group's parent, then the first shape's kind.
+    bad[88 + 7] = 200
+    assert (try parse(bad)).err() == .Some(hqr.model.Fault.BadGroup(1))
+    assert (try parse(body(11))).err() == .Some(hqr.model.Fault.Unsupported(11))
+    let still = body(0)
+    still[0] = 0
+    assert (try parse(still)).err() == .Some(hqr.model.Fault.Unsupported(0))
+    assert (try parse(body(0)[..10])).err() is .Some(_)
+}
+
+test "shapes equally far keep the order of the game's sort" {
+    let few: Vec<Entry> = []
+    for i in 0..5 { few.push(Entry { far: 1, shape: i }) }
+    sort(mut few)
+    for i in 0..5 { assert few[i].shape == i }
+    // The first of more than eight goes to where the parts meet, behind the rest.
+    let many: Vec<Entry> = []
+    for i in 0..12 { many.push(Entry { far: 1, shape: i }) }
+    sort(mut many)
+    assert many[0].shape != 0
+}
+
+test "any list is sorted" (seed: u64, mut t: std.Tape) {
+    let far = t.bytes(60)
+    let all: Vec<Entry> = []
+    for i in 0..far.len() { all.push(Entry { far: (far[i] & 15).to_i64(), shape: i }) }
+    sort(mut all)
+    let seen: u64 = 0
+    for i in 0..all.len() {
+        seen += all[i].shape
+        assert i == 0 || all[i - 1].far >= all[i].far
+    }
+    assert all.len() == far.len() && seen * 2 == far.len() * far.len().saturating_sub(1) && seed == seed
+}
+
+test "any damage is drawn or refused" (seed: u64, mut t: std.Tape) {
+    let data = body((seed % 11).to_i64())
+    let hits = t.bytes(12)
+    for i in 0..hits.len() / 2 { data[hits[i * 2].to_u64() % data.len()] = hits[i * 2 + 1] }
+    let turn = (seed % 4096).to_i64()
+    let ok = match try parse(data) {
+        .Ok(m) => {
+            let lens = if seed % 3 == 0 { hqr.model.Lens.Grid } else { m.camera(100, turn / 5) }
+            match try draw(m, [hqr.model.Joint { x: turn, y: 77 }], turn, lens) {
+                .Ok(s) => s.pixels.len() == s.width * s.height,
+                .Err(_) => true,
+            }
+        }
+        .Err(_) => true,
+    }
+    assert ok
+}

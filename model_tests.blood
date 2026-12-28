@@ -152,7 +152,7 @@ priv fn moves() -> Vec<u8> {
 }
 
 test "an animation passes between its frames, turns the short way and goes round" {
-    let m = parse_moves(moves())?
+    let m = parse_moves(moves(), .Lba2)?
     assert m.pose(0)[0].x == 4000 && m.pose(100)[0].x == 100 && m.pose(150)[0].x == 2148
     // From 4000 over the top to 100 is 196.
     assert m.pose(50)[0].x == 2 && m.pose(50)[1].moves && m.pose(50)[1].x == 32
@@ -164,20 +164,30 @@ test "an animation passes between its frames, turns the short way and goes round
 test "an animation without frames, or back to one it lacks, is refused" {
     let none = moves()
     none[0] = 0
-    assert (try parse_moves(none)).err() == .Some(Fault.BadFrame(1))
+    assert (try parse_moves(none, .Lba2)).err() == .Some(Fault.BadFrame(1))
     let far = moves()
     far[4] = 3
-    assert (try parse_moves(far)).err() == .Some(Fault.BadFrame(3))
-    assert (try parse_moves(moves()[..70])).err() == .Some(Fault.Truncated { need: 104, have: 70 })
+    assert (try parse_moves(far, .Lba2)).err() == .Some(Fault.BadFrame(3))
+    assert (try parse_moves(moves()[..70], .Lba2)).err() == .Some(Fault.Truncated { need: 104, have: 70 })
 }
 
 test "any damaged animation runs or is refused" (seed: u64, mut t: std.Tape) {
     let data = moves()
     let hits = t.bytes(8)
     for i in 0..hits.len() / 2 { data[hits[i * 2].to_u64() % data.len()] = hits[i * 2 + 1] }
-    let ok = match try parse_moves(data) {
+    let ok = match try parse_moves(data, .Lba2) {
         .Ok(m) => m.pose(seed % 1_000_000).len() + 1 <= 65535,
         .Err(_) => true,
     }
     assert ok
+}
+
+test "LBA1 counts ticks of 20 ms and 1024ths of a turn" {
+    let data = moves()
+    // Frame 1 after 100 ticks: from 4000, which is 928 of 1024, to 100, the short way.
+    let m = parse_moves(data, .Lba1)?
+    assert m.wait(1) == 2000 && m.pose(1000)[0].x == (928 + 98) & 1023 && m.pose(1019)[0].x == m.pose(1000)[0].x
+    // One of its animations goes back to just past its end, and stays at the last frame.
+    data[4] = 3
+    assert parse_moves(data, .Lba1)?.back_to() == 2
 }

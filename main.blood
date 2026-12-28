@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | old-models PART PARTS DIR"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -32,6 +32,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n >= 2 && args[0] == "pictures" { return pictures(args[1..])? }
     if n >= 2 && args[0] == "rooms" { return rooms(args[1..])? }
     if n == 2 && args[0] == "models" { return models(args[1])? }
+    if n == 4 && args[0] == "old-models" { return old_models(args[3], number(args[1])?, number(args[2])?)? }
     if n == 2 && args[0] == "moves" { return moves(args[1])? }
     fail Refused { text: USAGE }
 }
@@ -277,15 +278,62 @@ fn models(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys
     std.sys.Stdio.eprintln("LBA2 models: ${cast.slots.len()}:$names")
 }
 
-/// Every animation of LBA2 while it runs twice, as `cpp/moves.cpp` writes it: at a third and two thirds
+/// Every `parts`th model of LBA1 from 64 sides, distances and heights: 32 at rest, then 32 at a frame of
+/// an animation of its own. A view starts with twelve numbers: the slot, the view, the zoom (0 as in a
+/// room), the distance, the tilt, the turn, the animation (-1 at rest), its frame, and the picture's
+/// place and size. Then come its pixels. `scripts/lba1.py` draws the same with the game's program.
+fn old_models(dir: str, part: u64, parts: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let cast = hqr.gallery.open_lba1_cast(dir) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        f => fail Refused { text: f.text() },
+    }
+    let zooms: [i64; 3] = [300, 420, 600]
+    let tilts: [i64; 5] = [0, 100, 300, 1000, 4000]
+    for slot in cast.slots {
+        if slot % std.num.max(parts, 1) != part { continue }
+        let m = cast.old_model(slot) catch { f => fail Refused { text: f.text() } }
+        let motions = cast.motions(slot)
+        let out = std.bytes.Bytes.new()
+        for v in 0..64 {
+            // The game keeps depths in 16 bits, so one large model can't be seen from as far as the rest.
+            let distance = std.num.min(m.reach * (4 + v % 5).to_i64(), 32767 - m.reach * 2)
+            let (zoom, tilt) = (zooms[v % 3], tilts[v % 5])
+            let turn = v.to_i64() * 131
+            let grid = v % 4 == 3
+            let (motion, frame): (i64, u64) = (-1, 0)
+            let pose: Vec<hqr.model.Joint> = []
+            if v >= 32 && !motions.is_empty() {
+                let slot = motions[(v * 7) % motions.len()].slot
+                let moves = cast.moves(slot) catch { f => fail Refused { text: f.text() } }
+                motion = slot.to_i64()
+                frame = v % moves.frames_len()
+                let ms: u64 = 0
+                for i in 1..=frame { ms += moves.wait(i) }
+                pose = moves.pose(ms)
+            }
+            let lens = if grid { hqr.model.Lens.Grid } else { hqr.model.Lens.Camera { zoom, distance, tilt } }
+            let p = hqr.old.draw(m, pose, turn, lens) catch { f => fail Refused { text: "slot $slot: $f" } }
+            for n in [slot.to_i64(), v.to_i64(), if grid { 0 } else { zoom }, distance, tilt, turn, motion, frame.to_i64(), p.hot_x, p.hot_y, p.width.to_i64(), p.height.to_i64()] {
+                out.push_u32_le((n & 0xFFFFFFFF).to_u32())
+            }
+            for i in 0..p.pixels.len() { out.push_byte(if p.solid[i] != 0 { p.pixels[i] } else { 0 }) }
+        }
+        std.sys.Stdio.write_out(out)?
+    }
+}
+
+/// Every animation of a game while it runs twice, as `cpp/moves.cpp` writes it: at a third and two thirds
 /// of the way to each frame and at the frame, the slot, the milliseconds since the start, how many
 /// groups, and four `i16` for each. One stops at a frame that takes no time. Then, to stderr, how
 /// many animations each model has.
 fn moves(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
-    let cast = hqr.gallery.open_models(dir) catch {
+    let old = (hqr.gallery.game_in(dir)? ?? (2, 0)).0 == 1
+    let cast = hqr.gallery.open_cast(dir) catch {
         std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
         f => fail Refused { text: f.text() },
     }
+    // LBA1's clock ticks every 20 ms.
+    let tick: u64 = if old { 20 } else { 1 }
     for slot in 0..cast.moves_len() {
         let m = cast.moves(slot) catch { f => fail Refused { text: f.text() } }
         let out = std.bytes.Bytes.new()
@@ -296,7 +344,7 @@ fn moves(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.
             let wait = m.wait(next)
             if wait == 0 { break }
             let after = if next + 1 == count { m.back_to() } else { next + 1 }
-            for part in [wait / 3, wait * 2 / 3, wait] {
+            for part in [wait / 3 / tick * tick, wait * 2 / 3 / tick * tick, wait] {
                 // Two poses hold at once here: the frame, and the one after that takes no time.
                 if part == wait && m.wait(after) == 0 { break }
                 let pose = m.pose(start + part)
@@ -313,7 +361,7 @@ fn moves(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.
     }
     let names = ""
     for slot in cast.slots { names = "$names ${cast.motions_len(slot)}" }
-    std.sys.Stdio.eprintln("LBA2 moves: ${cast.moves_len()} animations:$names")
+    std.sys.Stdio.eprintln("${if old { "LBA1" } else { "LBA2" }} moves: ${cast.moves_len()} animations:$names")
 }
 
 fn write_box(p: hqr.sprite.Sprite, number: u64, from_x: i64, from_y: i64, mut out: std.bytes.Bytes) {

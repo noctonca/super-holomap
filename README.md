@@ -2,7 +2,7 @@
 
 An unpacker for HQR, the resource archives of Little Big Adventure 1 and 2, written in
 [Blood](https://github.com/anomalyco/blood) 0.0.25 to test the language's claims on a real job, and a
-window for looking through the games' sprites, bricks and rooms, and LBA2's 3D models as they move.
+window for looking through the games' sprites, bricks and rooms, and their 3D models as they move.
 
 ```sh
 scripts/build.sh          # needs Blood, Rust, Clang and a checkout of lba2-classic-community
@@ -44,7 +44,9 @@ share has the animations of all of them. It stays in place: the steps that an an
 the world, and turns of the whole body, are left out.
 
 All 469 of LBA2's models are here. Coloured glass tints what is behind it; with nothing behind, it is
-drawn as over a black screen, so it comes out nearly black. LBA1's models have another format.
+drawn as over a black screen, so it comes out nearly black. LBA1's 132 have
+another format, older drawing code (`old.blood`, `oldfill.blood`) and no textures. They are lit as
+in the game's menus.
 
 LBA2's rooms have names when `scripts/build.sh` finds lba2cc's `docs/SCENES.md`; it writes them to
 `build/names`, not into this repository, as the list they come from has no licence. LBA1's have only
@@ -83,6 +85,14 @@ anything is compared.
 
 Moving or zooming the largest rooms takes about 7.5 ms a frame, taking off a layer about 17 ms. The
 window uses about 10% of one core when idle, for the plasma.
+
+LBA1's 132 models are compared with **the game itself**: `scripts/lba1.py` runs the drawing routine of the
+1994 `RELENT.EXE` in an emulator, each model from 64 sides, distances and heights, half at rest and
+half in poses of its own animations. All 8,429 views that fit its screen are the same to the pixel (19
+don't fit). So are 21,264 poses, from each of its 516 animations run through twice. This needs `uv` and
+two tools that load the program, from a folder outside this repository (`LBA1RE`); without that folder
+`verify.sh` says it skipped this. One animation goes back to a frame past its end, where the game reads
+whatever follows; here it stays at its last frame.
 
 **Fast.** 66.9 MB of packed entries unpacked from memory, one thread, 8 turns of 5 rounds:
 
@@ -123,6 +133,7 @@ The two programs and their tests differ, so read the columns separately. After a
 `SCALESPI.CPP`, `GRILLE.CPP` and `GRILLE_A.CPP` from a checkout at build time; they are not copied here. `viewer/fonts/`
 holds Zilla Slab Bold (SIL Open Font License, `OFL.txt` there). No licence has been chosen for the rest.
 
-`model.blood`, `fill.blood` and `chop.blood` are different: to be exact to the pixel they follow the
-steps of lba2cc's `LIB386/OBJECT`, `3D` and `pol_work` closely, though no text is copied. Treat them,
+`model.blood`, `fill.blood`, `chop.blood`, `old.blood` and `oldfill.blood` are different: to be exact to the pixel they follow the
+steps of lba2cc's `LIB386/OBJECT`, `3D` and `pol_work`, and of `LIB_3D` and `LIB_SVGA` in the LBA1
+sources (GPL-2.0 too), closely, though no text is copied. Treat them,
 and anything built with them, as GPL-2.0 if this is ever published.
