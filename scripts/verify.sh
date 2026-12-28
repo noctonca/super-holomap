@@ -1,6 +1,7 @@
 #!/bin/sh
-# Tests, lint, then every entry of both games against lba2cc's decoder, then damaged archives
-# against the Rust version. Run scripts/build.sh first. CASES is the damaged copies per archive.
+# Tests, lint, then every entry of both games against lba2cc's decoder, every picture and room
+# against its drawing code, and damaged archives against the Rust version. Run scripts/build.sh
+# first. CASES is the damaged copies per archive.
 set -eu
 . "$(dirname "$0")/common.sh"
 CASES=${CASES:-2000}
@@ -17,6 +18,11 @@ games="$ASSETS/lba1-gog-dosbox $ASSETS/lba2-gog-dosbox"
 cmp "$tmp/pc" "$tmp/pb"
 cat "$tmp/names"
 echo "same: every picture, pixel for pixel, as lba2cc draws it"
+./build/hqr-blood rooms $games 2> "$tmp/names" | shasum -a 256 > "$tmp/rb" & ./build/hqr-cpp-rooms $games | shasum -a 256 > "$tmp/rc" & wait
+cmp "$tmp/rc" "$tmp/rb"
+cat "$tmp/names"
+grep -q "LBA2 rooms: 148 rooms" "$tmp/names"
+echo "same: every room, pixel for pixel, as lba2cc draws it"
 # Small archives, so that many damaged copies fit in a few seconds.
 for f in lba1-gog-dosbox/INVOBJ lba1-gog-dosbox/MIDI_MI lba1-gog-dosbox/TEXT lba2-gog-dosbox/OBJFIX; do
     ./build/hqr-blood fuzz "$CASES" "$ASSETS/$f.HQR" > "$tmp/b" & b=$!

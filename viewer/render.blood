@@ -1,4 +1,5 @@
 /// Turns pictures into the two images the window shows: a sheet of small ones and one large one.
+/// Rooms are larger than their boxes, and are shrunk to fit.
 /// What a picture doesn't cover stays see-through. Scales are whole numbers of a Retina display's
 /// pixels, and even ones above 1, so pixels stay square on a 1x display too, where images are halved.
 namespace viewer.render
@@ -25,12 +26,7 @@ pub fn blit(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, top: 
         for x in left..right {
             let from = row + (x - left) / scale
             if s.solid[from] == 1 {
-                let colour = s.pixels[from].to_u64() * 3
-                let at = (y * to.width + x) * 4
-                to.rgba[at] = palette[colour]
-                to.rgba[at + 1] = palette[colour + 1]
-                to.rgba[at + 2] = palette[colour + 2]
-                to.rgba[at + 3] = 255
+                colour(mut to, (y * to.width + x) * 4, palette, s.pixels[from], 255)
             }
         }
     }
@@ -42,25 +38,68 @@ pub fn fit(width: u64, height: u64, room: u64, most: u64) -> u64 {
     std.num.max(std.num.min(room / longest, most) / 2 * 2, 1)
 }
 
-/// The page of pictures that starts at `start`. A picture that can't be read is a red square.
-pub fn sheet(set: hqr.gallery.Set, start: u64) -> Image {
-    let cell = CELL_PT * viewer.look.DENSITY
-    let out = viewer.look.clear(CELL_PT * COLUMNS, CELL_PT * ROWS)
-    for i in 0..PER_PAGE {
-        if start + i >= set.count { break }
-        let left = i % COLUMNS * cell
-        let top = i / COLUMNS * cell
-        match try set.picture(start + i) {
-            .Ok(s) => {
-                let scale = fit(s.width, s.height, cell - 2 * MARGIN, SHEET_SCALE_MAX)
-                let in_x = cell.saturating_sub(s.width * scale) / 2
-                let in_y = cell.saturating_sub(s.height * scale) / 2
-                blit(mut out, s, set.palette, left + in_x, top + in_y, scale)
+/// Sets the four bytes at `at` to a palette's colour.
+pub fn colour(mut to: Image, at: u64, palette: [u8], index: u8, alpha: u8) {
+    let from = index.to_u64() * 3
+    to.rgba[at] = palette[from]
+    to.rgba[at + 1] = palette[from + 1]
+    to.rgba[at + 2] = palette[from + 2]
+    to.rgba[at + 3] = alpha
+}
+
+/// Draws `s` in the middle of a box `side` square, shrunk so that it fits. Each pixel is the mean of
+/// the solid ones it stands for, and as strong as their share.
+priv fn shrink(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, top: u64, side: u64) {
+    let longest = std.num.max(s.width, s.height)
+    let w = std.num.max(s.width * side / longest, 1)
+    let h = std.num.max(s.height * side / longest, 1)
+    for y in 0..h {
+        let (y0, y1) = (y * s.height / h, (y + 1) * s.height / h)
+        for x in 0..w {
+            let (x0, x1) = (x * s.width / w, (x + 1) * s.width / w)
+            let (red, green, blue, solid): (u64, u64, u64, u64) = (0, 0, 0, 0)
+            for sy in y0..y1 {
+                for from in sy * s.width + x0..sy * s.width + x1 {
+                    if s.solid[from] == 1 {
+                        let c = s.pixels[from].to_u64() * 3
+                        red += palette[c].to_u64()
+                        green += palette[c + 1].to_u64()
+                        blue += palette[c + 2].to_u64()
+                        solid += 1
+                    }
+                }
             }
-            .Err(_) => blit(mut out, unreadable(), [0xb3, 0x2b, 0x27], left + cell / 4, top + cell / 4, cell / 2),
+            if solid > 0 {
+                let at = ((top + (side - h) / 2 + y) * to.width + left + (side - w) / 2 + x) * 4
+                to.rgba[at] = (red / solid).to_u8()
+                to.rgba[at + 1] = (green / solid).to_u8()
+                to.rgba[at + 2] = (blue / solid).to_u8()
+                to.rgba[at + 3] = (solid * 255 / ((y1 - y0) * (x1 - x0))).to_u8()
+            }
         }
     }
-    out
+}
+
+/// Draws picture `start + i` in cell `i` of a sheet. One that can't be read is a red square.
+pub fn cell(mut out: Image, set: hqr.gallery.Set, start: u64, i: u64) {
+    if start + i >= set.count { return }
+    let cell = CELL_PT * viewer.look.DENSITY
+    let room = cell - 2 * MARGIN
+    let left = i % COLUMNS * cell
+    let top = i / COLUMNS * cell
+    match try set.picture(start + i) {
+        .Ok(s) => {
+            if std.num.max(s.width, s.height) > room {
+                shrink(mut out, s, set.palette, left + MARGIN, top + MARGIN, room)
+                return
+            }
+            let scale = fit(s.width, s.height, room, SHEET_SCALE_MAX)
+            let in_x = (cell - s.width * scale) / 2
+            let in_y = (cell - s.height * scale) / 2
+            blit(mut out, s, set.palette, left + in_x, top + in_y, scale)
+        }
+        .Err(_) => blit(mut out, unreadable(), [0xb3, 0x2b, 0x27], left + cell / 4, top + cell / 4, cell / 2),
+    }
 }
 
 priv fn unreadable() -> hqr.sprite.Sprite {
@@ -73,6 +112,10 @@ pub fn detail(set: hqr.gallery.Set, index: u64) -> Image fails { hqr.gallery.Fau
     let side = DETAIL_PT * viewer.look.DENSITY
     let out = viewer.look.clear(DETAIL_PT, DETAIL_PT)
     let s = set.picture(index)?
+    if std.num.max(s.width, s.height) > side - 2 * MARGIN {
+        shrink(mut out, s, set.palette, MARGIN, MARGIN, side - 2 * MARGIN)
+        return out
+    }
     let (first, last) = match set.animation_at(index) {
         .Some(a) => (set.animations[a].first, set.animations[a].last),
         .None => (index, index),

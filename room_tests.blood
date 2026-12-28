@@ -1,0 +1,61 @@
+namespace hqr.room
+
+/// A map whose columns are all empty but column 0, which is `first`.
+priv fn map_with(first: [u8]) -> Vec<u8> {
+    let table = SIDE * SIDE * 2
+    let out: Vec<u8> = []
+    for i in 0..SIDE * SIDE {
+        let at: u64 = if i == 0 { table + 2 } else { table }
+        out.push((at & 255).to_u8())
+        out.push((at >> 8).to_u8())
+    }
+    out.push(1)
+    out.push(24)
+    for b in first { out.push(b) }
+    out
+}
+
+/// One block of 2 by 1 by 1: bricks 7 and none.
+const BLOCKS: [u8; 15] = [4, 0, 0, 0, 2, 1, 1, 0, 0, 7, 0, 0, 0, 0, 0]
+
+test "reads runs of cells and places bricks on the slanted grid" {
+    // Two cells one by one (brick 0, then the block's empty one), one pair for 2 cells, 21 empty.
+    let map = map_with([3, 0x41, 1, 0, 1, 1, 0x81, 1, 0, 20])
+    let placed = place(map, BLOCKS[..])?
+    assert placed == [
+        Placed { brick: 6, x: 0, y: 0, layer: 0 },
+        Placed { brick: 6, x: 0, y: -30, layer: 2 },
+        Placed { brick: 6, x: 0, y: -45, layer: 3 },
+    ]
+}
+
+test "refuses short columns and blocks that aren't there" {
+    assert (try place(map_with([1, 23]), BLOCKS[..])).err() == .Some(Fault.BadColumn(0))
+    assert (try place(map_with([2, 0x80, 2, 0, 23]), BLOCKS[..])).err() == .Some(Fault.NoBlock(1))
+    assert (try place(map_with([2, 0x80, 1, 2, 23]), BLOCKS[..])).err() == .Some(Fault.NoBrick { block: 0, brick: 2 })
+}
+
+/// A 2 by 2 brick of one colour, without its last pixel.
+priv fn corner(colour: u8) -> hqr.sprite.Sprite {
+    hqr.sprite.Sprite { width: 2, height: 2, hot_x: 0, hot_y: 1, pixels: [colour, colour, colour, 0], solid: [1, 1, 1, 0] }
+}
+
+test "later bricks cover earlier ones, and peeling keeps the size" {
+    let bank: Vec<Option<hqr.sprite.Sprite>> = [.Some(corner(5)), .Some(corner(6))]
+    let placed: Vec<Placed> = [Placed { brick: 0, x: 0, y: 0, layer: 0 }, Placed { brick: 1, x: 1, y: 0, layer: 1 }]
+    let all = draw(placed, bank, LAYERS)
+    assert all.width == 3 && all.height == 2 && all.hot_x == 0 && all.hot_y == 1
+    assert all.pixels == [5, 6, 6, 5, 6, 0]
+    let low = draw(placed, bank, 1)
+    assert low.width == 3
+    assert low.solid == [1, 1, 0, 1, 0, 0]
+}
+
+test "any bytes at all are placed or refused" (seed: u64, mut t: std.Tape) {
+    let map = map_with(t.bytes(60))
+    let ok = match try place(map, t.bytes(60)) {
+        .Ok(placed) => placed.len() <= SIDE * SIDE * LAYERS,
+        .Err(_) => true,
+    }
+    assert ok
+}

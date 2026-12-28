@@ -8,8 +8,49 @@ const PALETTE_BYTES: u64 = 768
 const MENU_SLOT: u64 = 4
 const MENU_BYTES: u64 = 307200
 
+const LBA1_ROOMS: u64 = 120
+/// Before an LBA2 map's columns: its block set, its first piece, and a bit for each block it uses.
+const LBA2_MAP_HEADER: u64 = 34
+/// A scene that is a room, and not outdoors.
+const INSIDE: u8 = 1
+const ROOM_PALETTE_SLOT: u64 = 42
+
 /// Frames `first` to `last` of a set, played in a loop by the game.
 pub struct Animation { pub name: str, pub first: u64, pub last: u64 }
+
+/// Where a game keeps its rooms. LBA1 has an archive each for maps, block sets and bricks; LBA2 has
+/// one for all three, and starts each map with the number of its block set.
+pub struct Rooms {
+    archives: Vec<hqr.archive.Archive>
+    first_map: u64
+    first_blocks: u64
+    first_brick: u64
+    bricks: u64
+    /// A brick that is never drawn.
+    hidden: Option<u64>
+    /// Bytes before a map's columns.
+    header: u64
+    /// The first scene that uses each room, as the games count them.
+    pub scenes: Vec<Option<u64>>
+}
+
+/// A room read but not drawn, so that it can be drawn again with fewer layers.
+pub struct Room { placed: Vec<hqr.room.Placed>, bank: Vec<Option<hqr.sprite.Sprite>> }
+
+/// Its width and height in pixels.
+pub fn Room.size(r: Room) -> (u64, u64) {
+    let (_, _, width, height) = hqr.room.bounds(r.placed, r.bank)
+    (width, height)
+}
+
+/// How many layers it uses, from the floor up.
+pub fn Room.layers(r: Room) -> u64 {
+    let top: u64 = 0
+    for p in r.placed { top = std.num.max(top, p.layer + 1) }
+    top
+}
+
+pub fn Room.draw(r: Room, layers: u64) -> hqr.sprite.Sprite { hqr.room.draw(r.placed, r.bank, layers) }
 
 pub struct Set {
     pub name: str
@@ -20,6 +61,8 @@ pub struct Set {
     pub count: u64
     pub palette: Vec<u8>
     pub animations: Vec<Animation>
+    /// Set when the pictures are whole rooms.
+    pub rooms: Option<Rooms>
 }
 
 pub enum Fault {
@@ -29,6 +72,7 @@ pub enum Fault {
     /// An archive that opens, but doesn't hold what it should.
     Odd { path: str }
     Picture { slot: u64, fault: hqr.sprite.Fault }
+    Room { slot: u64, fault: hqr.room.Fault }
 }
 
 pub fn Fault.text(f: Fault) -> str {
@@ -37,6 +81,7 @@ pub fn Fault.text(f: Fault) -> str {
         .Archive { path, fault } => "$path: $fault",
         .Odd(path) => "$path: not what the game ships",
         .Picture { slot, fault } => "slot $slot: $fault",
+        .Room { slot, fault } => "slot $slot: $fault",
     }
 }
 
@@ -46,6 +91,7 @@ pub fn Fault.reason(f: Fault) -> str {
         .Archive { fault: .Unpack { fault, .. }, .. } => "$fault",
         .Archive { fault, .. } => "$fault",
         .Picture { fault, .. } => "$fault",
+        .Room { fault, .. } => "$fault",
         _ => f.text(),
     }
 }
@@ -62,6 +108,7 @@ priv fn open_lba1(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
     [
         whole("LBA1 sprites", "$dir/SPRITES.HQR", .Runs, palette)?,
         whole("LBA1 bricks", "$dir/LBA_BRK.HQR", .Brick, palette)?,
+        open_lba1_rooms(dir, palette)?,
     ]
 }
 
@@ -78,6 +125,7 @@ priv fn open_lba2(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
         whole("LBA2 world", "$dir/SPRIRAW.HQR", .Plain, palette)?,
         move animated,
         open_lba2_bricks("$dir/LBA_BKG.HQR", palette)?,
+        open_lba2_rooms(dir)?,
     ]
 }
 
@@ -93,13 +141,68 @@ priv fn open_lba2_bricks(path: str, palette: Vec<u8>) -> Set needs { std.sys.Fs 
     s
 }
 
+/// LBA1's rooms: map, block set and scene share a number. The maps after the rooms are pieces the
+/// game swaps into them.
+priv fn open_lba1_rooms(dir: str, palette: Vec<u8>) -> Set needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let path = "$dir/LBA_GRI.HQR"
+    let s = whole("LBA1 rooms", path, .Brick, palette)?
+    if s.count < LBA1_ROOMS { fail Fault.Odd(move path) }
+    s.count = LBA1_ROOMS
+    let bricks = open_archive("$dir/LBA_BRK.HQR")?
+    let scenes: Vec<Option<u64>> = []
+    for i in 0..LBA1_ROOMS { scenes.push(.Some(i)) }
+    s.rooms = .Some(Rooms {
+        bricks: bricks.slots.len(),
+        archives: [open_archive(path)?, open_archive("$dir/LBA_BLL.HQR")?, move bricks],
+        first_map: 0,
+        first_blocks: 0,
+        first_brick: 0,
+        hidden: .None,
+        header: 0,
+        scenes: move scenes,
+    })
+    s
+}
+
+/// LBA2's rooms. The archive's header has the first map, piece, block set and brick, the number of
+/// bricks, and the brick not to draw; the slot after the bricks has each scene's kind and room.
+priv fn open_lba2_rooms(dir: str) -> Set needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let path = "$dir/LBA_BKG.HQR"
+    let s = whole("LBA2 rooms", path, .Brick, read_room_palette(dir)?)?
+    let header = read(s.archive, 0, path)?
+    if header.len() < 12 { fail Fault.Odd(move path) }
+    let (first_map, first_piece, first_brick, bricks) = (word(header, 0), word(header, 1), word(header, 3), word(header, 4))
+    if first_piece <= first_map || first_brick + bricks >= s.archive.slots.len() { fail Fault.Odd(move path) }
+    s.first = first_map
+    s.count = first_piece - first_map
+    let scenes: Vec<Option<u64>> = Vec.filled(s.count, .None)
+    let table = read(s.archive, first_brick + bricks, path)?
+    for i in 0..table.len() / 2 {
+        let room = table[i * 2 + 1].to_u64()
+        if table[i * 2] == INSIDE && room < s.count && scenes[room] is .None { scenes[room] = .Some(i) }
+    }
+    s.rooms = .Some(Rooms {
+        archives: [open_archive(path)?],
+        first_map,
+        first_blocks: word(header, 2),
+        first_brick,
+        bricks,
+        hidden: .Some(word(header, 5)),
+        header: LBA2_MAP_HEADER,
+        scenes: move scenes,
+    })
+    s
+}
+
+priv fn word(data: [u8], index: u64) -> u64 { std.bytes.load_u16_le(data, index * 2).to_u64() }
+
 /// A set of every slot up to the end slot.
 priv fn whole(name: str, path: str, layout: hqr.sprite.Layout, palette: Vec<u8>) -> Set needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     let archive = open_archive(path)?
     let count = archive.slots.len()
     if archive.slots[count - 1] == hqr.archive.Slot.End { count -= 1 }
     if count == 0 { fail Fault.Odd(path.clone()) }
-    Set { name: name.clone(), archive: move archive, layout, first: 0, count, palette: palette.clone(), animations: [] }
+    Set { name: name.clone(), archive: move archive, layout, first: 0, count, palette: palette.clone(), animations: [], rooms: .None }
 }
 
 priv fn open_archive(path: str) -> hqr.archive.Archive needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
@@ -121,6 +224,16 @@ priv fn read_palette(dir: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault, st
     palette
 }
 
+/// The palette of LBA2's rooms: the main one as the game shows it indoors, inside a larger entry.
+priv fn read_room_palette(dir: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let path = "$dir/RESS.HQR"
+    let data = read(open_archive(path)?, ROOM_PALETTE_SLOT, path)?
+    if data.len() < 8 { fail Fault.Odd(move path) }
+    let at = std.bytes.load_u32_le(data, 4).to_u64()
+    if at + PALETTE_BYTES > data.len() { fail Fault.Odd(move path) }
+    data[at..at + PALETTE_BYTES].to_vec()
+}
+
 /// Records of a four-letter name and the first and last frame, `u16` each. One that doesn't fit
 /// the set is left out.
 priv fn read_animations(data: [u8], count: u64) -> Vec<Animation> {
@@ -138,9 +251,39 @@ priv fn read_animations(data: [u8], count: u64) -> Vec<Animation> {
 
 /// Picture `index` of the set.
 pub fn Set.picture(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
+    if s.rooms is .Some(_) { return s.room(index)?.draw(hqr.room.LAYERS) }
     let slot = s.first + index
     let data = read(s.archive, slot, s.name)?
     hqr.sprite.decode(data, s.layout) catch { fault => fail Fault.Picture { slot, fault } }
+}
+
+/// Room `index` of a set of rooms, with the bricks it needs.
+pub fn Set.room(s: Set, index: u64) -> Room fails { Fault } {
+    let .Some(r) = s.rooms else { fail Fault.Odd(s.name.clone()) }
+    let slot = r.first_map + index
+    let last = r.archives.len() - 1
+    let map = read(r.archives[0], slot, s.name)?
+    if map.len() <= r.header { fail Fault.Odd(s.name.clone()) }
+    let set = r.first_blocks + (if r.header > 0 { map[0].to_u64() } else { index })
+    let blocks = read(r.archives[std.num.min(1, last)], set, s.name)?
+    let placed = hqr.room.place(map[r.header..], blocks) catch { fault => fail Fault.Room { slot, fault } }
+    let bank: Vec<Option<hqr.sprite.Sprite>> = []
+    for _ in 0..r.bricks { bank.push(.None) }
+    for p in placed {
+        if p.brick >= r.bricks { fail Fault.Room { slot, fault: .NoBrick { block: 0, brick: p.brick } } }
+        if bank[p.brick] is .None && r.hidden != .Some(p.brick) {
+            let data = read(r.archives[last], r.first_brick + p.brick, s.name)?
+            let brick = hqr.sprite.decode(data, .Brick) catch { fault => fail Fault.Picture { slot: r.first_brick + p.brick, fault } }
+            bank[p.brick] = .Some(move brick)
+        }
+    }
+    Room { placed: move placed, bank: move bank }
+}
+
+/// The scene that room `index` is for, if it is a room and one uses it.
+pub fn Set.scene(s: Set, index: u64) -> Option<u64> {
+    let .Some(r) = s.rooms else { return .None }
+    r.scenes[index]
 }
 
 /// The animation that picture `index` is a frame of.

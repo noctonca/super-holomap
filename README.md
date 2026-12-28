@@ -2,7 +2,7 @@
 
 An unpacker for HQR, the resource archives of Little Big Adventure 1 and 2, written in
 [Blood](https://github.com/anomalyco/blood) 0.0.25 to test the language's claims on a real job, and a
-window for looking through the games' sprites and bricks.
+window for looking through the games' sprites, bricks and rooms.
 
 ```sh
 scripts/build.sh          # needs Blood, Rust, Clang and a checkout of lba2-classic-community
@@ -20,8 +20,18 @@ The scripts look for the games' archives in `../assets` (`ASSETS`) and for lba2c
 
 Give it a folder for either game or both. Click a picture or use the arrow keys, Page Up and Page
 Down, Home and End; drag the slider to leaf through. P plays an LBA2 animation, at 80 ms a frame,
-which is a guess and not the game's own timing. Keys 1 to 6 change the set. A picture that can't be
-read is a red square, with the reason in the band below. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window.
+which is a guess and not the game's own timing. Keys 1 to 8 change the set. A picture that can't be
+read is a red square, with the reason in the band below. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no
+window; `--explore` does the same for an open room.
+
+Click a chosen room again, or press Enter, to open it. Drag, scroll or use the arrow keys to move; a
+mouse wheel or + and - zoom in whole steps; Page Down takes off the highest layer and Page Up puts it
+back; Escape goes back. LBA1's outdoor places are rooms too. LBA2's outdoors is 3D and isn't here,
+nor are the people and objects in a room, or the pieces a game swaps in, such as a roof that opens.
+
+LBA2's rooms have names when `scripts/build.sh` finds lba2cc's `docs/SCENES.md`; it writes them to
+`build/names`, not into this repository, as the list they come from has no licence. LBA1's have only
+numbers.
 
 It looks like the games' menus, after the LBA2 menu prototype and the "LBA Classic UI" design system:
 colours from LBA2's menu palette, one bevelled frame, plasma on the chosen row and red plasma on the
@@ -40,6 +50,12 @@ from Blood, Rust and C++.
 
 All 27,455 sprites and bricks also match lba2cc's own drawing code pixel for pixel, including which
 pixels are see-through (`cpp/sprites.cpp`).
+
+So do all 268 rooms, 120 from LBA1 and 148 from LBA2 (`cpp/rooms.cpp`). lba2cc is LBA2's code, so the
+LBA1 rooms are given to it in LBA2's layout: that checks the drawing, but not against LBA1's own code.
+
+Moving or zooming the largest rooms takes about 7.5 ms a frame, taking off a layer about 17 ms. The
+window uses about 10% of one core when idle, for the plasma.
 
 **Fast.** 66.9 MB of packed entries unpacked from memory, one thread, 8 turns of 5 rounds:
 
@@ -76,6 +92,6 @@ The two programs and their tests differ, so read the columns separately. After a
 ## Where the code comes from
 
 `rust/src/lz.rs` is copied unchanged from opar at 89e4cc3 (MIT OR Apache-2.0, texts in `rust/`).
-`lz.blood` follows it. The programs in `cpp/` include lba2cc's GPL-2.0 `LZ.CPP`, `GRAPH.CPP` and
-`SCALESPI.CPP` from a checkout at build time; they are not copied here. `viewer/fonts/`
+`lz.blood` follows it. The programs in `cpp/` include lba2cc's GPL-2.0 `LZ.CPP`, `GRAPH.CPP`,
+`SCALESPI.CPP`, `GRILLE.CPP` and `GRILLE_A.CPP` from a checkout at build time; they are not copied here. `viewer/fonts/`
 holds Zilla Slab Bold (SIL Open Font License, `OFL.txt` there). No licence has been chosen for the rest.

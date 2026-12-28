@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR..."
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR..."
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -30,6 +30,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n >= 3 && args[0] == "bench" { return bench(number(args[1])?, args[2..])? }
     if n == 3 && args[0] == "fuzz" { return fuzz(number(args[1])?, args[2])? }
     if n >= 2 && args[0] == "pictures" { return pictures(args[1..])? }
+    if n >= 2 && args[0] == "rooms" { return rooms(args[1..])? }
     fail Refused { text: USAGE }
 }
 
@@ -192,6 +193,7 @@ fn pictures(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, st
             f => fail Refused { text: f.text() },
         }
         for s in sets {
+            if s.rooms is .Some(_) { continue }
             let out = std.bytes.Bytes.new()
             for i in 0..s.count {
                 let p = s.picture(i) catch { f => fail Refused { text: "${s.name}: ${f.text()}" } }
@@ -204,6 +206,55 @@ fn pictures(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, st
             }
             std.sys.Stdio.write_out(out)?
             std.sys.Stdio.eprintln("${s.name}: ${s.count} pictures, ${s.animations.len()} animations")
+        }
+    }
+}
+
+/// Where row 0 and column 0 of `cpp/rooms.cpp`'s canvas are on the rooms' grid.
+const ROOMS_LEFT: i64 = -1512
+const ROOMS_TOP: i64 = -360
+
+/// Every room of the games in `dirs`: its number, the box its solid pixels fill, then two bytes a
+/// pixel of that box, as `pictures` has them. `cpp/rooms.cpp` writes the same.
+fn rooms(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    for dir in dirs {
+        let sets = hqr.gallery.open(dir) catch {
+            std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+            f => fail Refused { text: f.text() },
+        }
+        for s in sets {
+            if s.rooms is .None { continue }
+            for i in 0..s.count {
+                let p = s.picture(i) catch { f => fail Refused { text: "${s.name}: ${f.text()}" } }
+                let out = std.bytes.Bytes.new()
+                write_room(p, i, mut out)
+                std.sys.Stdio.write_out(out)?
+            }
+            std.sys.Stdio.eprintln("${s.name}: ${s.count} rooms")
+        }
+    }
+}
+
+fn write_room(p: hqr.sprite.Sprite, number: u64, mut out: std.bytes.Bytes) {
+    let (x0, y0, x1, y1): (u64, u64, u64, u64) = (p.width, p.height, 0, 0)
+    for y in 0..p.height {
+        for x in 0..p.width {
+            if p.solid[y * p.width + x] == 1 {
+                x0 = std.num.min(x0, x)
+                y0 = std.num.min(y0, y)
+                x1 = std.num.max(x1, x + 1)
+                y1 = std.num.max(y1, y + 1)
+            }
+        }
+    }
+    let left = (p.hot_x - ROOMS_LEFT).to_u64()
+    let top = (p.hot_y - ROOMS_TOP).to_u64()
+    out.push_u32_le(number.to_u32())
+    for edge in [left + x0, top + y0, left + x1, top + y1] { out.push_u32_le(edge.to_u32()) }
+    for y in y0..y1 {
+        for x in x0..x1 {
+            out.push_byte(p.pixels[y * p.width + x])
+            out.push_byte(p.solid[y * p.width + x])
         }
     }
 }

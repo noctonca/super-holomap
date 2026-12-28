@@ -2,7 +2,7 @@ namespace viewer
 
 /// Two sets of 100 and 3 pictures. Frames 4 to 6 of the first are an animation.
 priv fn state() -> State {
-    State { tabs: [Tab { name: "One", count: 100 }, Tab { name: "Two", count: 3 }] }
+    State { tabs: [Tab { name: "LBA1 sprites", count: 100 }, Tab { name: "LBA2 rooms", rooms: true, count: 3 }] }
 }
 
 priv fn say(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
@@ -111,4 +111,76 @@ test "dragging the slider turns the pages, and 1 to 6 open the sets there are" {
     assert s.tab == 1
     w.input_with(mut s, .Key { key: .Char { ch: '6' } }, draw, on)
     assert s.tab == 1
+}
+
+/// Input, then a new frame: input goes to what was drawn last.
+priv fn act(mut s: State, mut w: ui.Scene<Msg>, mut sh: ui.FakeShell, inputs: [ui.Input]) {
+    for ev in inputs {
+        w.input_with(mut s, ev, draw, on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+}
+
+test "a second click opens a room, Escape goes back, and Enter opens the choice" {
+    let s = state()
+    s.tab = 1
+    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let .Some(r) = w.rect_of(ui.key("root").child("cell1").child("box")) else { fail Refused { text: "no such cell" } }
+    let click: [ui.Input; 2] = [.Down { x: r.x + 5.0, y: r.y + 5.0 }, .Up { x: r.x + 5.0, y: r.y + 5.0 }]
+    act(mut s, mut w, mut sh, click[..])
+    assert s.picked == 1 && !s.exploring
+    act(mut s, mut w, mut sh, click[..])
+    assert s.exploring
+    act(mut s, mut w, mut sh, [.Key { key: .Escape }])
+    assert !s.exploring && s.picked == 1
+    // Enter is for the choice, not for the cell clicked last.
+    act(mut s, mut w, mut sh, click[..1])
+    act(mut s, mut w, mut sh, [.Cancel, .Key { key: .Right }, .Key { key: .Enter }])
+    assert s.exploring && s.picked == 2
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '1' } }, .Key { key: .Enter }])
+    assert !s.exploring && s.tab == 0
+}
+
+test "a room follows the mouse, zooms by key and peels" {
+    let s = state()
+    s.tab = 1
+    s.exploring = true
+    s.view = .Some(viewer.explore.View.of(3000, 1800, 10))
+    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    // At the smallest scale a point is 2 room pixels.
+    w.input_with(mut s, .Down { x: 500.0, y: 300.0 }, draw, on)
+    w.input_with(mut s, .Move { x: 520.0, y: 290.0 }, draw, on)
+    w.input_with(mut s, .Move { x: 530.0, y: 290.0 }, draw, on)
+    w.input_with(mut s, .Up { x: 530.0, y: 290.0 }, draw, on)
+    let .Some(dragged) = s.view else { fail Refused { text: "no view" } }
+    assert dragged.x == 1440.0 && dragged.y == 920.0
+    w.input_with(mut s, .Key { key: .Char { ch: '=' } }, draw, on)
+    w.input_with(mut s, .Key { key: .PageDown }, draw, on)
+    let .Some(v) = s.view else { fail Refused { text: "no view" } }
+    assert v.scale() == 2 && v.x == 1440.0 && v.layers == 9
+}
+
+test "zooming keeps the point under the mouse, and the view stops at the edges" {
+    let v = viewer.explore.View.of(3000, 1800, 5)
+    let closer = v.step(true, 100.0, -50.0)
+    // 100 points at 2 pixels a point, then at 1.
+    assert v.x + 200.0 == closer.x + 100.0
+    assert v.y - 100.0 == closer.y - 50.0
+    assert v.pan(1e9, -1e9).x == 3000.0 && v.pan(1e9, -1e9).y == 0.0
+    let floor = v
+    for _ in 0..9 { floor = floor.peel(false) }
+    assert floor.layers == 1 && floor.peel(true).layers == 2 && v.peel(true).layers == 5
+}
+
+test "the part of a room in view is drawn at its scale" {
+    let red = hqr.sprite.Sprite { width: 1, height: 1, hot_x: 0, hot_y: 0, pixels: [1], solid: [1] }
+    let v = viewer.explore.View.of(1, 1, 1)
+    let image = v.render(red, [0, 0, 0, 200, 10, 20])
+    let count: u64 = 0
+    for i in 0..image.width * image.height { if image.rgba[i * 4 + 3] == 255 { count += 1 } }
+    assert v.scale() == 8 && count == 64
 }

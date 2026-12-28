@@ -1,0 +1,147 @@
+/// A room: 64 by 64 columns of 25 cells. A cell names a block of the room's block set and a brick
+/// of that block. Drawn back to front on the games' slanted grid, a room is one large sprite.
+namespace hqr.room
+
+pub const SIDE: u64 = 64
+pub const LAYERS: u64 = 25
+
+/// A step along the grid moves a brick this many pixels across and down; a layer, this many up.
+const ACROSS: i64 = 24
+const DOWN: i64 = 12
+const UP: i64 = 15
+
+/// A block starts with its three sizes; then four bytes a brick, the brick's number last.
+const BLOCK_HEADER: u64 = 3
+const BRICK_BYTES: u64 = 4
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    Truncated { need: u64, have: u64 }
+    /// A column that isn't 25 cells high.
+    BadColumn { column: u64 }
+    /// A cell names a block or a brick that the block set doesn't have.
+    NoBlock { block: u64 }
+    NoBrick { block: u64, brick: u64 }
+}
+
+/// Brick `brick` of the brick archive, with its corner (before its hotspot) at `(x, y)`.
+@derive(Copy, Eq, Show)
+pub struct Placed { pub brick: u64, pub x: i64, pub y: i64, pub layer: u64 }
+
+/// Every brick of a room in the order the games draw them. `map` starts with an offset for each
+/// column, counted from its first byte.
+pub fn place(map: [u8], blocks: [u8]) -> Vec<Placed> fails { Fault } {
+    let out: Vec<Placed> = []
+    let cells: Vec<u8> = Vec.with_capacity(LAYERS * 2)
+    need(map, SIDE * SIDE * 2)?
+    for z in 0..SIDE {
+        for x in 0..SIDE {
+            let column = z * SIDE + x
+            read_column(map, column, mut cells)?
+            for layer in 0..LAYERS {
+                let block = cells[layer * 2].to_u64()
+                if block == 0 { continue }
+                let number = brick_number(blocks, block - 1, cells[layer * 2 + 1].to_u64())?
+                if number == 0 { continue }
+                let (across, down, up) = (x.to_i64() - z.to_i64(), x.to_i64() + z.to_i64(), layer.to_i64())
+                out.push(Placed { brick: number - 1, x: ACROSS * across, y: DOWN * down - UP * up, layer })
+            }
+        }
+    }
+    out
+}
+
+/// Fills `cells` with a column's block and brick numbers, two bytes a cell. It is stored as runs: a
+/// count, then for each a byte with the kind in its top two bits and the length less one below.
+/// Kind 0 is empty cells, 1 a pair of bytes for each cell, 2 or 3 one pair for all.
+priv fn read_column(map: [u8], column: u64, mut cells: Vec<u8>) fails { Fault } {
+    cells.clear()
+    let at = std.bytes.load_u16_le(map, column * 2).to_u64()
+    need(map, at + 1)?
+    let runs = map[at]
+    at += 1
+    for _ in 0..runs {
+        need(map, at + 1)?
+        let kind = map[at] >> 6
+        let length = (map[at] & 63).to_u64() + 1
+        at += 1
+        if cells.len() + length * 2 > LAYERS * 2 { fail Fault.BadColumn(column) }
+        let bytes: u64 = match kind { 0 => 0, 1 => length * 2, _ => 2 }
+        need(map, at + bytes)?
+        for i in 0..length {
+            let from = if kind == 1 { at + i * 2 } else { at }
+            cells.push(if kind == 0 { 0 } else { map[from] })
+            cells.push(if kind == 0 { 0 } else { map[from + 1] })
+        }
+        at += bytes
+    }
+    if cells.len() != LAYERS * 2 { fail Fault.BadColumn(column) }
+}
+
+/// The number of a block's brick, counted from 1; 0 is no brick. The set starts with an offset for
+/// each block, so the first offset says how many there are.
+priv fn brick_number(blocks: [u8], block: u64, brick: u64) -> u64 fails { Fault } {
+    need(blocks, 4)?
+    if block >= std.bytes.load_u32_le(blocks, 0).to_u64() / 4 { fail Fault.NoBlock(block) }
+    need(blocks, block * 4 + 4)?
+    let at = std.bytes.load_u32_le(blocks, block * 4).to_u64()
+    need(blocks, at + BLOCK_HEADER)?
+    if brick >= blocks[at].to_u64() * blocks[at + 1].to_u64() * blocks[at + 2].to_u64() {
+        fail Fault.NoBrick { block, brick }
+    }
+    let entry = at + BLOCK_HEADER + brick * BRICK_BYTES
+    need(blocks, entry + BRICK_BYTES)?
+    std.bytes.load_u16_le(blocks, entry + 2).to_u64()
+}
+
+/// The box a room fills: the hotspot and size it is drawn with.
+pub fn bounds(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>) -> (i64, i64, u64, u64) {
+    let (x0, y0, x1, y1) = (std.i64.MAX, std.i64.MAX, std.i64.MIN, std.i64.MIN)
+    for p in placed {
+        if bank[p.brick] is .Some(s) {
+            x0 = std.num.min(x0, p.x + s.hot_x)
+            y0 = std.num.min(y0, p.y + s.hot_y)
+            x1 = std.num.max(x1, p.x + s.hot_x + s.width.to_i64())
+            y1 = std.num.max(y1, p.y + s.hot_y + s.height.to_i64())
+        }
+    }
+    if x1 <= x0 || y1 <= y0 { return (0, 0, 0, 0) }
+    (x0, y0, (x1 - x0).to_u64(), (y1 - y0).to_u64())
+}
+
+/// Draws the bricks below layer `layers`. `bank[brick]` must hold every brick that is placed; one
+/// that is `.None` is left out. The size is that of the whole room, whatever `layers` is, and the
+/// hotspot says where the corner is on the games' grid.
+pub fn draw(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>, layers: u64) -> hqr.sprite.Sprite {
+    let (x0, y0, width, height) = bounds(placed, bank)
+    let out = hqr.sprite.Sprite {
+        width,
+        height,
+        hot_x: x0,
+        hot_y: y0,
+        pixels: Vec.filled<u8>(width * height, 0),
+        solid: Vec.filled<u8>(width * height, 0),
+    }
+    for p in placed {
+        if p.layer >= layers { continue }
+        if bank[p.brick] is .Some(s) {
+            let left = (p.x + s.hot_x - x0).to_u64()
+            let top = (p.y + s.hot_y - y0).to_u64()
+            for y in 0..s.height {
+                let from = y * s.width
+                let to = (top + y) * width + left
+                for x in 0..s.width {
+                    if s.solid[from + x] == 1 {
+                        out.pixels[to + x] = s.pixels[from + x]
+                        out.solid[to + x] = 1
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn need(data: [u8], end: u64) fails { Fault } {
+    if end > data.len() { fail Fault.Truncated { need: end, have: data.len() } }
+}

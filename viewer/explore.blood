@@ -1,0 +1,95 @@
+/// Looking around one room: which part of it is in view, how large, and how many of its layers.
+namespace viewer.explore
+
+/// The view's box in the window, in points.
+pub const VIEW: viewer.look.Area = viewer.look.Area { x: 20, y: 96, w: 984, h: 528 }
+
+/// Image pixels to a room pixel. 2 is one point, the size the games drew at.
+const SCALES: [u64; 5] = [1, 2, 4, 6, 8]
+
+@derive(Copy)
+pub struct View {
+    /// The room's size in its own pixels, and the number of layers it uses.
+    pub width: u64
+    pub height: u64
+    pub top: u64
+    /// The room pixel in the middle of the view.
+    pub x: f64
+    pub y: f64
+    /// Which of `SCALES`.
+    pub zoom: u64 = 0
+    /// How many layers are drawn, from the floor up.
+    pub layers: u64
+}
+
+/// The whole room, in the middle, as large as fits.
+pub fn View.of(width: u64, height: u64, top: u64) -> View {
+    let v = View { width, height, top, x: width.to_f64() / 2.0, y: height.to_f64() / 2.0, layers: top }
+    for i in 0..SCALES.len() {
+        if width * SCALES[i] <= VIEW.w * viewer.look.DENSITY && height * SCALES[i] <= VIEW.h * viewer.look.DENSITY { v.zoom = i }
+    }
+    v
+}
+
+pub fn View.scale(v: View) -> u64 { SCALES[v.zoom] }
+
+/// Room pixels to a point.
+priv fn View.per_point(v: View) -> f64 { viewer.look.DENSITY.to_f64() / v.scale().to_f64() }
+
+/// Moves the view this many points over the room, stopping at the room's edges.
+pub fn View.pan(v: View, dx: f64, dy: f64) -> View {
+    let out = v
+    out.x = std.num.clamp(v.x + dx * v.per_point(), 0.0, v.width.to_f64())
+    out.y = std.num.clamp(v.y + dy * v.per_point(), 0.0, v.height.to_f64())
+    out
+}
+
+/// One step closer or further. What is `(x, y)` points from the middle of the view stays there.
+pub fn View.step(v: View, closer: bool, x: f64, y: f64) -> View {
+    let out = v
+    out.zoom = if closer { std.num.min(v.zoom + 1, SCALES.len() - 1) } else { v.zoom.saturating_sub(1) }
+    let change = (v.per_point() - out.per_point()) / out.per_point()
+    out.pan(x * change, y * change)
+}
+
+/// Adds or takes off the highest layer. The floor always stays.
+pub fn View.peel(v: View, on: bool) -> View {
+    let out = v
+    out.layers = if on { std.num.min(v.layers + 1, v.top) } else { std.num.max(v.layers.saturating_sub(1), 1) }
+    out
+}
+
+/// The part of `room` in view.
+pub fn View.render(v: View, room: hqr.sprite.Sprite, palette: [u8]) -> viewer.render.Image {
+    let out = viewer.look.clear(VIEW.w, VIEW.h)
+    let scale = v.scale().to_i64()
+    // Where the view's corner is, in image pixels from the room's corner.
+    let left = (v.x * scale.to_f64()).to_i64() - out.width.to_i64() / 2
+    let top = (v.y * scale.to_f64()).to_i64() - out.height.to_i64() / 2
+    let (x0, x1) = span(left, out.width, room.width * v.scale())
+    let (y0, y1) = span(top, out.height, room.height * v.scale())
+    for y in y0..y1 {
+        let row = ((top + y.to_i64()) / scale).to_u64() * room.width
+        for x in x0..x1 {
+            let from = row + ((left + x.to_i64()) / scale).to_u64()
+            if room.solid[from] == 1 && !cut(x, y, out.width, out.height) {
+                viewer.render.colour(mut out, (y * out.width + x) * 4, palette, room.pixels[from], 255)
+            }
+        }
+    }
+    out
+}
+
+/// The view's pixels, of `length`, that show some of a room `size` long when the first one shows
+/// the room's pixel `start`.
+priv fn span(start: i64, length: u64, size: u64) -> (u64, u64) {
+    let from = std.num.clamp(-start, 0, length.to_i64())
+    let to = std.num.clamp(size.to_i64() - start, from, length.to_i64())
+    (from.to_u64(), to.to_u64())
+}
+
+/// The frame's line and round corners, which stay clear.
+priv fn cut(x: u64, y: u64, w: u64, h: u64) -> bool {
+    let (nx, ny) = (std.num.min(x, w - 1 - x), std.num.min(y, h - 1 - y))
+    nx < 2 || ny < 2 || nx + ny < 8
+}
