@@ -25,6 +25,18 @@ test "the place it is turned to is in the middle, and on the far side it isn't s
     assert g.spot(99, View { tilt: 0, turn: 0 }, 301, 281) is .None
 }
 
+test "an arrow's middle is over its spot in the middle of the picture, and further out at the edge" {
+    let g = made()?
+    let p = g.map.places[0]
+    let turned: Vec<i64> = [0, 200, -200]
+    for by in turned {
+        let view = View { tilt: p.tilt, turn: p.turn + by }
+        let (.Some(low), .Some(high)) = (g.spot(0, view, 301, 281), g.spot(0, view, 301, 281, ARROW)) else { assert false }
+        let out = std.i64.abs(high.0 - 150) - std.i64.abs(low.0 - 150)
+        assert if by == 0 { std.i64.abs(out) <= 1 } else { out >= 5 }
+    }
+}
+
 test "it fills what it should of any picture, however near and small" (seed: u64) {
     let g = made()?
     let (wide, high) = (1 + seed % 90, 1 + seed / 90 % 90)
