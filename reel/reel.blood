@@ -6,7 +6,7 @@ const USAGE: str = "usage: reel names RESS.HQR | frames FILE SLOT... | bench FIL
 
 /// How long the player may take at a time, as in the viewer.
 const TURN_NS: u64 = 12_000_000
-const JUMPS: u64 = 4
+const JUMPS: u64 = 5
 
 pub struct Refused { pub text: str }
 
@@ -168,7 +168,8 @@ fn play(game: u64, dir: str, to: str, names: [str]) needs { std.sys.Fs, std.sys.
         if !names.is_empty() && !names.any({ n => n == reel.name }) { continue }
         played += 1
         let start = std.sys.Clock.now()
-        let long = (player.Player.open(.Whole, reel, films.bank) catch { f => fail Refused { text: "${reel.name}: ${f.reason()}" } }).us
+        let opened_as = player.Player.open(.Whole, reel, films.bank) catch { f => fail Refused { text: "${reel.name}: ${f.reason()}" } }
+        let .Some(player.Length { us: long, .. }) = opened_as else { continue }
         let opened = std.sys.Clock.now() - start
         let sound: Option<Vec<u8>> = .None
         let turns: u64 = 0
@@ -193,8 +194,9 @@ fn play(game: u64, dir: str, to: str, names: [str]) needs { std.sys.Fs, std.sys.
             }
         }
         std.sys.Stdio.write_out("$out\n")?
-        for _ in 0..JUMPS {
-            let ms = next(mut state) % ((long + 999) / 1000)
+        for jump in 0..JUMPS {
+            // Back to the start first, where a picture can leave parts black.
+            let ms = if jump == 0 { 0 } else { next(mut state) % ((long + 999) / 1000) }
             let i = seen.len() - 1
             while seen[i].0 > ms { i -= 1 }
             if player.Player.show(.Whole, ms * 1000, std.u64.MAX) is .Picture { pixels, palette } {

@@ -42,6 +42,8 @@ pub enum Shown {
     Same
     /// It takes longer to get there. Ask again.
     Coming
+    /// The same, with a picture for a moment that was asked for before.
+    Late { pixels: Vec<u8>, palette: Vec<u8> }
     Picture { pixels: Vec<u8>, palette: Vec<u8> }
 }
 
