@@ -129,3 +129,12 @@ test "it goes around by itself until it is flown" {
     let flown = on.push(.Up, 1.0).glide(5.0, isle)
     assert !flown.glides() && flown.turn == on.turn
 }
+
+test "what is hidden and the map are kept with the view" {
+    let isle = hqr.isle.flat_isle()?
+    let v = middle().reveal().map()
+    assert v.secrets && !v.mapped && v.moved && v.camera(isle, BOX).secrets
+    assert v.says(isle) == .Some("Nothing is hidden here.") && middle().says(isle) is .None
+    for w in [v.still(), v.back(), v.circle(), v.push(.Up, 1.0), v.after(500)] { assert w.secrets && !w.mapped }
+    assert !v.reveal().secrets && v.map().mapped
+}

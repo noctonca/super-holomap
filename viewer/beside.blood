@@ -98,6 +98,12 @@ fn State.of_room(s: State, view: viewer.explore.View) -> str {
     "${shortened(name, (keys - 32) / LETTER - what.len() - 2)}. $what"
 }
 
+/// An open island's name, cut off in the same way.
+fn State.of_isle(s: State) -> str {
+    let keys = legend_at(s.layout.band(), FLY_KEYS[..], FLY_KEYS.len() - 1) - s.layout.band().x
+    shortened(s.called(), (keys - 32) / LETTER)
+}
+
 fn shortened(name: str, most: u64) -> str {
     if name.len() <= most { return name.clone() }
     let end = most.saturating_sub(2)

@@ -272,6 +272,12 @@ test "keys fly over an open island, and the mouse looks around" {
     act(mut s, mut w, mut sh, [.Down { x: 500.0, y: 300.0 }, .Move { x: 510.0, y: 300.0 }, .Move { x: 520.0, y: 310.0 }, .Up { x: 520.0, y: 310.0 }, .Key { key: .Char { ch: '=' } }])
     let .Some(v) = s.fly else { fail Refused { text: "no view" } }
     assert v.turn < first.turn && v.tilt < first.tilt && v.zoom == first.zoom - 1
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: 'p' } }, .Key { key: .Char { ch: 'h' } }, .Key { key: .Char { ch: 'm' } }])
+    let .Some(v) = s.fly else { fail Refused { text: "no view" } }
+    assert v.glides() && v.secrets && !v.mapped && !s.playing
+    act(mut s, mut w, mut sh, [.Key { key: .Home }])
+    let .Some(v) = s.fly else { fail Refused { text: "no view" } }
+    assert v.turn == first.turn && v.zoom == first.zoom && !v.glides()
     act(mut s, mut w, mut sh, [.Key { key: .PageUp }, .Key { key: .Escape }])
     assert !s.exploring && s.fly is .None
 }

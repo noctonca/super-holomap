@@ -103,7 +103,11 @@ test "a thing stands on the ground, unless the story hides it" {
     view.tilt = 0
     view.zoom = 600
     assert draw(with_thing(0)?, view, 64, 48).pixels[24 * 64 + 32] == 33
-    assert draw(with_thing(-65536)?, view, 64, 48).pixels[24 * 64 + 32] != 33
+    let hidden = with_thing(-65536)?
+    assert draw(hidden, view, 64, 48).pixels[24 * 64 + 32] != 33 && hidden.things_len() == (0, 1, 1)
+    view.secrets = true
+    assert draw(hidden, view, 64, 48).pixels[24 * 64 + 32] == 33
+    view.secrets = false
     // Turned round, there is only its back.
     assert draw(with_thing(2048)?, view, 64, 48).pixels[24 * 64 + 32] != 33
     // Ground that is higher hides it.

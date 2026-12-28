@@ -82,9 +82,10 @@ pub struct Isle {
 
 /// The view: `x`, `y` and `z` are what it looks at, counted from the map's corner; `turn` and `tilt` are
 /// in 4096ths of a turn. `skirt` is whether ground that is cut off right before the view is filled up below, as the
-/// game does. Looking nearly straight down that can cover the whole picture.
+/// game does. Looking nearly straight down that can cover the whole picture. `secrets` shows what isn't there at the
+/// story's start too.
 @derive(Copy, Eq)
-pub struct View { pub x: i64, pub y: i64, pub z: i64, pub turn: i64, pub tilt: i64, pub distance: i64, pub zoom: i64, pub skirt: bool = true }
+pub struct View { pub x: i64, pub y: i64, pub z: i64, pub turn: i64, pub tilt: i64, pub distance: i64, pub zoom: i64, pub skirt: bool = true, pub secrets: bool = false }
 
 /// Puts an island together from the parts of its `.ILE` file and of its `.OBL` file, the page of waves
 /// and clouds, and the file with its palette and shades.
@@ -240,12 +241,12 @@ pub fn Isle.above(isle: Isle, x: f64, z: f64, flat: f64) -> f64 {
     out
 }
 
-/// How many things stand on it, and how many models those use.
-pub fn Isle.things_len(isle: Isle) -> (u64, u64) {
-    let (things, models): (u64, u64) = (0, 0)
-    for s in isle.squares { for t in s.things { if !t.secret { things += 1 } } }
+/// How many things stand on it at the story's start, how many more there are, and how many models they all use.
+pub fn Isle.things_len(isle: Isle) -> (u64, u64, u64) {
+    let (things, secrets, models): (u64, u64, u64) = (0, 0, 0)
+    for s in isle.squares { for t in s.things { if t.secret { secrets += 1 } else { things += 1 } } }
     for b in isle.bodies { if b is .Some(_) { models += 1 } }
-    (things, models)
+    (things, secrets, models)
 }
 
 /// How high the ground is at the corner of the tile there, or the sea.
@@ -347,7 +348,7 @@ pub fn draw(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen
         if n > 0 {
             fog = isle.squares[n - 1].fog
             let from = hqr.model.Point { x: stand.x - dx * SQUARE, y: stand.y, z: stand.z - dz * SQUARE }
-            let row = things_on(mut screen, isle, isle.squares[n - 1], hqr.standing.Eye.new(view.tilt, view.turn, from, light, view.zoom, NEAREST))
+            let row = things_on(mut screen, isle, isle.squares[n - 1], hqr.standing.Eye.new(view.tilt, view.turn, from, light, view.zoom, NEAREST), view.secrets)
             ground(mut screen, isle, isle.squares[n - 1], e, row)
             sea(mut screen, isle, isle.squares[n - 1].sea, e, fog)
         } else {
@@ -358,7 +359,7 @@ pub fn draw(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen
     let e = eye(rows, at, view.zoom, width, height)
     e.skirt = view.skirt
     if own > 0 {
-        let row = things_on(mut screen, isle, isle.squares[own - 1], hqr.standing.Eye.new(view.tilt, view.turn, stand, light, view.zoom, NEAREST))
+        let row = things_on(mut screen, isle, isle.squares[own - 1], hqr.standing.Eye.new(view.tilt, view.turn, stand, light, view.zoom, NEAREST), view.secrets)
         ground(mut screen, isle, isle.squares[own - 1], e, row)
     }
     sea(mut screen, isle, if own > 0 { isle.squares[own - 1].sea } else { 65535 }, e, fog)
@@ -373,11 +374,11 @@ pub fn draw(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen
 }
 
 /// Draws what stands on a square, the furthest first. Answers the row of the shade table used last.
-priv fn things_on(mut screen: hqr.depth.Screen, isle: Isle, s: Square, e: hqr.standing.Eye) -> u64 {
+priv fn things_on(mut screen: hqr.depth.Screen, isle: Isle, s: Square, e: hqr.standing.Eye, secrets: bool) -> u64 {
     let order: Vec<hqr.sort.Item> = []
     for i in 0..s.things.len() {
         let t = s.things[i]
-        if t.secret { continue }
+        if t.secret && !secrets { continue }
         // Left out if any corner of the box's floor is past the fog.
         let far = false
         for (x, z) in [(t.low.x, t.low.z), (t.low.x, t.high.z), (t.high.x, t.low.z), (t.high.x, t.high.z)] {

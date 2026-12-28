@@ -61,6 +61,8 @@ pub struct View {
     up: Glide = Glide {}
     /// It goes around the place by itself.
     circles: bool = false
+    /// With what the story hides at its start.
+    pub secrets: bool = false
     /// With the small map.
     pub mapped: bool = true
     /// Someone has flown it, so that it is worth coming back to.
@@ -72,10 +74,25 @@ pub struct View {
 pub fn View.at(start: (i64, i64, i64)) -> View { View { x: start.0.to_f64(), z: start.1.to_f64(), turn: start.2.to_f64(), home: start } }
 
 /// Seen as at first again.
-pub fn View.back(v: View) -> View { View { x: v.home.0.to_f64(), z: v.home.1.to_f64(), turn: v.home.2.to_f64(), home: v.home, mapped: v.mapped, moved: true } }
+pub fn View.back(v: View) -> View { View { x: v.home.0.to_f64(), z: v.home.1.to_f64(), turn: v.home.2.to_f64(), home: v.home, mapped: v.mapped, secrets: v.secrets, moved: true } }
 
 /// The same place and direction, going nowhere.
-pub fn View.still(v: View) -> View { View { x: v.x, z: v.z, lift: v.lift, turn: v.turn, tilt: v.tilt, zoom: v.zoom, mapped: v.mapped, moved: v.moved, home: v.home } }
+pub fn View.still(v: View) -> View { View { x: v.x, z: v.z, lift: v.lift, turn: v.turn, tilt: v.tilt, zoom: v.zoom, mapped: v.mapped, secrets: v.secrets, moved: v.moved, home: v.home } }
+
+/// Shows what the story hides at its start, or hides it again.
+pub fn View.reveal(v: View) -> View {
+    let out = v.clone()
+    out.secrets = !v.secrets
+    out.moved = true
+    out
+}
+
+/// What the band says instead of the island's name while hidden things are shown.
+pub fn View.says(v: View, isle: hqr.isle.Isle) -> Option<str> {
+    if !v.secrets { return .None }
+    let hidden = isle.things_len().1
+    .Some(if hidden == 0 { "Nothing is hidden here." } else if hidden == 1 { "1 hidden thing shown." } else { "$hidden hidden things shown." })
+}
 
 /// Shows the small map, or takes it away.
 pub fn View.map(v: View) -> View {
@@ -206,7 +223,7 @@ pub fn View.camera(v: View, isle: hqr.isle.Isle, box: viewer.look.Area) -> hqr.i
     let short = ground + clear - (y + down * distance.to_f64())
     hqr.isle.View {
         x: v.x.to_i64(), y: (y + std.num.max(short, 0.0)).to_i64(), z: v.z.to_i64(),
-        turn: v.turn.to_i64(), tilt: v.tilt.to_i64(), distance, zoom: LENS.to_i64(), skirt: false,
+        turn: v.turn.to_i64(), tilt: v.tilt.to_i64(), distance, zoom: LENS.to_i64(), skirt: false, secrets: v.secrets,
     }
 }
 
