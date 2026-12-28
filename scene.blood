@@ -1,0 +1,255 @@
+/// `SCENE.HQR`: a scene is a room or a square of an island with everything in it. How it is lit and
+/// sounds, where the hero starts, the things and people in it, the zones where something happens and the
+/// points that people walk to. As the games' own loaders read it: `LoadScene` in LBA1's
+/// `SOURCES/DISKFUNC.C` and lba2cc's `SOURCES/DISKFUNC.CPP`. Every number is kept as it is in the file.
+namespace hqr.scene
+
+/// What the games have room for.
+pub const ACTORS_MAX: u64 = 100
+const ZONES_MAX: u64 = 255
+const POINTS_MAX: u64 = 255
+const PATCHES_MAX: u64 = 500
+
+const CLIPPED: u64 = 8
+const INVISIBLE: u64 = 512
+const SPRITE: u64 = 1024
+const ANIMATED: u64 = 1 << 18
+/// In place of a number of a look.
+const NO_LOOK: u64 = 255
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    Truncated { need: u64, have: u64 }
+    /// More of something than the games have room for.
+    TooMany { count: u64, most: u64 }
+}
+
+/// Bytes `at` to `at + len` of the scene: orders for somebody, not looked into here.
+@derive(Copy, Eq, Show)
+pub struct Script { pub at: u64, pub len: u64 }
+
+/// One of the sounds heard now and then. LBA1 has no pitch or volume for it.
+@derive(Copy, Eq, Show)
+pub struct Noise { pub sample: i64, pub repeat: i64, pub vary: i64, pub pitch: i64 = 0, pub volume: i64 = 0 }
+
+@derive(Copy, Eq, Show)
+pub struct Spot { pub x: i64, pub y: i64, pub z: i64 }
+
+/// A person, an animal or a thing.
+@derive(Eq, Show)
+pub struct Actor {
+    pub flags: u64
+    /// Which character it is, for what it looks like and can do; -1 for a sprite.
+    pub who: i64
+    /// The character's own numbers for a look and for a movement.
+    pub look: u64
+    pub doing: u64
+    pub sprite: i64
+    pub at: Spot
+    pub hit: u64
+    pub options: i64
+    /// Counted as `turn` counts, but in 1024ths of a turn in LBA1.
+    pub beta: i64
+    pub speed: i64
+    /// How it goes about: 0 not at all, 1 as the hero, 3 along its track, and others in `DEFINES.H`.
+    pub mode: i64
+    /// What they are for depends on `mode`; of a clipped sprite, the window it is seen through.
+    pub info: [i64; 4]
+    pub bonus: i64
+    pub colour: u64
+    /// Of an animated sprite: which animation, and its frames a second.
+    pub playing: Option<(u64, i64)>
+    pub armour: u64
+    pub points: u64
+    pub track: Script
+    pub life: Script
+}
+
+pub fn Actor.is_sprite(a: Actor) -> bool { a.flags & SPRITE != 0 }
+
+/// It is there but the game doesn't draw it, until its script says otherwise.
+pub fn Actor.is_hidden(a: Actor) -> bool { a.flags & INVISIBLE != 0 }
+
+/// A character without a look: a script gives it one later, or it is only heard or felt.
+pub fn Actor.is_bare(a: Actor) -> bool { !a.is_sprite() && a.look == NO_LOOK }
+
+/// It is seen only through a window of the room's picture, as a door that slides into a wall is.
+pub fn Actor.is_clipped(a: Actor) -> bool { a.flags & CLIPPED != 0 }
+
+/// A box where something happens to whoever enters it.
+@derive(Eq, Show)
+pub struct Zone {
+    pub kind: i64
+    /// Of a way out, the scene it leads to.
+    pub number: i64
+    pub low: Spot
+    pub high: Spot
+    /// LBA1 has only the first four.
+    pub info: [i64; 8]
+}
+
+const ZONES: [str; 10] = ["ways out", "cameras", "for scripts", "moving pieces", "givers", "texts", "ladders", "escalators", "that hurt", "rails"]
+
+/// What zones of a kind are, in the words of `COMMON.H`.
+pub fn zone_name(kind: i64) -> str {
+    if kind >= 0 && kind.to_u64() < ZONES.len() { ZONES[kind.to_u64()].clone() } else { "of kind $kind" }
+}
+
+pub struct Scene {
+    pub units: hqr.model.Units
+    pub island: u64
+    /// Of a scene outdoors, its place on the island's map: column and row.
+    pub square: (u64, u64)
+    pub outdoors: bool = false
+    /// How dark shadows are.
+    pub shadow: u64 = 0
+    pub maze: bool = false
+    /// LBA1: the scene where the saved game goes on once all is lost.
+    pub over: u64 = 0
+    /// Two angles, where the light comes from.
+    pub light: (i64, i64)
+    pub noises: Vec<Noise> = []
+    /// Seconds between them, at least, and how many more at most.
+    pub every: (i64, i64)
+    /// 255 is none.
+    pub music: u64 = 0
+    /// Where the hero starts when he comes in by no way out.
+    pub start: Spot = Spot { x: 0, y: 0, z: 0 }
+    pub track: Script = Script { at: 0, len: 0 }
+    pub life: Script = Script { at: 0, len: 0 }
+    /// The game counts them from 1; the hero is number 0.
+    pub actors: Vec<Actor> = []
+    pub zones: Vec<Zone> = []
+    pub points: Vec<Spot> = []
+    pub checksum: u64 = 0
+    /// LBA2: places in the scripts that hold a number of a variable, as size and offset.
+    pub patches: Vec<(i64, i64)> = []
+    /// Where reading stopped.
+    pub end: u64 = 0
+}
+
+/// Reads an entry of `SCENE.HQR`.
+pub fn parse(data: [u8], units: hqr.model.Units) -> Scene fails { Fault } {
+    let at: u64 = 0
+    let s = if units == .Lba1 { head1(data, mut at)? } else { head2(data, mut at)? }
+    s.music = byte(data, mut at)?
+    s.start = spot(data, mut at, false)?
+    s.track = script(data, mut at)?
+    s.life = script(data, mut at)?
+    // The hero is counted too.
+    for _ in 1..count(data, mut at, ACTORS_MAX)? {
+        s.actors.push(if units == .Lba1 { actor1(data, mut at)? } else { actor2(data, mut at)? })
+    }
+    if units == .Lba2 { s.checksum = long(data, mut at)? }
+    for _ in 0..count(data, mut at, ZONES_MAX)? { s.zones.push(zone(data, mut at, units == .Lba2)?) }
+    for _ in 0..count(data, mut at, POINTS_MAX)? { s.points.push(spot(data, mut at, units == .Lba2)?) }
+    if units == .Lba2 {
+        let patches = long(data, mut at)?
+        if patches > PATCHES_MAX { fail Fault.TooMany { count: patches, most: PATCHES_MAX } }
+        for _ in 0..patches { s.patches.push((short(data, mut at)?, short(data, mut at)?)) }
+    }
+    s.end = at
+    s
+}
+
+priv fn head1(data: [u8], mut at: u64) -> Scene fails { Fault } {
+    let island = byte(data, mut at)?
+    let over = byte(data, mut at)?
+    // Two numbers that the game skips.
+    step(data, mut at, 4)?
+    let s = Scene { units: .Lba1, island, square: (0, 0), over, light: (short(data, mut at)?, short(data, mut at)?), every: (0, 0) }
+    for _ in 0..4 { s.noises.push(Noise { sample: short(data, mut at)?, repeat: short(data, mut at)?, vary: short(data, mut at)? }) }
+    s.every = (short(data, mut at)?, short(data, mut at)?)
+    s
+}
+
+priv fn head2(data: [u8], mut at: u64) -> Scene fails { Fault } {
+    let island = byte(data, mut at)?
+    let square = (byte(data, mut at)?, byte(data, mut at)?)
+    let shadow = byte(data, mut at)?
+    let maze = byte(data, mut at)? != 0
+    let outdoors = byte(data, mut at)? != 0
+    // The same again, which the game skips.
+    step(data, mut at, 1)?
+    let s = Scene { units: .Lba2, island, square, shadow, maze, outdoors, light: (short(data, mut at)?, short(data, mut at)?), every: (0, 0) }
+    for _ in 0..4 {
+        s.noises.push(Noise {
+            sample: short(data, mut at)?, repeat: short(data, mut at)?, vary: short(data, mut at)?, pitch: short(data, mut at)?, volume: short(data, mut at)?,
+        })
+    }
+    s.every = (short(data, mut at)?, short(data, mut at)?)
+    s
+}
+
+priv fn actor1(data: [u8], mut at: u64) -> Actor fails { Fault } {
+    Actor {
+        flags: word(data, mut at)?, who: short(data, mut at)?, look: byte(data, mut at)?, doing: byte(data, mut at)?, sprite: short(data, mut at)?,
+        at: spot(data, mut at, false)?, hit: byte(data, mut at)?, options: short(data, mut at)?, beta: short(data, mut at)?,
+        speed: short(data, mut at)?, mode: short(data, mut at)?, info: infos(data, mut at)?, bonus: byte(data, mut at)?.to_i64(),
+        colour: byte(data, mut at)?, playing: .None, armour: byte(data, mut at)?, points: byte(data, mut at)?,
+        track: script(data, mut at)?, life: script(data, mut at)?,
+    }
+}
+
+priv fn actor2(data: [u8], mut at: u64) -> Actor fails { Fault } {
+    let flags = long(data, mut at)?
+    Actor {
+        flags, who: short(data, mut at)?, look: byte(data, mut at)?, doing: word(data, mut at)?, sprite: short(data, mut at)?,
+        at: spot(data, mut at, false)?, hit: byte(data, mut at)?, options: short(data, mut at)?, beta: short(data, mut at)?,
+        speed: short(data, mut at)?, mode: byte(data, mut at)?.to_i64(), info: infos(data, mut at)?, bonus: short(data, mut at)?,
+        colour: byte(data, mut at)?, playing: if flags & ANIMATED == 0 { .None } else { .Some((long(data, mut at)?, short(data, mut at)?)) },
+        armour: byte(data, mut at)?, points: byte(data, mut at)?, track: script(data, mut at)?, life: script(data, mut at)?,
+    }
+}
+
+priv fn infos(data: [u8], mut at: u64) -> [i64; 4] fails { Fault } {
+    [short(data, mut at)?, short(data, mut at)?, short(data, mut at)?, short(data, mut at)?]
+}
+
+/// LBA2 keeps a zone's box and values in four bytes each, and more values, before its kind and number.
+priv fn zone(data: [u8], mut at: u64, wide: bool) -> Zone fails { Fault } {
+    let low = spot(data, mut at, wide)?
+    let high = spot(data, mut at, wide)?
+    let info: [i64; 8] = [0; 8]
+    if wide { for i in 0..8 { info[i] = wrap(long(data, mut at)?, 1 << 32) } }
+    let kind = short(data, mut at)?
+    let number = short(data, mut at)?
+    if !wide { for i in 0..4 { info[i] = short(data, mut at)? } }
+    Zone { kind, number, low, high, info }
+}
+
+priv fn spot(data: [u8], mut at: u64, wide: bool) -> Spot fails { Fault } {
+    if wide { return Spot { x: wrap(long(data, mut at)?, 1 << 32), y: wrap(long(data, mut at)?, 1 << 32), z: wrap(long(data, mut at)?, 1 << 32) } }
+    Spot { x: short(data, mut at)?, y: short(data, mut at)?, z: short(data, mut at)? }
+}
+
+/// Its length, then its bytes.
+priv fn script(data: [u8], mut at: u64) -> Script fails { Fault } {
+    let len = word(data, mut at)?
+    Script { at: step(data, mut at, len)?, len }
+}
+
+priv fn count(data: [u8], mut at: u64, most: u64) -> u64 fails { Fault } {
+    let count = word(data, mut at)?
+    if count > most { fail Fault.TooMany { count, most } }
+    count
+}
+
+/// Goes past `by` bytes, and says where they start.
+priv fn step(data: [u8], mut at: u64, by: u64) -> u64 fails { Fault } {
+    let from = at
+    if by > data.len() - from { fail Fault.Truncated { need: from + by, have: data.len() } }
+    at += by
+    from
+}
+
+priv fn byte(data: [u8], mut at: u64) -> u64 fails { Fault } { data[step(data, mut at, 1)?].to_u64() }
+priv fn word(data: [u8], mut at: u64) -> u64 fails { Fault } { std.bytes.load_u16_le(data, step(data, mut at, 2)?).to_u64() }
+priv fn long(data: [u8], mut at: u64) -> u64 fails { Fault } { std.bytes.load_u32_le(data, step(data, mut at, 4)?).to_u64() }
+priv fn short(data: [u8], mut at: u64) -> i64 fails { Fault } { wrap(word(data, mut at)?, 1 << 16) }
+
+/// A number below `range` as one with a sign.
+priv fn wrap(n: u64, range: i64) -> i64 {
+    let wide = n.to_i64()
+    if wide >= range / 2 { wide - range } else { wide }
+}

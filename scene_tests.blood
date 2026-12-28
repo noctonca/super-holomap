@@ -1,0 +1,144 @@
+namespace hqr.scene
+
+priv fn put(mut to: Vec<u8>, values: [i64]) {
+    for v in values {
+        to.push((v & 255).to_u8())
+        to.push(((v >> 8) & 255).to_u8())
+    }
+}
+
+priv fn put_wide(mut to: Vec<u8>, values: [i64]) {
+    for v in values { put(mut to, [v & 0xFFFF, (v >> 16) & 0xFFFF]) }
+}
+
+/// A scene of LBA1 with a person and a door, a zone and two points.
+priv fn old_scene() -> Vec<u8> {
+    let d: Vec<u8> = [3, 9]
+    put(mut d, [3, 3, 100, -200])
+    for i in 0i64..4 { put(mut d, [i, 1, 500]) }
+    put(mut d, [10, 20])
+    d.push(255)
+    put(mut d, [1000, 256, -3])
+    // The hero's two scripts, of 1 and 2 bytes.
+    put(mut d, [1])
+    d.push(0)
+    put(mut d, [2, 0])
+    put(mut d, [3])
+    put(mut d, [7, 5])
+    d.append_cloned([1, 2])
+    put(mut d, [-1, 512, 256, 1024])
+    d.push(4)
+    put(mut d, [129, 256, 30, 3, 1, 2, 3, 4])
+    d.append_cloned([5, 6, 7, 8])
+    put(mut d, [0, 1])
+    d.push(0)
+    put(mut d, [1024 + 512 + 8, -1])
+    d.append_cloned([0, 0])
+    put(mut d, [15, 0, 0, 0])
+    d.push(0)
+    put(mut d, [0, 0, 0, 0, -10, -20, 30, 40])
+    d.append_cloned([0, 0, 0, 0])
+    put(mut d, [0, 0])
+    put(mut d, [1, 0, 0, 0, 511, 511, 511, 6, 2, 11, 12, 13, 14])
+    put(mut d, [2, 1, 2, 3, 4, 5, -6])
+    d
+}
+
+/// One of LBA2 with an animated sprite, a zone, a point and a patch.
+priv fn new_scene() -> Vec<u8> {
+    let d: Vec<u8> = [2, 7, 8, 10, 0, 1, 1]
+    put(mut d, [414, 136])
+    for i in 0i64..4 { put(mut d, [i, 1, 2, 4096, 110]) }
+    put(mut d, [10, 20])
+    d.push(4)
+    put(mut d, [1, 2, 3, 0, 0])
+    put(mut d, [2])
+    put_wide(mut d, [1024 + (1 << 18)])
+    put(mut d, [-1])
+    d.push(0)
+    put(mut d, [300, 12, 1, 2, 3])
+    d.push(0)
+    put(mut d, [0, 0, 0])
+    d.push(9)
+    put(mut d, [0, 0, 0, 25, 600])
+    d.push(3)
+    put_wide(mut d, [2])
+    put(mut d, [25])
+    d.append_cloned([51, 255])
+    put(mut d, [0, 0])
+    put_wide(mut d, [66705])
+    put(mut d, [1])
+    put_wide(mut d, [0, 1, 2, 100000, -4, 5, 1, 2, 3, 4, 5, 6, 7, -8])
+    put(mut d, [9, 77])
+    put(mut d, [1])
+    put_wide(mut d, [70000, 0, -1])
+    put_wide(mut d, [1])
+    put(mut d, [4, 71])
+    d
+}
+
+test "reads a scene of LBA1 to its last byte" {
+    let d = old_scene()
+    let s = parse(d, .Lba1)?
+    assert s.end == d.len() && s.island == 3 && s.over == 9 && s.light == (100, -200) && s.music == 255
+    assert s.noises.len() == 4 && s.noises[3] == Noise { sample: 3, repeat: 1, vary: 500 }
+    assert s.every == (10, 20) && s.start == Spot { x: 1000, y: 256, z: -3 }
+    assert s.track.len == 1 && s.life.len == 2 && s.life.at == s.track.at + 3
+    assert s.actors.len() == 2 && !s.outdoors && s.patches.is_empty()
+    let (person, door) = (s.actors[0], s.actors[1])
+    assert person.flags == 7 && person.who == 5 && person.look == 1 && person.doing == 2 && person.sprite == -1
+    assert person.at == Spot { x: 512, y: 256, z: 1024 } && person.hit == 4 && person.options == 129
+    assert person.beta == 256 && person.speed == 30 && person.mode == 3 && person.info == [1, 2, 3, 4]
+    assert person.bonus == 5 && person.colour == 6 && person.armour == 7 && person.points == 8
+    assert person.life.len == 1 && !person.is_sprite() && !person.is_hidden() && !person.is_bare()
+    assert door.is_sprite() && door.is_hidden() && door.is_clipped() && door.sprite == 15 && door.info[1] == -20
+    assert s.zones[0].kind == 6 && s.zones[0].number == 2 && s.zones[0].high.x == 511 && s.zones[0].info == [11, 12, 13, 14, 0, 0, 0, 0]
+    assert s.points == [Spot { x: 1, y: 2, z: 3 }, Spot { x: 4, y: 5, z: -6 }]
+}
+
+test "reads a scene of LBA2 to its last byte" {
+    let d = new_scene()
+    let s = parse(d, .Lba2)?
+    assert s.end == d.len() && s.island == 2 && s.square == (7, 8) && s.shadow == 10 && !s.maze && s.outdoors
+    assert s.noises[2] == Noise { sample: 2, repeat: 1, vary: 2, pitch: 4096, volume: 110 }
+    assert s.actors.len() == 1
+    let a = s.actors[0]
+    assert a.playing == .Some((2, 25)) && a.doing == 300 && a.mode == 9 && a.bonus == 600 && a.points == 255
+    assert s.checksum == 66705 && s.patches == [(4, 71)] && s.points == [Spot { x: 70000, y: 0, z: -1 }]
+    let z = s.zones[0]
+    assert z.kind == 9 && z.number == 77 && z.high == Spot { x: 100000, y: -4, z: 5 } && z.info == [1, 2, 3, 4, 5, 6, 7, -8]
+}
+
+test "a scene that is cut short anywhere is refused" {
+    for n in 0..old_scene().len() { assert (try parse(old_scene()[..n], .Lba1)).is_err() }
+    for n in 0..new_scene().len() { assert (try parse(new_scene()[..n], .Lba2)).is_err() }
+}
+
+test "more than the games have room for is refused" {
+    let d = new_scene()
+    let at = d.len() - 8
+    d[at] = 245
+    d[at + 1] = 1
+    assert (try parse(d, .Lba2)).err() == .Some(Fault.TooMany { count: 501, most: 500 })
+}
+
+test "kinds of zone have names, unknown ones too" {
+    assert zone_name(0) == "ways out" && zone_name(9) == "rails" && zone_name(10) == "of kind 10" && zone_name(-1) == "of kind -1"
+}
+
+test "any bytes and any damage are read or refused" (seed: u64, mut t: std.Tape) {
+    let units: hqr.model.Units = if seed % 2 == 0 { .Lba1 } else { .Lba2 }
+    let data = if seed % 2 == 0 { old_scene() } else { new_scene() }
+    if seed % 3 == 0 { data = t.bytes(300) }
+    let hits = t.bytes(12)
+    if !data.is_empty() { for i in 0..hits.len() / 2 { data[hits[i * 2].to_u64() % data.len()] = hits[i * 2 + 1] } }
+    let ok = match try parse(data, units) {
+        .Ok(s) => {
+            let inside = s.end <= data.len() && s.actors.len() < ACTORS_MAX
+            for a in s.actors { if a.life.at + a.life.len > s.end { inside = false } }
+            inside
+        }
+        .Err(_) => true
+    }
+    assert ok
+}
