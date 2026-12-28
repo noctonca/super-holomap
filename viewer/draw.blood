@@ -80,6 +80,7 @@ priv fn room(s: State, mut v: ui.View<Msg>) {
             v.describe(0, s.voice)
         }
     }
+    places(s, mut v)
 }
 
 /// The game's title, or both with the one being looked at in white and a key between them.

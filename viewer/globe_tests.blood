@@ -1,0 +1,125 @@
+namespace viewer.globe
+
+priv fn stop(place: u64, at: (i64, i64), to: To) -> Stop { Stop { place, name: "Place $place.", at, to } }
+
+/// A globe with three islands on its equator, the last just behind the first.
+fn round() -> Page { Page { planet: .Some(0), stops: [stop(2, (0, 100), .Page(1)), stop(0, (0, 1500), .Page(2)), stop(5, (0, 4000), .Page(1))], first: 1 } }
+/// A plan with two of its four places at one spot.
+fn flat() -> Page {
+    Page { planet: .None, stops: [stop(60, (100, 100), .Scene(10, false)), stop(61, (200, 100), .Scene(11, false)), stop(63, (200, 100), .Scene(13, false)), stop(62, (210, 300), .Scene(12, false))], first: 0 }
+}
+
+/// Lets it go on for so long, in steps of a frame.
+priv fn run(mut v: View, p: Page, ms: u64) -> Option<To> {
+    let out: Option<To> = .None
+    for _ in 0..ms / 16 { if v.pass(p, 16) is .Some(to) { out = .Some(to) } }
+    out
+}
+
+test "a globe turns to the next place, the short way, and is there in half a second" {
+    let (p, v) = (round(), View.of(round()))
+    assert v.chosen == .Some(1) && v.turn == 1500
+    v.next(p, -1)
+    let _ = run(mut v, p, 240)
+    assert v.turn < 1500 && v.turn > 100 && v.hurries()
+    let _ = run(mut v, p, 300)
+    assert v.chosen == .Some(0) && (v.tilt, v.turn) == (0, 100)
+    // Past the end of the angles, and not back round the globe.
+    v.next(p, -1)
+    let _ = run(mut v, p, 64)
+    assert v.chosen == .Some(2) && v.turn <= 100 && v.turn > -96
+    let _ = run(mut v, p, 500)
+    assert v.turn == 4000
+    v.next(p, 1)
+    assert v.chosen == .Some(0)
+}
+
+test "how often it was drawn doesn't change where it is" {
+    let (p, a, b) = (round(), View.of(round()), View.of(round()))
+    a.next(p, 1)
+    b.next(p, 1)
+    let _ = run(mut a, p, 160)
+    let _ = b.pass(p, 160)
+    assert a.turn == b.turn && a.turn != 1500
+}
+
+test "a place opens once the globe has turned there, and only once" {
+    let (p, v) = (round(), View.of(round()))
+    v.go(p, 0)
+    v.enter(p)
+    assert run(mut v, p, 100) is .None
+    assert run(mut v, p, 500) == .Some(.Page(1))
+    assert run(mut v, p, 500) is .None
+    // Turned away meanwhile, it stays.
+    v.go(p, 1)
+    v.enter(p)
+    v.drag(p, 5.0, 0.0, 1000.0)
+    assert run(mut v, p, 900) is .None
+}
+
+test "dragging takes what is under the mouse along, and never tips a pole over" {
+    let (p, v) = (round(), View.of(round()))
+    // `pan` counts from where the mouse is to where it was.
+    v.drag(p, -100.0, 0.0, 1024.0)
+    let far = std.i64.abs(short(v.turn - 1500))
+    // 100 pixels of 1024 at a distance of 5500 to a surface 1000 nearer: 0.439 of its radius, in 4096ths of a turn.
+    assert far >= 284 && far <= 288
+    for _ in 0..50 { v.drag(p, 0.0, -100.0, 1024.0) }
+    assert std.i64.abs(short(v.tilt)) == 1023
+    assert v.goal is .None && !v.held
+}
+
+test "left alone, a globe turns by itself, and a plan doesn't" {
+    let (p, v) = (round(), View.of(round()))
+    let _ = run(mut v, p, ALONE_MS - 100)
+    assert v.turn == 1500
+    let _ = run(mut v, p, ROUND_MS / 4 + 116)
+    assert std.i64.abs(v.turn - 1500 - 1024) < 4
+    let (q, w) = (flat(), View.of(flat()))
+    let _ = run(mut w, q, ALONE_MS * 2)
+    assert w.chosen == .Some(0)
+}
+
+test "every place on a plan is reached, and those at one spot share an arrow" {
+    let (p, v) = (flat(), View.of(flat()))
+    let seen: Vec<u64> = []
+    for _ in 0..4 {
+        seen.push(v.chosen ?? 9)
+        v.next(p, 1)
+    }
+    assert seen == [0, 1, 2, 3] && v.chosen == .Some(0)
+    assert p.here(1) == (1, 2) && p.here(2) == (1, 2) && p.here(3) == (3, 1)
+    assert v.marks(p).len() == 3
+    v.go(p, 2)
+    let marks = v.marks(p)
+    assert marks.len() == 3 && marks[1].place == 63
+    v.upright(p, false)
+    assert v.chosen == .Some(1)
+}
+
+test "a plan that grows keeps still, and then has its frame and name" {
+    let (p, v) = (flat(), View.of(flat()))
+    v.grow()
+    let _ = run(mut v, p, 960)
+    assert v.spelled() == 0 && v.ring() is .None && v.arrows.at(60, v.now) == hqr.roam.REST
+    let _ = run(mut v, p, 200)
+    assert v.came is .None && v.spelled() > 1 && v.ring() is .Some(_) && v.arrows.at(60, v.now) != hqr.roam.REST
+}
+
+test "a page is remembered as it was left" {
+    let (p, v) = (round(), View.of(round()))
+    v.go(p, 2)
+    v.step(false)
+    let _ = run(mut v, p, 800)
+    let left: Vec<(u64, View)> = []
+    keep(mut left, 4, v)
+    keep(mut left, 4, v)
+    let .Some(back) = left_at(left, 4) else { assert false }
+    assert left.len() == 1 && back.chosen == .Some(2) && back.turn == 4000 && back.zoom == 3 && back.came is .None
+    assert left_at(left, 5) is .None
+}
+
+test "another page is the next of the same kind" {
+    let pages = [round(), round(), flat(), flat(), flat()]
+    assert turned(pages, 0, 1) == 1 && turned(pages, 0, -1) == 1 && turned(pages, 4, 1) == 2 && turned(pages, 2, -1) == 4
+}

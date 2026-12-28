@@ -236,29 +236,5 @@ pub fn render(isle: hqr.isle.Isle, view: hqr.isle.View, palette: [u8], box: view
     let seen = view
     seen.zoom = view.zoom * wide.to_i64() / LENS_WIDTH.to_i64()
     let drawn = hqr.isle.draw(isle, seen, wide, high)
-    let rgba = Vec.filled<u8>(width * height * 4, 255)
-    for y in 0..height {
-        if y % side != 0 {
-            rgba.copy_within(y * width * 4, (y - 1) * width * 4, width * 4)
-            continue
-        }
-        for x in 0..wide {
-            let c = drawn.pixels[y / side * wide + x].to_u64() * 3
-            let (red, green, blue) = (palette[c], palette[c + 1], palette[c + 2])
-            for k in x * side..std.num.min((x + 1) * side, width) {
-                let at = (y * width + k) * 4
-                rgba[at] = red
-                rgba[at + 1] = green
-                rgba[at + 2] = blue
-            }
-        }
-    }
-    // The frame's line and round corners stay clear.
-    for y in 0..height {
-        for x in 0..8u64 {
-            for at in [x, width - 1 - x] { if viewer.explore.cut(at, y, width, height) { rgba[(y * width + at) * 4 + 3] = 0 } }
-        }
-    }
-    for y in [0u64, 1, height - 2, height - 1] { for x in 0..width { rgba[(y * width + x) * 4 + 3] = 0 } }
-    viewer.render.Image { width, height, rgba: move rgba }
+    viewer.render.framed(drawn.pixels, wide, side, palette, width, height)
 }

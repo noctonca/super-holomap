@@ -13,19 +13,19 @@ const STEP = 8, FRAMES = 5
 
 /** Each scene: keys pressed one after another, then those held down, and for how many pictures. */
 const SCENES = [
-  // Citadel Island, from the air.
-  { press: ['Tab', '1'], pictures: 5 },
+  // Citadel Island, from the air. The page starts at LBA2's holomap.
+  { press: ['Escape', '2'], pictures: 5 },
   { press: ['ArrowRight'], pictures: 16 },
   { press: ['Enter'], pictures: 3 },
   { hold: ['ArrowUp'], pictures: 10 },
   { hold: ['ArrowUp', 'ArrowRight'], pictures: 12 },
   { hold: ['ArrowUp'], pictures: 17 },
   // LBA2's Twinsen, turning in the preview and then walking.
-  { press: ['Escape', '2'], pictures: 4 },
+  { press: ['Escape', '3'], pictures: 4 },
   { press: ['ArrowRight'], pictures: 20 },
   { press: ['Enter', 'PageDown', 'r'], pictures: 18 },
   // His house, built up in the preview, and cut open.
-  { press: ['Escape', '3'], pictures: 38 },
+  { press: ['Escape', '4'], pictures: 38 },
   { press: ['Enter'], pictures: 5 },
   { press: ['+'], pictures: 6 },
   ...Array(4).fill({ press: [']'], pictures: 3 }),

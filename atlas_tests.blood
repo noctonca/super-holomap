@@ -1,0 +1,49 @@
+namespace hqr.atlas
+
+priv fn made(filled: bool = true) -> Atlas fails { hqr.holomap.Fault } {
+    let grey = Vec.filled<u8>(768, 128)
+    let map = hqr.holomap.made(hqr.holomap.entries())?
+    // Without a height it is as one that was never filled in.
+    if filled { map.places[hqr.holomap.SCENES].height = 100 }
+    Atlas.new(move map, [("CITADEL", "Citadel Island", Vec.filled<u8>(768, 1)), ("CITABAU", "Later", Vec.filled<u8>(768, 2))], [(500, "First."), (7, "House.")], grey)
+}
+
+test "the globes come first, then the plans there are, each with its places and colours" {
+    let a = made()?
+    assert a.pages.len() == 5 && a.pages[0].sheet == .Globe(0) && a.pages[4].sheet == .Plan(0)
+    assert a.pages[0].name == "Twinsun" && a.pages[0].palette[0] == 2 && a.pages[1].palette[0] == 128
+    assert a.pages[4].name == "Citadel Island" && a.pages[4].palette[0] == 1
+    // Place 1 has no plan to go to.
+    assert a.pages[0].places.len() == 1 && a.pages[0].places[0].place == 0 && a.pages[1].places.is_empty()
+    assert a.pages[4].places.len() == 1 && a.pages[4].places[0].place == hqr.holomap.SCENES
+    assert a.names[0] == "First." && a.names[hqr.holomap.SCENES] == "House." && a.names[2].is_empty()
+    assert a.plan_of(0) == .Some(4) && a.plan_of(1) is .None
+    assert a.slot(0) == hqr.holomap.PLANETS_SLOT && a.slot(4) == hqr.holomap.PLANS_SLOT
+}
+
+test "a place is in the middle of its globe, either way up" {
+    let a = made()?
+    for over in [false, true] {
+        let (tilt, turn) = goal(a.map, 0, .Some(over))
+        assert is_over(tilt) == over
+        assert a.map.spot(0, hqr.holomap.View { tilt, turn }, 640, 480) == .Some((320, 220))
+    }
+}
+
+test "every page has a picture" {
+    let a = made()?
+    let globe = a.picture(0)?
+    assert globe.width == WIDTH && globe.pixels[HEIGHT / 2 * WIDTH + WIDTH / 2] == 1 && globe.pixels[0] == 0
+    let plan = a.picture(4)?
+    assert plan.width == hqr.holomap.PLAN_WIDTH && plan.pixels[240 * 640 + 320] == 9
+}
+
+test "two islands have a second plan, for later" {
+    assert file_of(0) == ("CITADEL", false) && file_of(12) == ("CITABAU", true) && file_of(13) == ("CELEBRA2", true)
+    assert island_of(12) == 0 && island_of(13) == 5 && island_of(4) == 4
+}
+
+test "a scene that was never put on the map has no arrow, and an island without scenes neither" {
+    let a = made(false)?
+    assert a.pages[4].places.is_empty() && a.pages[0].places.is_empty()
+}

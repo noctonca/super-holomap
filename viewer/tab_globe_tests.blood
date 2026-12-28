@@ -1,0 +1,82 @@
+namespace viewer
+
+priv fn mapped() -> State {
+    let pages: Vec<viewer.globe.Page> = [viewer.globe.round(), viewer.globe.flat(), viewer.globe.flat()]
+    State { tabs: [
+        Tab { name: "LBA1 rooms", kind: .Rooms, group: .Rooms, count: 3 },
+        Tab { name: "LBA2 holomap", kind: .Holomap, group: .Holomap, count: 3, pages: move pages },
+    ] }
+}
+
+test "the viewer begins at an open holomap, if there is one" {
+    let s = mapped()
+    begin_at_holomap(mut s)
+    assert s.tab == 1 && s.exploring && s.in_holomap()
+    let none = State { tabs: [Tab { name: "LBA1 rooms", kind: .Rooms, group: .Rooms, count: 3 }] }
+    begin_at_holomap(mut none)
+    assert none.tab == 0 && !none.exploring
+}
+
+test "Escape from a plan goes to the globe it was opened from, as that was left, and from there to the sheet" {
+    let s = mapped()
+    begin_at_holomap(mut s)
+    open_page(mut s, 0, .None, false)
+    say(mut s, .Tour(.Next(1)))
+    if s.globe is .Some(v) { viewer.globe.keep(mut s.toured, 0, v) }
+    open_page(mut s, 1, .Some(0), true)
+    assert s.picked == 1
+    say(mut s, .Leave)
+    assert s.picked == 0 && s.exploring && s.globe is .Some(v) && v.chosen == .Some(2)
+    say(mut s, .Leave)
+    assert !s.exploring && s.globe is .None
+}
+
+test "opened from the sheet, a plan goes back there" {
+    let s = mapped()
+    begin_at_holomap(mut s)
+    open_page(mut s, 1, .Some(0), false)
+    if s.globe is .Some(v) { viewer.globe.keep(mut s.toured, 1, v) }
+    say(mut s, .Leave)
+    say(mut s, .Leave)
+    s.picked = 1
+    say(mut s, .Explore)
+    assert viewer.globe.left_at(s.toured, 1) is .Some(v) && v.above is .None
+}
+
+test "Page Down goes to another plan, and Escape to that one's globe" {
+    let s = mapped()
+    begin_at_holomap(mut s)
+    open_page(mut s, 1, .Some(0), false)
+    say(mut s, .Peel(false))
+    assert s.picked == 2 && s.globe is .Some(v) && v.above == .Some(0)
+    say(mut s, .Peel(false))
+    assert s.picked == 1
+}
+
+test "a click on an arrow goes there, and the next one opens it" {
+    let s = mapped()
+    begin_at_holomap(mut s)
+    open_page(mut s, 1, .None, false)
+    if s.globe is .Some(was) {
+        let v = was.clone()
+        v.spots = [(0, 100, 100), (3, 300, 200)]
+        s.globe = .Some(move v)
+    }
+    let w = ui.Scene.open<Msg>(1024, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let (x, y) = ((s.layout.view().x + 300).to_f32(), (s.layout.view().y + 200).to_f32())
+    for _ in 0..2 {
+        w.input_with(mut s, .Down { x, y }, draw, on)
+        w.input_with(mut s, .Up { x, y }, draw, on)
+        assert s.globe is .Some(v) && v.chosen == .Some(3)
+    }
+    let v = (s.globe ?? viewer.globe.View {}).clone()
+    assert v.pass(viewer.globe.flat(), 0) == .Some(.Scene(12, false))
+    w.input_with(mut s, .Key { key: .Right }, draw, on)
+    assert s.globe is .Some(g) && g.chosen == .Some(0)
+}
+
+test "places without a name of the game's have their scene's, or its number" {
+    assert place_name("House.", 53, []) == "House." && place_name("", 53, [(3, "Cellar")]) == "Cellar." && place_name("", 54, [(3, "Cellar")]) == "Scene 4."
+}

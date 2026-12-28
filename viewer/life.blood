@@ -14,12 +14,14 @@ pub enum Life {
     Isle(viewer.life_isles.Life)
     Room(viewer.life_rooms.Life)
     Frames(viewer.life_frames.Life)
+    Globe(viewer.life_globes.Life)
 }
 
 /// What can't be read is still, and so is a sound, whose wave has its own way of moving.
-/// An island is seen from where it is `parked`, if it is.
-pub fn begin(set: hqr.gallery.Set, index: u64, parked: Option<viewer.fly.View> = .None) -> Life {
+/// An island is seen from where it is `parked`, if it is, and a globe as it was `left`.
+pub fn begin(set: hqr.gallery.Set, index: u64, parked: Option<viewer.fly.View> = .None, left: Option<viewer.globe.View> = .None) -> Life {
     if index >= set.count || set.sounds is .Some(_) { return .Still }
+    if set.atlas is .Some(a) { return .Globe(viewer.life_globes.begin(a, index, left)) }
     if set.cast is .Some(_) { return .Model(viewer.life_models.begin(set, index)) }
     if index < set.lands.len() { return if viewer.life_isles.begin(set, index, parked) is .Some(l) { .Isle(l) } else { .Still } }
     if set.rooms is .Some(_) { return if viewer.life_rooms.begin(set, index) is .Some(l) { .Room(l) } else { .Still } }
@@ -56,6 +58,12 @@ pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points:
             let next = one.draw(set, index, ms, points)
             l = .Room(move one)
             next
+        }
+        .Globe(was) => {
+            let one = move was
+            let next = try one.draw(set, index, ms, points)
+            l = .Globe(move one)
+            next?
         }
         .Frames(was) => {
             let one = move was

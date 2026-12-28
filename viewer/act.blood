@@ -104,14 +104,17 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 open(mut s, rooms)
             }
         }
+        .Explore if s.globe is .Some(_) => enter_place(mut s),
+        .Tour(how) => tour(mut s, how),
         .Explore => {
+            from_sheet(mut s)
             s.exploring = s.opens()
             s.find = .None
             s.playing = s.exploring && s.in_models()
             s.motion = 0
             s.moved_ns = 0
         }
-        .Leave => go_back(mut s),
+        .Leave => if !rise(mut s) { go_back(mut s) },
         .Find(key) => viewer.find.press(mut s, key),
         .Full => cmds.fullscreen(),
         .Pan(x, y) => pan(mut s, x, y),
@@ -143,10 +146,16 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.view is .Some(view) { s.view = .Some(view.step(closer, x, y)) }
             if s.turn is .Some(turn) { s.turn = .Some(turn.step(closer, x / s.layout.view().h.to_f64(), y / s.layout.view().h.to_f64())) }
             if s.fly is .Some(fly) { s.fly = .Some(fly.step(closer)) }
+            if s.globe is .Some(was) {
+                let globe = was.clone()
+                globe.step(closer)
+                s.globe = .Some(move globe)
+            }
         }
         .Peel(on) => {
             if s.view is .Some(view) { s.view = .Some(view.peel(on)) }
             if s.fly is .Some(fly) { s.fly = .Some(fly.push(.Up, if on { 1.0 } else { -1.0 })) }
+            turn_page(mut s, if on { -1 } else { 1 })
             let count = s.motions.len()
             if s.turn is .Some(_) && count > 0 {
                 s.motion = (s.motion + (if on { count - 1 } else { 1 })) % count
@@ -160,6 +169,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .All(on) => {
             if s.view is .Some(view) { s.view = .Some(if on { view.home() } else { view.floor() }) }
             if on && s.fly is .Some(fly) { s.fly = .Some(fly.back()) }
+            if on && s.globe is .Some(_) && s.page_here() is .Some(p) { tour(mut s, .Stop(p.first)) }
         }
         .Beside(by) => ask_beside(mut s, by),
         .Play if s.in_sounds() => listen(mut s),
@@ -174,6 +184,7 @@ priv fn pan(mut s: State, x: f64, y: f64) {
     if s.view is .Some(view) { s.view = .Some(view.pan(x, y)) }
     if s.turn is .Some(turn) { s.turn = .Some(turn.pan(x, y)) }
     if s.fly is .Some(fly) { s.fly = .Some(fly.pan(x, y)) }
+    drag_globe(mut s, x, y)
 }
 
 /// The arrows move the view this many points, or what is in it the other way.

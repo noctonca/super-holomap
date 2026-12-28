@@ -56,7 +56,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
     sets.sort_by { a, b => rank(a).cmp(rank(b)) }
     let tabs: Vec<Tab> = []
     for set in sets {
-        let kind = if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else if !set.screens.is_empty() { Kind.Screens } else { Kind.Pictures }
+        let kind = if set.atlas is .Some(_) { Kind.Holomap } else if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else if !set.screens.is_empty() { Kind.Screens } else { Kind.Pictures }
         let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
         // "LBA2 bricks" is "Bricks" under its game's title.
         let title = "${std.text.ascii_upper_str(set.name[5..6].clone())}${set.name[6..]}"
@@ -67,17 +67,23 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
         for name in set.names { tab.names.push(name.clone()) }
         for land in set.lands { tab.names.push(land.place.name.clone()) }
         tab.words = tab.names.clone()
+        if set.atlas is .Some(a) {
+            let called: Vec<str> = []
+            for i in 0..a.names.len() { called.push(place_name(a.names[i], i, scenes)) }
+            for i in 0..set.count { tab.pages.push(viewer.globe.page_of(a, i, called)) }
+        }
         if set.sounds is .Some(b) { for i in 0..set.count { tab.words.push(b.says(i)) } }
         tabs.push(move tab)
     }
     let s = State { tabs: move tabs, stages: move stages }
     s.split()
+    begin_at_holomap(mut s)
     (move s, move sets)
 }
 
 /// Where a set goes: by game, then what is most fun to look at first.
 priv fn rank(set: hqr.gallery.Set) -> u64 {
-    let place: u64 = match set.name[5..] { "islands" => 0, "models" => 1, "objects" => 2, "rooms" => 3, "sprites" => 4, "world" => 5, "animated" => 6, "bricks" => 7, "screens" => 8, "sounds" => 9, _ => 10 }
+    let place: u64 = match set.name[5..] { "holomap" => 0, "islands" => 1, "models" => 2, "objects" => 3, "rooms" => 4, "sprites" => 5, "world" => 6, "animated" => 7, "bricks" => 8, "screens" => 9, "sounds" => 10, _ => 11 }
     (if set.name.starts_with("LBA1") { 0 } else { 20 }) + place
 }
 
@@ -96,6 +102,14 @@ priv fn read_names(path: str) -> Vec<(u64, str)> needs { std.sys.Fs } {
 priv fn name_of(scenes: Vec<(u64, str)>, scene: Option<u64>) -> str {
     for s in scenes { if scene == .Some(s.0) { return s.1.clone() } }
     ""
+}
+
+/// What a place on the holomap is called: by the game, or else as its scene, or by the scene's number.
+fn place_name(own: str, place: u64, scenes: Vec<(u64, str)>) -> str {
+    if !own.is_empty() || place < hqr.holomap.SCENES { return own.clone() }
+    let scene = place - hqr.holomap.SCENES
+    let name = name_of(scenes, .Some(scene))
+    if name.is_empty() { "Scene $scene." } else { "$name." }
 }
 
 /// The first menu picture any of the folders has.

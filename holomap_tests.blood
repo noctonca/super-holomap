@@ -22,7 +22,7 @@ priv fn places() -> Vec<u8> {
 }
 
 /// Four smooth planets, each of one colour, 1 to 4, and a plan of island 0 in colour 9.
-priv fn entries() -> Vec<Vec<u8>> {
+fn entries() -> Vec<Vec<u8>> {
     let out: Vec<Vec<u8>> = [Vec.filled<u8>(2244, 0)]
     for i in 1u8..5 {
         out.push(Vec.filled<u8>(544, 0))
@@ -37,7 +37,7 @@ priv fn entries() -> Vec<Vec<u8>> {
     out
 }
 
-priv fn made(all: [Vec<u8>]) -> Holomap fails { Fault } {
+fn made(all: [Vec<u8>]) -> Holomap fails { Fault } {
     let archive = hqr.archive.parse(hqr.bank.archive_of(all)) catch { fault => fail Fault.Archive(fault) }
     read(move archive)?
 }
