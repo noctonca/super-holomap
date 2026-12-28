@@ -86,3 +86,12 @@ test "while finding, P, F and 2 are letters, and another set ends it" {
     let _ = viewer.on(mut s, .Open(1), ui.Cmds.new())
     assert s.find is .None && s.tab == 1
 }
+
+test "what is found plays, also if what was chosen before was held" {
+    let s = state()
+    s.paused = true
+    press(mut s, .Begin)
+    assert s.paused
+    typed(mut s, "fort")
+    assert s.picked == 5 && !s.paused
+}

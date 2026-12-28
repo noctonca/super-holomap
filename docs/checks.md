@@ -142,7 +142,7 @@ the models' own check, not in a room.
 
 `scripts/page_test.mjs` goes through the ways out of 20 rooms of each game in the page's program and back with Escape.
 In Node, a step of a room with everybody moving takes about 3 ms at 1024 by 710 and 10 ms in the fullest. In a window of
-1728 by 1080 that is 5 and 17 ms. Opening one takes 16 to 24 ms, 45 at most.
+1728 by 1080 that is 5 and 14 ms, and 18 in the fullest at 200%. Opening one takes 16 to 24 ms, 45 at most.
 
 `hurt-scenes` damages every scene 100 times; each copy has to be read or refused.
 

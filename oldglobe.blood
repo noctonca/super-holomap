@@ -11,6 +11,8 @@ const RADIUS: i64 = 1000
 const SQUARES: u64 = 512
 /// Further out than anything on the planet: what tells the front from the back.
 const ABOVE: i64 = 1500
+/// From the spot an arrow points at to its middle.
+pub const ARROW: i64 = 140
 /// `ZOOM_BIG_HOLO`.
 pub const DISTANCE: i64 = 9500
 /// Nearer than this one would be inside the planet.
@@ -259,13 +261,14 @@ priv fn Walk.next(mut w: Walk) -> i64 {
     at
 }
 
-/// Where a place is in the picture, or none if it is on the far side.
-pub fn Globe.spot(g: Globe, place: u64, view: View, width: u64, height: u64) -> Option<(i64, i64)> {
+/// Where a place is in the picture, or none if it is on the far side. `above` is how much higher to look: its arrow goes
+/// up from it by about twice `ARROW`.
+pub fn Globe.spot(g: Globe, place: u64, view: View, width: u64, height: u64, above: i64 = 0) -> Option<(i64, i64)> {
     if place >= g.map.places.len() { return .None }
     let (p, e) = (g.map.places[place], eye(view))
     let at = e.turned(hqr.old.over(p.tilt, p.turn, RADIUS + p.height))
     if at.z <= 0 { return .None }
-    let q = e.see(at)
+    let q = e.see(e.turned(hqr.old.over(p.tilt, p.turn, RADIUS + p.height + above)))
     .Some((q.x + (width / 2).to_i64(), q.y + (height / 2).to_i64() - view.raise))
 }
 

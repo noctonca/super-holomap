@@ -195,10 +195,10 @@ let failed = 0
 const temporary = mkdtempSync(join(tmpdir(), 'page-'))
 /** The page's program with a screen of its own, what is on that, and a clock to turn. */
 function begin(files) {
-  let clock = 0, shown = [], last = 0
+  let clock = 0, shown = [], last = 0, shape = { width: 1024, height: 710, scale: 2 }
   const images = new Map()
   const screen = {
-    size: () => ({ width: 1024, height: 710, scale: 2 }),
+    size: () => shape,
     measure: (text, points) => text.length * points / 2,
     metrics: points => [points * 0.8, points * 0.2, 0, points * 0.7],
     image(id, rgba, w, h) { id ||= ++last; images.set(id, { rgba: rgba.slice(), w, h }); return id },
@@ -209,6 +209,7 @@ function begin(files) {
   viewer.frame()
   return {
     key(code) { viewer.post(EVENT.key, 0, code, code); viewer.frame() },
+    resize(width, height) { shape = { width, height, scale: 2 }; viewer.frame(); viewer.frame() },
     said: () => shown.filter(t => t.kind === 'text').map(t => t.text),
     wait(ms) { clock += ms; viewer.frame(); viewer.frame() },
     view: () => images.get(shown.find(t => t.kind === 'image' && t.rect[2] === 984)?.id),
@@ -216,7 +217,7 @@ function begin(files) {
 }
 for (const dir of process.argv.slice(2)) {
   const files = await read(pick(under(dir)), () => {})
-  const { key, said, wait, view } = begin(files)
+  const { key, said, wait, view, resize } = begin(files)
   // The page can't read films, so it has no row for them.
   if (said().includes('Films')) { failed++; console.log('DIFFERENT: the page has films') }
   // A game with a holomap starts with it open.
@@ -256,6 +257,15 @@ for (const dir of process.argv.slice(2)) {
     }
     if (different) failed++
     console.log(`${different ? 'DIFFERENT' : 'same'}: ${tab} in ${dir.split('/').at(-1)}, "${said().at(-1) && said().find(t => /\.$/.test(t))}"${different ? `, ${different} pixels` : ''}`)
+    if (tab === 'Screens') {
+      // Another size of the window leaves the zoom as it is.
+      const zoom = () => said().find(t => /%\.$/.test(t))?.split(' ').at(-1)
+      key(61)
+      const before = zoom()
+      resize(1300, 900)
+      if (zoom() !== before) { failed++; console.log(`DIFFERENT: a picture at ${before} is at ${zoom()} in a larger window`) }
+      resize(1024, 710)
+    }
     key(27)
   }
 }

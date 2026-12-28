@@ -89,7 +89,7 @@ pub fn View.spread(mut v: View, p: Page, pixels: [u8], palette: [u8], before: Op
     let scale = std.num.max(std.num.min(width / hqr.holomap.PLAN_WIDTH, room / hqr.holomap.PLAN_HEIGHT), 1)
     let (left, top) = ((width - scale * hqr.holomap.PLAN_WIDTH) / 2, (room.saturating_sub(scale * hqr.holomap.PLAN_HEIGHT)) / 2)
     let (x0, y0, x1, y1): (i64, i64, i64, i64) = (0, 0, hqr.holomap.PLAN_WIDTH.to_i64() - 1, hqr.holomap.PLAN_HEIGHT.to_i64() - 1)
-    let out = viewer.render.framed([0], 1, width, [0, 0, 0], width, height)
+    let out = viewer.render.framed([0], 1, std.num.max(width, height), [0, 0, 0], width, height)
     let shown = pixels.to_vec()
     hqr.holomap.frame(mut shown, hqr.holomap.PLAN_WIDTH, x0, y0, x1, y1)
     if v.came is .Some(at) && before is .Some(b) && b.width == width && b.height == height {
