@@ -5,7 +5,7 @@ namespace viewer
 const WATER_NS: u64 = 250_000_000
 const FLY_KEYS: [(str, str); 10] = [("Esc", "Back"), ("P", "Circle"), ("H", "More"), ("PgDn", "Lift"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Fly"), (".", "Next"), (",", "")]
 
-fn State.gliding(s: State) -> bool { if s.fly is .Some(fly) { fly.glides() } else { false } }
+fn State.gliding(s: State) -> bool { if s.fly is .Some(fly) { fly.glides() } else if s.globe is .Some(globe) { globe.hurries() } else { false } }
 
 /// The same for the island that is open, or is opening. Its water and the flight go by the clock.
 priv fn fly(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {

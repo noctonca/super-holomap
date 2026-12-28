@@ -30,6 +30,10 @@ fn go_beside(mut s: State, set: hqr.gallery.Set, mut g: Stage, to: u64) {
         g.turned = .None
         return
     }
+    if s.in_holomap() {
+        open_page(mut s, to, .None, false)
+        return
+    }
     if s.in_isles() {
         match try set.isle(to) {
             .Ok(isle) => {

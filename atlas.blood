@@ -1,0 +1,154 @@
+/// LBA2's holomap as pictures to leaf through: its globes, then the plans of its islands, each with the places on it.
+namespace hqr.atlas
+
+/// The globes by what they are: `P_TWINSUN`, `P_MOON` and `P_ZEELICH` in lba2cc's `SOURCES/HOLO.H`, and `SOUSGAZ`.
+const GLOBES: [str; 4] = ["Twinsun", "Emerald Moon", "Zeelich", "Zeelich, below the gas"]
+/// The game shows a globe in the colours of the island one is on. This is one on each.
+const GLOBE_COLOURS: [str; 4] = ["CITABAU", "EMERAUDE", "OTRINGAL", "PLATFORM"]
+/// `ZOOM_PLANET` and `ZOOM_PLANET_SOUSGAZ`.
+const DISTANCES: [i64; 4] = [8000, 8000, 8000, 12000]
+const WIDTH: u64 = 480
+const HEIGHT: u64 = 480
+/// Of a globe's own picture, this much from its middle to its edge.
+const CLOSE: i64 = 5200
+
+@derive(Copy, Eq)
+pub enum Sheet { Globe(u64), Plan(u64) }
+
+pub struct Page {
+    pub sheet: Sheet
+    pub name: str
+    pub palette: Vec<u8>
+    /// Those that have an arrow: around a globe, and from left to right on a plan, with those at one spot after
+    /// each other.
+    pub places: Vec<Stop>
+}
+
+/// Which of them the game would begin at: the first by its number.
+pub fn Page.first(p: Page) -> u64 {
+    let first: u64 = 0
+    for i in 1..p.places.len() { if p.places[i].place < p.places[first].place { first = i } }
+    first
+}
+
+/// A place on a page.
+@derive(Copy)
+pub struct Stop {
+    pub place: u64
+    /// For a globe, the tilt and turn that have it in the middle, and for a plan, where it is on its picture.
+    pub at: (i64, i64)
+}
+
+pub struct Atlas {
+    pub map: hqr.holomap.Holomap
+    pub pages: Vec<Page>
+    /// The game's names for its places, in English, or nothing.
+    pub names: Vec<str>
+}
+
+/// What the plan of island `plan` is of: the file of the island, and whether that is the one from later in the story.
+pub fn file_of(plan: u64) -> (str, bool) {
+    let (island, later) = if plan == 12 { (0u64, true) } else if plan == 13 { (5u64, true) } else { (plan, false) }
+    let files = hqr.stage.files_of(island)
+    if files.is_empty() { return ("", later) }
+    (files[if later { files.len() - 1 } else { 0 }].clone(), later)
+}
+
+/// The number of the island that a plan is of, as the places have it.
+pub fn island_of(plan: u64) -> u64 { if plan == 12 { 0 } else if plan == 13 { 5 } else { plan } }
+
+/// `isles` has each island's file, name and palette, `texts` the game's numbered names. Without an island's file its
+/// plan has the palette `other`, and the name of its place.
+pub fn Atlas.new(move map: hqr.holomap.Holomap, isles: Vec<(str, str, Vec<u8>)>, texts: Vec<(u64, str)>, other: Vec<u8>) -> Atlas {
+    let names: Vec<str> = []
+    for p in map.places {
+        let name = ""
+        if p.text is .Some(n) { for t in texts { if t.0 == n { name = t.1.clone() } } }
+        names.push(move name)
+    }
+    let pages: Vec<Page> = []
+    for planet in 0..hqr.holomap.PLANETS {
+        let places: Vec<Stop> = []
+        for i in 0..std.num.min(hqr.holomap.ISLANDS, map.places.len()) {
+            if map.places[i].planet != .Some(planet) || !map.has_plan(i) || scenes_on(map, i).is_empty() { continue }
+            let at = goal(map, i, if places.is_empty() { .None } else { .Some(is_over(places[0].at.0)) })
+            places.push(Stop { place: i, at })
+        }
+        places.sort_by { a, b => a.at.1.cmp(b.at.1) }
+        pages.push(Page { sheet: .Globe(planet), name: GLOBES[planet].clone(), palette: look(isles, GLOBE_COLOURS[planet]).1 ?? other.clone(), places: move places })
+    }
+    for plan in 0..hqr.holomap.PLANS {
+        let island = island_of(plan)
+        let .Some(empty) = (try map.plan(plan)).ok() else { continue }
+        let places: Vec<Stop> = []
+        for i in scenes_on(map, island) { if empty.spot(map.places[i]) is .Some(at) { places.push(Stop { place: i, at }) } }
+        places.sort_by { a, b => a.at.0.cmp(b.at.0).then(a.at.1.cmp(b.at.1)).then(a.place.cmp(b.place)) }
+        let (name, palette) = look(isles, file_of(plan).0)
+        let own = if island < names.len() { names[island].replace(".", "") } else { "" }
+        pages.push(Page { sheet: .Plan(plan), name: name ?? (if own.is_empty() { "Island ${island + 1}" } else { own }), palette: palette ?? other.clone(), places: move places })
+    }
+    Atlas { map: move map, pages: move pages, names: move names }
+}
+
+priv fn look(isles: Vec<(str, str, Vec<u8>)>, file: str) -> (Option<str>, Option<Vec<u8>>) {
+    for i in isles { if i.0 == file { return (.Some(i.1.clone()), .Some(i.2.clone())) } }
+    (.None, .None)
+}
+
+/// The places of the scenes on an island. Those of the scenes that only play by themselves were never filled in:
+/// they are at a corner of the map, or have no height on their planet though they are outdoors.
+priv fn scenes_on(map: hqr.holomap.Holomap, island: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in hqr.holomap.SCENES..map.places.len() {
+        let p = map.places[i]
+        if p.island == .Some(island) && p.is_filled() { out.push(i) }
+    }
+    out
+}
+
+/// A globe seen with its poles the other way up.
+pub fn is_over(tilt: i64) -> bool { tilt > 1024 && tilt < 3072 }
+
+/// From where the game sees a place on a globe. There are two ways to have one in the middle, and the game takes
+/// either; here all of a globe's places are seen the way up that its first is, or it would roll over between them.
+fn goal(map: hqr.holomap.Holomap, place: u64, over: Option<bool>) -> (i64, i64) {
+    let found = map.facing(place, hqr.holomap.View { tilt: 0, turn: 0 })
+    if over is .None || over == .Some(is_over(found.0)) { found } else { ((2048 - found.0) & 4095, (found.1 + 2048) & 4095) }
+}
+
+/// The page of a plan of this island, as it is at the start of the story.
+pub fn Atlas.plan_of(a: Atlas, island: u64) -> Option<u64> {
+    for i in 0..a.pages.len() { if a.pages[i].sheet == .Plan(island) { return .Some(i) } }
+    .None
+}
+
+/// Where in `HOLOMAP.HQR` a page's picture is, or a globe's relief.
+pub fn Atlas.slot(a: Atlas, index: u64) -> u64 {
+    match a.pages[index].sheet {
+        .Globe(planet) => hqr.holomap.PLANETS_SLOT + planet * 2,
+        .Plan(plan) => hqr.holomap.PLANS_SLOT + plan * 2,
+    }
+}
+
+/// From how far the game shows a globe.
+pub fn distance(planet: u64) -> i64 { DISTANCES[planet] }
+
+/// Page `index` as it is: a globe seen from its first place, or a plan without arrows.
+pub fn Atlas.picture(a: Atlas, index: u64) -> hqr.sprite.Sprite fails { hqr.holomap.Fault } {
+    match a.pages[index].sheet {
+        .Globe(planet) => {
+            let view = hqr.holomap.View { tilt: 0, turn: 0, distance: CLOSE * distance(planet) / 8000, raise: 0 }
+            if !a.pages[index].places.is_empty() {
+                let (tilt, turn) = a.pages[index].places[a.pages[index].first()].at
+                view.tilt = tilt
+                view.turn = turn
+            }
+            whole(a.map.globe(planet, view, [], WIDTH, HEIGHT)?)
+        }
+        .Plan(plan) => whole(a.map.plan(plan)?.screen),
+    }
+}
+
+fn whole(s: hqr.depth.Screen) -> hqr.sprite.Sprite {
+    hqr.sprite.Sprite { width: s.width, height: s.height, hot_x: 0, hot_y: 0, pixels: s.pixels.clone(), solid: Vec.filled<u8>(s.pixels.len(), 1) }
+}

@@ -107,6 +107,15 @@ holomap() {
     echo "same: the holomap's numbers, 240 globes and 104 plans pixel for pixel, and every text, as the games' sources have them"
     ./build/hqr-blood hurt-holomap 2000 "$l2"
 }
+roam() {
+    ./build/hqr-blood roam "$ASSETS/lba2-gog-dosbox" > "$tmp/rb" 2> "$tmp/rnames" & b=$!
+    ./build/hqr-cpp-holomap "$ASSETS/lba2-gog-dosbox" roam > "$tmp/rc" & c=$!
+    wait "$b" || { cat "$tmp/rnames"; return 1; }
+    wait "$c"
+    cmp "$tmp/rc" "$tmp/rb"
+    grep "200 turns, 600 frames .* 888 steps .* 124 frames" "$tmp/rnames"
+    echo "same: how the holomap turns, chooses a place, frames it and opens a plan, as the game's source has it"
+}
 hurt() { ./build/hqr-blood hurt-isles 1000 "$ASSETS/lba2-gog-dosbox"; }
 old() {
     [ -d "$LBA1RE" ] || { echo "SKIPPED: LBA1 against its own program, no $LBA1RE"; return 0; }
@@ -205,7 +214,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap hurt old sounds scenes people old_films films page damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old sounds scenes people old_films films page damage"
 start seeds tests $short
 finish $short
 start models

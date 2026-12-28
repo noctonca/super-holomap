@@ -5,9 +5,27 @@ asks. Of several copies of a game it takes the one with the most of its files. A
 there is left out, so LBA2's demo opens too, without its animated sprites.
 
 With both games, Tab or a click on a title goes to the other one, at the same kind of set where it has
-one. The rows under the titles are groups, and keys 1 to 5 open them. A group with more than one set has a row for
+one. The rows under the titles are groups, and keys 1 to 6 open them. A group with more than one set has a row for
 each over its pictures; click one, or press the group's key again for the next. Each group opens at the set you
 were last at, and each set remembers what you chose.
+
+With LBA2 it starts at the **holomap**, open: Twinsun as the game shows it, with arrows over its islands. Left and Right
+go to the next place, and the globe turns there as in the game, in half a second. Drag it to turn it freely, and what
+comes near the middle is chosen, as in the game; Up and Down tilt it. + and - go closer and further, Home goes back to the first place,
+and Page Up and Page Down go to another planet. Left alone for ten seconds, it turns by itself. Enter, or a click on
+the chosen arrow, opens an island's plan, which grows out of the globe. There the arrows are places in the game: Enter
+opens the room, or flies over the island from that spot, and Escape comes back to the plan and then the globe as you left
+them. A plan opened from the sheet goes back to the sheet. On a plan Up and Down go to the nearest place that way, as the game's keys do, and Page Up and Page
+Down to another island's.
+
+Large arrows are the places that the game has a name for, shown as the game spells it out; small ones have none, and show their room's name, if there is one,
+or their scene's number. Places at one spot share an arrow, and the band says "2 of 16 here": Left and Right go
+through them one by one. Scenes that the game never put on its map, such as the cutscenes, have no arrow, nor does
+Sendell's Well, which has no plan. In the game an arrow appears when the story gets there, Enter only opens the
+island that Twinsen is on, and he is on the map; here all arrows are there from the start, and he isn't. The game shows a globe in the colours of the island he
+is on, so here each has those of one of its islands: Citadel Island after the rain, the Emerald Moon, Otringal, and the Island of the Wannies below
+the gas. Citadel and Celebration have a second plan, for later in the story, on the sheet and with Page Down; its places open the later island.
+If the game would turn a globe the long way round, it goes the short way here.
 
 The large picture moves once you stay on something: a model turns, doing its first animation and then walking if it
 can, an island is flown around, a room is built up from its lowest layer, and an animation plays. A model opens as

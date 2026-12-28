@@ -1,0 +1,131 @@
+/// The pictures of the holomap: a globe that fills its box, or a plan as large as fits in whole steps, and under them
+/// the box for a place's name.
+namespace viewer.globe
+
+/// How large things on a globe are at 480 pixels, the height the game drew at, and how far the globe is above the middle.
+const LENS: u64 = 1024
+const RAISE: u64 = 20
+const HIGH: u64 = 480
+/// Beside and below the name's box, and its size: the game's goes from 8 to 631.
+const BELOW: u64 = 4
+pub const NAME_W: u64 = 624
+pub const NAME_H: u64 = 40
+/// Where an arrow is, up from its spot on a plan, in points.
+const UP: u64 = 8
+
+/// The box for the name, in the view's.
+pub fn name_box(box: viewer.look.Area) -> viewer.look.Area {
+    let w = std.num.min(NAME_W, box.w - 2 * BELOW)
+    viewer.look.Area { x: (box.w - w) / 2, y: box.h - NAME_H - BELOW, w, h: NAME_H }
+}
+
+/// How many image pixels wide a pixel of a globe is: at least a point, and more where the picture would be twice as
+/// high as the game's.
+priv fn side(box: viewer.look.Area) -> u64 { std.num.max(box.h * viewer.look.DENSITY / HIGH, viewer.look.DENSITY) }
+
+/// What a globe's own pixels are to its `hqr.holomap.View.zoom`, for a drag that is counted in points.
+pub fn lens(box: viewer.look.Area) -> f64 { (LENS * box.h).to_f64() / HIGH.to_f64() }
+
+/// How a globe is seen in a box of so many pixels.
+fn View.seen(v: View, planet: u64, high: u64) -> hqr.holomap.View {
+    let far = v.distance(planet)
+    hqr.holomap.View {
+        tilt: v.tilt, turn: v.turn, distance: if v.came is .Some(at) { hqr.roam.coming(far, v.now - at) } else { far },
+        zoom: (LENS * high / HIGH).to_i64(), raise: (RAISE * high / HIGH).to_i64(),
+    }
+}
+
+/// What is chosen on a globe that nobody turned to a place: what is in the middle.
+pub fn View.find(mut v: View, atlas: hqr.atlas.Atlas, p: Page, box: viewer.look.Area) {
+    let .Some(planet) = p.planet else { return }
+    if v.held { return }
+    let places: Vec<u64> = []
+    for s in p.stops { places.push(s.place) }
+    let (wide, high) = canvas(box)
+    let found = hqr.roam.middle(atlas.map, places, v.seen(planet, high), wide, high)
+    let stop: Option<u64> = .None
+    if found is .Some(place) { for i in 0..places.len() { if places[i] == place { stop = .Some(i) } } }
+    v.choose(stop)
+}
+
+/// The size of a globe's picture in its own pixels.
+priv fn canvas(box: viewer.look.Area) -> (u64, u64) {
+    let side = side(box)
+    ((box.w * viewer.look.DENSITY + side - 1) / side, (box.h * viewer.look.DENSITY + side - 1) / side)
+}
+
+/// The page in a box of this size, and where its arrows are. `named` leaves the box for a name.
+pub fn View.globe(mut v: View, atlas: hqr.atlas.Atlas, p: Page, planet: u64, palette: [u8], box: viewer.look.Area, named: bool) -> viewer.render.Image fails { hqr.holomap.Fault } {
+    let (side, (wide, high)) = (side(box), canvas(box))
+    let seen = v.seen(planet, high)
+    let ring: Option<(i64, i64, i64)> = .None
+    v.spots = []
+    for i in 0..p.stops.len() {
+        let .Some(at) = atlas.map.spot(p.stops[i].place, seen, wide, high) else { continue }
+        if v.chosen == .Some(i) && v.ring() is .Some(far) { ring = .Some((at.0, at.1, far)) }
+        if at.0 > 0 && at.1 > 0 && at.0 < wide.to_i64() && at.1 < high.to_i64() { v.spots.push((i, at.0.to_u64() * side / viewer.look.DENSITY, at.1.to_u64() * side / viewer.look.DENSITY)) }
+    }
+    let drawn = atlas.map.globe(planet, seen, v.marks(p), wide, high, ring)?
+    let out = viewer.render.framed(drawn.pixels, wide, side, palette, box.w * viewer.look.DENSITY, box.h * viewer.look.DENSITY)
+    if named { name_row(mut out, box) }
+    out
+}
+
+/// A plan with its arrows, 640 by 480 in its own pixels.
+pub fn View.plan(v: View, atlas: hqr.atlas.Atlas, p: Page, plan: hqr.holomap.Plan) -> Vec<u8> {
+    let drawn = plan.clone()
+    atlas.map.mark(mut drawn, v.marks(p))
+    if v.chosen is .Some(c) && c < p.stops.len() && v.ring() is .Some(far) {
+        let at = p.stops[c].at
+        hqr.holomap.frame(mut drawn.screen.pixels, hqr.holomap.PLAN_WIDTH, at.0 - far, at.1 - far, at.0 + far, at.1 + far)
+    }
+    drawn.screen.pixels.clone()
+}
+
+/// A plan's picture in the open view, over what was there `before` it while it grows.
+pub fn View.spread(mut v: View, p: Page, pixels: [u8], palette: [u8], before: Option<viewer.render.Image>, box: viewer.look.Area) -> viewer.render.Image {
+    let (width, height) = (box.w * viewer.look.DENSITY, box.h * viewer.look.DENSITY)
+    let room = height - (NAME_H + 2 * BELOW) * viewer.look.DENSITY
+    let scale = std.num.max(std.num.min(width / hqr.holomap.PLAN_WIDTH, room / hqr.holomap.PLAN_HEIGHT), 1)
+    let (left, top) = ((width - scale * hqr.holomap.PLAN_WIDTH) / 2, (room.saturating_sub(scale * hqr.holomap.PLAN_HEIGHT)) / 2)
+    let (x0, y0, x1, y1): (i64, i64, i64, i64) = (0, 0, hqr.holomap.PLAN_WIDTH.to_i64() - 1, hqr.holomap.PLAN_HEIGHT.to_i64() - 1)
+    let out = viewer.render.framed([0], 1, width, [0, 0, 0], width, height)
+    let shown = pixels.to_vec()
+    hqr.holomap.frame(mut shown, hqr.holomap.PLAN_WIDTH, x0, y0, x1, y1)
+    if v.came is .Some(at) && before is .Some(b) && b.width == width && b.height == height {
+        out = b.clone()
+        let g = hqr.roam.grown(v.now - at)
+        x0 = g.0
+        y0 = g.1
+        x1 = g.2
+        y1 = g.3
+        shown = hqr.roam.small(shown, g)
+    }
+    let (wide, high) = ((x1 - x0).to_u64() + 1, (y1 - y0).to_u64() + 1)
+    let (from_x, from_y) = (left + x0.to_u64() * scale, top + y0.to_u64() * scale)
+    for y in 0..high {
+        let row = ((from_y + y * scale) * width + from_x) * 4
+        for x in 0..wide {
+            let c = shown[y * wide + x]
+            for k in 0..scale { viewer.render.colour(mut out, row + (x * scale + k) * 4, palette, c, 255) }
+        }
+        for k in 1..scale { out.rgba.copy_within(row + k * width * 4, row, wide * scale * 4) }
+    }
+    viewer.render.bare(mut out)
+    v.spots = []
+    for i in 0..p.stops.len() {
+        let at = p.stops[i].at
+        if p.shown_at(i, v.chosen) != i || at.0 < 0 || at.1 < 0 || at.0 >= 640 || at.1 >= 480 { continue }
+        v.spots.push((i, (left + at.0.to_u64() * scale) / viewer.look.DENSITY, ((top + at.1.to_u64() * scale) / viewer.look.DENSITY).saturating_sub(UP)))
+    }
+    name_row(mut out, box)
+    out
+}
+
+/// The name's box, with a key at each end.
+priv fn name_row(mut out: viewer.render.Image, box: viewer.look.Area) {
+    let a = name_box(box)
+    viewer.look.frame(mut out, a, .Shade { alpha: viewer.look.BOX_SHADE })
+    viewer.look.chip(mut out, a.x + 10, a.y + 10, "<")
+    viewer.look.chip(mut out, a.x + a.w - 10 - viewer.look.chip_w(">"), a.y + 10, ">")
+}

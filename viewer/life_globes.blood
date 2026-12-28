@@ -1,0 +1,52 @@
+/// A chosen globe turns round. On a plan the arrows go up and down, one after the other.
+namespace viewer.life_globes
+
+const STEP_MS: u64 = 50
+const ROUND_MS: u64 = 20000
+/// An arrow goes up and down once in this time.
+const ARROW_MS: u64 = 2048
+
+pub struct Life {
+    page: viewer.globe.Page
+    view: viewer.globe.View
+    plan: Option<hqr.holomap.Plan> = .None
+    from: i64
+    last: Option<u64> = .None
+}
+
+pub fn begin(a: hqr.atlas.Atlas, index: u64, left: Option<viewer.globe.View>) -> Life {
+    let page = viewer.globe.page_of(a, index, [])
+    let view = if left is .Some(l) { l.clone() } else { viewer.globe.View.of(page) }
+    view.came = .None
+    let plan: Option<hqr.holomap.Plan> = match a.pages[index].sheet {
+        .Plan(n) => (try a.map.plan(n)).ok(),
+        .Globe(_) => .None,
+    }
+    let from = view.turn
+    Life { page: move page, view: move view, plan: move plan, from }
+}
+
+pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> fails { hqr.gallery.Fault } {
+    let step = ms / STEP_MS
+    if l.last == .Some(step) { return .None }
+    l.last = .Some(step)
+    let .Some(atlas) = set.atlas else { return .None }
+    let palette = set.colours(index)
+    if l.plan is .Some(plan) {
+        let arrows = hqr.roam.Arrows {}
+        let count = l.page.stops.len()
+        // Nothing moves until it does.
+        if ms > 0 && count > 0 { arrows.step(.Some(l.page.stops[(ms / ARROW_MS) % count].place), ms / ARROW_MS * ARROW_MS) }
+        l.view.arrows = move arrows
+        l.view.chosen = .None
+        l.view.now = ms
+        let pixels = l.view.plan(atlas, l.page, plan)
+        let (width, height) = (hqr.holomap.PLAN_WIDTH, hqr.holomap.PLAN_HEIGHT)
+        return .Some(viewer.render.boxed(hqr.sprite.Sprite { width, height, hot_x: 0, hot_y: 0, pixels: move pixels, solid: Vec.filled<u8>(width * height, 1) }, palette, points))
+    }
+    let .Globe(planet) = atlas.pages[index].sheet else { return .None }
+    l.view.chosen = .None
+    l.view.turn = (l.from + (ms % ROUND_MS * 4096 / ROUND_MS).to_i64()) & 4095
+    let image = l.view.globe(atlas, l.page, planet, palette, viewer.look.Area { x: 0, y: 0, w: points, h: points }, false) catch { fault => fail hqr.gallery.Fault.Holomap(fault) }
+    .Some(move image)
+}

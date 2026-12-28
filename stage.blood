@@ -197,10 +197,15 @@ const LATER: [(u64, str); 2] = [(0, "CITABAU"), (5, "CELEBRA2")]
 /// The files, as `hqr.gallery.Place` names them, of the island that a scene outdoors is on. The first is for the
 /// start of the story. Its square is `Scene.square`, one of `Isle.squares_at`.
 pub fn isles_of(scene: hqr.scene.Scene) -> Vec<str> {
+    if scene.outdoors { files_of(scene.island) } else { [] }
+}
+
+/// The same for an island by its number.
+pub fn files_of(island: u64) -> Vec<str> {
     let out: Vec<str> = []
-    if !scene.outdoors || scene.island >= ISLES.len() { return out }
-    out.push(ISLES[scene.island].clone())
-    for l in LATER { if l.0 == scene.island { out.push(l.1.clone()) } }
+    if island >= ISLES.len() { return out }
+    out.push(ISLES[island].clone())
+    for l in LATER { if l.0 == island { out.push(l.1.clone()) } }
     out
 }
 

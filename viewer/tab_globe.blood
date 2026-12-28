@@ -1,0 +1,226 @@
+/// What is special about the holomap: going from place to place on a globe or a plan, and into them.
+namespace viewer
+
+const GLOBE_KEYS: [(str, str); 7] = [("Esc", "Back"), ("Enter", "Go"), ("PgDn", "Planet"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Next")]
+const PLAN_KEYS: [(str, str); 5] = [("Esc", "Back"), ("Enter", "Go"), ("PgDn", "Island"), ("PgUp", ""), ("<>", "Next")]
+/// A click this near to an arrow, in points, is for it.
+const NEAR: u64 = 15
+
+fn State.in_holomap(s: State) -> bool { s.tabs[s.tab].kind == .Holomap }
+
+/// The holomap's page that is chosen or open, if this is the holomap.
+fn State.page_here(s: State) -> Option<view viewer.globe.Page> { s.tabs[s.tab].pages.get_view(s.picked) }
+
+/// The first game with a holomap opens with it.
+fn begin_at_holomap(mut s: State) {
+    for i in 0..s.tabs.len() {
+        if s.tabs[i].kind == .Holomap {
+            s.tab = i
+            s.split()
+            s.exploring = true
+            return
+        }
+    }
+}
+
+/// Opens a page as it was left, or as the game does. Escape goes to the page `above`, if there is one.
+fn open_page(mut s: State, index: u64, above: Option<u64>, grows: bool) {
+    if index >= s.tabs[s.tab].pages.len() { return }
+    let v = viewer.globe.left_at(s.toured, index) ?? viewer.globe.View.of(s.tabs[s.tab].pages[index])
+    v.above = above
+    if grows { v.grow() }
+    s.picked = index
+    s.globe = .Some(move v)
+}
+
+/// Escape from a plan that was opened from its globe goes back there.
+fn rise(mut s: State) -> bool {
+    if s.globe is .Some(v) && v.above is .Some(up) {
+        open_page(mut s, up, .None, false)
+        return true
+    }
+    false
+}
+
+/// Opened from the sheet, a plan goes back there, wherever it was opened from before.
+fn from_sheet(mut s: State) { for t in mut s.toured { t.1.above = .None } }
+
+/// Another globe, or another plan.
+fn turn_page(mut s: State, by: i64) {
+    let .Some(v) = s.globe else { return }
+    let to = viewer.globe.turned(s.tabs[s.tab].pages, s.picked, by)
+    if to != s.picked { open_page(mut s, to, if v.above is .Some(_) { .Some(s.tabs[s.tab].pages[to].above) } else { .None }, false) }
+}
+
+@derive(Copy, Eq)
+pub enum Tour {
+    /// To the next place, or with -1 the one before.
+    Next(i64)
+    /// Up on a plan, or down; a globe tilts.
+    Upright(bool)
+    /// This one was clicked. The second time it opens.
+    Stop(u64)
+}
+
+fn tour(mut s: State, how: Tour) {
+    let .Some(was) = s.globe else { return }
+    let v = was.clone()
+    if s.page_here() is .Some(p) {
+        match how {
+            .Next(by) => v.next(p, by),
+            .Upright(up) => v.upright(p, up),
+            .Stop(i) => if v.chosen == .Some(i) { v.enter(p) } else { v.go(p, i) },
+        }
+    }
+    s.globe = .Some(move v)
+}
+
+/// Goes into the chosen place, once the globe has turned there.
+fn enter_place(mut s: State) {
+    let .Some(was) = s.globe else { return }
+    let v = was.clone()
+    if s.page_here() is .Some(p) { v.enter(p) }
+    s.globe = .Some(move v)
+}
+
+fn drag_globe(mut s: State, x: f64, y: f64) {
+    let .Some(was) = s.globe else { return }
+    let v = was.clone()
+    if s.page_here() is .Some(p) { v.drag(p, x, y, viewer.globe.lens(s.layout.view())) }
+    s.globe = .Some(move v)
+}
+
+priv fn globe_keys(mut v: ui.View<Msg>) {
+    let none = ui.Mods {}
+    v.key(.Left, none, .Tour(.Next(-1)))
+    v.key(.Right, none, .Tour(.Next(1)))
+    v.key(.Up, none, .Tour(.Upright(true)))
+    v.key(.Down, none, .Tour(.Upright(false)))
+    v.key(.Enter, none, .Explore)
+}
+
+/// What of the holomap's pictures is kept: a plan without its arrows, the globe that a plan grows out of, and how the
+/// page was last drawn: which, from where, with what chosen, and when.
+struct Toured {
+    plan: Option<(u64, hqr.holomap.Plan)> = .None
+    behind: Option<viewer.render.Image> = .None
+    last: Option<(u64, (i64, i64, u64), Option<u64>, (bool, u64))> = .None
+}
+
+/// The same for the globe or plan that is open, or is opening. All of it goes by the clock.
+priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+    let .Some(atlas) = set.atlas else { return false }
+    if s.globe is .None {
+        open_page(mut s, s.picked, if viewer.globe.left_at(s.toured, s.picked) is .Some(l) { l.above } else { .None }, false)
+        g.ticked = .None
+        g.toured = Toured {}
+    }
+    let .Some(was) = s.globe else { return false }
+    let v = was.clone()
+    let index = s.picked
+    let box = s.layout.view()
+    let now = std.sys.Clock.now()
+    let from = s.moved_ns / 1_000_000
+    if s.lively && g.ticked is .Some(then) { s.moved_ns += now - then }
+    g.ticked = .Some(now)
+    let ms = if s.lively { s.moved_ns / 1_000_000 - from } else { viewer.globe.RESTED_MS.saturating_sub(v.now) }
+    let page = s.tabs[s.tab].pages[index].clone()
+    let way = v.pass(page, ms)
+    v.find(atlas, page, box)
+    s.globe = .Some(v.clone())
+    viewer.globe.keep(mut s.toured, index, v)
+    match way {
+        .Some(.Page(to)) => {
+            open_page(mut s, to, .Some(index), true)
+            return true
+        }
+        .Some(.Scene(scene, later)) => {
+            if visit_scene(mut s, scene, .None, later) { return true }
+            s.alert = true
+            s.voice = "This place can't be opened."
+        }
+        .None => {}
+    }
+    let changed = s.say(s.of_page(page, v.chosen))
+    let seen = (index, (v.tilt, v.turn, v.zoom), v.chosen, (v.hurries(), v.tick()))
+    if g.toured.last == .Some(seen) { return changed || way is .Some(_) }
+    g.toured.last = .Some(seen)
+    let image = draw_page(atlas, page, mut v, set.colours(index), box, mut g.toured, index, s) catch {
+        fault => {
+            leave(mut s)
+            wrong(mut s, hqr.gallery.Fault.Holomap(fault))
+            return true
+        }
+    }
+    s.globe = .Some(move v)
+    s.room = send(mut sh, s.room, image)
+    true
+}
+
+priv fn draw_page(atlas: hqr.atlas.Atlas, page: viewer.globe.Page, mut v: viewer.globe.View, palette: Vec<u8>, box: viewer.look.Area, mut kept: Toured, index: u64, s: State) -> viewer.render.Image fails { hqr.holomap.Fault } {
+    match atlas.pages[index].sheet {
+        .Globe(planet) => v.globe(atlas, page, planet, palette, box, true)?,
+        .Plan(number) => {
+            if kept.plan is .None || kept.plan is .Some(k) && k.0 != index { kept.plan = .Some((index, atlas.map.plan(number)?)) }
+            if v.came is .None { kept.behind = .None } else if kept.behind is .None && v.above is .Some(up) {
+                // The globe as it was when this was opened.
+                if viewer.globe.left_at(s.toured, up) is .Some(l) && atlas.pages[up].sheet is .Globe(planet) {
+                    let last = l.clone()
+                    kept.behind = .Some(last.globe(atlas, s.tabs[s.tab].pages[up], planet, atlas.pages[up].palette, box, true)?)
+                }
+            }
+            let .Some(plan) = kept.plan else { fail hqr.holomap.Fault.NoPlan(number) }
+            let pixels = v.plan(atlas, page, plan.1)
+            v.spread(page, pixels, palette, kept.behind, box)
+        }
+    }
+}
+
+/// The page's name, and which of the places at one spot is chosen: they share an arrow.
+priv fn State.of_page(s: State, page: viewer.globe.Page, chosen: Option<u64>) -> str {
+    if chosen is .Some(c) && c < page.stops.len() && page.planet is .None {
+        let (first, count) = page.here(c)
+        if count > 1 { return "${s.called()} ${c - first + 1} of $count here." }
+    }
+    s.called()
+}
+
+priv fn globe_facts(mut s: State) {
+    let .Some(p) = s.tabs[s.tab].pages.get_cloned(s.picked) else { return }
+    let named: u64 = 0
+    for stop in p.stops { if !stop.small { named += 1 } }
+    s.facts.push((if p.planet is .Some(_) { "Islands" } else { "Places" }, "${p.stops.len()}"))
+    if p.planet is .None { s.facts.push(("With a name", "$named")) }
+}
+
+/// Over the picture: a box to click on each arrow and at both ends of the name, and the name itself, spelled as the
+/// game does it.
+priv fn places(s: State, mut v: ui.View<Msg>) {
+    let .Some(globe) = s.globe else { return }
+    let .Some(page) = s.page_here() else { return }
+    let view = s.layout.view()
+    // The chosen one is under the others, so that those close to it can be reached.
+    for first in [true, false] {
+        for spot in globe.spots {
+            let (i, x, y) = spot
+            if i >= page.stops.len() || (globe.chosen == .Some(i)) != first || x < NEAR || y < NEAR { continue }
+            let a = viewer.look.Area { x: view.x + x - NEAR, y: view.y + y - NEAR, w: 2 * NEAR, h: 2 * NEAR }
+            target(mut v, "stop$i", a, page.stops[i].name, first, .Tour(.Stop(i)))
+        }
+    }
+    let row = viewer.globe.name_box(view)
+    let ends: [(str, u64, i64); 2] = [("Previous place", 0, -1), ("Next place", row.w - 40, 1)]
+    for (label, x, by) in ends { target(mut v, label, viewer.look.Area { x: view.x + row.x + x, y: view.y + row.y, w: 40, h: row.h }, label, false, .Tour(.Next(by))) }
+    if globe.chosen is .Some(c) && c < page.stops.len() {
+        let name = page.stops[c].name
+        // Where the rest of it will be stays empty, so that it doesn't move.
+        let there = name.floor_char_boundary(std.num.min(globe.spelled(), name.len()))
+        at(mut v, "name", view.x + row.x, view.y + row.y) { mut v =>
+            v.row("box", ui.Box { w: .Fixed(row.w.to_f32()), h: .Fixed(row.h.to_f32()), align: .Center, justify: .Center }) { mut v =>
+                words(mut v, "said", name[..there], 22.0, viewer.look.INK, 0.053)
+                let none = v.style(ui.Style { font: ui.Font.sized(22.0, FONT), color: .Some(ui.Color.from_rgb(0, 0.0)) })
+                v.text("rest", name[there..], none)
+            }
+        }
+    }
+}

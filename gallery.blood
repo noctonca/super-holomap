@@ -92,10 +92,12 @@ pub struct Set {
     pub screens: Vec<(hqr.screen.Screen, Vec<u8>)> = []
     /// What each is called, for sets that have names.
     pub names: Vec<str> = []
+    /// The holomap's globes and plans.
+    pub atlas: Option<hqr.atlas.Atlas> = .None
 }
 
 /// Its pictures are the bricks that rooms are built of.
-pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() }
+pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() && s.atlas is .None }
 
 pub struct Land { pub place: Place, opened: Opened }
 
@@ -113,6 +115,7 @@ pub enum Fault {
     Isle { path: str, fault: hqr.isle.Fault }
     Sound { slot: u64, fault: hqr.sound.Fault }
     Screen { slot: u64, fault: hqr.screen.Fault }
+    Holomap { fault: hqr.holomap.Fault }
 }
 
 pub fn Fault.text(f: Fault) -> str {
@@ -126,6 +129,7 @@ pub fn Fault.text(f: Fault) -> str {
         .Isle { path, fault } => "$path: $fault",
         .Sound { slot, fault } => "slot $slot: $fault",
         .Screen { slot, fault } => "slot $slot: $fault",
+        .Holomap(fault) => "HOLOMAP.HQR: $fault",
     }
 }
 
@@ -140,13 +144,14 @@ pub fn Fault.reason(f: Fault) -> str {
         .Isle { fault, .. } => "$fault",
         .Sound { fault, .. } => "$fault",
         .Screen { fault, .. } => "$fault",
+        .Holomap(fault) => "$fault",
         _ => f.text(),
     }
 }
 
 /// Files of each game's that the sets come from. The first tells the game by itself.
 const LBA1_FILES: [str; 10] = ["LBA_GRI.HQR", "LBA_BRK.HQR", "LBA_BLL.HQR", "SPRITES.HQR", "BODY.HQR", "ANIM.HQR", "FILE3D.HQR", "RESS.HQR", "SAMPLES.HQR", "INVOBJ.HQR"]
-const LBA2_FILES: [str; 10] = ["LBA_BKG.HQR", "SPRIRAW.HQR", "ANIM3DS.HQR", "SPRITES.HQR", "BODY.HQR", "ANIM.HQR", "RESS.HQR", "SAMPLES.HQR", "OBJFIX.HQR", "SCREEN.HQR"]
+const LBA2_FILES: [str; 11] = ["LBA_BKG.HQR", "SPRIRAW.HQR", "ANIM3DS.HQR", "SPRITES.HQR", "BODY.HQR", "ANIM.HQR", "RESS.HQR", "SAMPLES.HQR", "OBJFIX.HQR", "SCREEN.HQR", "HOLOMAP.HQR"]
 
 /// Which of the games, 1 or 2, has archives in `dir`, and how many of those used here.
 pub fn game_in(dir: str) -> Option<(u64, u64)> needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -198,6 +203,7 @@ priv fn open_lba2(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
     if has(dir, ["OBJFIX.HQR"])? { out.push(open_object_set(dir, 2, read_room_palette(dir)?)?) }
     if has(dir, ["SCREEN.HQR"])? { add_screens("$dir/SCREEN.HQR", 2, palette, mut out)? }
     let isles = open_lba2_isles(dir)?
+    if open_holomap(dir, isles, palette)? is .Some(map) { out.push(move map) }
     if isles.count > 0 { out.push(move isles) }
     add_sounds(dir, 2, palette, mut out)?
     out
@@ -252,6 +258,20 @@ priv fn open_lba2_isles(dir: str) -> Set needs { std.sys.Fs } fails { Fault, std
     s
 }
 
+/// The holomap, in the colours of the islands. Without its file, or with one that can't be read, there is none.
+priv fn open_holomap(dir: str, isles: Set, palette: Vec<u8>) -> Option<Set> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !has(dir, ["HOLOMAP.HQR"])? { return .None }
+    let .Some(s) = (try whole("LBA2 holomap", "$dir/HOLOMAP.HQR", .Brick, palette)).ok() else { return .None }
+    let .Some(map) = (try hqr.holomap.read(s.archive.clone())).ok() else { return .None }
+    let looks: Vec<(str, str, Vec<u8>)> = []
+    for i in 0..isles.lands.len() { looks.push((isles.lands[i].place.file.clone(), isles.lands[i].place.name.clone(), isles.colours(i))) }
+    let atlas = hqr.atlas.Atlas.new(move map, looks, hqr.bank.numbered(dir, hqr.bank.PLACE_NAMES, 2, 0), palette)
+    for p in atlas.pages { s.names.push(p.name.clone()) }
+    s.count = atlas.pages.len()
+    s.atlas = .Some(move atlas)
+    .Some(move s)
+}
+
 /// Island `index` of a set of islands.
 pub fn Set.isle(s: Set, index: u64) -> hqr.isle.Isle fails { Fault } {
     match s.lands[index].opened {
@@ -263,6 +283,7 @@ pub fn Set.isle(s: Set, index: u64) -> hqr.isle.Isle fails { Fault } {
 /// The palette of picture `index`: each island has its own.
 pub fn Set.colours(s: Set, index: u64) -> Vec<u8> {
     if index < s.lands.len() && s.lands[index].opened is .Ready { palette, .. } { return palette.clone() }
+    if s.atlas is .Some(a) { return a.pages[index].palette.clone() }
     if index < s.screens.len() && !s.screens[index].1.is_empty() { return s.screens[index].1.clone() }
     s.palette.clone()
 }
@@ -732,6 +753,7 @@ pub fn Set.picture(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
     if s.rooms is .Some(_) { return s.room(index)?.draw(hqr.room.LAYERS) }
     if index < s.lands.len() { return s.lands[index].picture()? }
     if s.cast is .Some(_) { return s.turned(index, .None, TURN, TILT, MODEL_SIDE)? }
+    if s.atlas is .Some(a) { return a.picture(index) catch { fault => fail Fault.Holomap(fault) } }
     s.frame(if s.animations.is_empty() { index } else { s.animations[index].first })?
 }
 
@@ -751,6 +773,7 @@ pub fn Set.frame(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
 pub fn Set.slot(s: Set, index: u64) -> u64 {
     if s.sounds is .Some(b) { return b.slot(index) }
     if index < s.screens.len() { return s.screens[index].0.slot }
+    if s.atlas is .Some(a) { return a.slot(index) }
     if s.cast is .Some(c) { c.slots[index] } else if s.animations.is_empty() { s.first + index } else { s.animations[index].first }
 }
 

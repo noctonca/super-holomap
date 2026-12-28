@@ -82,6 +82,9 @@ pub struct Place {
     pub island: Option<u64>
 }
 
+/// Whether it says where it is. The last scenes' don't: they are at a corner of the map, or outdoors with no height.
+pub fn Place.is_filled(p: Place) -> bool { if p.outdoors { p.height != 0 } else { p.at.x != 0 || p.at.z != 0 } }
+
 pub struct Planet {
     /// Row by row, from pole to pole.
     points: Vec<hqr.model.Point>
@@ -219,8 +222,9 @@ priv fn Place.around(p: Place, up: i64) -> hqr.model.Point {
     hqr.model.turned(p.tilt, p.turn, 0).rotate(hqr.model.Point { x: 0, y: 0, z: p.height + up })
 }
 
-/// Draws a planet on black, with arrows over the places in `marks`, whichever planet's they are.
-pub fn Holomap.globe(h: Holomap, planet: u64, view: View, marks: Vec<Mark>, width: u64, height: u64) -> hqr.depth.Screen fails { Fault } {
+/// Draws a planet on black, with arrows over the places in `marks`, whichever planet's they are. `ring` is where the
+/// frame around the chosen place is: its middle, and how far it is from there.
+pub fn Holomap.globe(h: Holomap, planet: u64, view: View, marks: Vec<Mark>, width: u64, height: u64, ring: Option<(i64, i64, i64)> = .None) -> hqr.depth.Screen fails { Fault } {
     if planet >= h.planets.len() { fail Fault.NoPlanet(planet) }
     let screen = hqr.depth.Screen.new(width, height, 0)
     let e = eye(view)
@@ -242,7 +246,9 @@ pub fn Holomap.globe(h: Holomap, planet: u64, view: View, marks: Vec<Mark>, widt
             let m = if marks[o.1].small { small } else { arrow }
             hqr.standing.draw_leaning(mut screen, m, e, p.around(bob(marks[o.1].swing)), hqr.model.turned(p.tilt, p.turn, 0), fog, 0, 0, h.plain)
         }
-        if !front { h.planets[planet].draw(mut screen, e, fog) }
+        if front { continue }
+        h.planets[planet].draw(mut screen, e, fog)
+        if ring is .Some(r) { frame(mut screen.pixels, width, r.0 - r.2, r.1 - r.2, r.0 + r.2, r.1 + r.2) }
     }
     screen
 }

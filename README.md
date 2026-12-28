@@ -15,6 +15,7 @@ No game files are included. You need either game, or both; the GOG releases and 
 
 | | LBA1 | LBA2 |
 |---|---|---|
+| **Holomap** | not yet | the globes and the islands' plans, to go to a place from |
 | **Islands** | as rooms | 14, with their water moving |
 | **Rooms** | 120 | 148 |
 | **Models** | 132, with their animations | 469, with their animations |
@@ -24,7 +25,7 @@ No game files are included. You need either game, or both; the GOG releases and 
 | **Sounds** | 230 | 607 |
 | **Voices** | with the words they say | with the words they say |
 
-Islands, rooms and models are drawn as the games draw them, to the pixel, and
+The holomap, islands, rooms and models are drawn as the games draw them, to the pixel, and
 [checked against the games' own code](docs/checks.md). People and objects aren't in the rooms or on the islands yet,
 and there is no music.
 
@@ -33,12 +34,13 @@ and there is no music.
 | | |
 |---|---|
 | **Tab** | The other game |
-| **1** to **5** | Islands, models, rooms and so on; again for the next kind of models, pictures or sounds |
+| **1** to **6** | The holomap, islands, models, rooms and so on; again for the next kind of models, pictures or sounds |
 | **Arrows**, **Page Up**, **Page Down** | Choose |
 | **Enter**, **Escape** | Open, and go back |
 | **,** and **.** | With something open, the one before and the next |
 | **/** | Find a voice by its words, or an island or sound by its name |
 | **P** | Play or stop; over an island, circle |
+| **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another planet or island |
 | **R** | Turn an open model |
 | **H**, **M** | Over an island, show what the story hides, and hide the map |
 | **B** | Light or dark behind sprites and bricks |

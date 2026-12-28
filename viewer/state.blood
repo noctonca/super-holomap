@@ -50,14 +50,16 @@ pub enum Msg {
     Beside(i64)
     /// Looks for a thing by its words.
     Find(viewer.find.Key)
+    /// Goes to a place on the holomap.
+    Tour(Tour)
 }
 
 @derive(Copy, Eq)
-pub enum Kind { Pictures, Screens, Rooms, Models, Sounds, Islands }
+pub enum Kind { Pictures, Screens, Rooms, Models, Sounds, Islands, Holomap }
 
 /// Sets that share a row, in the order of the rows.
 @derive(Copy, Eq)
-pub enum Group { Islands, Models, Rooms, Pictures, Sounds }
+pub enum Group { Holomap, Islands, Models, Rooms, Pictures, Sounds }
 
 pub struct Tab {
     /// 1 or 2.
@@ -78,6 +80,8 @@ pub struct Tab {
     pub names: Vec<str> = []
     /// What each says or is called, to be found by.
     pub words: Vec<str> = []
+    /// The holomap's globes and plans, with their places.
+    pub pages: Vec<viewer.globe.Page> = []
 }
 
 /// What `on` changes, and what `refresh` tells `draw` about the chosen picture.
@@ -107,6 +111,9 @@ pub struct State {
     pub fly: Option<viewer.fly.View> = .None
     /// Where each island was left that has been flown over.
     pub parked: Vec<(u64, viewer.fly.View)> = []
+    /// The globe or plan that is open, in the same way, and how each was left.
+    pub globe: Option<viewer.globe.View> = .None
+    pub toured: Vec<(u64, viewer.globe.View)> = []
     /// The scenes of each game that has the files for them.
     pub stages: Vec<Scenes> = []
     pub exploring: bool = false
@@ -273,6 +280,7 @@ priv fn leave(mut s: State) {
     s.view = .None
     s.turn = .None
     s.fly = .None
+    s.globe = .None
 }
 
 priv fn wrong(mut s: State, f: hqr.gallery.Fault) {

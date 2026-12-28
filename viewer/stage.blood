@@ -20,7 +20,7 @@ struct Stage {
     cells: u64 = 0
     /// The set whose keys the band has, and that for whose open things it has them.
     leaf: Option<u64> = .None
-    open_leaf: Option<u64> = .None
+    open_leaf: Option<(u64, bool)> = .None
     picked: Option<(u64, u64)> = .None
     room: Option<hqr.gallery.Room> = .None
     /// The room drawn with this many layers, and this many rows cut off.
@@ -33,6 +33,7 @@ struct Stage {
     /// whether with the map.
     isle: Vec<hqr.isle.Isle> = []
     flown: Option<(hqr.isle.View, u64, bool)> = .None
+    toured: Toured = Toured {}
     /// When the time of the open model or island was last counted.
     ticked: Option<u64> = .None
     /// The chosen sound, which of its pictures is drawn, and what the speaker is playing.
@@ -91,16 +92,18 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         dress(mut s, mut sh, g.picture_behind)
     }
     if s.beside is .Some(to) { go_beside(mut s, sets[s.tab], mut g, to) }
-    if s.exploring && g.open_leaf != .Some(s.tab) {
-        g.open_leaf = .Some(s.tab)
+    let leaf = (s.tab, s.page_here() is .Some(p) && p.planet is .None)
+    if s.exploring && g.open_leaf != .Some(leaf) {
+        g.open_leaf = .Some(leaf)
         s.open_chips = send(mut sh, s.open_chips, chips(s.layout.band(), s.legend()))
     }
     if s.exploring { return show_open(mut s, sets[s.tab], mut sh, mut g) }
-    if g.room is .Some(_) || g.picture is .Some(_) || g.turned is .Some(_) || !g.isle.is_empty() {
+    if g.room is .Some(_) || g.picture is .Some(_) || g.turned is .Some(_) || !g.isle.is_empty() || g.toured.last is .Some(_) {
         // Back from a room or model: the voice was saying something about it.
         g.room = .None
         g.turned = .None
         g.isle = []
+        g.toured = Toured {}
         g.flown = .None
         g.ticked = .None
         g.picture = .None
@@ -122,7 +125,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
                 .Err(f) => wrong(mut s, f),
             }
         }
-        g.life = viewer.life.begin(sets[s.tab], s.picked, if s.in_isles() { viewer.fly.parked_at(s.parked, s.picked) } else { .None })
+        g.life = viewer.life.begin(sets[s.tab], s.picked, if s.in_isles() { viewer.fly.parked_at(s.parked, s.picked) } else { .None }, if s.in_holomap() { viewer.globe.left_at(s.toured, s.picked) } else { .None })
         g.lives_from = std.sys.Clock.now()
         g.held = .None
         let detail = if g.wave is .Some(w) { w.image(s, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }

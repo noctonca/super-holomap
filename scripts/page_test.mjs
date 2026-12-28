@@ -13,6 +13,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const module = new WebAssembly.Module(readFileSync(join(root, 'build/page/viewer.wasm')))
 /** What the desktop viewer takes as the time in its pictures: SHOT_NS in viewer/main.blood. */
 const SHOT_MS = Number(/SHOT_NS: u64 = ([\d_]+)/.exec(readFileSync(join(root, 'viewer/main.blood'), 'utf8'))[1].replaceAll('_', '')) / 1e6
+/** The same for a globe or a plan. */
+const RESTED_MS = Number(/RESTED_MS: u64 = (\d+)/.exec(readFileSync(join(root, 'viewer/globe.blood'), 'utf8'))[1])
 
 const under = (dir, path = '/') => readdirSync(dir).flatMap(name => {
   const at = join(dir, name), stat = statSync(at)
@@ -44,16 +46,64 @@ function png(path) {
 
 /** The sets of each group, in their order. Those a game doesn't have aren't on its screen. */
 const SETS = {
+  Holomap: ['Holomap'],
   Islands: ['Islands'], Models: ['Models', 'Objects'], Rooms: ['Rooms'],
   Pictures: ['Sprites', 'World', 'Animated', 'Bricks', 'Screens'], Sounds: ['Sounds', 'Voices'],
 }
-const OPENED = ['Islands', 'Models', 'Objects', 'Rooms', 'Screens']
+const OPENED = ['Holomap', 'Islands', 'Models', 'Objects', 'Rooms', 'Screens']
+const ENTER = 13, ESCAPE = 27, RIGHT = 63235, UP = 63232
+/** From a globe to a plan, to a place outdoors on its island, about there, and back again; twice. Says what is wrong. */
+function travel({ key, said, wait, view }) {
+  const LONG = 5000
+  const same = (a, b) => a && b && a.length === b.length && a.every((n, i) => n === b[i])
+  // The frame blinks and arrows move, so pictures are compared at the same time of both, on the page that was left.
+  const named = () => said().join('|')
+  wait(LONG)
+  key(RIGHT)
+  wait(LONG)
+  const globe = named()
+  key(ENTER)
+  wait(LONG)
+  if (named() === globe) return 'no plan opened'
+  // To a place outdoors: there the keys are those for flying.
+  let steps = 0, plan
+  const outdoors = () => said().includes('Fly')
+  for (; steps < 60; steps++) {
+    plan = named()
+    key(ENTER)
+    wait(100)
+    if (outdoors()) break
+    if (named() === plan) return `nothing opened from: ${plan}`
+    key(ESCAPE)
+    wait(LONG)
+    if (named() !== plan) return `Escape from a room gave: ${named()}, not: ${plan}`
+    key(RIGHT)
+    wait(LONG)
+  }
+  if (!outdoors()) return 'no place outdoors'
+  const start = view().rgba.slice()
+  for (let i = 0; i < 20; i++) { key(UP); wait(50) }
+  wait(LONG)
+  if (same(view().rgba, start)) return 'the flight did not move'
+  key(ESCAPE)
+  wait(LONG)
+  if (named() !== plan) return `Escape from a flight gave: ${named()}, not: ${plan}`
+  key(ENTER)
+  wait(100)
+  if (!same(view().rgba, start)) return 'the second flight started somewhere else'
+  key(ESCAPE)
+  wait(LONG)
+  key(ESCAPE)
+  wait(LONG)
+  if (named() !== globe) return `Escape from a plan gave: ${named()}, not: ${globe}`
+}
+
 let failed = 0
 const temporary = mkdtempSync(join(tmpdir(), 'page-'))
-for (const dir of process.argv.slice(2)) {
-  let clock = 0
+/** The page's program with a screen of its own, what is on that, and a clock to turn. */
+function begin(files) {
+  let clock = 0, shown = [], last = 0
   const images = new Map()
-  let shown = [], last = 0
   const screen = {
     size: () => ({ width: 1024, height: 710, scale: 2 }),
     measure: (text, points) => text.length * points / 2,
@@ -62,11 +112,25 @@ for (const dir of process.argv.slice(2)) {
     present(things) { shown = things },
     fullscreen() {},
   }
-  const files = await read(pick(under(dir)), () => {})
   const viewer = open(module, files, screen, { play: () => 0, heard: () => -1, hush() {} }, () => clock)
-  const key = code => { viewer.post(EVENT.key, 0, code, code); viewer.frame() }
-  const said = () => shown.filter(t => t.kind === 'text').map(t => t.text)
   viewer.frame()
+  return {
+    key(code) { viewer.post(EVENT.key, 0, code, code); viewer.frame() },
+    said: () => shown.filter(t => t.kind === 'text').map(t => t.text),
+    wait(ms) { clock += ms; viewer.frame(); viewer.frame() },
+    view: () => images.get(shown.find(t => t.kind === 'image' && t.rect[2] === 984)?.id),
+  }
+}
+for (const dir of process.argv.slice(2)) {
+  const files = await read(pick(under(dir)), () => {})
+  const { key, said, wait, view } = begin(files)
+  // A game with a holomap starts with it open.
+  if (said().includes('Holomap')) {
+    const wrong = travel(begin(files))
+    if (wrong) failed++
+    console.log(wrong ? `DIFFERENT: a journey on the holomap: ${wrong}` : 'same: every way back from a journey on the holomap leads to what was left')
+    key(27)
+  }
   // Shadows and words are one text each, so a group's row is its place among those with their number.
   const groups = [...new Set(said())].filter(t => SETS[t])
   let set = -1
@@ -79,17 +143,16 @@ for (const dir of process.argv.slice(2)) {
     if (!OPENED.includes(tab)) continue
     key(63235)
     key(13)
-    clock += SHOT_MS
-    viewer.frame()
-    viewer.frame()
-    const view = shown.find(t => t.kind === 'image' && t.rect[2] === 984)
-    const mine = view && images.get(view.id)
+    wait(tab === 'Holomap' ? RESTED_MS : SHOT_MS)
+    const mine = view()
     const to = join(temporary, 'shot.png')
     execFileSync(join(root, 'build/viewer'), ['--explore', to, String(set), '1', dir])
     const theirs = png(to)
     let different = mine ? 0 : -1
     if (mine) for (let y = 0; y < mine.h; y++) for (let x = 0; x < mine.w; x++) {
       const at = (y * mine.w + x) * 4, from = ((y + 192) * theirs.w + x + 40) * theirs.n
+      // The chosen place's name is written over the picture, and only the desktop's picture has it.
+      if (tab === 'Holomap' && y > mine.h - 80 && Math.abs(x - mine.w / 2) < 500) continue
       if (mine.rgba[at + 3] === 255 && [0, 1, 2].some(i => mine.rgba[at + i] !== theirs.out[from + i])) different++
     }
     if (different) failed++

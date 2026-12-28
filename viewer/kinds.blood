@@ -4,6 +4,7 @@ namespace viewer
 
 fn Group.title(g: Group) -> str {
     match g {
+        .Holomap => "Holomap",
         .Islands => "Islands",
         .Models => "Models",
         .Rooms => "Rooms",
@@ -18,6 +19,7 @@ fn Kind.group(k: Kind) -> Group {
         .Rooms => .Rooms,
         .Models => .Models,
         .Islands => .Islands,
+        .Holomap => .Holomap,
         .Pictures | .Screens => .Pictures,
         .Sounds => .Sounds,
     }
@@ -29,6 +31,7 @@ fn Tab.one(t: Tab) -> str {
         .Rooms => "room",
         .Models => if t.title == "Objects" { "object" } else { "model" },
         .Islands => "island",
+        .Holomap => "page",
         .Pictures => if t.animated { "animation" } else { "picture" },
         .Screens => "picture",
         .Sounds => if t.title == "Voices" { "voice" } else { "sound" },
@@ -42,6 +45,7 @@ fn Kind.opening(k: Kind) -> Option<(str, str)> {
         .Models => .Some(("Open", "Open this model")),
         .Screens => .Some(("Open", "Open this picture")),
         .Islands => .Some(("Explore", "Fly over this island")),
+        .Holomap => .Some(("Open", "Go from place to place")),
         .Pictures | .Sounds => .None,
     }
 }
@@ -53,6 +57,7 @@ fn Tab.open_legend(t: Tab) -> Vec<(str, str)> {
         .Models => if t.title == "Objects" { OBJECT_KEYS[..].to_vec() } else { TURN_KEYS[..].to_vec() },
         .Screens => SCREEN_KEYS[..].to_vec(),
         .Islands => FLY_KEYS[..].to_vec(),
+        .Holomap => GLOBE_KEYS[..].to_vec(),
         .Pictures | .Sounds => [],
     }
 }
@@ -63,6 +68,7 @@ fn open_keys(s: State, mut v: ui.View<Msg>) {
         .Rooms => room_keys(mut v),
         .Models => model_keys(mut v),
         .Islands => isle_keys(mut v),
+        .Holomap => globe_keys(mut v),
         .Screens => pan_keys(mut v, PAN),
         .Pictures | .Sounds => {}
     }
@@ -74,6 +80,7 @@ fn show_open(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage
         .Rooms => explore(mut s, set, mut sh, mut g),
         .Models => turn(mut s, set, mut sh, mut g),
         .Islands => fly(mut s, set, mut sh, mut g),
+        .Holomap => show_globe(mut s, set, mut sh, mut g),
         .Screens => show_screen(mut s, set, mut sh, mut g),
         .Pictures | .Sounds => false,
     }
@@ -93,6 +100,7 @@ priv fn facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
         .Rooms => room_facts(mut s, set)?,
         .Models => model_facts(mut s, set)?,
         .Islands => isle_facts(mut s, set)?,
+        .Holomap => globe_facts(mut s),
         .Pictures => picture_facts(mut s, set)?,
         .Screens => screen_facts(mut s, set)?,
         // Theirs come with the wave.
@@ -101,6 +109,8 @@ priv fn facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
 }
 
 fn State.legend(s: State) -> Vec<(str, str)> {
+    // A plan has other keys than a globe.
+    if s.exploring && s.page_here() is .Some(p) && p.planet is .None { return PLAN_KEYS[..].to_vec() }
     if s.exploring { return s.tabs[s.tab].open_legend() }
     let out: Vec<(str, str)> = []
     if s.has_inside() { out.push(("Enter", "Open")) }

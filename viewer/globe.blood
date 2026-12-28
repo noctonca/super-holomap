@@ -1,0 +1,321 @@
+/// An open page of the holomap, a globe or an island's plan: which place is chosen, and how the globe turns there.
+/// What the game decides is in `hqr.roam`. That a globe goes the short way round, that it can be dragged, and that it
+/// turns by itself when it is left alone, is only here.
+namespace viewer.globe
+
+/// From how far a globe is seen, in 16ths of the game's own distance. 16 is the game's.
+const DISTANCES: [i64; 5] = [6, 8, 11, 16, 24]
+/// A globe left alone for so long turns by itself, once round in this time.
+const ALONE_MS: u64 = 10000
+const ROUND_MS: u64 = 60000
+/// Up and Down tilt a globe this far.
+const TILT: i64 = 128
+/// Everything that moves at first has come to rest by now, and the frame is there: for a picture.
+pub const RESTED_MS: u64 = 2200
+/// 4096ths of a turn in a radian.
+const UNITS: f64 = 651.9
+/// What was dragged just now may be dragged on.
+const SOON_MS: u64 = 200
+
+/// A place with an arrow, and what is there.
+pub struct Stop {
+    pub place: u64
+    pub name: str
+    /// The game has no name for it.
+    pub small: bool = false
+    /// For a globe the tilt and turn that have it in the middle, for a plan where it is on its picture.
+    pub at: (i64, i64)
+    pub to: To
+}
+
+@derive(Copy, Eq)
+pub enum To {
+    /// Another page: the plan of an island.
+    Page(u64)
+    /// A scene, on its island as it is later in the story or not.
+    Scene(u64, bool)
+}
+
+pub struct Page {
+    /// The planet of a globe.
+    pub planet: Option<u64>
+    pub stops: Vec<Stop>
+    pub first: u64
+    /// Of a plan, the page of its globe.
+    pub above: u64 = 0
+}
+
+pub struct View {
+    pub tilt: i64 = 0
+    pub turn: i64 = 0
+    /// Which of `DISTANCES`.
+    pub zoom: u64 = 2
+    pub chosen: Option<u64> = .None
+    /// It was chosen by someone, and not by being in the middle.
+    held: bool = true
+    /// Where it is turning to, and since when.
+    goal: Option<((i64, i64), u64)> = .None
+    /// Its island opens once it is there.
+    enters: bool = false
+    /// How long it has been open, and up to when it has turned.
+    pub now: u64 = 0
+    turned_at: u64 = 0
+    since: u64 = 0
+    touched: u64 = 0
+    pub arrows: hqr.roam.Arrows = hqr.roam.Arrows {}
+    /// The page Escape goes to, if this was opened from there.
+    pub above: Option<u64> = .None
+    /// When it began to come from near, or a plan to grow out of its globe.
+    pub came: Option<u64> = .Some(0)
+    /// Where the arrows were drawn last, in points of the view, by the number of their stop.
+    pub spots: Vec<(u64, u64, u64)> = []
+    /// What was dragged and is less than a unit.
+    rest_x: f64 = 0.0
+    rest_y: f64 = 0.0
+}
+
+/// A page as the game opens it, at its first place. A plan only grows if it is opened from its globe.
+pub fn View.of(p: Page) -> View {
+    let v = View {}
+    if p.planet is .None { v.came = .None }
+    if !p.stops.is_empty() {
+        v.chosen = .Some(p.first)
+        if p.planet is .Some(_) {
+            let (tilt, turn) = p.stops[p.first].at
+            v.tilt = tilt
+            v.turn = turn
+        }
+    }
+    v
+}
+
+/// Lets a plan grow out of the globe that it was opened from. Its frame and name come after that.
+pub fn View.grow(mut v: View) {
+    v.came = .Some(v.now)
+    v.since = v.now + hqr.roam.GROW_MS
+}
+
+/// The same place, seen the same way, at rest: to come back to.
+pub fn View.still(v: View) -> View {
+    View { tilt: v.tilt, turn: v.turn, zoom: v.zoom, chosen: v.chosen, held: v.held, now: v.now, turned_at: v.now, since: v.now, touched: v.now, above: v.above, came: .None }
+}
+
+fn View.choose(mut v: View, stop: Option<u64>) {
+    if v.chosen != stop { v.since = v.now }
+    v.chosen = stop
+}
+
+/// Goes to a stop. A globe turns there, the short way: the game would sometimes go nearly all the way round.
+pub fn View.go(mut v: View, p: Page, stop: u64) {
+    v.touched = v.now
+    v.enters = false
+    if stop >= p.stops.len() { return }
+    v.choose(.Some(stop))
+    v.held = true
+    if p.planet is .None { return }
+    let at = p.stops[stop].at
+    v.goal = .Some(((v.tilt + short(at.0 - v.tilt), v.turn + short(at.1 - v.turn)), v.now))
+    v.turned_at = v.now
+}
+
+/// The same angle, less than half a turn away.
+fn short(by: i64) -> i64 { ((by + 2048) & 4095) - 2048 }
+
+/// To the next place in their order, or the one before; past the last comes the first.
+pub fn View.next(mut v: View, p: Page, by: i64) {
+    let count = p.stops.len().to_i64()
+    if count == 0 { return }
+    let to = if v.chosen is .Some(c) { (c.to_i64() + by + count) % count } else { v.nearest(p).to_i64() }
+    v.go(p, to.to_u64())
+}
+
+/// The stop that a globe would have to turn the least for.
+priv fn View.nearest(v: View, p: Page) -> u64 {
+    let (best, least): (u64, i64) = (0, 9999)
+    for i in 0..p.stops.len() {
+        let far = std.i64.abs(short(p.stops[i].at.0 - v.tilt)) + std.i64.abs(short(p.stops[i].at.1 - v.turn))
+        if far < least {
+            least = far
+            best = i
+        }
+    }
+    best
+}
+
+/// Up or Down: on a plan to the nearest place that way, as in the game. A globe tilts, as there.
+pub fn View.upright(mut v: View, p: Page, up: bool) {
+    if p.planet is .Some(_) {
+        v.tip(if up { -TILT } else { TILT })
+        v.free()
+        return
+    }
+    let spots: Vec<(i64, i64)> = []
+    for s in p.stops { spots.push(s.at) }
+    if hqr.roam.beside(spots, v.chosen ?? 0, if up { .Up } else { .Down }) is .Some(to) { v.go(p, to) }
+}
+
+/// Turned by hand: from now on the place in the middle is the chosen one.
+priv fn View.free(mut v: View) {
+    v.goal = .None
+    v.enters = false
+    v.held = false
+    v.touched = v.now
+}
+
+/// The poles never tip over the middle.
+priv fn View.tip(mut v: View, by: i64) {
+    let middle: i64 = if hqr.atlas.is_over(v.tilt) { 2048 } else { 0 }
+    v.tilt = (middle + std.num.clamp(short(v.tilt - middle) + by, -1023, 1023)) & 4095
+}
+
+/// Dragged by this many points, with what is under the mouse staying there: `lens` is as for `hqr.holomap.View.zoom`
+/// if a pixel were a point.
+pub fn View.drag(mut v: View, p: Page, dx: f64, dy: f64, lens: f64) {
+    let .Some(planet) = p.planet else { return }
+    let speed = UNITS * (v.distance(planet).to_f64() - 1000.0) / 1000.0 / lens
+    let (x, y) = (v.rest_x + dx * speed, v.rest_y + dy * speed)
+    v.turn = (v.turn + (if hqr.atlas.is_over(v.tilt) { x } else { -x }).to_i64()) & 4095
+    v.tip(-y.to_i64())
+    v.rest_x = x - x.to_i64().to_f64()
+    v.rest_y = y - y.to_i64().to_f64()
+    v.free()
+}
+
+pub fn View.step(mut v: View, closer: bool) {
+    v.zoom = if closer { v.zoom.saturating_sub(1) } else { std.num.min(v.zoom + 1, DISTANCES.len() - 1) }
+    v.touched = v.now
+}
+
+/// From how far a globe is seen once it is there.
+fn View.distance(v: View, planet: u64) -> i64 { hqr.atlas.distance(planet) * DISTANCES[v.zoom] / 16 }
+
+/// Asks for what is at the chosen place, once the globe has turned there. With none chosen the nearest is.
+pub fn View.enter(mut v: View, p: Page) {
+    if p.stops.is_empty() { return }
+    v.go(p, v.chosen ?? v.nearest(p))
+    v.enters = true
+}
+
+/// Goes on for `ms`. Gives where to go, once.
+pub fn View.pass(mut v: View, p: Page, ms: u64) -> Option<To> {
+    let chosen: Option<u64> = if v.chosen is .Some(c) && c < p.stops.len() { .Some(p.stops[c].place) } else { .None }
+    // Nothing on a plan moves while it grows.
+    let grows = p.planet is .None && v.came is .Some(_)
+    if !grows { v.arrows.step(chosen, v.now) }
+    v.now += ms
+    if v.goal is .Some(g) {
+        // As often as the game does it, whatever was drawn meanwhile.
+        while v.turned_at + hqr.roam.FRAME_MS <= v.now && (v.tilt, v.turn) != g.0 {
+            v.turned_at += hqr.roam.FRAME_MS
+            let (tilt, turn) = hqr.roam.turned((v.tilt, v.turn), g.0, v.turned_at - g.1)
+            v.tilt = tilt
+            v.turn = turn
+        }
+        if (v.tilt, v.turn) == g.0 {
+            v.tilt &= 4095
+            v.turn &= 4095
+            v.goal = .None
+            v.touched = v.now
+        }
+    } else if p.planet is .Some(_) && v.now > v.touched + ALONE_MS {
+        v.held = false
+        let from = std.num.max(v.now - ms, v.touched + ALONE_MS)
+        v.turn = (v.turn + (v.now * 4096 / ROUND_MS).to_i64() - (from * 4096 / ROUND_MS).to_i64()) & 4095
+    }
+    if v.came is .Some(at) && v.now >= at + hqr.roam.GROW_MS { v.came = .None }
+    let there = v.enters && v.goal is .None
+    if !grows { v.arrows.step(chosen, v.now) }
+    if !there { return .None }
+    v.enters = false
+    if v.chosen is .Some(c) && c < p.stops.len() { .Some(p.stops[c].to) } else { .None }
+}
+
+/// Whether it moves in more than its arrow.
+pub fn View.hurries(v: View) -> bool { v.goal is .Some(_) || v.came is .Some(_) || v.now < v.since + hqr.roam.CLOSE_MS || v.touched > 0 && v.now < v.touched + SOON_MS }
+
+/// Everything about it that shows, but for how far it has got: a picture is as old as `tick`.
+pub fn View.tick(v: View) -> u64 { v.now / (if v.hurries() { hqr.roam.FRAME_MS } else { REST_MS }) }
+
+/// The arrow of the chosen place alone moves in so many steps.
+const REST_MS: u64 = 33
+
+/// How many letters of the chosen place's name are there.
+pub fn View.spelled(v: View) -> u64 { if v.now < v.since { 0 } else { hqr.roam.letters(v.now - v.since) } }
+
+/// What the frame around the choice is like now: how far from it, or that it can't be seen.
+fn View.ring(v: View) -> Option<i64> {
+    if v.came is .Some(_) || v.now < v.since { return .None }
+    let ms = v.now - v.since
+    if hqr.roam.ring_shown(ms, v.now) { .Some(hqr.roam.ring(ms)) } else { .None }
+}
+
+/// The arrows of a page. Several places at one spot share theirs.
+fn View.marks(v: View, p: Page) -> Vec<hqr.holomap.Mark> {
+    let out: Vec<hqr.holomap.Mark> = []
+    for i in 0..p.stops.len() {
+        if p.shown_at(i, v.chosen) == i { out.push(hqr.holomap.Mark { place: p.stops[i].place, swing: v.arrows.at(p.stops[i].place, v.now), small: p.stops[i].small }) }
+    }
+    out
+}
+
+/// Which stop has the arrow for number `i`: the chosen one, if it is at the same spot, or the first there.
+pub fn Page.shown_at(p: Page, i: u64, chosen: Option<u64>) -> u64 {
+    if p.planet is .Some(_) { return i }
+    if chosen is .Some(c) && c < p.stops.len() && p.stops[c].at == p.stops[i].at { return c }
+    p.here(i).0
+}
+
+/// The first of those at the spot of number `i`, which are after each other, and how many there are.
+pub fn Page.here(p: Page, i: u64) -> (u64, u64) {
+    let first = i
+    while first > 0 && p.stops[first - 1].at == p.stops[i].at { first -= 1 }
+    let end = i + 1
+    while end < p.stops.len() && p.stops[end].at == p.stops[i].at { end += 1 }
+    (first, end - first)
+}
+
+/// Page `index` of the holomap. `called` has what each place is called, if the game has a name for it or not.
+pub fn page_of(a: hqr.atlas.Atlas, index: u64, called: [str]) -> Page {
+    let p = a.pages[index]
+    let stops: Vec<Stop> = []
+    for s in p.places {
+        let to: Option<To> = match p.sheet {
+            .Globe(_) => if a.plan_of(s.place) is .Some(plan) { .Some(.Page(plan)) } else { .None },
+            .Plan(plan) => .Some(.Scene(s.place - hqr.holomap.SCENES, hqr.atlas.file_of(plan).1)),
+        }
+        if to is .Some(t) { stops.push(Stop { place: s.place, name: if s.place < called.len() { called[s.place].clone() } else { "" }, small: a.names[s.place].is_empty(), at: s.at, to: t }) }
+    }
+    let (planet, above): (Option<u64>, u64) = match p.sheet {
+        .Globe(n) => (.Some(n), index),
+        // The globes come first, by their number.
+        .Plan(plan) => (.None, a.map.places[hqr.atlas.island_of(plan)].planet ?? 0),
+    }
+    Page { planet, stops: move stops, first: p.first(), above }
+}
+
+/// The page of the same kind this many further on; after the last comes the first.
+pub fn turned(pages: [Page], index: u64, by: i64) -> u64 {
+    let same: Vec<u64> = []
+    let here: u64 = 0
+    for i in 0..pages.len() {
+        if i == index { here = same.len() }
+        if pages[i].planet.is_some() == pages[index].planet.is_some() { same.push(i) }
+    }
+    same[((here.to_i64() + by + same.len().to_i64()) % same.len().to_i64()).to_u64()]
+}
+
+/// Remembers how a page was left.
+pub fn keep(mut left: Vec<(u64, View)>, index: u64, v: View) {
+    for i in 0..left.len() {
+        if left[i].0 == index {
+            left[i] = (index, v.still())
+            return
+        }
+    }
+    left.push((index, v.still()))
+}
+
+pub fn left_at(left: [(u64, View)], index: u64) -> Option<View> {
+    for l in left { if l.0 == index { return .Some(l.1.clone()) } }
+    .None
+}
