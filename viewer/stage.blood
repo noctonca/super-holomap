@@ -30,7 +30,7 @@ struct Stage {
     folk: Vec<Folk> = []
     /// The view as it was last drawn: from where, and with which way out marked.
     seen: Option<viewer.explore.View> = .None
-    marked: Option<u64> = .None
+    marked: Vec<Vec<(f64, f64)>> = []
     view: Vec<viewer.render.Image> = []
     /// How the open model was last drawn: from where, and at which step of which animation.
     turned: Option<(viewer.turn.View, u64, u64)> = .None
@@ -69,6 +69,10 @@ priv fn dress(mut s: State, mut sh: ui.Window, picture: Option<Vec<u8>>) needs {
     let l = s.layout
     s.back = send(mut sh, s.back, backdrop(s, picture, s.sets_shown(), [l.sheet(), l.detail(), l.facts(), l.band()]))
     s.room_back = send(mut sh, s.room_back, backdrop(s, picture, 0, [l.view(), l.band()]))
+    let p = s.layout.panel(false)
+    let panel = viewer.look.clear(p.w, p.h)
+    viewer.look.frame(mut panel, viewer.look.Area { x: 0, y: 0, w: p.w, h: p.h }, .Shade { alpha: PANEL_SHADE })
+    s.panel_back = send(mut sh, s.panel_back, panel)
     let chip = viewer.look.clear(s.layout.switch().w, s.layout.switch().h)
     let w = viewer.look.chip_w("Tab")
     viewer.look.chip(mut chip, (s.layout.switch().w - w) / 2, 0, "Tab")
@@ -102,7 +106,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         dress(mut s, mut sh, g.picture_behind)
     }
     if s.beside is .Some(to) { go_beside(mut s, sets, mut g, to) }
-    let leaf = (s.tab, s.page_here() is .Some(p) && p.planet is .None)
+    let leaf = (s.tab, s.page_here() is .Some(p) && p.planet is .None || s.panel is .Some(_))
     if s.exploring && g.open_leaf != .Some(leaf) {
         g.open_leaf = .Some(leaf)
         s.open_chips = send(mut sh, s.open_chips, chips(s.layout.band(), s.legend()))

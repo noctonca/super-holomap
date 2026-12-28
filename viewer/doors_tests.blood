@@ -85,13 +85,13 @@ test "only a way out's own outline counts, and it is drawn inside the view" {
     let .Some(v) = s.view else { return }
     let box = s.layout.view()
     let out = viewer.look.clear(box.w, box.h)
-    mark(mut out, v, s.doors[0])
+    mark(mut out, v, c)
     let (x, y) = v.over(180.0, 140.0)
     assert v.under(x, y) == (180.0, 140.0)
     let at = ((y * 2.0).to_u64() * out.width + (x * 2.0).to_u64()) * 4
     assert out.rgba[at + 3] == 255
     // Far away it draws nothing, and nothing goes wrong.
-    mark(mut out, v.pan(100000.0, 0.0), s.doors[0])
+    mark(mut out, v.pan(100000.0, 0.0), c)
 }
 
 test "drawing only what changed gives the same view as drawing all of it" {

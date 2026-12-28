@@ -56,6 +56,8 @@ pub enum Msg {
     Folk
     /// About the ways out of a room.
     Way(Way)
+    /// About somebody in a room, and what they are told to do.
+    About(About)
     /// Goes on in a film, or back, or to this part of it.
     Skip(i64)
     Seek(f64)
@@ -119,6 +121,12 @@ pub struct State {
     /// look at first.
     pub doors: Vec<Door> = []
     pub door: Option<u64> = .None
+    /// Everybody in the scene of the open room, with their scripts, and where they are in it.
+    pub cast: Option<Cast> = .None
+    pub people: Vec<Somebody> = []
+    /// Whoever is under the mouse, and what is open about one of them.
+    pub near: Option<u64> = .None
+    pub panel: Option<Panel> = .None
     /// Where the mouse went down in it, until it is dragged.
     pub press: Option<(f32, f32)> = .None
     pub trail: Vec<(u64, u64, hqr.scene.Spot)> = []
@@ -171,6 +179,7 @@ pub struct State {
     pub bar: ui.ImageId = ui.ImageId.none()
     pub room_back: ui.ImageId = ui.ImageId.none()
     pub room: ui.ImageId = ui.ImageId.none()
+    pub panel_back: ui.ImageId = ui.ImageId.none()
     pub leaf_chips: ui.ImageId = ui.ImageId.none()
     /// The keys for one that is open.
     pub open_chips: ui.ImageId = ui.ImageId.none()
@@ -301,8 +310,7 @@ priv fn leave(mut s: State) {
     s.beside = .None
     s.refused = .None
     s.view = .None
-    s.doors = []
-    s.door = .None
+    s.empty_room()
     s.trail = []
     s.arrive = .None
     s.turn = .None

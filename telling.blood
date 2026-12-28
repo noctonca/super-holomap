@@ -666,22 +666,28 @@ priv fn Teller.note(t: Teller, flag: i64, value: i64) -> str {
     if value == 1 { "Twinsen has now: $name" } else { "Twinsen has no longer: $name" }
 }
 
+/// How actor `who` goes about, as its scene has it: "keep to the tracks".
+pub fn manner(units: hqr.model.Units, who: u64, a: hqr.scene.Actor) -> str {
+    going(Tale { units, island: 0, who, sprite: a.is_sprite(), life: true }, a.mode, a.info[3])
+}
+
 /// A way of going about, `COMMON.H`'s `MOVE_`.
 priv fn going(tale: Tale, way: i64, of: i64) -> str {
+    let whom = if of != 0 && of == tale.who.to_i64() { "this one" } else { tale.person(of) }
     let old = tale.units == .Lba1
     match way {
         // LBA's 4 and 5 were given names, but nothing is done for them.
         0 | 4 | 5 => "move only as told"
         1 => "obey the player's keys"
-        2 => "follow ${tale.person(of)}"
+        2 => "follow $whom"
         3 => "keep to the tracks"
-        6 => "stay right over or under ${tale.person(of)}"
+        6 => "stay right over or under $whom"
         7 if old => "wander about"
         7 => "go as the mechanical penguin goes"
         8 => "run on rails"
         9 => "circle point $of"
         10 => "circle point $of, facing it"
-        11 => "stay right over or under ${tale.person(of)} and turn along"
+        11 => "stay right over or under $whom and turn along"
         12 => "stand as the buggy"
         13 => "drive as the buggy"
         _ => "go in way $way"

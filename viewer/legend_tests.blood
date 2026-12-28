@@ -7,7 +7,7 @@ priv fn key_of(chip: str) -> Option<ui.KeyIn> {
         "PgDn" => .Some(.PageDown),
         "PgUp" => .Some(.PageUp),
         "-" | "+" | "." | "," => .Some(.Char { ch: chip.byte(0).to_u32() }),
-        "P" | "T" | "D" | "H" | "B" => .Some(.Char { ch: chip.byte(0).to_u32() + 32 }),
+        "P" | "T" | "S" | "L" | "D" | "H" | "B" => .Some(.Char { ch: chip.byte(0).to_u32() + 32 }),
         _ => .None,
     }
 }
@@ -23,8 +23,12 @@ test "a click on a key's chip does what the key does, for every kind of set" {
     let clicked: u64 = 0
     let kinds: Vec<Kind> = [.Pictures, .Screens, .Rooms, .Models, .Sounds, .Islands, .Holomap, .Films]
     for kind in kinds {
-        for open in [false, true] {
+        // Closed, open, and open with somebody's script, which has keys of its own.
+        for how in 0..3u64 {
+            if how == 2 && kind != .Rooms { continue }
+            let open = how > 0
             let s = State { tabs: [Tab { name: "LBA2 models", title: "Models", kind, group: kind.group(), count: 100, pages: [viewer.globe.round(), viewer.globe.flat()] }], exploring: open }
+            if how == 2 { s.panel = .Some(Panel { who: 0, life: true, title: "", about: [] }) }
             let legend = s.legend()
             let w = ui.Scene.open<Msg>(1024, 1024.0, 710.0)
             let sh = ui.FakeShell {}
@@ -34,6 +38,8 @@ test "a click on a key's chip does what the key does, for every kind of set" {
                 let a = (legend_at(s.layout.band(), legend, i), viewer.look.chip_w(chip))
                 let halves: Vec<(f32, str, Option<ui.KeyIn>)> = if chip == ARROWS { [(0.25, "left", .Some(.Left)), (0.75, "right", .Some(.Right))] } else { [(0.5, chip.clone(), key_of(chip))] }
                 for (part, name, key) in halves.clone() {
+                    // Only the sets' numbers aren't for clicking, as the rows are there.
+                    assert key is .Some(_) || chip.starts_with("1-")
                     let .Some(k) = key else { continue }
                     s.spoken = name.clone()
                     s.run = 0

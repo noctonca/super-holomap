@@ -106,6 +106,13 @@ pub fn Layout.view(l: Layout) -> viewer.look.Area {
     viewer.look.Area { x: MARGIN, y: TOP, w: l.width - 2 * MARGIN, h: l.body() + BELOW + ROW }
 }
 
+/// What is open about somebody, over the room at its right side or its left.
+pub fn Layout.panel(l: Layout, left: bool) -> viewer.look.Area {
+    let v = l.view()
+    let w = std.num.clamp(v.w * 2 / 5, 380, 520)
+    viewer.look.Area { x: if left { v.x + BELOW } else { v.x + v.w - BELOW - w }, y: v.y + BELOW, w, h: v.h - 2 * BELOW }
+}
+
 pub fn Layout.band(l: Layout) -> viewer.look.Area {
     viewer.look.Area { x: MARGIN, y: l.height - MARGIN - 50, w: l.width - 2 * MARGIN, h: 50 }
 }

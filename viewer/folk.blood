@@ -16,17 +16,18 @@ struct Folk {
 
 /// Whoever is in the chosen room, and its ways out for the state. Empty without the game's scenes, or where nobody is.
 fn people_in(mut s: State, sets: Vec<hqr.gallery.Set>) -> Vec<Folk> {
-    s.doors = []
-    s.door = .None
-    let found: Option<(hqr.people.People, hqr.scene.Scene)> = .None
+    s.empty_room()
+    let found: Option<(hqr.people.People, hqr.scene.Scene, Vec<u8>)> = .None
     if s.scenes() is .Some(p) {
         let scenes = p.stage.scenes_in(s.picked)
         if !scenes.is_empty() && (try p.stage.scene(scenes[0])).ok() is .Some(scene) {
-            if hqr.people.gather(p.stage, scenes[0], sets) is .Some(people) { found = .Some((people, scene)) }
+            if hqr.people.gather(p.stage, scenes[0], sets) is .Some(people) { found = .Some((people, scene, (try p.stage.bytes(scenes[0])).ok() ?? [])) }
         }
     }
-    let .Some((people, scene)) = move found else { return [] }
+    let .Some((people, scene, bytes)) = move found else { return [] }
     s.doors = s.doors_of(scene, (people.bounds.left, people.bounds.top))
+    let scripts = (try hqr.script.read(bytes, scene)).ok() ?? []
+    s.cast = .Some(Cast { scene: move scene, scripts: move scripts })
     let still = people.still()
     [Folk { people: move people, still }]
 }

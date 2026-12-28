@@ -3,7 +3,9 @@ namespace viewer
 
 /// The keys in the band, right to left: each chip's text, and the words after the group. Cutting has
 /// none, for want of room.
-const EXPLORE_KEYS: [(str, str); 9] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), (".", "Next"), (",", ""), ("T", "People"), ("D", "Door")]
+const EXPLORE_KEYS: [(str, str); 10] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), (".", "Next"), (",", ""), ("T", "People"), ("S", "Script"), ("D", "Door")]
+/// The same with somebody's script open.
+const PANEL_KEYS: [(str, str); 6] = [("Esc", "Close"), ("PgDn", "Read"), ("PgUp", ""), ("L", "Other"), ("S", "Next"), ("D", "Door")]
 
 /// The same for the room that is open, or is opening.
 priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
@@ -22,7 +24,9 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
     let view = was.within(s.layout.view())
     s.view = .Some(view.clone())
     let .Some(room) = g.room else { return false }
-    let changed = s.say(s.of_room(view))
+    let changed = s.refit()
+    let near = if s.near is .Some(who) { s.called_who(who) } else { "" }
+    if s.say(if near.is_empty() { s.of_room(view) } else { s.fitting("$near.") }) { changed = true }
     let now = std.sys.Clock.now()
     if s.lively && s.folk && g.ticked is .Some(then) { s.moved_ns += now - then }
     g.ticked = .Some(now)
@@ -42,13 +46,15 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
         g.left = .Some((view.layers, view.cut))
         areas = .None
     }
-    let fresh = g.view.is_empty() || g.seen != .Some(view.clone()) || g.marked != s.door || areas is .None
+    if !g.folk.is_empty() { s.people = s.stand(g.folk[0], part) }
+    let marks = s.marks()
+    let fresh = g.view.is_empty() || g.seen != .Some(view.clone()) || g.marked != marks || areas is .None
     if !fresh && areas is .Some(some) && some.is_empty() { return changed }
     g.seen = .Some(view.clone())
-    g.marked = s.door
     let image = if fresh { viewer.look.clear(1, 1) } else { g.view.pop() ?? viewer.look.clear(1, 1) }
     if !g.folk.is_empty() { refill(mut image, view, g.folk[0].scenery[0].picture, set.palette, s.layout.view(), if fresh { .None } else { areas }) } else if g.picture is .Some(picture) { refill(mut image, view, picture, set.palette, s.layout.view(), .None) }
-    if s.door is .Some(d) && d < s.doors.len() { mark(mut image, view, s.doors[d]) }
+    for corners in marks { mark(mut image, view, corners) }
+    g.marked = move marks
     s.room = send(mut sh, s.room, image)
     g.view = [move image]
     true
@@ -87,4 +93,7 @@ priv fn room_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'd' }, none, .Way(.Next(1)))
     v.key(.Char { ch: 'd' }, shift, .Way(.Next(-1)))
     v.key(.Enter, none, .Way(.Marked))
+    v.key(.Char { ch: 's' }, none, .About(.Next(1)))
+    v.key(.Char { ch: 's' }, shift, .About(.Next(-1)))
+    v.key(.Char { ch: 'l' }, none, .About(.Other))
 }
