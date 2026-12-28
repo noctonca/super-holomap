@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | holomap DIR | old-holomap DIR | texts FILE GAME | films IMAGE [NAME...]"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | texts FILE GAME | films IMAGE [NAME...]"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -44,6 +44,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n >= 2 && args[0] == "films" { return films(args[1], args[2..])? }
     if n == 2 && args[0] == "moves" { return moves(args[1])? }
     if n == 2 && args[0] == "holomap" { return holomap(args[1])? }
+    if n == 3 && args[0] == "hurt-holomap" { return hurt_holomap(args[2], number(args[1])?)? }
     if n == 2 && args[0] == "old-holomap" { return old_holomap(args[1])? }
     if n == 3 && args[0] == "texts" { return texts(args[1], number(args[2])?)? }
     fail Refused { text: USAGE }
@@ -603,6 +604,71 @@ fn hurt_isles(dir: str, cases: u64) needs { std.sys.Fs, std.sys.Stdio } fails { 
         }
     }
     std.sys.Stdio.write_out("damaged islands: $drawn drawn, $refused refused\n")?
+}
+
+/// The holomap with `cases` kinds of damage to what is in it, or a part cut short. Each is refused, or a globe and a
+/// plan of it are drawn with arrows. Only two of the plans are kept, for speed.
+fn hurt_holomap(dir: str, cases: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let file = open("$dir/HOLOMAP.HQR")?
+    let parts: Vec<Vec<u8>> = []
+    for slot in 0..std.num.min(file.slots.len(), 44) { parts.push(if slot >= 20 && slot < 42 { [] } else { file.get(slot) ?? [] }) }
+    let used: Vec<u64> = []
+    for slot in 0..parts.len() { if !parts[slot].is_empty() { used.push(slot) } }
+    let state: u64 = 1
+    let (drawn, refused): (u64, u64) = (0, 0)
+    for _ in 0..cases {
+        let hurt = parts.clone()
+        for _ in 0..next(mut state) % 3 + 1 {
+            let slot = used[next(mut state) % used.len()]
+            scratch(mut hurt[slot], mut state)
+            if next(mut state) % 8 == 0 { hurt[slot].truncate(next(mut state) % (hurt[slot].len() + 1)) }
+        }
+        let archive = hqr.archive.parse(packed(hurt)) catch { f => fail Refused { text: "$f" } }
+        let any = [next(mut state), next(mut state), next(mut state), next(mut state)]
+        match try holomap_drawn(move archive, any) {
+            .Err(_) => refused += 1
+            .Ok(good) => if good { drawn += 1 }
+        }
+    }
+    std.sys.Stdio.write_out("damaged holomaps: $drawn drawn, $refused refused\n")?
+    if drawn + refused != cases { fail Refused { text: "a holomap was drawn in the wrong size" } }
+}
+
+priv fn holomap_drawn(move archive: hqr.archive.Archive, any: [u64]) -> bool fails { hqr.holomap.Fault } {
+    let h = hqr.holomap.read(move archive)?
+    let place = any[0] % (h.places.len() + 1)
+    let view = hqr.holomap.View {
+        tilt: (any[1] % 9000).to_i64() - 4500, turn: (any[2] % 9000).to_i64(), distance: (any[3] % 70000).to_i64(), zoom: (any[1] % 3000).to_i64(),
+    }
+    let marks: Vec<hqr.holomap.Mark> = [
+        hqr.holomap.Mark { place }, hqr.holomap.Mark { place: any[2] % 400, small: true }, hqr.holomap.Mark { place: any[3] % 60, swing: (any[1] % 9000).to_i64() },
+    ]
+    let globe = h.globe(any[0] % hqr.holomap.PLANETS, view, marks, 160, 120)?
+    let _ = h.spot(place, view, 160, 120)
+    let _ = h.facing(place, view)
+    let plan = h.plan(if any[0] % 2 == 0 { 0 } else { 12 })?
+    if place < h.places.len() { let _ = plan.spot(h.places[place]) }
+    h.mark(mut plan, marks)
+    globe.pixels.len() == 160 * 120 && plan.screen.pixels.len() == hqr.holomap.PLAN_WIDTH * hqr.holomap.PLAN_HEIGHT
+}
+
+/// An archive with these entries, stored as they are. An empty one is an unused slot.
+fn packed(entries: [Vec<u8>]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let at = (entries.len() + 1) * 4
+    for e in entries {
+        out.push_u32_le(if e.is_empty() { 0 } else { at.to_u32() })
+        if !e.is_empty() { at += 10 + e.len() }
+    }
+    out.push_u32_le(at.to_u32())
+    for e in entries {
+        if e.is_empty() { continue }
+        out.push_u32_le(e.len().to_u32())
+        out.push_u32_le(e.len().to_u32())
+        out.push_u16_le(0)
+        out.push_bytes(e)
+    }
+    out.view_of().to_vec()
 }
 
 /// Writes over a few bytes in a row, anywhere.

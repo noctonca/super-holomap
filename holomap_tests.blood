@@ -127,6 +127,8 @@ test "a short entry is refused, and a missing one" {
 }
 
 test "any damaged holomap is drawn or refused" (seed: u64, mut t: std.Tape) {
+    // Slow here, so only for each fourth 28 seeds; `hurt-holomap` does thousands of the game's own.
+    if seed / 28 % 4 != 0 { return }
     let all = entries()
     let slots: [u64; 7] = [0, 1, 10, 11, 12, 18, 19]
     let slot = slots[seed / 4 % 7]

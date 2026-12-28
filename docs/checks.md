@@ -64,6 +64,7 @@ chosen here, not by a story. Not compared: the models of the buggy and the Dino-
 left out. The depths of a globe follow the fog of the island the game was last on; one fixed fog is used on both
 sides. LBA1's holomap is read and not drawn: its journeys are found by the game's own function, but its
 places, palette, relief and texture are only compared as raw bytes and numbers, and its models are just read.
+`hurt-holomap` damages LBA2's in 2,000 ways, and each is drawn or refused.
 Every text of both games, 15,067 in all, is found by the games' own functions. All these were compared on the older GOG
 releases.
 

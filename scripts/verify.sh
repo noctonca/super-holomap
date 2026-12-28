@@ -105,6 +105,7 @@ holomap() {
     grep -q "LBA2 holomap: 305 places.* 240 globes, 13 plans" "$tmp/hnames"
     grep -q "LBA1 holomap: 150 places.* 100 journeys" "$tmp/hnames"
     echo "same: the holomap's numbers, 240 globes and 104 plans pixel for pixel, and every text, as the games' sources have them"
+    ./build/hqr-blood hurt-holomap 2000 "$l2"
 }
 hurt() { ./build/hqr-blood hurt-isles 1000 "$ASSETS/lba2-gog-dosbox"; }
 old() {
