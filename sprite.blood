@@ -38,6 +38,9 @@ pub struct Sprite {
     pub solid: Vec<u8>
 }
 
+/// Nothing of it can be seen.
+pub fn Sprite.is_empty(s: Sprite) -> bool { !s.solid.contains(1) }
+
 pub fn decode(data: [u8], layout: Layout) -> Sprite fails { Fault } {
     let at: u64 = 0
     if layout != Layout.Brick {

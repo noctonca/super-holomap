@@ -36,6 +36,7 @@ and there is no music.
 | **Enter**, **Escape** | Open, and go back |
 | **,** and **.** | With something open, the one before and the next |
 | **P** | Play or stop |
+| **B** | Light or dark behind sprites and bricks |
 | **F** | Full screen |
 
 In something open, drag or use the arrow keys to move, turn or fly, and **+** and **-** to zoom. Page Up and Page

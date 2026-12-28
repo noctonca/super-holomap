@@ -1,0 +1,32 @@
+/// Which rooms each brick is in. Going through all rooms takes a while, so it is done one at a time.
+namespace viewer.uses
+
+pub struct Uses {
+    /// The set of the bricks.
+    pub tab: u64
+    /// The next room to look at.
+    next: u64 = 0
+    /// For each brick, how many rooms have it, the first, and the last so far.
+    bricks: Vec<(u64, u64, u64)>
+}
+
+pub fn Uses.of(tab: u64, bricks: u64) -> Uses { Uses { tab, bricks: Vec.filled(bricks, (0, 0, 0)) } }
+
+/// Looks at the next room. False once there are no more. One that can't be read has no bricks.
+pub fn Uses.step(mut u: Uses, rooms: hqr.gallery.Set) -> bool {
+    if u.next >= rooms.count { return false }
+    u.note(rooms.bricks_in(u.next) ?? [])
+    true
+}
+
+fn Uses.note(mut u: Uses, bricks: Vec<u64>) {
+    for b in bricks {
+        if b >= u.bricks.len() { continue }
+        let (count, first, last) = u.bricks[b]
+        if count == 0 { u.bricks[b] = (1, u.next, u.next) } else if last != u.next { u.bricks[b] = (count + 1, first, u.next) }
+    }
+    u.next += 1
+}
+
+/// How many rooms brick `b` is in, and the first of them.
+pub fn Uses.rooms(u: Uses, b: u64) -> (u64, u64) { (u.bricks[b].0, u.bricks[b].1) }
