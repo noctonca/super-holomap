@@ -84,7 +84,7 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 `cpp/` include files of lba2cc and flade from checkouts when they are built; none are copied here.
 
 Under licences of their own: `rust/src/lz.rs`, from opar (MIT or Apache-2.0, texts in `rust/`), and Zilla Slab in
-`viewer/fonts/` (SIL Open Font License).
+`viewer/fonts/` (SIL Open Font License), and libsmacker in `smacker/libsmacker/` (LGPL 2.1 or later), which reads LBA2's films.
 
 Little Big Adventure was made by Adeline Software. This is a fan project, not connected with the games' owners. The
 pictures in the GIF are the games' own.

@@ -1,0 +1,15 @@
+namespace reelpage
+
+/// Reads up to `count` frames of a film. `pixels` and `palette` are then of the last one read. Gives how many
+/// were read, or -1 when the film is refused.
+@export("film_read")
+pub fn read(data: [u8], count: u32, mut pixels: [u8], mut palette: [u8]) -> i32 {
+    provide { smacker.Library, smacker.Smacker.Live } {
+        let .Ok(f) = try smacker.Smacker.open(data) else { return -1 }
+        defer smacker.Smacker.close(move f)
+        for _ in 0..count { if (try smacker.Smacker.step(mut f)) != .Ok(true) { break } }
+        for i in 0..std.num.min(pixels.len(), f.pixels.len()) { pixels[i] = f.pixels[i] }
+        for i in 0..std.num.min(palette.len(), f.palette.len()) { palette[i] = f.palette[i] }
+        f.at.to_i32()
+    }
+}

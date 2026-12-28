@@ -1,0 +1,216 @@
+/// What a Smacker film has to be before libsmacker may see it. The library trusts much of what a file says:
+/// the length of a frame's parts, how much sound comes out of one, a picture's size being a multiple of 4,
+/// and trees no deeper than its stack. All of that is checked here, over the whole film, so that nothing it
+/// is given can make it read or write past its memory.
+namespace smacker.guard
+
+const HEADER_BYTES: u64 = 104
+/// The largest side of a picture, and the most sound a frame may give in bytes. The games have 320 and 94,080.
+const SIDE_MAX: u64 = 1024
+const SOUND_MAX: u64 = 1_048_576
+const TRACKS: u64 = 7
+/// How deep a tree of bytes, and one of pairs of bytes, may be: the library goes down them by recursion. The
+/// deepest in the games are 16 and 26.
+const BYTES_DEPTH_MAX: u64 = 64
+const PAIRS_DEPTH_MAX: u64 = 512
+
+@derive(Copy, Eq, Show)
+pub struct Track {
+    /// Its number in the film, 0 to 6.
+    pub number: u64
+    pub channels: u64
+    pub bits: u64
+    /// Samples a second.
+    pub rate: u64
+    priv packed: bool
+    /// The most bytes of sound that a frame gives.
+    priv most: u64
+}
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    NotFilm
+    Size { width: u64, height: u64 }
+    /// Lines doubled or left out, or sound packed in a way that the library doesn't know.
+    Unknown
+    Track { number: u64 }
+    /// The film ends before what it says it holds.
+    Short
+    /// A tree of codes is broken or too deep.
+    Tree
+    /// A frame's parts don't fit in it.
+    Frame { frame: u64 }
+    /// The library gave up.
+    Refused
+}
+
+pub struct Header {
+    pub width: u64
+    pub height: u64
+    pub frames: u64
+    /// How long a frame stays, in millionths of a second.
+    pub us: u64
+    pub tracks: Vec<Track>
+}
+
+priv fn u32_at(data: [u8], at: u64) -> u64 { std.bytes.load_u32_le(data, at).to_u64() }
+
+/// Checks all of `data`.
+pub fn check(data: [u8]) -> Header fails { Fault } {
+    let len = data.len()
+    if len < HEADER_BYTES || data[..4] != std.bytes.of_str("SMK2") && data[..4] != std.bytes.of_str("SMK4") { fail .NotFilm }
+    let (width, height, frames) = (u32_at(data, 4), u32_at(data, 8), u32_at(data, 12))
+    for side in [width, height] {
+        if side == 0 || side % 4 != 0 || side > SIDE_MAX { fail Fault.Size { width, height } }
+    }
+    let flags = u32_at(data, 20)
+    if flags > 1 { fail .Unknown }
+    // The library multiplies this, so it has to stay small. It is in thousandths of a second, or below 0
+    // in hundred-thousandths.
+    let rate = u32_at(data, 16)
+    let us = if rate == 0 { 100_000 } else if rate < 0x8000_0000 { rate * 1000 } else { (0x1_0000_0000 - rate) * 10 }
+    if us > 10_000_000 { fail .Unknown }
+    let tracks: Vec<Track> = []
+    for number in 0..TRACKS {
+        let what = u32_at(data, 72 + number * 4)
+        if what & 0x4000_0000 == 0 { continue }
+        let most = u32_at(data, 24 + number * 4)
+        if what & 0x0C00_0000 != 0 { fail .Unknown }
+        if most > SOUND_MAX || what & 0xFF_FFFF == 0 { fail Fault.Track(number) }
+        tracks.push(Track {
+            number, channels: if what & 0x1000_0000 != 0 { 2 } else { 1 }, bits: if what & 0x2000_0000 != 0 { 16 } else { 8 },
+            rate: what & 0xFF_FFFF, packed: what & 0x8000_0000 != 0, most,
+        })
+    }
+    // A film that repeats has one frame more, which leads back to the first.
+    let chunks = frames + flags
+    let types = HEADER_BYTES + chunks * 4
+    let trees = types + chunks
+    let first = trees + u32_at(data, 52)
+    if frames == 0 || first > len { fail .Short }
+    check_trees(data[trees..first])?
+    let at = first
+    let nodes: Vec<Node> = []
+    for i in 0..chunks {
+        let size = u32_at(data, HEADER_BYTES + i * 4) & 0xFFFF_FFFC
+        if at + size > len { fail .Short }
+        check_frame(data[at..at + size], data[types + i], tracks, mut nodes) catch { _ => fail Fault.Frame(i) }
+        at += size
+    }
+    Header { width, height, frames, us, tracks: move tracks }
+}
+
+/// Colours, then the sound of each track, then the picture, whose bits the library reads with care.
+priv fn check_frame(data: [u8], parts: u8, tracks: [Track], mut nodes: Vec<Node>) fails { Fault } {
+    let len = data.len()
+    if len == 0 { fail .Short }
+    let at: u64 = 0
+    if parts & 1 != 0 {
+        at = data[0].to_u64() * 4
+        if at == 0 || at > len { fail .Short }
+    }
+    for number in 0..TRACKS {
+        if (parts >> (number + 1).to_u8()) & 1 == 0 { continue }
+        if at + 4 > len { fail .Short }
+        let size = u32_at(data, at)
+        if size < 4 || at + size > len { fail .Short }
+        // Sound of a track that the film doesn't have is passed over by the library too.
+        for t in tracks {
+            if t.number == number { check_sound(data[at + 4..at + size], t, mut nodes)? }
+        }
+        at += size
+    }
+}
+
+priv fn check_sound(data: [u8], t: Track, mut nodes: Vec<Node>) fails { Fault } {
+    let moment = t.channels * t.bits / 8
+    if data.len() < 4 { fail .Short }
+    let size = if t.packed { u32_at(data, 0) } else { data.len() }
+    if size > t.most || size < moment || size % moment != 0 { fail .Short }
+    if !t.packed { return }
+    let bits = data[4..]
+    let at: u64 = 0
+    let want: [bool; 3] = [true, t.channels == 2, t.bits == 16]
+    for w in want { if (bit(bits, mut at)? == 1) != w { fail .Unknown } }
+    for _ in 0..moment { tree(bits, mut at, mut nodes)? }
+}
+
+/// A branch has its left side right after it, and this is where its right side is. A leaf has 0 there.
+@derive(Copy)
+struct Node {
+    right: u64
+    value: u64
+}
+
+priv fn bit(data: [u8], mut at: u64) -> u64 fails { Fault } {
+    if at / 8 >= data.len() { fail .Short }
+    let b = (data[at / 8] >> (at % 8).to_u8()) & 1
+    at += 1
+    b.to_u64()
+}
+
+priv fn byte(data: [u8], mut at: u64) -> u64 fails { Fault } {
+    let (from, shift) = (at / 8, at % 8)
+    if at + 8 > data.len() * 8 { fail .Short }
+    at += 8
+    let low = data[from].to_u64() >> shift
+    if shift == 0 { low } else { (low | data[from + 1].to_u64() << (8 - shift)) & 255 }
+}
+
+/// A tree of bytes into `nodes`: a 1, the tree, a 0. In it a 1 is a branch, and a 0 a leaf with its byte.
+priv fn tree(data: [u8], mut at: u64, mut nodes: Vec<Node>) fails { Fault } {
+    nodes.clear()
+    if bit(data, mut at)? == 0 { fail .Tree }
+    // The branches whose right side is still to come, each with how deep it is.
+    let open: Vec<(u64, u64)> = []
+    let depth: u64 = 0
+    while true {
+        if bit(data, mut at)? == 1 {
+            if depth >= BYTES_DEPTH_MAX { fail .Tree }
+            open.push((nodes.len(), depth))
+            nodes.push(Node { right: 0, value: 0 })
+            depth += 1
+            continue
+        }
+        nodes.push(Node { right: 0, value: byte(data, mut at)? })
+        let (branch, above) = open.pop() catch { NotFound { .. } => break }
+        nodes[branch].right = nodes.len()
+        depth = above + 1
+    }
+    if bit(data, mut at)? == 1 { fail .Tree }
+}
+
+/// Reads the bits of one code, down to its leaf.
+priv fn follow(data: [u8], mut at: u64, nodes: [Node]) -> u64 fails { Fault } {
+    let i: u64 = 0
+    while nodes[i].right != 0 { i = if bit(data, mut at)? == 1 { nodes[i].right } else { i + 1 } }
+    nodes[i].value
+}
+
+/// The film's four trees of pairs of bytes. Each has a tree for the first and one for the second byte, three
+/// pairs, and then the tree itself, whose leaves are written with those two.
+priv fn check_trees(data: [u8]) fails { Fault } {
+    let at: u64 = 0
+    let (low, high): (Vec<Node>, Vec<Node>) = ([], [])
+    for _ in 0..4 {
+        if bit(data, mut at)? == 0 { fail .Tree }
+        tree(data, mut at, mut low)?
+        tree(data, mut at, mut high)?
+        for _ in 0..6 { let _ = byte(data, mut at)? }
+        let open: Vec<u64> = []
+        let depth: u64 = 0
+        while true {
+            if bit(data, mut at)? == 1 {
+                if depth >= PAIRS_DEPTH_MAX { fail .Tree }
+                open.push(depth)
+                depth += 1
+                continue
+            }
+            let _ = follow(data, mut at, low)?
+            let _ = follow(data, mut at, high)?
+            let above = open.pop() catch { NotFound { .. } => break }
+            depth = above + 1
+        }
+        if bit(data, mut at)? == 1 { fail .Tree }
+    }
+}

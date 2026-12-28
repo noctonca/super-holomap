@@ -1,0 +1,14 @@
+/// LBA2's films, read by libsmacker, a C library.
+Package {
+    name: "smacker"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["smk_open_memory", "smk_close", "smk_enable_video", "smk_enable_audio", "smk_first", "smk_next", "smk_get_palette", "smk_get_video", "smk_get_audio", "smk_get_audio_size", "memcpy"]
+        common: Link {
+            c_sources: ["libsmacker/smacker.c", "libsmacker/smk_bitstream.c", "libsmacker/smk_hufftree.c", "bare/bare.c"]
+            include_dirs: ["bare", "libsmacker"]
+            // Its messages name its source files, which would put the path of this folder into the program.
+            c_flags: ["-D__FILE__=__func__", "-Wno-builtin-macro-redefined"]
+        }
+    }
+}

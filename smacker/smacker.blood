@@ -1,0 +1,133 @@
+/// Films in Smacker's format, as LBA2 has them, read by the C library libsmacker. `libsmacker/` is that
+/// library as it is; nothing here changes it. A film is checked by `smacker.guard` before the library sees
+/// it, the library copies what it keeps, and what it gives back is copied out of it at once, so neither
+/// side holds on to the other's memory.
+namespace smacker
+
+/// A film that is open. It has to be given back to `Smacker.close`, which the compiler sees to.
+pub linear struct Film {
+    pub width: u64
+    pub height: u64
+    /// How many frames there are, and how many have been read.
+    pub frames: u64
+    pub at: u64
+    /// How long a frame stays, in millionths of a second.
+    pub us: u64
+    pub tracks: Vec<smacker.guard.Track>
+    /// The last frame read, a colour's number for each pixel.
+    pub pixels: Vec<u8>
+    /// Red, green and blue of each of the 256 colours.
+    pub palette: Vec<u8>
+    priv handle: Handle
+}
+
+/// The library keeps something of its own between films, so only one thread may read films at a time.
+pub service Smacker {
+    /// Opens a film, before its first frame. The library makes a copy of `data`.
+    fn open(data: [u8]) -> Film fails { smacker.guard.Fault };
+    /// Reads the next frame. False after the last. A frame has no way to be reached but through those
+    /// before it. A picture that is damaged in itself comes out as far as it can be read.
+    fn step(mut f: Film) -> bool fails { smacker.guard.Fault };
+    /// The sound that came with the last frame read, of the track at `track` in `tracks`, channel by channel
+    /// within each moment. The first frame's is a second long, so sound comes well before its picture.
+    fn heard(f: Film, track: u64) -> Vec<i16>;
+    /// All of a track's sound. Only before the first `step`, and the film is there again after it.
+    fn sound(mut f: Film, track: u64) -> Vec<i16> fails { smacker.guard.Fault };
+    fn close(move f: Film);
+}
+
+@repr(transparent) @derive(Copy)
+pub struct Handle { priv raw: u64 }
+/// Memory of the library, until the next call to it.
+@repr(transparent) @derive(Copy)
+pub struct Lent { priv raw: u64 }
+
+pub extern service Library {
+    /// The bytes are copied.
+    fn open(data: [u8]) -> Option<Handle> = "smk_open_memory"
+    fn close(film: Handle) = "smk_close"
+    fn show(film: Handle, on: u8) -> i8 = "smk_enable_video"
+    fn listen(film: Handle, track: u8, on: u8) -> i8 = "smk_enable_audio"
+    /// Both are below 0 when they failed.
+    fn first(film: Handle) -> i8 = "smk_first"
+    fn next(film: Handle) -> i8 = "smk_next"
+    fn palette(film: Handle) -> Option<Lent> = "smk_get_palette"
+    fn pixels(film: Handle) -> Option<Lent> = "smk_get_video"
+    fn sound(film: Handle, track: u8) -> Option<Lent> = "smk_get_audio"
+    fn sound_size(film: Handle, track: u8) -> std.ffi.CSize = "smk_get_audio_size"
+    fn copy(@ptr mut into: [u8], from: Lent, count: std.ffi.CSize) -> Lent = "memcpy"
+}
+
+pub layer Smacker.Live: Smacker needs { Library } {
+    fn open(data: [u8]) -> Film fails { smacker.guard.Fault } {
+        let h = smacker.guard.check(data)?
+        let .Some(handle) = Library.open(data) else { fail .Refused }
+        let _ = Library.show(handle, 1)
+        for t in h.tracks { let _ = Library.listen(handle, t.number.to_u8(), 1) }
+        Film {
+            width: h.width, height: h.height, frames: h.frames, at: 0, us: h.us, tracks: h.tracks.clone(),
+            pixels: Vec.filled<u8>(h.width * h.height, 0), palette: Vec.filled<u8>(768, 0), handle,
+        }
+    }
+    fn step(mut f: Film) -> bool fails { smacker.guard.Fault } {
+        if f.at == f.frames { return false }
+        advance(mut f)?
+        // The library has room for just these many bytes, by its own account of the same header.
+        if Library.pixels(f.handle) is .Some(p) { copy(p, mut f.pixels) }
+        if Library.palette(f.handle) is .Some(p) { copy(p, mut f.palette) }
+        true
+    }
+    fn heard(f: Film, track: u64) -> Vec<i16> {
+        let out: Vec<i16> = []
+        if f.at != 0 { hear(f, track, mut out) }
+        out
+    }
+    fn sound(mut f: Film, track: u64) -> Vec<i16> fails { smacker.guard.Fault } {
+        let out: Vec<i16> = []
+        if f.at != 0 { fail .Refused }
+        let _ = Library.show(f.handle, 0)
+        for t in f.tracks { let _ = Library.listen(f.handle, t.number.to_u8(), if t.number == f.tracks[track].number { 1 } else { 0 }) }
+        defer {
+            f.at = 0
+            let _ = Library.show(f.handle, 1)
+            for t in f.tracks { let _ = Library.listen(f.handle, t.number.to_u8(), 1) }
+        }
+        for _ in 0..f.frames {
+            advance(mut f)?
+            hear(f, track, mut out)
+        }
+        out
+    }
+    fn close(move f: Film) {
+        let Film { handle, .. } = move f
+        Library.close(handle)
+    }
+}
+
+/// `smk_next` before `smk_first` would leave out the first frame.
+priv fn advance(mut f: Film) needs { Library } fails { smacker.guard.Fault } {
+    let got = if f.at == 0 { Library.first(f.handle) } else { Library.next(f.handle) }
+    f.at += 1
+    if got < 0 { fail smacker.guard.Fault.Frame(f.at - 1) }
+}
+
+priv fn copy(from: Lent, mut into: Vec<u8>) needs { Library } {
+    let count = std.ffi.CSize.from_u64(into.len())
+    let _ = Library.copy(mut into, from, count)
+}
+
+/// Adds the sound of the last frame to `out`.
+priv fn hear(f: Film, track: u64, mut out: Vec<i16>) needs { Library } {
+    let t = f.tracks[track]
+    let .Some(from) = Library.sound(f.handle, t.number.to_u8()) else { return }
+    let raw = Vec.filled<u8>(Library.sound_size(f.handle, t.number.to_u8()).to_u64(), 0)
+    copy(from, mut raw)
+    if t.bits == 8 {
+        for b in raw { out.push(((b.to_i64() - 128) * 256).to_i16()) }
+    } else {
+        for i in 0..raw.len() / 2 {
+            let n = std.bytes.load_u16_le(raw, i * 2).to_i64()
+            out.push((if n >= 32768 { n - 65536 } else { n }).to_i16())
+        }
+    }
+}
