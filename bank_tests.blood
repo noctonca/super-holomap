@@ -1,7 +1,7 @@
 namespace hqr.bank
 
 /// An archive of these entries, stored as they are. An empty one is a slot that isn't used.
-priv fn archive_of(entries: [Vec<u8>]) -> Vec<u8> {
+fn archive_of(entries: [Vec<u8>]) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     let at = (entries.len() + 1) * 4
     for e in entries {

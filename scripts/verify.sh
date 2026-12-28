@@ -75,6 +75,20 @@ isles() {
     for j in $jobs; do wait "$j"; done
     cat "$tmp"/isle.* | awk '{ v += $2; d += $6 } END { print "same: " v " views of " NR " islands, pixel for pixel, as lba2cc draws them"; exit d != 0 || NR != 14 || v != 1380 }'
 }
+holomap() {
+    l1="$ASSETS/lba1-gog-dosbox"; l2="$ASSETS/lba2-gog-dosbox"
+    (./build/hqr-blood holomap "$l2" && ./build/hqr-blood old-holomap "$l1" && ./build/hqr-blood texts "$l1/TEXT.HQR" 1 &&
+        ./build/hqr-blood texts "$l2/TEXT.HQR" 2) > "$tmp/hb" 2> "$tmp/hnames" & b=$!
+    (./build/hqr-cpp-holomap "$l2" && ./build/hqr-cpp-holomap "$l1" old && ./build/hqr-cpp-holomap "$l1/TEXT.HQR" 1 &&
+        ./build/hqr-cpp-holomap "$l2/TEXT.HQR" 2) > "$tmp/hc" & c=$!
+    wait "$b" || { cat "$tmp/hnames"; return 1; }
+    wait "$c"
+    cmp "$tmp/hc" "$tmp/hb"
+    cat "$tmp/hnames"
+    grep -q "LBA2 holomap: 305 places.* 240 globes, 13 plans" "$tmp/hnames"
+    grep -q "LBA1 holomap: 150 places.* 100 journeys" "$tmp/hnames"
+    echo "same: the holomap's numbers, 240 globes and 104 plans pixel for pixel, and every text, as the games' sources have them"
+}
 hurt() { ./build/hqr-blood hurt-isles 1000 "$ASSETS/lba2-gog-dosbox"; }
 old() {
     [ -d "$LBA1RE" ] || { echo "SKIPPED: LBA1 against its own program, no $LBA1RE"; return 0; }
@@ -121,7 +135,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures rooms moves isles hurt old sounds page damage"
+short="entries pictures rooms moves isles holomap hurt old sounds page damage"
 start seeds tests $short
 finish $short
 start models

@@ -1,0 +1,162 @@
+namespace hqr.holomap
+
+priv fn put32(mut to: Vec<u8>, values: [i64]) {
+    for v in values { for shift in [0i64, 8, 16, 24] { to.push(((v >> shift) & 255).to_u8()) } }
+}
+
+/// Place 0 is an island's on the equator of planet 0, 1 is on its other side, and 2 is nowhere. Scene 0's is on
+/// island 0.
+priv fn places() -> Vec<u8> {
+    let out: Vec<u8> = []
+    put32(mut out, [0, 0, 0, 0, 0, 1000, 500])
+    out.push_bytes([255, 0, 0, 0])
+    put32(mut out, [0, 0, 0, 0, 2048, 1000, 510])
+    out.push_bytes([255, 4, 0, 1])
+    for _ in 2..50 {
+        put32(mut out, [0, 0, 0, 0, 0, 0, -1])
+        out.push_bytes([255, 0, 255, 255])
+    }
+    put32(mut out, [33000, 0, 0, 0, 0, 0, 7])
+    out.push_bytes([0, 4, 0, 0])
+    out
+}
+
+/// Four smooth planets, each of one colour, 1 to 4, and a plan of island 0 in colour 9.
+priv fn entries() -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = [Vec.filled<u8>(2244, 0)]
+    for i in 1u8..5 {
+        out.push(Vec.filled<u8>(544, 0))
+        out.push(Vec.filled<u8>(65536, i))
+    }
+    out.push(Vec.filled<u8>(65536, 5))
+    for slot in 10..18 { out.push(if slot == 12 { places() } else if slot < 15 { hqr.model.body() } else { [] }) }
+    out.push(Vec.filled<u8>(640 * 480, 9))
+    let camera: Vec<u8> = []
+    put32(mut camera, [1, 0, 232, 0, 0, 0, 20000, 0, 0])
+    out.push(move camera)
+    out
+}
+
+priv fn made(all: [Vec<u8>]) -> Holomap fails { Fault } {
+    let archive = hqr.archive.parse(hqr.bank.archive_of(all)) catch { fault => fail Fault.Archive(fault) }
+    read(move archive)?
+}
+
+test "reads places, planets and plans" {
+    let h = made(entries())?
+    assert h.places.len() == 51 && h.planets.len() == 4
+    let p = h.places[0]
+    assert p.height == 1000 && p.text == .Some(500) && p.planet == .Some(0) && p.island == .Some(0) && !p.outdoors
+    assert h.places[1].turn == 2048 && h.places[1].outdoors && h.places[1].island == .Some(1)
+    assert h.places[2].text is .None && h.places[2].planet is .None
+    assert h.places[SCENES].text == .Some(7)
+    assert h.has_plan(0) && !h.has_plan(1) && !h.has_plan(99)
+    assert (try h.plan(1)).err() is .Some(.NoPlan(1)) && (try h.plan(99)).err() is .Some(.NoPlan(99))
+    assert h.sun()?[0] == 5 && h.rides()?.0.shapes_len() == 2
+}
+
+test "the clouds stand out, but for the seam" {
+    let relief = Vec.filled<u8>(544, 0)
+    for c in 0..32u64 { relief[8 * 32 + c] = if c == 1 { 100 } else { 255 } }
+    let p = Planet.new(relief, Vec.filled<(i64, i64)>(561, (0, 0)), [])
+    // On the equator, a quarter turn apart.
+    let q = p.points[8 * 33..]
+    assert std.i64.abs(q[0].x) == 1500 && std.i64.abs(q[8].z) == 1500 && std.i64.abs(q[32].x) == 1510 && q[0].z == 0
+    // The poles are on the axis.
+    assert p.points[0].x == 0 && std.i64.abs(p.points[0].y) == 1000
+}
+
+test "a planet is round, where it should be, and nearer when nearer" {
+    let h = made(entries())?
+    let s = h.globe(1, View { tilt: 100, turn: 300 }, [], 640, 480)?
+    // 1024 pixels at distance 1, so about 128 for a radius of 1000 at 8000.
+    assert s.pixels[220 * 640 + 320] == 2 && s.pixels[220 * 640 + 320 + 120] == 2 && s.pixels[(220 - 120) * 640 + 320] == 2
+    assert s.pixels[220 * 640 + 320 + 140] == 0 && s.pixels[(220 + 140) * 640 + 320] == 0
+    let near = h.globe(1, View { tilt: 100, turn: 300, distance: 4000 }, [], 640, 480)?
+    assert near.pixels[220 * 640 + 320 + 240] == 2
+    assert (try h.globe(4, View { tilt: 0, turn: 0 }, [], 64, 48)).err() is .Some(.NoPlanet(4))
+}
+
+test "a place turns to the view and is marked there" {
+    let h = made(entries())?
+    for place in [0u64, 1] {
+        let view = View { tilt: 0, turn: 0 }
+        let (tilt, turn) = h.facing(place, view)
+        view.tilt = tilt
+        view.turn = turn
+        assert h.spot(place, view, 640, 480) == .Some((320, 220))
+        assert h.spot(1 - place, view, 640, 480) is .None
+        let plain = h.globe(0, view, [], 640, 480)?
+        let front = h.globe(0, view, [Mark { place }], 640, 480)?
+        // Hidden behind the planet, and one that isn't there.
+        let behind = h.globe(0, view, [Mark { place: 1 - place }, Mark { place: 999 }], 640, 480)?
+        assert plain.pixels == behind.pixels && plain.pixels != front.pixels
+    }
+    assert h.spot(999, View { tilt: 0, turn: 0 }, 640, 480) is .None && h.facing(999, View { tilt: 0, turn: 0 }) == (0, 0)
+}
+
+test "a plan shows its picture, with arrows on it and a frame round it" {
+    let h = made(entries())?
+    let p = h.plan(0)?
+    assert p.spot(h.places[50]) == .Some((320, 240))
+    let before = p.screen.pixels.clone()
+    h.mark(mut p, [])
+    assert p.screen.pixels == before
+    h.mark(mut p, [Mark { place: 50 }, Mark { place: 999 }])
+    assert p.screen.pixels != before
+    frame(mut p.screen.pixels, 640, 0, 0, 639, 479)
+    assert p.screen.pixels[0] == FRAME && p.screen.pixels[6] == FRAME && p.screen.pixels[7] == 9 && p.screen.pixels[640 * 480 - 1] == FRAME
+    // One that sticks out is cut off.
+    let small = Vec.filled<u8>(100, 0)
+    frame(mut small, 10, -3, -3, 20, 20)
+    assert small[0] == 0
+}
+
+test "a short entry is refused, and a missing one" {
+    for slot in [0u64, 1, 2, 12, 19] {
+        let all = entries()
+        all[slot] = [1, 2, 3]
+        assert (try made(all)).err() is .Some(.Truncated { .. })
+        if slot == 19 { continue }
+        all[slot] = []
+        assert (try made(all)).err() is .Some(.Archive(_))
+    }
+    let all = entries()
+    all[10] = [1, 2, 3]
+    assert (try made(all)).err() is .Some(.Model { slot: 10, .. })
+}
+
+test "any damaged holomap is drawn or refused" (seed: u64, mut t: std.Tape) {
+    let all = entries()
+    let slots: [u64; 7] = [0, 1, 10, 11, 12, 18, 19]
+    let slot = slots[seed / 4 % 7]
+    let to = t.bytes(24)
+    if seed % 4 == 0 { all[slot] = to.clone() }
+    else {
+        for i in 0..to.len() / 3 {
+            // Most of a model or place matters, and little of a picture.
+            let at = std.bytes.load_u16_le(to, i * 3).to_u64() % all[slot].len()
+            all[slot][at] = to[i * 3 + 2]
+        }
+    }
+    let read = try made(all)
+    let refused = read is .Err(_)
+    assert refused || drawn(read, seed, to.len())?
+}
+
+/// Whether a planet and a plan of it can be drawn, from somewhere.
+priv fn drawn(read: Result<Holomap, Fault>, seed: u64, extra: u64) -> bool fails { Fault } {
+    let .Ok(h) = read else { return false }
+    let n = extra * 77 + seed
+    let view = View { tilt: (n * 97 % 5000).to_i64() - 400, turn: (n * 31 % 9000).to_i64(), distance: (n * 777 % 70000).to_i64(), zoom: (n * 13 % 3000).to_i64() }
+    let marks: Vec<Mark> = [Mark { place: 0 }, Mark { place: 1, swing: (n % 9000).to_i64(), small: true }, Mark { place: 50 }]
+    let globe = h.globe(n % 4, view, marks, 64, 48)?
+    let _ = h.spot(n % 51, view, 64, 48)
+    if seed % 8 == 1 { let _ = h.facing(n % 51, view) }
+    // A plan that is too short is refused only here.
+    if (try h.plan(0)).err() is .Some(fault) { return fault is .Truncated { .. } || fault is .NoPlan(_) }
+    let p = h.plan(0)?
+    let _ = p.spot(h.places[n % h.places.len()])
+    h.mark(mut p, marks)
+    globe.pixels.len() == 64 * 48 && p.screen.pixels.len() == PLAN_WIDTH * PLAN_HEIGHT
+}

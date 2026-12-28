@@ -11,7 +11,7 @@ priv fn put32(mut to: Vec<u8>, values: [i64]) { for v in values { put16(mut to, 
 
 /// A square of side 200 facing the view, on its own group, and a second group above it with a ball
 /// that hangs from the square's third point.
-priv fn body() -> Vec<u8> {
+fn body() -> Vec<u8> {
     let out: Vec<u8> = []
     put32(mut out, [0, 96, -100, 100, -100, 100, -10, 10])
     let groups: i64 = 96

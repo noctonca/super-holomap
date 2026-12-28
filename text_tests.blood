@@ -1,0 +1,33 @@
+namespace hqr.text
+
+priv fn archive(game: u64) -> hqr.archive.Archive fails { hqr.archive.Fault } {
+    // Numbers 40 and 7. LBA2's texts have a byte before them.
+    let order: Vec<u8> = [40, 0, 7, 0]
+    let data: Vec<u8> = if game == 1 { [6, 0, 9, 0, 12, 0, 'H', 'i', 0, 'N', 'o', 0] } else { [6, 0, 10, 0, 14, 0, 1, 'H', 'i', 0, 1, 'N', 'o', 0] }
+    let all: Vec<Vec<u8>> = []
+    for slot in 0..files(game) * 4 { all.push(if slot % (files(game) * 2) < 6 { if slot % 2 == 0 { order.clone() } else { data.clone() } } else { [] }) }
+    hqr.archive.parse(hqr.bank.archive_of(all))?
+}
+
+test "a text is found by its number, in each language" {
+    for game in [1u64, 2] {
+        let a = archive(game)?
+        assert languages(a, game) == 2
+        let t = read(a, game, 1, NAMES)?
+        assert t.find(40) == .Some("Hi") && t.find(7) == .Some("No") && t.find(8) is .None
+        assert t.bytes(7) == .Some(['N', 'o', 0]) && t.numbers() == [40, 7]
+        assert (try read(a, game, 0, 5)).is_err() && (try read(a, game, 0, 99)).is_err() && (try read(a, game, 6, 0)).is_err()
+    }
+}
+
+test "any bytes at all are texts or none" (seed: u64, mut t: std.Tape) {
+    let order = t.bytes(12)
+    let data = t.bytes(40)
+    // Small offsets, so that some lie inside.
+    for i in 0..data.len() { if i < 14 && i % 2 == 1 { data[i] = 0 } }
+    order.push(1)
+    data.push(1)
+    let game = 1 + seed % 2
+    let texts = read(hqr.archive.parse(hqr.bank.archive_of([order, data.clone()]))?, game, 0, 0)?
+    for n in texts.numbers() { if texts.bytes(n) is .Some(b) { assert b.len() < data.len() && texts.find(n) is .Some(_) } }
+}

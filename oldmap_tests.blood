@@ -1,0 +1,83 @@
+namespace hqr.oldmap
+
+priv fn put16(mut to: Vec<u8>, values: [i64]) {
+    for v in values {
+        to.push((v & 255).to_u8())
+        to.push(((v >> 8) & 255).to_u8())
+    }
+}
+
+priv fn stops() -> Vec<u8> {
+    let out: Vec<u8> = []
+    put16(mut out, [3, 4, 1, -100, 200, 0, 2, 10, -20, 30, 40, 5, 6, 0, 0, 0, 0, 0])
+    out
+}
+
+/// A model's movement of one frame, for one group.
+priv fn moves() -> Vec<u8> {
+    let out: Vec<u8> = []
+    put16(mut out, [1, 1, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0])
+    out
+}
+
+priv fn entries() -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for slot in 0..49 {
+        out.push(match slot {
+            5 => Vec.filled<u8>(768, 1)
+            6 => Vec.filled<u8>(544, 2)
+            7 => Vec.filled<u8>(65536, 3)
+            8 => {
+                let places: Vec<u8> = []
+                put16(mut places, [-8, 700, 12, 101, 0, 0, 0, -1])
+                places
+            }
+            30 => stops()
+            9 | 10 | 11 | 29 => hqr.old.body(0)
+            // An archive starts with an entry.
+            0 => [1]
+            _ => if slot < 31 { [] } else if slot % 2 == 1 { hqr.old.body(0) } else { moves() }
+        })
+    }
+    out
+}
+
+priv fn made(all: [Vec<u8>]) -> Holomap fails { Fault } {
+    let archive = hqr.archive.parse(hqr.bank.archive_of(all)) catch { fault => fail Fault.Archive(fault) }
+    read(archive)?
+}
+
+test "reads places and journeys" {
+    let h = made(entries())?
+    assert h.places == [Place { tilt: -8, turn: 700, height: 12, text: .Some(101) }, Place { tilt: 0, turn: 0, height: 0, text: .None }]
+    assert h.routes.len() == 2 && h.routes[0].from == 3 && h.routes[0].to == 4 && h.routes[0].vehicle == 1
+    assert h.routes[0].view == (-100, 200, 0) && h.routes[0].stops == [(10, -20), (30, 40)] && h.routes[1].stops.is_empty()
+    assert h.vehicles.len() == 9 && h.marks.len() == 4 && h.vehicles[8].model.groups_len() == 2
+    assert h.palette[0] == 1 && h.relief[0] == 2 && h.texture[0] == 3
+}
+
+test "a journey past the end is refused, and a short entry" {
+    let all = entries()
+    all[30][12] = 200
+    assert (try made(all)).err() is .Some(.Truncated { slot: 30, .. })
+    for slot in [5u64, 6, 7] {
+        let short = entries()
+        short[slot] = [1]
+        assert (try made(short)).err() is .Some(.Truncated { .. })
+    }
+    let bad = entries()
+    bad[29] = [1]
+    assert (try made(bad)).err() is .Some(.Model { slot: 29, .. })
+}
+
+test "any bytes at all are journeys or refused" (seed: u64, mut t: std.Tape) {
+    let data = t.bytes(60)
+    for i in 0..data.len() { if seed % 2 == 0 && i % 2 == 1 { data[i] = 0 } }
+    let used: u64 = 0
+    let refused = false
+    match try routes(data) {
+        .Ok(all) => { for r in all { used += ROUTE_BYTES + r.stops.len() * 4 } }
+        .Err(fault) => { refused = fault is .Truncated { slot: 30, .. } }
+    }
+    assert refused || used == data.len()
+}

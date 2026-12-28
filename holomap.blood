@@ -1,0 +1,423 @@
+/// The holomap of LBA2: its planets, the places on them, and a picture of each island seen from above.
+/// Drawn as `SOURCES/HOLOGLOB.CPP` and `HOLOPLAN.CPP` in lba2cc draw it, without Twinsen, the dialogue,
+/// the buggy and the Dino-Fly.
+namespace hqr.holomap
+
+/// The slots of `HOLOMAP.HQR`. A planet has two: its relief, then its texture.
+const TEXELS_SLOT: u64 = 0
+const PLANETS_SLOT: u64 = 1
+const SUN_SLOT: u64 = 9
+const ARROW_SLOT: u64 = 10
+const SMALL_ARROW_SLOT: u64 = 11
+const PLACES_SLOT: u64 = 12
+const BUGGY_SLOT: u64 = 13
+const DINO_SLOT: u64 = 14
+/// Each plan has two: its picture, then its camera.
+const PLANS_SLOT: u64 = 18
+
+/// Twinsun, its moon, Zeelich, and Zeelich below its gas.
+pub const PLANETS: u64 = 4
+/// The twelve islands, then the Citadel after the storm and Celebration risen.
+pub const PLANS: u64 = 14
+pub const ISLANDS: u64 = 12
+/// Place `SCENES + n` is scene `n`'s. Those before are the islands', by their number.
+pub const SCENES: u64 = 50
+const PLACES_MAX: u64 = 305
+const PLACE_BYTES: u64 = 32
+const CAMERA_BYTES: u64 = 36
+
+/// A globe's points go round in 32 steps, and once more at the start, in 17 rows from pole to pole.
+const COLUMNS: u64 = 33
+const ROWS: u64 = 17
+const STEP: i64 = 128
+const RELIEF_BYTES: u64 = 544
+const TEXELS_BYTES: u64 = 2244
+const PAGE_BYTES: u64 = 65536
+const RADIUS: i64 = 1000
+/// What the relief's highest number stands for: the gas around Zeelich.
+const CLOUDS: i64 = 500
+
+pub const PLAN_WIDTH: u64 = 640
+pub const PLAN_HEIGHT: u64 = 480
+const SQUARE: i64 = 32768
+const PLAN_ZOOM: i64 = 700
+const PLAN_NEAREST: i64 = 1024
+/// How large the arrows are on each island's plan, in 256ths.
+const PLAN_SCALES: [i64; 12] = [256, 256, 256, 128, 256, 96, 128, 128, 128, 96, 96, 128]
+const GLOBE_SCALE: i64 = 8
+const GLOBE_NEAREST: i64 = 128
+/// Nearer than this one would be inside the planet.
+const DISTANCE_MIN: i64 = 2000
+const LIGHT: i64 = 15360
+/// The colour of the frames around things.
+const FRAME: u8 = 143
+/// Any that keeps the depths on a globe apart: the game leaves the last island's.
+const FOG_NEAR: i64 = 12000
+const FOG_FAR: i64 = 48000
+/// So far that every depth is 0.
+const NO_DEPTH: i64 = 1 << 33
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    Archive { fault: hqr.archive.Fault }
+    Truncated { slot: u64, need: u64, have: u64 }
+    Model { slot: u64, fault: hqr.model.Fault }
+    NoPlanet { planet: u64 }
+    /// The game has no picture of this island.
+    NoPlan { plan: u64 }
+}
+
+/// `at` is where it is on its island, counted from the corner of the island's map. `tilt` and `turn` say
+/// where it is on its planet, in 4096ths of a turn, and `height` how far from the middle.
+pub struct Place {
+    at: hqr.model.Point
+    pub tilt: i64
+    pub turn: i64
+    pub height: i64
+    /// The number of its name among the game's texts, which can be an empty one.
+    pub text: Option<u64>
+    /// A scene outdoors.
+    pub outdoors: bool
+    pub planet: Option<u64>
+    pub island: Option<u64>
+}
+
+pub struct Planet {
+    /// Row by row, from pole to pole.
+    points: Vec<hqr.model.Point>
+    /// Where each is in the texture, in 256ths of a texel.
+    texels: Vec<(i64, i64)>
+    skin: hqr.fill.Skin
+}
+
+/// From where a plan's picture was taken.
+struct Camera { square: (i64, i64), at: (i64, i64), tilt: i64, turn: i64, distance: i64, light_tilt: i64, light_turn: i64 }
+
+pub struct Holomap {
+    archive: hqr.archive.Archive
+    pub places: Vec<Place>
+    planets: Vec<Planet>
+    cameras: Vec<Option<Camera>>
+    arrow: hqr.model.Model
+    small_arrow: hqr.model.Model
+    /// Every colour as it is, for the models.
+    plain: hqr.fill.Skin
+}
+
+/// How a globe is seen: `distance` from its middle, and `raise` pixels above the picture's middle. `zoom` is
+/// the pixels a unit would fill at distance 1.
+@derive(Copy, Eq)
+pub struct View { pub tilt: i64, pub turn: i64, pub distance: i64 = 8000, pub zoom: i64 = 1024, pub raise: i64 = 20 }
+
+/// An arrow over a place. It goes up and down with `swing`, in 4096ths of a turn: 3072 is its rest, the lowest.
+@derive(Copy)
+pub struct Mark { pub place: u64, pub swing: i64 = 3072, pub small: bool = false }
+
+/// 640 by 480 `pixels` in the colours of the island's palette, on its `screen`.
+pub struct Plan { pub screen: hqr.depth.Screen, eye: hqr.standing.Eye, scale: i64 }
+
+pub fn read(move archive: hqr.archive.Archive) -> Holomap fails { Fault } {
+    let texels = part(archive, TEXELS_SLOT, TEXELS_BYTES)?
+    let spread: Vec<(i64, i64)> = []
+    for i in 0..COLUMNS * ROWS { spread.push((half(texels, i * 4), half(texels, i * 4 + 2))) }
+    let planets: Vec<Planet> = []
+    for i in 0..PLANETS {
+        let slot = PLANETS_SLOT + i * 2
+        planets.push(Planet.new(part(archive, slot, RELIEF_BYTES)?, spread.clone(), part(archive, slot + 1, PAGE_BYTES)?))
+    }
+    let data = part(archive, PLACES_SLOT, PLACE_BYTES)?
+    let places: Vec<Place> = []
+    for i in 0..std.num.min(data.len() / PLACE_BYTES, PLACES_MAX) { places.push(place(data, i * PLACE_BYTES)) }
+    let cameras: Vec<Option<Camera>> = []
+    for i in 0..PLANS {
+        let slot = PLANS_SLOT + i * 2
+        if !filled(archive, slot) {
+            cameras.push(.None)
+            continue
+        }
+        let c = part(archive, slot + 1, CAMERA_BYTES)?
+        cameras.push(.Some(Camera {
+            square: (whole(c, 0), whole(c, 4)), at: (whole(c, 8), whole(c, 12)), tilt: whole(c, 16), turn: whole(c, 20),
+            distance: whole(c, 24), light_tilt: whole(c, 28), light_turn: whole(c, 32),
+        }))
+    }
+    let arrow = model(archive, ARROW_SLOT)?
+    let small_arrow = model(archive, SMALL_ARROW_SLOT)?
+    Holomap { archive: move archive, places: move places, planets: move planets, cameras: move cameras, arrow: move arrow, small_arrow: move small_arrow, plain: plain() }
+}
+
+priv fn plain() -> hqr.fill.Skin {
+    let shades: Vec<u8> = []
+    for i in 0u64..256 { shades.push(i.to_u8()) }
+    hqr.fill.Skin { page: [], shades: move shades }
+}
+
+priv fn filled(a: hqr.archive.Archive, slot: u64) -> bool { slot < a.slots.len() && a.slots[slot] is .Entry(_) }
+
+priv fn part(a: hqr.archive.Archive, slot: u64, need: u64) -> Vec<u8> fails { Fault } {
+    let data = a.get(slot) catch { fault => fail Fault.Archive(fault) }
+    if data.len() < need { fail Fault.Truncated { slot, need, have: data.len() } }
+    data
+}
+
+priv fn model(a: hqr.archive.Archive, slot: u64) -> hqr.model.Model fails { Fault } {
+    let data = part(a, slot, 0)?
+    hqr.model.parse(data) catch { fault => fail Fault.Model { slot, fault } }
+}
+
+priv fn half(data: [u8], at: u64) -> i64 { std.bytes.load_u16_le(data, at).to_i64() }
+
+priv fn whole(data: [u8], at: u64) -> i64 { std.bytes.load_u32_le(data, at).cast_signed().to_i64() }
+
+priv fn known(n: u8) -> Option<u64> { if n == 255 { .None } else { .Some(n.to_u64()) } }
+
+/// Before the island comes the planet, before that flags, and before those an object that was never used.
+priv fn place(data: [u8], r: u64) -> Place {
+    let text = whole(data, r + 24)
+    Place {
+        at: hqr.model.Point { x: whole(data, r), y: whole(data, r + 4), z: whole(data, r + 8) },
+        tilt: whole(data, r + 12), turn: whole(data, r + 16), height: whole(data, r + 20),
+        text: if text < 0 { .None } else { .Some(text.to_u64()) },
+        outdoors: data[r + 29] & 4 != 0,
+        planet: known(data[r + 30]), island: known(data[r + 31]),
+    }
+}
+
+/// A globe of this relief: 544 heights, of which the last of each row's 33 points repeats the first.
+fn Planet.new(relief: Vec<u8>, move texels: Vec<(i64, i64)>, move page: Vec<u8>) -> Planet {
+    let points: Vec<hqr.model.Point> = []
+    for row in 0..ROWS {
+        let tilt = row.to_i64() * STEP - 1024
+        for column in 0..COLUMNS {
+            let high = relief[row * (COLUMNS - 1) + column % (COLUMNS - 1)].to_i64()
+            // The repeated one doesn't know of clouds, in the game too.
+            let far = RADIUS + (if high == 255 && column < COLUMNS - 1 { CLOUDS } else { high * 2 })
+            let (across, up) = swung(far, tilt)
+            let (x, z) = swung(across, column.to_i64() * STEP)
+            points.push(hqr.model.Point { x, y: up, z })
+        }
+    }
+    Planet { points: move points, texels: move texels, skin: hqr.fill.Skin { page: move page, shades: plain().shades.clone() } }
+}
+
+/// A point `far` along an axis, turned about the middle.
+priv fn swung(far: i64, turn: i64) -> (i64, i64) {
+    let x = far.to_f64()
+    (hqr.model.nearest(x * hqr.model.sine(turn + 1024).to_f64()), hqr.model.nearest(-(x * hqr.model.sine(turn).to_f64())))
+}
+
+priv fn eye(view: View) -> hqr.standing.Eye {
+    let turned = hqr.model.turned(view.tilt, view.turn, 0)
+    // The light comes from the eye, but for what rounding does to it.
+    let light = turned.rotate(turned.unrotate(hqr.model.Point { x: 0, y: 0, z: LIGHT }))
+    let distance = std.num.max(view.distance, DISTANCE_MIN)
+    hqr.standing.Eye { turned, at: hqr.model.Point { x: 0, y: 0, z: distance }, light, zoom: view.zoom, nearest: GLOBE_NEAREST, raise: view.raise }
+}
+
+/// Where a place is around its planet's middle, `up` above itself.
+priv fn Place.around(p: Place, up: i64) -> hqr.model.Point {
+    hqr.model.turned(p.tilt, p.turn, 0).rotate(hqr.model.Point { x: 0, y: 0, z: p.height + up })
+}
+
+/// Draws a planet on black, with arrows over the places in `marks`, whichever planet's they are.
+pub fn Holomap.globe(h: Holomap, planet: u64, view: View, marks: Vec<Mark>, width: u64, height: u64) -> hqr.depth.Screen fails { Fault } {
+    if planet >= h.planets.len() { fail Fault.NoPlanet(planet) }
+    let screen = hqr.depth.Screen.new(width, height, 0)
+    let e = eye(view)
+    let fog = hqr.depth.Fog.new(FOG_NEAR, FOG_FAR)
+    let (arrow, small) = (scaled(h.arrow, GLOBE_SCALE, true), scaled(h.small_arrow, GLOBE_SCALE, true))
+    // Those behind the planet's middle first.
+    for front in [false, true] {
+        let order: Vec<(i64, u64)> = []
+        for i in 0..marks.len() {
+            if marks[i].place >= h.places.len() { continue }
+            let z = e.turned.rotate(h.places[marks[i].place].around(bob(marks[i].swing))).z
+            // The game sorts those in front without their swing.
+            let key = if front { e.turned.rotate(h.places[marks[i].place].around(0)).z } else { z }
+            if (z > 0) == front { order.push((e.at.z - key, i)) }
+        }
+        order.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+        for o in order {
+            let p = h.places[marks[o.1].place]
+            let m = if marks[o.1].small { small } else { arrow }
+            hqr.standing.draw_leaning(mut screen, m, e, p.around(bob(marks[o.1].swing)), hqr.model.turned(p.tilt, p.turn, 0), fog, 0, 0, h.plain)
+        }
+        if !front { h.planets[planet].draw(mut screen, e, fog) }
+    }
+    screen
+}
+
+/// How high an arrow is over its place on a globe: 0 to 128.
+priv fn bob(swing: i64) -> i64 { 64 + (sine(swing) >> 8) }
+
+/// In 16384ths.
+priv fn sine(angle: i64) -> i64 {
+    std.f64.round_ties_even(std.f64.sin((angle & 4095).to_f64() * std.f64.TAU / 4096.0) * 16384.0).to_i64()
+}
+
+/// Two triangles for each four points, all three corners as deep as the first point.
+priv fn Planet.draw(p: Planet, mut s: hqr.depth.Screen, e: hqr.standing.Eye, fog: hqr.depth.Fog) {
+    let (mid_x, mid_y) = ((s.width / 2).to_i64(), (s.height / 2).to_i64() - e.raise)
+    let corners: Vec<hqr.depth.Corner> = []
+    for i in 0..p.points.len() {
+        let at = e.turned.rotate(p.points[i])
+        let away = e.at.z - at.z
+        let q = hqr.model.through_lens(at.x, at.y, away, e.zoom)
+        corners.push(hqr.depth.Corner { x: hqr.model.short(q.x + mid_x), y: hqr.model.short(q.y + mid_y), z: fog.depth(away & 65535), u: p.texels[i].0, v: p.texels[i].1 })
+    }
+    let paint = hqr.depth.Paint.Flat { patch: hqr.depth.Patch { at: 0, mask: 0xFFFF }, row: 0, cut: false }
+    for row in 0..ROWS - 1 {
+        for column in 0..COLUMNS - 1 {
+            let i = row * COLUMNS + column
+            let (a, b, c, d) = (corners[i], corners[i + COLUMNS], corners[i + COLUMNS + 1], corners[i + 1])
+            b.z = a.z
+            c.z = a.z
+            d.z = a.z
+            for t in [[a, b, d], [b, c, d]] {
+                if hqr.depth.faces(t[0], t[1], t[2]) { let _ = hqr.depth.polygon(mut s, t[..].to_vec(), paint, p.skin, fog) }
+            }
+        }
+    }
+}
+
+/// A model `scale` 256ths as large, and `upright` if it is to stand on a globe and not on the ground.
+fn scaled(m: hqr.model.Model, scale: i64, upright: bool) -> hqr.model.Model {
+    let out = m.clone()
+    for p in mut out.points {
+        p = hqr.model.Point { x: hqr.model.short(p.x * scale / 256), y: hqr.model.short(p.y * scale / 256), z: hqr.model.short(p.z * scale / 256) }
+        if upright { p = hqr.model.Point { x: p.x, y: -p.z, z: p.y } }
+    }
+    if upright { for n in mut out.normals { n = hqr.model.Point { x: n.x, y: -n.z, z: n.y } } }
+    out
+}
+
+/// Where a place is in a globe's picture, or none if it is on the far side.
+pub fn Holomap.spot(h: Holomap, place: u64, view: View, width: u64, height: u64) -> Option<(i64, i64)> {
+    if place >= h.places.len() { return .None }
+    let e = eye(view)
+    let at = e.turned.rotate(h.places[place].around(0))
+    if at.z <= 0 { return .None }
+    let q = hqr.model.through_lens(at.x, at.y, e.at.z - at.z, e.zoom)
+    if !q.ok { return .None }
+    .Some((q.x + (width / 2).to_i64(), q.y + (height / 2).to_i64() - e.raise))
+}
+
+/// The tilt and turn that have a place nearest to the middle of the picture, in steps of 64, as the game finds them.
+pub fn Holomap.facing(h: Holomap, place: u64, view: View) -> (i64, i64) {
+    let best: (i64, i64) = (0, 0)
+    if place >= h.places.len() { return best }
+    let at = h.places[place].around(0)
+    let distance = std.num.max(view.distance, DISTANCE_MIN)
+    let nearest: i64 = 32000
+    for i in 0i64..64 {
+        for j in 0i64..64 {
+            let p = hqr.model.turned(i * 64, j * 64, 0).rotate(at)
+            if p.z < 0 { continue }
+            let q = hqr.model.through_lens(p.x, p.y, distance - p.z, view.zoom)
+            let off = std.f64.sqrt((q.x * q.x + q.y * q.y).to_f64()).to_i64()
+            if off < nearest {
+                nearest = off
+                best = (i * 64, j * 64)
+            }
+        }
+    }
+    best
+}
+
+/// The buggy or the Dino-Fly, which the game shows on a plan where they are. They need the game's page and shades.
+pub fn Holomap.rides(h: Holomap) -> (hqr.model.Model, hqr.model.Model) fails { Fault } {
+    (model(h.archive, BUGGY_SLOT)?, model(h.archive, DINO_SLOT)?)
+}
+
+/// A sun's texture, 256 by 256, which nothing in the game shows.
+pub fn Holomap.sun(h: Holomap) -> Vec<u8> fails { Fault } { part(h.archive, SUN_SLOT, PAGE_BYTES)? }
+
+pub fn Holomap.has_plan(h: Holomap, plan: u64) -> bool { plan < h.cameras.len() && h.cameras[plan] is .Some(_) }
+
+/// The picture of an island, in the colours of its palette, 640 by 480. Twelve and up are changed islands.
+pub fn Holomap.plan(h: Holomap, plan: u64) -> Plan fails { Fault } {
+    if plan >= h.cameras.len() { fail Fault.NoPlan(plan) }
+    let .Some(c) = h.cameras[plan] else { fail Fault.NoPlan(plan) }
+    let screen = hqr.depth.Screen.new(PLAN_WIDTH, PLAN_HEIGHT, 0)
+    screen.pixels = part(h.archive, PLANS_SLOT + plan * 2, PLAN_WIDTH * PLAN_HEIGHT)?
+    let turned = hqr.model.turned(c.tilt, c.turn, 0)
+    let at = turned.rotate(hqr.model.Point { x: c.square.0 * SQUARE + c.at.0, y: 0, z: c.square.1 * SQUARE + c.at.1 })
+    at.z += c.distance
+    let light = turned.rotate(hqr.model.turned(c.light_tilt, c.light_turn, 0).unrotate(hqr.model.Point { x: 0, y: 0, z: LIGHT }))
+    let scale = PLAN_SCALES[if plan == 12 { 0 } else if plan == 13 { 5 } else { plan }]
+    Plan { screen: move screen, eye: hqr.standing.Eye { turned, at, light, zoom: PLAN_ZOOM, nearest: PLAN_NEAREST }, scale }
+}
+
+/// Where a place is on a plan.
+pub fn Plan.spot(p: Plan, place: Place) -> Option<(i64, i64)> {
+    let at = p.eye.turned.rotate(place.at)
+    let q = seen_by(p.eye, at.x, at.y, at.z)
+    if q.ok { .Some((q.x + 320, q.y + 240)) } else { .None }
+}
+
+/// What a point that has been turned looks like, from the picture's middle.
+priv fn seen_by(e: hqr.standing.Eye, x: i64, y: i64, z: i64) -> hqr.model.Seen {
+    let away = e.at.z - z
+    let q = hqr.model.through_lens(x - e.at.x, y - e.at.y, if away < e.nearest { 0 } else { away }, e.zoom)
+    q.z = -away
+    q
+}
+
+/// Draws arrows on a plan, the furthest first.
+pub fn Holomap.mark(h: Holomap, mut plan: Plan, marks: Vec<Mark>) {
+    let e = plan.eye
+    let (arrow, small) = (scaled(h.arrow, plan.scale, false), scaled(h.small_arrow, plan.scale, false))
+    // Nothing on a plan has a depth: each shape covers the ones before it. So all are as deep, and the shapes
+    // go in the order they do for glass, the furthest first.
+    let fog = hqr.depth.Fog.new(0, NO_DEPTH)
+    arrow.glassy = true
+    small.glassy = true
+    let order: Vec<(i64, u64)> = []
+    for i in 0..marks.len() {
+        if marks[i].place < h.places.len() { order.push((e.turned.rotate(h.places[marks[i].place].over(marks[i].swing)).z, i)) }
+    }
+    order.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+    for o in order {
+        let m = if marks[o.1].small { small } else { arrow }
+        hqr.standing.draw_leaning(mut plan.screen, m, e, h.places[marks[o.1].place].over(marks[o.1].swing), hqr.model.turned(0, 0, 0), fog, 0, 0, h.plain)
+    }
+}
+
+/// Where the arrow over a place on a plan is.
+priv fn Place.over(p: Place, swing: i64) -> hqr.model.Point { hqr.model.Point { x: p.at.x, y: p.at.y + 2048 + (sine(swing) >> 3), z: p.at.z } }
+
+priv fn put(mut pixels: Vec<u8>, width: u64, x: i64, y: i64, colour: u8) {
+    if x < 0 || y < 0 || x >= width.to_i64() || y >= (pixels.len() / width).to_i64() { return }
+    pixels[y.to_u64() * width + x.to_u64()] = colour
+}
+
+/// The four corners of a frame, as the game puts them around a plan and around the chosen place.
+pub fn frame(mut pixels: Vec<u8>, width: u64, x0: i64, y0: i64, x1: i64, y1: i64) {
+    let ends: [(i64, i64, i64, i64); 4] = [(x0, y0, 1, 1), (x0, y1, 1, -1), (x1, y0, -1, 1), (x1, y1, -1, -1)]
+    for (x, y, right, down) in ends {
+        for i in 0i64..7 {
+            for j in 0..(if i == 6 { 1i64 } else { 2 }) {
+                put(mut pixels, width, x + i * right, y + j * down, FRAME)
+                put(mut pixels, width, x + j * right, y + i * down, FRAME)
+            }
+        }
+    }
+}
+
+/// Everything that is read into numbers, for `cpp/holomap.cpp` to compare.
+fn Holomap.dump(h: Holomap, mut out: std.bytes.Bytes) {
+    for p in h.places {
+        hqr.push_all(mut out, [
+            p.at.x, p.at.y, p.at.z, p.tilt, p.turn, p.height, hqr.or(p.text, -1), if p.outdoors { 4 } else { 0 }, hqr.or(p.planet, 255), hqr.or(p.island, 255),
+        ])
+    }
+    for planet in h.planets {
+        for t in planet.texels { hqr.push_all(mut out, [t.0, t.1]) }
+        for p in planet.points { hqr.push_all(mut out, [p.x, p.y, p.z]) }
+        out.push_bytes(planet.skin.page)
+    }
+    for camera in h.cameras {
+        let .Some(c) = camera else { continue }
+        hqr.push_all(mut out, [c.square.0, c.square.1, c.at.0, c.at.1, c.tilt, c.turn, c.distance, c.light_tilt, c.light_turn])
+    }
+}

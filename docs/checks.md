@@ -45,6 +45,16 @@ two tools that load the program, from a folder outside this repository (`LBA1RE`
 `verify.sh` says it skipped this. One animation goes back to a frame past its end, where the game reads
 whatever follows; here it stays at its last frame.
 
+The holomap matches lba2cc's own code (`cpp/holomap.cpp`): the 305 places, the points of the four globes, the
+view the game finds for each place, 240 globes with up to 8 arrows each (four planets, five distances, two zooms,
+three sizes of picture) and the 13 plans, each eight times with all its arrows. The arrows are put over places
+chosen here, not by a story. Not compared: the models of the buggy and the Dino-Fly, which are only read, and Twinsen, who is
+left out. The depths of a globe follow the fog of the island the game was last on; one fixed fog is used on both
+sides. LBA1's holomap is read and not drawn: its journeys are found by the game's own function, but its
+places, palette, relief and texture are only compared as raw bytes and numbers, and its models are just read.
+Every text of both games, 15,067 in all, is found by the games' own functions. All these were compared on the older GOG
+releases.
+
 Every sound and voice is decoded as by others, sample for sample (`cpp/sounds.cpp`): 837 sounds and 4,585
 voices, LBA2's in three languages, 8 hours in all. LBA1's are Creative Voice files, checked against flade's
 decoder; LBA2's are WAV files, plain or IMA ADPCM, checked against lba2cc's. ffmpeg agreed on the 171 sounds

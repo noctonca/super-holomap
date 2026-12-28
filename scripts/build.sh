@@ -65,6 +65,20 @@ also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-stric
     cpp/isles.cpp "$lib"/OBJECT/AFF_OBJ.CPP "$lib"/3D/*.CPP build/POLYTEXT.CPP \
     $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) "$lib"/SVGA/CLIP.CPP \
     "$lib"/SVGA/SCREENXY.CPP "$lib"/SYSTEM/UTILS.CPP "$lib"/SYSTEM/QSORT.CPP -Wl,-dead_strip -o build/hqr-cpp-isles
+# The globe and the plans in one program: their files' shared header can be read only once. And the functions
+# that find a text or a journey, cut out of both games' sources.
+for f in HOLOPLAN HOLOBODY; do sed '/#include "C_EXTERN.H"/d' "$room/$f.CPP" > build/$f.CPP; done
+LBA1C=$(cd "${LBA1C:-../lba1-classic}/SOURCES" && pwd)
+awk '/^S32 (FindText|GetText)\(/ { on = 1 } on; /^}/ { on = 0 }' "$room/MESSAGE.CPP" > build/lba2cc-text.inc
+awk '/^LONG +(FindText|GetText)\(/ || /^WORD.*GiveTrajPtr/ { on = 1 } on; /^}/ { on = 0 }' \
+    "$LBA1C/MESSAGE.C" "$LBA1C/HOLOMAP.C" > build/lba1-holomap.inc
+grep -q GetText build/lba2cc-text.inc && grep -q GetText build/lba1-holomap.inc && grep -q GiveTrajPtr build/lba1-holomap.inc
+also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$lib/H" -I"$room" -I"$ext" -Ibuild/empty \
+    -DLBA_GAME -DLZ_CPP="\"$lz\"" -DHOLOGLOB_CPP="\"$room/HOLOGLOB.CPP\"" -DHOLOPLAN_CPP="\"$PWD/build/HOLOPLAN.CPP\"" \
+    -DHOLOBODY_CPP="\"$PWD/build/HOLOBODY.CPP\"" -DLBA1_INC="\"$PWD/build/lba1-holomap.inc\"" \
+    -DLBA2_INC="\"$PWD/build/lba2cc-text.inc\"" cpp/holomap.cpp "$lib"/OBJECT/AFF_OBJ.CPP "$lib"/3D/*.CPP build/POLYTEXT.CPP \
+    $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) "$lib"/SVGA/CLIP.CPP \
+    "$lib"/SVGA/SCREENXY.CPP "$lib"/SYSTEM/UTILS.CPP -Wl,-dead_strip -o build/hqr-cpp-holomap
 # lba2cc's WAV reader and ADPCM decoder are part of its mixer, which needs SDL. The two parts are cut
 # out by their headings.
 FLADE=$(cd "${FLADE:-../flade}/src" && pwd)

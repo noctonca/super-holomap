@@ -9,7 +9,7 @@ priv fn put(mut to: Vec<u8>, values: [i64]) {
 
 /// A square from -100 to 100 facing the view, with a ball 50 above its first corner in a group of its
 /// own, and a line across. `kind` is the square's.
-priv fn body(kind: i64) -> Vec<u8> {
+fn body(kind: i64) -> Vec<u8> {
     let d: Vec<u8> = []
     put(mut d, [2, -100, 100, -100, 100, 0, 0, 0])
     put(mut d, [5, -100, -100, 0, 100, -100, 0, 100, 100, 0, -100, 100, 0, 0, 50, 0])

@@ -604,7 +604,7 @@ fn turned(a: i64, b: i64, g: i64) -> Matrix {
 }
 
 /// The games' table: 4096 steps, with a true zero at half a turn.
-priv fn sine(angle: i64) -> f32 {
+fn sine(angle: i64) -> f32 {
     let a = angle & 4095
     if a == 2048 { return 0.0 }
     std.f64.sin(a.to_f64() * std.f64.TAU / 4096.0).to_f32()
@@ -646,7 +646,7 @@ priv fn dot(p: Point, row: [f32; 3]) -> f64 {
     p.x.to_f64() * row[0].to_f64() + p.y.to_f64() * row[1].to_f64() + p.z.to_f64() * row[2].to_f64()
 }
 
-priv fn nearest(x: f64) -> i64 { std.f64.round_ties_even(x).to_i64() }
+fn nearest(x: f64) -> i64 { std.f64.round_ties_even(x).to_i64() }
 
 /// The number's low 16 bits, with a sign.
 fn short(x: i64) -> i64 { ((x & 65535) ^ 32768) - 32768 }

@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE..."
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | holomap DIR | old-holomap DIR | texts FILE GAME"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -37,6 +37,9 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 4 && args[0] == "isles" { return isles(args[3], args[1], number(args[2])?)? }
     if n >= 2 && args[0] == "sounds" { return sounds(args[1..])? }
     if n == 2 && args[0] == "moves" { return moves(args[1])? }
+    if n == 2 && args[0] == "holomap" { return holomap(args[1])? }
+    if n == 2 && args[0] == "old-holomap" { return old_holomap(args[1])? }
+    if n == 3 && args[0] == "texts" { return texts(args[1], number(args[2])?)? }
     fail Refused { text: USAGE }
 }
 
@@ -483,6 +486,129 @@ fn sounds(paths: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std
         }
         std.sys.Stdio.eprintln("$path: $count sounds, ${length / 1000} seconds")
     }
+}
+
+/// As `i32`.
+fn push_all(mut out: std.bytes.Bytes, numbers: [i64]) { for n in numbers { out.push_u32_le((n & 0xFFFFFFFF).to_u32()) } }
+
+priv fn push_spot(mut out: std.bytes.Bytes, spot: Option<(i64, i64)>) {
+    let (x, y): (i64, i64) = spot ?? (-32768, -32768)
+    push_all(mut out, [x, y])
+}
+
+/// `other` stands for none.
+fn or(n: Option<u64>, other: i64) -> i64 { if n is .Some(v) { v.to_i64() } else { other } }
+
+/// How many of these texts each language has, and the first of them.
+priv fn named(dir: str, game: u64, numbers: Vec<u64>) -> str needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let all = open("$dir/TEXT.HQR")?
+    let out: Vec<str> = []
+    for language in 0..hqr.text.languages(all, game) {
+        let names = hqr.text.read(all, game, language, hqr.text.NAMES) catch { f => fail Refused { text: "TEXT.HQR: $f" } }
+        let count: u64 = 0
+        for n in numbers { if names.find(n) is .Some(_) { count += 1 } }
+        out.push("$count named in ${hqr.text.LANGUAGES[language]} (${names.find(numbers[0]) ?? "none"}),")
+    }
+    std.text.join(out, " ")
+}
+
+/// All of LBA2's holomap: its numbers, then each planet from 60 sides and distances with arrows on it, then
+/// each plan with arrows, eight times. `cpp/holomap.cpp` writes the same.
+fn holomap(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let archive = open("$dir/HOLOMAP.HQR")?
+    let h = hqr.holomap.read(move archive) catch { f => fail Refused { text: "HOLOMAP.HQR: $f" } }
+    let out = std.bytes.Bytes.new()
+    h.dump(mut out)
+    let sun = h.sun() catch { f => fail Refused { text: "HOLOMAP.HQR: $f" } }
+    out.push_bytes(sun)
+    for i in 0..h.places.len() {
+        let (tilt, turn) = h.facing(i, hqr.holomap.View { tilt: 0, turn: 0 })
+        push_all(mut out, [tilt, turn])
+    }
+    std.sys.Stdio.write_out(out)?
+    let distances: [i64; 5] = [8000, 12000, 3000, 5000, 20000]
+    let sizes: [(u64, u64); 3] = [(640, 480), (800, 600), (641, 482)]
+    let (globes, plans): (u64, u64) = (0, 0)
+    for k in 0..hqr.holomap.PLANETS * 60 {
+        let (width, height) = sizes[k % 3]
+        let n = k.to_i64()
+        let view = hqr.holomap.View { tilt: n * 577 % 4096, turn: n * 1319 % 4096, distance: distances[k % 5], zoom: if k % 4 == 3 { 1600 } else { 1024 } }
+        let marks: Vec<hqr.holomap.Mark> = []
+        for j in 0u64..8 {
+            let place = if j < 4 { (k + j * 3) % hqr.holomap.ISLANDS } else { (k * 37 + j * 61) % h.places.len() }
+            marks.push(hqr.holomap.Mark { place, swing: (n * 411 + j.to_i64() * 700) % 4096, small: j == 5 })
+        }
+        let picture = h.globe(k / 60, view, marks, width, height) catch { f => fail Refused { text: "planet ${k / 60}: $f" } }
+        out.clear()
+        for m in marks { push_spot(mut out, h.spot(m.place, view, width, height)) }
+        out.push_bytes(picture.pixels)
+        std.sys.Stdio.write_out(out)?
+        globes += 1
+    }
+    for plan in 0..hqr.holomap.PLANS {
+        if !h.has_plan(plan) { continue }
+        let empty = h.plan(plan) catch { f => fail Refused { text: "plan $plan: $f" } }
+        let island: u64 = if plan == 12 { 0 } else if plan == 13 { 5 } else { plan }
+        for v in 0u64..8 {
+            let p = h.plan(plan) catch { f => fail Refused { text: "plan $plan: $f" } }
+            hqr.holomap.frame(mut p.screen.pixels, hqr.holomap.PLAN_WIDTH, 0, 0, 639, 479)
+            let marks: Vec<hqr.holomap.Mark> = []
+            out.clear()
+            for i in hqr.holomap.SCENES..h.places.len() {
+                if h.places[i].island is .Some(on) && on == island {
+                    marks.push(hqr.holomap.Mark { place: i, swing: ((v * 500 + i * 77) % 4096).to_i64(), small: marks.len() == v * 3 })
+                    push_spot(mut out, empty.spot(h.places[i]))
+                }
+            }
+            h.mark(mut p, marks)
+            out.push_bytes(p.screen.pixels)
+            std.sys.Stdio.write_out(out)?
+        }
+        plans += 1
+    }
+    let (buggy, dino) = h.rides() catch { f => fail Refused { text: "HOLOMAP.HQR: $f" } }
+    let numbers: Vec<u64> = []
+    for p in h.places { if p.text is .Some(n) { numbers.push(n) } }
+    std.sys.Stdio.eprintln("LBA2 holomap: ${h.places.len()} places, ${named(dir, 2, numbers)?} $globes globes, $plans plans, rides of ${buggy.shapes_len()} and ${dino.shapes_len()} shapes")
+}
+
+/// LBA1's holomap as `cpp/holomap.cpp` writes it: the slots that are only bytes, then the places and the journeys.
+fn old_holomap(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let archive = open("$dir/RESS.HQR")?
+    let h = hqr.oldmap.read(archive) catch { f => fail Refused { text: "RESS.HQR: $f" } }
+    let out = std.bytes.Bytes.new()
+    for part in [h.palette[..], h.relief[..], h.texture[..]] { out.push_bytes(part) }
+    for p in h.places { push_all(mut out, [p.tilt, p.turn, p.height, or(p.text, -1)]) }
+    for r in h.routes {
+        push_all(mut out, [r.from.to_i64(), r.to.to_i64(), r.vehicle.to_i64(), r.view.0, r.view.1, r.view.2, r.stops.len().to_i64()])
+        for s in r.stops { push_all(mut out, [s.0, s.1]) }
+    }
+    std.sys.Stdio.write_out(out)?
+    let numbers: Vec<u64> = []
+    for p in h.places { if p.text is .Some(n) { numbers.push(n) } }
+    std.sys.Stdio.eprintln("LBA1 holomap: ${h.places.len()} places, ${named(dir, 1, numbers)?} ${h.routes.len()} journeys, ${h.vehicles.len()} vehicles")
+}
+
+/// Every text of every language: the language, the file, the text's number and length, then its bytes.
+fn texts(path: str, game: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let all = open(path)?
+    let out = std.bytes.Bytes.new()
+    let (languages, count) = (hqr.text.languages(all, game), 0u64)
+    for language in 0..languages {
+        for file in 0..hqr.text.files(game) {
+            // LBA2 has nothing in its second file.
+            if !(all.slots[(language * hqr.text.files(game) + file) * 2] is .Entry(_)) { continue }
+            let t = hqr.text.read(all, game, language, file) catch { f => fail Refused { text: "$path: $f" } }
+            for number in t.numbers() {
+                let .Some(data) = t.bytes(number) else { fail Refused { text: "$path: language $language, file $file, no text $number" } }
+                push_all(mut out, [language.to_i64(), file.to_i64(), number.to_i64(), data.len().to_i64()])
+                out.push_bytes(data)
+                count += 1
+            }
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+    std.sys.Stdio.eprintln("LBA$game texts: $count in $languages languages")
 }
 
 fn write_box(p: hqr.sprite.Sprite, number: u64, from_x: i64, from_y: i64, mut out: std.bytes.Bytes) {

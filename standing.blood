@@ -10,6 +10,8 @@ struct Eye {
     zoom: i64
     /// Points nearer than this hide their shapes.
     nearest: i64
+    /// How far above the picture's middle it looks, in pixels.
+    raise: i64 = 0
 }
 
 fn Eye.new(tilt: i64, turn: i64, at: hqr.model.Point, light: hqr.model.Point, zoom: i64, nearest: i64) -> Eye {
@@ -23,10 +25,15 @@ fn Eye.away(e: Eye, p: hqr.model.Point) -> i64 { e.at.z - e.turned.rotate(p).z }
 /// Draws a model standing at `at`, turned by `turn`. `row` is the row of the shade table for its fog,
 /// and `level` the row within those for full light.
 fn draw(mut s: hqr.depth.Screen, m: hqr.model.Model, e: Eye, at: hqr.model.Point, turn: i64, fog: hqr.depth.Fog, row: u64, level: u64, skin: hqr.fill.Skin) {
+    draw_leaning(mut s, m, e, at, hqr.model.turned(0, turn, 0), fog, row, level, skin)
+}
+
+/// The same for a model that is turned any way.
+fn draw_leaning(mut s: hqr.depth.Screen, m: hqr.model.Model, e: Eye, at: hqr.model.Point, way: hqr.model.Matrix, fog: hqr.depth.Fog, row: u64, level: u64, skin: hqr.fill.Skin) {
     let there = e.turned.rotate(at)
     let (x, y, z) = (there.x - e.at.x, there.y - e.at.y, there.z - e.at.z)
-    let posed = hqr.model.pose_points(m, [], hqr.model.times(e.turned, hqr.model.turned(0, turn, 0)), e.light)
-    let (mid_x, mid_y) = ((s.width / 2).to_i64(), (s.height / 2).to_i64())
+    let posed = hqr.model.pose_points(m, [], hqr.model.times(e.turned, way), e.light)
+    let (mid_x, mid_y) = ((s.width / 2).to_i64(), (s.height / 2).to_i64() - e.raise)
     let seen: Vec<hqr.model.Seen> = []
     let (x0, y0, x1, y1) = (std.i64.MAX, std.i64.MAX, std.i64.MIN, std.i64.MIN)
     for p in posed.points {

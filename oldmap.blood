@@ -1,0 +1,116 @@
+/// The holomap of LBA1, which is in `RESS.HQR`: one planet, a place for each scene, and the journeys between
+/// islands with what one travels in. It is only read here, and not drawn: LBA1 fills its globe in its own way.
+/// Angles are in 1024ths of a turn.
+namespace hqr.oldmap
+
+const PALETTE_SLOT: u64 = 5
+const RELIEF_SLOT: u64 = 6
+const TEXTURE_SLOT: u64 = 7
+const PLACES_SLOT: u64 = 8
+/// Twinsen, an arrow, both together, and the cone that marks a journey's stops.
+const MARKS_SLOTS: [u64; 4] = [9, 10, 11, 29]
+const ROUTES_SLOT: u64 = 30
+/// Two slots each: the model and how it moves.
+const VEHICLES_SLOT: u64 = 31
+const VEHICLES: u64 = 9
+
+const PALETTE_BYTES: u64 = 768
+const RELIEF_BYTES: u64 = 544
+const PAGE_BYTES: u64 = 65536
+const PLACE_BYTES: u64 = 8
+/// Before a journey's stops.
+const ROUTE_BYTES: u64 = 14
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    Archive { fault: hqr.archive.Fault }
+    Truncated { slot: u64, need: u64, have: u64 }
+    Model { slot: u64, fault: hqr.model.Fault }
+}
+
+/// `height` is above the sea, which is 1000 from the planet's middle. `text` is the number of its name.
+@derive(Copy, Eq, Show)
+pub struct Place { pub tilt: i64, pub turn: i64, pub height: i64, pub text: Option<u64> }
+
+/// `from` and `to` are places. The view's three angles are those the globe is shown from. A stop is a tilt
+/// and a turn, as a place's are.
+pub struct Route { pub from: u64, pub to: u64, pub vehicle: u64, pub view: (i64, i64, i64), pub stops: Vec<(i64, i64)> }
+
+pub struct Vehicle { pub model: hqr.old.Model, pub moves: hqr.model.Moves }
+
+pub struct Holomap {
+    pub palette: Vec<u8>
+    /// 17 rows of 32 heights from pole to pole, each half of what it stands for.
+    pub relief: Vec<u8>
+    /// 256 by 256.
+    pub texture: Vec<u8>
+    /// One for each scene.
+    pub places: Vec<Place>
+    pub routes: Vec<Route>
+    /// In the order of `MARKS_SLOTS`.
+    pub marks: Vec<hqr.old.Model>
+    pub vehicles: Vec<Vehicle>
+}
+
+pub fn read(a: hqr.archive.Archive) -> Holomap fails { Fault } {
+    let data = part(a, PLACES_SLOT, 0)?
+    let places: Vec<Place> = []
+    for i in 0..data.len() / PLACE_BYTES {
+        let text = half(data, i * PLACE_BYTES + 6)
+        places.push(Place {
+            tilt: half(data, i * PLACE_BYTES), turn: half(data, i * PLACE_BYTES + 2), height: half(data, i * PLACE_BYTES + 4),
+            text: if text < 0 { .None } else { .Some(text.to_u64()) },
+        })
+    }
+    let marks: Vec<hqr.old.Model> = []
+    for slot in MARKS_SLOTS { marks.push(model(a, slot)?) }
+    let vehicles: Vec<Vehicle> = []
+    for i in 0..VEHICLES {
+        let slot = VEHICLES_SLOT + i * 2
+        let moves = part(a, slot + 1, 0)?
+        vehicles.push(Vehicle {
+            model: model(a, slot)?,
+            moves: hqr.model.parse_moves(moves, hqr.model.Units.Lba1) catch { fault => fail Fault.Model { slot: slot + 1, fault } },
+        })
+    }
+    Holomap {
+        palette: part(a, PALETTE_SLOT, PALETTE_BYTES)?, relief: part(a, RELIEF_SLOT, RELIEF_BYTES)?, texture: part(a, TEXTURE_SLOT, PAGE_BYTES)?,
+        places: move places, routes: routes(part(a, ROUTES_SLOT, 0)?)?, marks: move marks, vehicles: move vehicles,
+    }
+}
+
+/// One after the other, each with a head of seven numbers, of which the last counts its stops.
+priv fn routes(data: Vec<u8>) -> Vec<Route> fails { Fault } {
+    let out: Vec<Route> = []
+    let at: u64 = 0
+    while at < data.len() {
+        need(data, at + ROUTE_BYTES)?
+        let count = std.bytes.load_u16_le(data, at + 12).to_u64()
+        need(data, at + ROUTE_BYTES + count * 4)?
+        let stops: Vec<(i64, i64)> = []
+        for i in 0..count { stops.push((half(data, at + ROUTE_BYTES + i * 4), half(data, at + ROUTE_BYTES + i * 4 + 2))) }
+        out.push(Route {
+            from: std.bytes.load_u16_le(data, at).to_u64(), to: std.bytes.load_u16_le(data, at + 2).to_u64(), vehicle: std.bytes.load_u16_le(data, at + 4).to_u64(),
+            view: (half(data, at + 6), half(data, at + 8), half(data, at + 10)), stops: move stops,
+        })
+        at += ROUTE_BYTES + count * 4
+    }
+    out
+}
+
+priv fn need(data: [u8], end: u64) fails { Fault } {
+    if end > data.len() { fail Fault.Truncated { slot: ROUTES_SLOT, need: end, have: data.len() } }
+}
+
+priv fn part(a: hqr.archive.Archive, slot: u64, need: u64) -> Vec<u8> fails { Fault } {
+    let data = a.get(slot) catch { fault => fail Fault.Archive(fault) }
+    if data.len() < need { fail Fault.Truncated { slot, need, have: data.len() } }
+    data
+}
+
+priv fn model(a: hqr.archive.Archive, slot: u64) -> hqr.old.Model fails { Fault } {
+    let data = part(a, slot, 0)?
+    hqr.old.parse(data) catch { fault => fail Fault.Model { slot, fault } }
+}
+
+priv fn half(data: [u8], at: u64) -> i64 { hqr.model.short(std.bytes.load_u16_le(data, at).to_i64()) }

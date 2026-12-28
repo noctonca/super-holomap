@@ -98,7 +98,7 @@ priv fn texts(all: hqr.archive.Archive, slot: u64, game: u64) -> Vec<str> {
 const UPPER: str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´­±‗¾¶§÷¸°¨·¹³²■ "
 
 /// A text up to its closing 0. `@` starts a new line and 1 a new page; both become one space here.
-priv fn plain(data: [u8]) -> str {
+fn plain(data: [u8]) -> str {
     let upper: Vec<std.text.Char> = []
     for c in std.text.chars(UPPER) { upper.push(c) }
     let out = ""
