@@ -4,6 +4,7 @@ namespace viewer.life_frames
 /// A guess; the game's own timing isn't known.
 const FRAME_MS: u64 = 80
 
+@derive(Copy)
 pub struct Life { first: u64, count: u64, last: Option<u64> = .None }
 
 pub fn begin(set: hqr.gallery.Set, index: u64) -> Option<Life> {
