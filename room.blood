@@ -24,9 +24,10 @@ pub enum Fault {
     NoBrick { block: u64, brick: u64 }
 }
 
-/// Brick `brick` of the brick archive, with its corner (before its hotspot) at `(x, y)`.
+/// Brick `brick` of the brick archive, with its corner (before its hotspot) at `(x, y)`, from column
+/// `(east, south)`. Both grow towards the front of the picture.
 @derive(Copy, Eq, Show)
-pub struct Placed { pub brick: u64, pub x: i64, pub y: i64, pub layer: u64 }
+pub struct Placed { pub brick: u64, pub x: i64, pub y: i64, pub layer: u64, pub east: u64 = 0, pub south: u64 = 0 }
 
 /// Every brick of a room in the order the games draw them. `map` starts with an offset for each
 /// column, counted from its first byte.
@@ -44,7 +45,7 @@ pub fn place(map: [u8], blocks: [u8]) -> Vec<Placed> fails { Fault } {
                 let number = brick_number(blocks, block - 1, cells[layer * 2 + 1].to_u64())?
                 if number == 0 { continue }
                 let (across, down, up) = (x.to_i64() - z.to_i64(), x.to_i64() + z.to_i64(), layer.to_i64())
-                out.push(Placed { brick: number - 1, x: ACROSS * across, y: DOWN * down - UP * up, layer })
+                out.push(Placed { brick: number - 1, x: ACROSS * across, y: DOWN * down - UP * up, layer, east: x, south: z })
             }
         }
     }
@@ -109,10 +110,40 @@ pub fn bounds(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>) -> (i64
     (x0, y0, (x1 - x0).to_u64(), (y1 - y0).to_u64())
 }
 
-/// Draws the bricks below layer `layers`. `bank[brick]` must hold every brick that is placed; one
-/// that is `.None` is left out. The size is that of the whole room, whatever `layers` is, and the
+/// The furthest column to each side that has a brick to draw.
+priv fn front(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>) -> (u64, u64) {
+    let (east, south): (u64, u64) = (0, 0)
+    for p in placed {
+        if bank[p.brick] is .Some(_) {
+            east = std.num.max(east, p.east)
+            south = std.num.max(south, p.south)
+        }
+    }
+    (east, south)
+}
+
+/// How many rows of columns are in front of a brick, on the side where that is fewest.
+priv fn Placed.behind(p: Placed, front: (u64, u64)) -> u64 { std.num.min(front.0 - p.east, front.1 - p.south) }
+
+/// Which layers have something to draw, and which rows from the front: bit 0 is the floor, and the
+/// row that runs along both front walls.
+pub fn used(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>) -> (u64, u64) {
+    let front = front(placed, bank)
+    let (layers, rows): (u64, u64) = (0, 0)
+    for p in placed {
+        if bank[p.brick] is .Some(_) {
+            layers |= 1 << p.layer
+            rows |= 1 << p.behind(front)
+        }
+    }
+    (layers, rows)
+}
+
+/// Draws the bricks below layer `layers`, without the first `cut` rows from the front. `bank[brick]` must hold every brick that is placed; one
+/// that is `.None` is left out. The size is that of the whole room, whatever is left out, and the
 /// hotspot says where the corner is on the games' grid.
-pub fn draw(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>, layers: u64) -> hqr.sprite.Sprite {
+pub fn draw(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>, layers: u64, cut: u64 = 0) -> hqr.sprite.Sprite {
+    let front = front(placed, bank)
     let (x0, y0, width, height) = bounds(placed, bank)
     let out = hqr.sprite.Sprite {
         width,
@@ -125,6 +156,7 @@ pub fn draw(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>, layers: u
     for p in placed {
         if p.layer >= layers { continue }
         if bank[p.brick] is .Some(s) {
+            if cut > 0 && p.behind(front) < cut { continue }
             let left = (p.x + s.hot_x - x0).to_u64()
             let top = (p.y + s.hot_y - y0).to_u64()
             for y in 0..s.height {

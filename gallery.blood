@@ -60,14 +60,13 @@ pub fn Room.size(r: Room) -> (u64, u64) {
     (width, height)
 }
 
-/// How many layers it uses, from the floor up.
-pub fn Room.layers(r: Room) -> u64 {
-    let top: u64 = 0
-    for p in r.placed { top = std.num.max(top, p.layer + 1) }
-    top
-}
+/// Which layers have something to draw, a bit each from the floor up, and which rows from the front.
+pub fn Room.used(r: Room) -> (u64, u64) { hqr.room.used(r.placed, r.bank) }
 
-pub fn Room.draw(r: Room, layers: u64) -> hqr.sprite.Sprite { hqr.room.draw(r.placed, r.bank, layers) }
+/// How many layers it has, from the floor to the highest that shows something.
+pub fn Room.layers(r: Room) -> u64 { 64 - r.used().0.leading_zeros() }
+
+pub fn Room.draw(r: Room, layers: u64, cut: u64 = 0) -> hqr.sprite.Sprite { hqr.room.draw(r.placed, r.bank, layers, cut) }
 
 pub struct Set {
     pub name: str
