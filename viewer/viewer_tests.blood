@@ -2,7 +2,7 @@ namespace viewer
 
 /// Two sets of 100 and 3 pictures. Frames 4 to 6 of the first are an animation.
 priv fn state() -> State {
-    State { tabs: [Tab { name: "LBA1 sprites", count: 100 }, Tab { name: "LBA2 rooms", kind: .Rooms, count: 3 }] }
+    State { tabs: [Tab { name: "LBA1 sprites", count: 100 }, Tab { name: "LBA1 rooms", kind: .Rooms, count: 3 }] }
 }
 
 priv fn say(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
@@ -211,4 +211,62 @@ test "a model turns all the way round, but not over" {
     let v = viewer.turn.View {}
     assert v.pan(4096.0 / 6.0, 0.0).turn == v.turn || v.pan(4096.0 / 6.0, 0.0).turn == v.turn + 1
     assert v.pan(0.0, -1e6).tilt == 1000 && v.pan(0.0, 1e6).tilt == -1000
+}
+
+test "Tab goes to the same kind of set in the other game, and back to what was chosen" {
+    let s = state()
+    let others: [(str, u64); 2] = [("Models", 9), ("Sprites", 50)]
+    for t in others { s.tabs.push(Tab { game: 2, title: t.0.clone(), name: "LBA2", count: t.1 }) }
+    s.tabs[0].title = "Sprites"
+    s.picked = 30
+    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    act(mut s, mut w, mut sh, [.Key { key: .Tab }])
+    assert s.tab == 3 && s.picked == 0
+    // The keys count this game's sets only.
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '3' } }])
+    assert s.tab == 3
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '1' } }])
+    assert s.tab == 2
+    // Models are only in one game, so its first set opens.
+    act(mut s, mut w, mut sh, [.Key { key: .Tab }])
+    assert s.tab == 0 && s.picked == 30
+    // The other game's title is a button too.
+    let .Some(r) = w.rect_of(ui.key("root").child("other").child("box")) else { fail Refused { text: "no title" } }
+    act(mut s, mut w, mut sh, [.Down { x: r.x + 5.0, y: r.y + 5.0 }, .Up { x: r.x + 5.0, y: r.y + 5.0 }])
+    assert s.game() == 2
+}
+
+test "with one game there is nothing to switch to" {
+    let s = state()
+    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    act(mut s, mut w, mut sh, [.Key { key: .Tab }])
+    say(mut s, .Switch)
+    assert s.tab == 0 && s.shown().len() == 2 && w.rect_of(ui.key("root").child("other")) is .None
+}
+
+test "an open model plays, P stops it, and Page Down goes round its animations" {
+    let s = state()
+    s.tabs[1].kind = .Models
+    s.tab = 1
+    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    act(mut s, mut w, mut sh, [.Key { key: .Enter }])
+    s.turn = .Some(viewer.turn.View {})
+    s.motions = [hqr.gallery.Motion { use: 0, slot: 0 }, hqr.gallery.Motion { use: 1, slot: 1 }]
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.playing && s.motion == 0
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: 'p' } }])
+    assert !s.playing
+    s.moved_ns = 500
+    act(mut s, mut w, mut sh, [.Key { key: .PageDown }])
+    assert s.playing && s.motion == 1 && s.moved_ns == 0
+    act(mut s, mut w, mut sh, [.Key { key: .PageDown }])
+    assert s.motion == 0
+    act(mut s, mut w, mut sh, [.Key { key: .PageUp }, .Key { key: .Escape }])
+    assert !s.playing && !s.exploring && s.motions.is_empty()
 }

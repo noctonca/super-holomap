@@ -64,7 +64,7 @@ const FLAT: Lens = Lens.Camera { zoom: 1000, distance: 1000, tilt: 0 }
 
 test "reads a body and draws it where its groups are" {
     let m = parse(body())?
-    assert m.groups_len() == 2 && m.points_len() == 5 && m.shapes_len() == 2
+    assert m.groups_len() == 2 && m.points.len() == 5 && m.shapes_len() == 2
     assert m.middle == 0 && m.reach == 100
     // The ball is at the square's corner (100, -100) and 50 up.
     let s = draw(m, [], 0, FLAT, skin())?
@@ -134,6 +134,49 @@ test "any damage is drawn or refused" (seed: u64, mut t: std.Tape) {
                 .Err(_) => true,
             }
         }
+        .Err(_) => true,
+    }
+    assert ok
+}
+
+/// Two groups after the first, one that turns and one that moves. Frames 1 and 2 come after 100 and 50
+/// ms, then it goes back to frame 1.
+priv fn moves() -> Vec<u8> {
+    let d: Vec<u8> = []
+    put16(mut d, [3, 3, 1, 0])
+    let frames: [(i64, i64, i64); 3] = [(0, 4000, 0), (100, 100, 65), (50, 2148, 0)]
+    for f in frames {
+        put16(mut d, [f.0, 0, 0, 0, 0, 0, 0, 0, 0, f.1, 0, 0, 1, f.2, 0, 0])
+    }
+    d
+}
+
+test "an animation passes between its frames, turns the short way and goes round" {
+    let m = parse_moves(moves())?
+    assert m.pose(0)[0].x == 4000 && m.pose(100)[0].x == 100 && m.pose(150)[0].x == 2148
+    // From 4000 over the top to 100 is 196.
+    assert m.pose(50)[0].x == 2 && m.pose(50)[1].moves && m.pose(50)[1].x == 32
+    // From frame 2 it is 100 ms back to frame 1, then 50 on to 2.
+    assert m.pose(250)[0].x == 100 && m.pose(300)[0].x == 2148
+    assert m.pose(175)[0].x == m.pose(175 + 150 * 1000)[0].x
+}
+
+test "an animation without frames, or back to one it lacks, is refused" {
+    let none = moves()
+    none[0] = 0
+    assert (try parse_moves(none)).err() == .Some(Fault.BadFrame(1))
+    let far = moves()
+    far[4] = 3
+    assert (try parse_moves(far)).err() == .Some(Fault.BadFrame(3))
+    assert (try parse_moves(moves()[..70])).err() == .Some(Fault.Truncated { need: 104, have: 70 })
+}
+
+test "any damaged animation runs or is refused" (seed: u64, mut t: std.Tape) {
+    let data = moves()
+    let hits = t.bytes(8)
+    for i in 0..hits.len() / 2 { data[hits[i * 2].to_u64() % data.len()] = hits[i * 2 + 1] }
+    let ok = match try parse_moves(data) {
+        .Ok(m) => m.pose(seed % 1_000_000).len() + 1 <= 65535,
         .Err(_) => true,
     }
     assert ok

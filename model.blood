@@ -24,6 +24,8 @@ pub enum Fault {
     BadShape { shape: u64 }
     /// A kind of shape that isn't drawn yet.
     Unsupported { kind: u64 }
+    /// An animation without frames, or that goes on with one it doesn't have.
+    BadFrame { frame: u64 }
     /// Too close to draw.
     TooLarge
 }
@@ -78,7 +80,6 @@ pub enum Lens {
 }
 
 pub fn Model.shapes_len(m: Model) -> u64 { m.shapes.len() }
-pub fn Model.points_len(m: Model) -> u64 { m.points.len() }
 pub fn Model.groups_len(m: Model) -> u64 { m.groups.len() }
 
 pub fn parse(data: [u8]) -> Model fails { Fault } {
@@ -240,17 +241,92 @@ priv fn check_shapes(m: Model) fails { Fault } {
     }
 }
 
-/// The first picture of an animation, for a model's groups after the first. After the header of 8
-/// bytes, a picture is 8 bytes and then 8 for each group: the way it changes and three numbers.
-pub fn first_pose(data: [u8]) -> Vec<Joint> fails { Fault } {
-    let groups = word(data, 2)?
-    let out: Vec<Joint> = []
-    for i in 1..groups {
-        let r = 16 + i * RECORD_BYTES
-        let to = signed(data, r + 2)?
-        out.push(Joint { moves: word(data, r)? & 1 == 1, x: to.x, y: to.y, z: to.z })
+/// How a model's groups after the first move: a pose to reach in each frame, and how long that takes.
+pub struct Moves {
+    frames: Vec<Frame>
+    /// The frame that follows the last one.
+    back_to: u64
+}
+
+/// `wait` is in milliseconds, from the frame before.
+struct Frame { wait: u64, joints: Vec<Joint> }
+
+/// After a header of 8 bytes, a frame is 8 bytes, the first two its wait, then 8 for each group: the way
+/// it changes and three numbers. The first group's are about the whole model, which stays where it is
+/// here.
+pub fn parse_moves(data: [u8]) -> Moves fails { Fault } {
+    let (count, groups, back_to) = (word(data, 0)?, word(data, 2)?, word(data, 4)?)
+    let size = (groups + 1) * RECORD_BYTES
+    need(data, RECORD_BYTES + std.num.max(count, 1) * size)?
+    if back_to >= count { fail Fault.BadFrame(back_to) }
+    let m = Moves { frames: [], back_to }
+    for f in 0..count {
+        let at = RECORD_BYTES + f * size
+        let joints: Vec<Joint> = []
+        for i in 1..groups {
+            let r = at + (i + 1) * RECORD_BYTES
+            let to = signed(data, r + 2)?
+            joints.push(Joint { moves: word(data, r)? & 1 == 1, x: to.x, y: to.y, z: to.z })
+        }
+        m.frames.push(Frame { wait: word(data, at)?, joints: move joints })
     }
+    m
+}
+
+pub fn Moves.frames_len(m: Moves) -> u64 { m.frames.len() }
+
+/// How long frame `i` takes to reach.
+pub fn Moves.wait(m: Moves, i: u64) -> u64 { m.frames[i].wait }
+
+pub fn Moves.back_to(m: Moves) -> u64 { m.back_to }
+
+/// The pose `ms` after the start, which is frame 0.
+pub fn Moves.pose(m: Moves, ms: u64) -> Vec<Joint> {
+    let end = m.frames.len() - 1
+    let (first, round): (u64, u64) = (0, 0)
+    for i in 0..=end {
+        if i > 0 { first += m.frames[i].wait }
+        if i >= m.back_to { round += m.frames[i].wait }
+    }
+    let (left, last, next) = (ms, 0u64, 1u64)
+    if ms >= first {
+        if round == 0 { return m.frames[end].joints.clone() }
+        left = (ms - first) % round
+        last = end
+        next = m.back_to
+    }
+    while left >= m.frames[next].wait {
+        left -= m.frames[next].wait
+        last = next
+        next = if next == end { m.back_to } else { next + 1 }
+    }
+    if left == 0 { return m.frames[last].joints.clone() }
+    let wait = m.frames[next].wait
+    let part = ((left << 16) + (wait + 1) / 2) / wait
+    let out: Vec<Joint> = []
+    let (from, to) = (m.frames[last].joints[..], m.frames[next].joints[..])
+    for i in 0..to.len() { out.push(between(from[i], to[i], part.to_i64())) }
     out
+}
+
+/// `part` 65536ths of the way. Turns go the short way round.
+priv fn between(from: Joint, to: Joint, part: i64) -> Joint {
+    if to.moves {
+        return Joint {
+            moves: true,
+            x: short(from.x + (((to.x - from.x) * part) >> 16)),
+            y: short(from.y + (((to.y - from.y) * part) >> 16)),
+            z: short(from.z + (((to.z - from.z) * part) >> 16)),
+        }
+    }
+    Joint { x: swing(from.x, to.x, part), y: swing(from.y, to.y, part), z: swing(from.z, to.z, part) }
+}
+
+priv fn swing(from: i64, to: i64, part: i64) -> i64 {
+    let by = (to - from) & 4095
+    if by == 0 { return from }
+    if by >= 2048 { by -= 4096 }
+    (from + ((by * part) >> 16)) & 4095
 }
 
 @derive(Copy)

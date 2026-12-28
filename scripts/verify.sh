@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tests, lint, then every entry of both games against lba2cc's decoder, every picture, room and
-# LBA2 model against its drawing code, and damaged archives against the Rust version. Run scripts/build.sh
+# LBA2 model against its drawing code, every LBA2 animation against its moving code, and damaged archives against the Rust version. Run scripts/build.sh
 # first. CASES is the damaged copies per archive.
 set -eu
 . "$(dirname "$0")/common.sh"
@@ -55,6 +55,12 @@ models() {
     grep -q "LBA2 models: 469" "$tmp/names"
     echo "same: 64 views of every LBA2 model, pixel for pixel, as lba2cc draws it"
 }
+moves() {
+    ./build/hqr-blood moves "$ASSETS/lba2-gog-dosbox" > "$tmp/vb" 2> "$tmp/vnames" & ./build/hqr-cpp-moves "$ASSETS/lba2-gog-dosbox" > "$tmp/vc" & wait
+    cmp "$tmp/vc" "$tmp/vb"
+    grep -q "LBA2 moves: 2083 animations" "$tmp/vnames"
+    echo "same: $(($(wc -c < "$tmp/vb"))) bytes of poses from every LBA2 animation, as lba2cc moves them"
+}
 damage() {
     # Small archives, so that many damaged copies fit in a few seconds.
     for f in lba1-gog-dosbox/INVOBJ lba1-gog-dosbox/MIDI_MI lba1-gog-dosbox/TEXT lba2-gog-dosbox/OBJFIX; do
@@ -67,7 +73,7 @@ damage() {
 }
 
 # The parts don't depend on each other. The models keep every core busy, so they come after.
-parts="tests entries pictures rooms damage"
+parts="tests entries pictures rooms moves damage"
 for p in $parts; do (set -e; "$p" "$@") > "$tmp/$p.log" 2>&1 & echo $! > "$tmp/$p.pid"; done
 failed=
 for p in $parts; do

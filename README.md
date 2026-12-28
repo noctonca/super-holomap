@@ -2,13 +2,13 @@
 
 An unpacker for HQR, the resource archives of Little Big Adventure 1 and 2, written in
 [Blood](https://github.com/anomalyco/blood) 0.0.25 to test the language's claims on a real job, and a
-window for looking through the games' sprites, bricks and rooms, and LBA2's 3D models.
+window for looking through the games' sprites, bricks and rooms, and LBA2's 3D models as they move.
 
 ```sh
 scripts/build.sh          # needs Blood, Rust, Clang and a checkout of lba2-classic-community
 build/hqr-blood list FILE
 build/hqr-blood extract FILE SLOT OUT
-build/viewer ../assets/lba1-gog-dosbox ../assets/lba2-gog-dosbox
+build/viewer ../assets    # or no folder, and it asks
 scripts/verify.sh         # tests, lint, every entry against C++, damaged archives against Rust
 scripts/bench.sh          # speed
 ```
@@ -18,11 +18,18 @@ The scripts look for the games' archives in `../assets` (`ASSETS`) and for lba2c
 
 ## The viewer
 
-Give it a folder for either game or both. Click a picture or use the arrow keys, Page Up and Page
-Down, Home and End; drag the slider to leaf through. P plays an LBA2 animation, at 80 ms a frame,
-which is a guess and not the game's own timing. Keys 1 to 9 change the set. A picture that can't be
-read is a red square, with the reason in the band below. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no
-window; `--explore` does the same for an open room or model.
+Give it the folder of either game, both, or one that holds them, up to two folders down; with none, it
+asks. Of several copies of a game it takes the one with the most of its files. A set whose files aren't
+there is left out, so LBA2's demo opens too, without its animated sprites.
+
+With both games, Tab or a click on a title goes to the other one, at the same kind of set where it has
+one. Keys 1 to 9 pick a set of the game you are in, and each set remembers what you chose.
+
+Click a picture or use the arrow keys, Page Up and Page Down, Home and End; drag the slider to leaf
+through. P plays LBA2's animated sprites, at 80 ms a frame, which is a guess and not the game's own
+timing. A picture that can't be read is a red square, with the reason in the band below.
+`viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window, and `--explore` does
+the same for an open room or model. SET counts from 0 in the order of the rows, LBA1's first.
 
 Click a chosen room again, or press Enter, to open it. Drag, scroll or use the arrow keys to move; a
 mouse wheel or + and - zoom in whole steps; Page Down takes off the highest layer and Page Up puts it
@@ -30,8 +37,12 @@ back; Escape goes back. LBA1's outdoor places are rooms too. LBA2's outdoors is 
 nor are the people and objects in a room, or the pieces a game swaps in, such as a roof that opens.
 
 A chosen model opens the same way. Drag, scroll or use the arrow keys to turn it, and a mouse wheel or
-+ and - to zoom. Models stand still for now: a body doesn't move without one of the game's animations,
-and which goes with which isn't read yet.
++ and - to zoom. It plays its animations, at the game's own speed: Page Down and Page Up go to the next
+and the one before, and P stops and starts. The game's character table says which go with which, and
+what for, up to its number 47; past that they are just "Animation". A model that several characters
+share has the animations of all of them. It stays in place: the steps that an animation takes through
+the world, and turns of the whole body, are left out.
+
 All 469 of LBA2's models are here. Coloured glass tints what is behind it; with nothing behind, it is
 drawn as over a black screen, so it comes out nearly black. LBA1's models have another format.
 
@@ -64,6 +75,11 @@ All 469 LBA2 models match too, each from 32 sides, distances and heights at rest
 pose (`cpp/models.cpp`). Both sides get the same texture page, shades and light, so that checks the drawing
 and not those choices, which follow lba2cc's source. lba2cc fills shapes with arithmetic that cuts
 where Blood's rounds; `chop.blood` makes up the difference.
+
+All 2,083 LBA2 animations move their parts as lba2cc's code does (`cpp/moves.cpp`): each is run through
+twice and compared at every frame and at two moments on the way to it, 25 MB of poses. A run stops at
+a frame that takes no time, since two poses hold at once there. That cuts 27 of them short, 12 before
+anything is compared.
 
 Moving or zooming the largest rooms takes about 7.5 ms a frame, taking off a layer about 17 ms. The
 window uses about 10% of one core when idle, for the plasma.

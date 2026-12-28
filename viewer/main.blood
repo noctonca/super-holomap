@@ -1,15 +1,20 @@
 /// A window over the sprites, bricks, rooms and models of LBA1 and LBA2: `viewer DIR...`, where each folder
 /// holds one game's archives. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file,
-/// with no window; `--explore` in place of `--shot` draws a room or a model as it is explored.
+/// with no window; `--explore` in place of `--shot` draws a room or a model as it is explored. A folder
+/// can also hold the games' own folders, and without one the viewer asks for it.
 namespace viewer
 
-const USAGE: str = "usage: viewer DIR... | viewer --shot|--explore OUT.png SET PICTURE DIR..."
+const USAGE: str = "usage: viewer [DIR...] | viewer --shot|--explore OUT.png SET PICTURE DIR..."
+const NOTHING: str = "No archives of Little Big Adventure 1 or 2 in"
 const FONT: u8 = ui.FACE_USER
 
 /// The window, in points: a row of sets, the sheet and its page slider, the large picture and its
 /// facts, then a band with what the game says and the keys.
 const WIDTH: f32 = 1024.0
 const HEIGHT: f32 = 710.0
+/// The games over the sets: one title, or two with the key that switches between them.
+const TITLES: viewer.look.Area = viewer.look.Area { x: 20, y: 6, w: 984, h: 36 }
+const SWITCH: viewer.look.Area = viewer.look.Area { x: 488, y: 14, w: 48, h: 20 }
 const TABS: viewer.look.Area = viewer.look.Area { x: 20, y: 48, w: 984, h: 40 }
 const SHEET: viewer.look.Area = viewer.look.Area { x: 20, y: 96, w: 672, h: 480 }
 const SLIDER: viewer.look.Area = viewer.look.Area { x: 20, y: 584, w: 672, h: 40 }
@@ -20,6 +25,10 @@ const BAND: viewer.look.Area = viewer.look.Area { x: 20, y: 640, w: 984, h: 50 }
 const GAP: u64 = 6
 
 const FRAME_MS: i64 = 80
+/// A moving model is redrawn this often.
+const MODEL_NS: u64 = 33_000_000
+/// How far into its animation a model is when it is drawn to a file.
+const SHOT_NS: u64 = 400_000_000
 const WAIT_MS: u64 = 12
 /// The plasma is redrawn this often.
 const PLASMA_NS: u64 = 50_000_000
@@ -33,12 +42,14 @@ const PAN: f64 = 48.0
 const PICTURE_KEYS: [(str, str); 5] = [("P", "Play"), ("PgDn", "Page"), ("PgUp", ""), ("<>", "Move"), ("1-9", "Set")]
 const ROOM_KEYS: [(str, str); 5] = [("Enter", "Open"), ("PgDn", "Page"), ("PgUp", ""), ("<>", "Move"), ("1-9", "Set")]
 const EXPLORE_KEYS: [(str, str); 6] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Move")]
-const TURN_KEYS: [(str, str); 4] = [("Esc", "Back"), ("-", "Zoom"), ("+", ""), ("<>", "Turn")]
+const TURN_KEYS: [(str, str); 7] = [("Esc", "Back"), ("P", "Play"), ("PgDn", "Action"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Turn")]
 const LEGEND_WORD: u64 = 50
 
 @derive(Copy, Eq)
 pub enum Msg {
     Open(u64)
+    /// The other game, at the same kind of set if it has one.
+    Switch
     Pick(u64)
     /// Moves the choice this many pictures on, stopping at either end.
     Move(i64)
@@ -57,7 +68,7 @@ pub enum Msg {
     Drag(f32, f32)
     /// Closer or further, about a point this far from the middle of the view.
     Zoom(bool, f64, f64)
-    /// Puts a layer back, or takes one off.
+    /// Puts a layer back, or takes one off. For a model, the animation before, or the next.
     Peel(bool)
 }
 
@@ -65,7 +76,13 @@ pub enum Msg {
 pub enum Kind { Pictures, Rooms, Models }
 
 pub struct Tab {
+    /// 1 or 2.
+    pub game: u64 = 1
+    /// The set alone, as its row has it: "Bricks".
+    pub title: str = ""
     pub name: str
+    /// What was chosen here last.
+    pub picked: u64 = 0
     pub count: u64
     pub kind: Kind = .Pictures
     /// What each picture is called, for those that have a name.
@@ -87,6 +104,10 @@ pub struct State {
     /// The model being turned, in the same way.
     pub turn: Option<viewer.turn.View> = .None
     pub exploring: bool = false
+    /// The open model's animations, which one it is doing, and for how long.
+    pub motions: Vec<hqr.gallery.Motion> = []
+    pub motion: u64 = 0
+    pub moved_ns: u64 = 0
     pub grab_x: f32 = 0.0
     pub grab_y: f32 = 0.0
     pub voice: str = ""
@@ -105,6 +126,7 @@ pub struct State {
     pub room_chips: ui.ImageId = ui.ImageId.none()
     pub explore_chips: ui.ImageId = ui.ImageId.none()
     pub turn_chips: ui.ImageId = ui.ImageId.none()
+    pub switch_chip: ui.ImageId = ui.ImageId.none()
 }
 
 fn State.animated(s: State) -> bool { s.loop_last > s.loop_first }
@@ -123,20 +145,39 @@ fn State.page(s: State) -> u64 { s.picked / viewer.render.PER_PAGE }
 
 fn State.pages(s: State) -> u64 { (s.tabs[s.tab].count + viewer.render.PER_PAGE - 1) / viewer.render.PER_PAGE }
 
-/// A set's row is this wide.
-fn State.tab_w(s: State) -> u64 { (TABS.w - GAP * (s.tabs.len() - 1)) / s.tabs.len() }
+fn State.game(s: State) -> u64 { s.tabs[s.tab].game }
 
-/// What doesn't divide goes into the gaps, so the last row ends where the boxes do.
+/// The sets of the game being looked at. The other game's have no rows.
+fn State.shown(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.tabs.len() { if s.tabs[i].game == s.game() { out.push(i) } }
+    out
+}
+
+fn State.two_games(s: State) -> bool {
+    for t in s.tabs { if t.game != s.game() { return true } }
+    false
+}
+
+/// A set's row is this wide.
+fn State.tab_w(s: State) -> u64 {
+    let count = s.shown().len()
+    (TABS.w - GAP * (count - 1)) / count
+}
+
+/// Row `i` of those shown. What doesn't divide goes into the gaps, so the last row ends where the boxes
+/// do.
 fn State.tab_x(s: State, i: u64) -> u64 {
-    TABS.x + i * (TABS.w - s.tab_w()) / std.num.max(s.tabs.len() - 1, 1)
+    TABS.x + i * (TABS.w - s.tab_w()) / std.num.max(s.shown().len() - 1, 1)
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box.fill()) { mut v =>
         keys(s, mut v)
         v.image("back", ui.Size { w: WIDTH, h: HEIGHT }, if s.exploring { s.room_back } else { s.back })
-        headings(s, mut v)
-        for i in 0..s.tabs.len() { tab(s, mut v, i) }
+        titles(s, mut v)
+        let shown = s.shown()
+        for i in 0..shown.len() { tab(s, mut v, i, shown[i]) }
         if s.exploring { room(s, mut v) } else { browse(s, mut v) }
         let voice = if s.alert { viewer.look.ALERT } else { viewer.look.VOICE }
         at(mut v, "band", BAND.x + 16, BAND.y + 12) { mut v => words(mut v, "voice", s.voice, 20.0, voice, 0.053) }
@@ -154,7 +195,7 @@ priv fn browse(s: State, mut v: ui.View<Msg>) {
     }
     for i in 0..s.facts.len() { fact(mut v, i, s.facts[i].0, s.facts[i].1) }
     if s.opens() {
-        let (label, hint) = if s.in_models() { ("Turn around", "Turn this model around") } else { ("Explore", "Explore this room") }
+        let (label, hint) = if s.in_models() { ("Open", "Open this model") } else { ("Explore", "Explore this room") }
         target(mut v, "open", DETAIL, hint, false, .Explore)
         button(s, mut v, label, .Explore)
     }
@@ -190,17 +231,23 @@ priv fn room(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-/// Each game's title over its sets, which are named for the game: "LBA2 bricks".
-priv fn headings(s: State, mut v: ui.View<Msg>) {
-    let first: u64 = 0
-    for i in 1..=s.tabs.len() {
-        if i < s.tabs.len() && s.tabs[i].name[..4] == s.tabs[first].name[..4] { continue }
-        let title = if s.tabs[first].name[..4] == "LBA1" { "Little Big Adventure" } else { "Little Big Adventure 2" }
-        let a = viewer.look.Area { x: s.tab_x(first), y: 8, w: s.tab_x(i - 1) + s.tab_w() - s.tab_x(first), h: 36 }
-        centred(mut v, "heading$i", title, 22.0, a)
-        first = i
+/// The game's title, or both with the one being looked at in white and a key between them.
+priv fn titles(s: State, mut v: ui.View<Msg>) {
+    if !s.two_games() {
+        centred(mut v, "title", title(s.game()), 22.0, TITLES)
+        return
+    }
+    at(mut v, "switch", SWITCH.x, SWITCH.y) { mut v => v.image("chip", ui.Size { w: SWITCH.w.to_f32(), h: SWITCH.h.to_f32() }, s.switch_chip) }
+    for game in 1..=2 {
+        let x = if game == 1 { TITLES.x } else { SWITCH.x + SWITCH.w + 8 }
+        let a = viewer.look.Area { x, y: TITLES.y, w: SWITCH.x - 8 - TITLES.x, h: TITLES.h }
+        let here = game == s.game()
+        if !here { target(mut v, "other", a, title(game), false, .Switch) }
+        centred(mut v, "title$game", title(game), 22.0, a, if here { viewer.look.INK } else { viewer.look.VOICE })
     }
 }
+
+priv fn title(game: u64) -> str { if game == 1 { "Little Big Adventure" } else { "Little Big Adventure 2" } }
 
 /// Puts what `body` draws at a point of the window.
 priv fn at(mut v: ui.View<Msg>, key: str, x: u64, y: u64, body: |mut ui.View<Msg>| -> ()) {
@@ -225,11 +272,11 @@ priv fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, colour: u32, 
     }
 }
 
-/// White words in the middle of a box.
-priv fn centred(mut v: ui.View<Msg>, key: str, text: str, size: f32, a: viewer.look.Area) {
+/// Words in the middle of a box.
+priv fn centred(mut v: ui.View<Msg>, key: str, text: str, size: f32, a: viewer.look.Area, colour: u32 = viewer.look.INK) {
     at(mut v, key, a.x, a.y) { mut v =>
         v.row("box", ui.Box { w: .Fixed(a.w.to_f32()), h: .Fixed(a.h.to_f32()), align: .Center, justify: .Center }) { mut v =>
-            words(mut v, "words", text, size, viewer.look.INK, 0.053)
+            words(mut v, "words", text, size, colour, 0.053)
         }
     }
 }
@@ -245,16 +292,14 @@ priv fn target(mut v: ui.View<Msg>, key: str, a: viewer.look.Area, label: str, c
     }
 }
 
-priv fn tab(s: State, mut v: ui.View<Msg>, i: u64) {
+/// Row `i`, for set `set`.
+priv fn tab(s: State, mut v: ui.View<Msg>, i: u64, set: u64) {
     let a = viewer.look.Area { x: s.tab_x(i), y: TABS.y, w: s.tab_w(), h: TABS.h }
-    if i == s.tab {
+    if set == s.tab {
         at(mut v, "cursor", a.x, a.y) { mut v => v.image("plasma", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.cursor) }
     }
-    target(mut v, "tab$i", a, s.tabs[i].name, i == s.tab, .Open(i))
-    // The game is in the heading above.
-    let name = s.tabs[i].name.clone()
-    let title = "${std.text.ascii_upper_str(name[5..6].clone())}${name[6..]}"
-    centred(mut v, "name$i", title, 19.0, a)
+    target(mut v, "tab$i", a, s.tabs[set].name, set == s.tab, .Open(set))
+    centred(mut v, "name$i", s.tabs[set].title, 19.0, a)
 }
 
 /// A name at the left of the panel and its value at the right, as the options pages have them.
@@ -324,7 +369,7 @@ priv fn legend(s: State, mut v: ui.View<Msg>) {
 /// What never changes behind the sheet or behind a room: the scene and the empty boxes.
 fn backdrop(s: State, picture: Option<Vec<u8>>, boxes: [viewer.look.Area]) -> viewer.render.Image {
     let out = viewer.look.scene(picture, WIDTH.to_u64(), HEIGHT.to_u64())
-    for i in 0..s.tabs.len() {
+    for i in 0..s.shown().len() {
         let a = viewer.look.Area { x: s.tab_x(i), y: TABS.y, w: s.tab_w(), h: TABS.h }
         viewer.look.frame(mut out, a, .Shade { alpha: viewer.look.ROW_SHADE })
     }
@@ -341,7 +386,9 @@ fn chips(legend: [(str, str)]) -> viewer.render.Image {
 
 priv fn keys(s: State, mut v: ui.View<Msg>) {
     let none = ui.Mods {}
-    for i in 0..s.tabs.len() { v.key(.Char { ch: '1' + i.to_u32() }, none, .Open(i)) }
+    let shown = s.shown()
+    for i in 0..shown.len() { v.key(.Char { ch: '1' + i.to_u32() }, none, .Open(shown[i])) }
+    if s.two_games() { v.key(.Tab, none, .Switch) }
     if s.exploring {
         v.key(.Escape, none, .Leave)
         // Over a room the view goes the arrow's way; a model turns that way itself.
@@ -350,6 +397,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
         v.key(.Right, none, .Pan(way, 0.0))
         v.key(.Up, none, .Pan(0.0, -way))
         v.key(.Down, none, .Pan(0.0, way))
+        v.key(.Char { ch: 'p' }, none, .Play)
         v.key(.PageUp, none, .Peel(true))
         v.key(.PageDown, none, .Peel(false))
         // `+` is on `=`, with or without shift.
@@ -399,12 +447,15 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
     let last = s.tabs[s.tab].count - 1
     match msg {
         .Open(i) => {
-            if i < s.tabs.len() {
-                s.tab = i
-                s.picked = 0
-                stop(mut s)
-                leave(mut s)
+            if i < s.tabs.len() { open(mut s, i) }
+        }
+        .Switch => {
+            let to: Option<u64> = .None
+            for i in 0..s.tabs.len() {
+                if s.tabs[i].game == s.game() { continue }
+                if to is .None || s.tabs[i].title == s.tabs[s.tab].title { to = .Some(i) }
             }
+            if to is .Some(i) { open(mut s, i) }
         }
         .Pick(i) => {
             s.picked = std.num.min(i, last)
@@ -420,7 +471,12 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 stop(mut s)
             }
         }
-        .Explore => { s.exploring = s.opens() }
+        .Explore => {
+            s.exploring = s.opens()
+            s.playing = s.exploring && s.in_models()
+            s.motion = 0
+            s.moved_ns = 0
+        }
         .Leave => leave(mut s),
         .Pan(x, y) => pan(mut s, x, y),
         .Grab(x, y) => {
@@ -437,9 +493,17 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.view is .Some(view) { s.view = .Some(view.step(closer, x, y)) }
             if s.turn is .Some(turn) { s.turn = .Some(turn.step(closer)) }
         }
-        .Peel(on) => { if s.view is .Some(view) { s.view = .Some(view.peel(on)) } }
+        .Peel(on) => {
+            if s.view is .Some(view) { s.view = .Some(view.peel(on)) }
+            let count = s.motions.len()
+            if s.turn is .Some(_) && count > 0 {
+                s.motion = (s.motion + (if on { count - 1 } else { 1 })) % count
+                s.moved_ns = 0
+                s.playing = true
+            }
+        }
         .Play => {
-            if s.playing { stop(mut s) } else if s.animated() {
+            if s.exploring { s.playing = s.in_models() && !s.playing } else if s.playing { stop(mut s) } else if s.animated() {
                 s.playing = true
                 s.run += 1
                 cmds.after(std.time.millis(FRAME_MS), .Tick(s.run))
@@ -457,8 +521,19 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
 
 priv fn stop(mut s: State) { s.playing = false }
 
+/// Goes to another set, at what was chosen there last.
+priv fn open(mut s: State, set: u64) {
+    s.tabs[s.tab].picked = s.picked
+    s.tab = set
+    s.picked = s.tabs[set].picked
+    stop(mut s)
+    leave(mut s)
+}
+
 priv fn leave(mut s: State) {
+    if s.exploring { stop(mut s) }
     s.exploring = false
+    s.motions = []
     s.view = .None
     s.turn = .None
 }
@@ -470,21 +545,23 @@ priv fn pan(mut s: State, x: f64, y: f64) {
 
 pub struct Refused { pub text: str }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
     let args = std.os.args()
     try {
         if args.len() >= 5 && (args[0] == "--shot" || args[0] == "--explore") {
-            let s = open_state(args[4..])?
-            let picture = menu_picture(args[4..])?
+            let dirs = find_games(args[4..].to_vec())?
+            let s = open_state(dirs)?
+            let picture = menu_picture(dirs)?
             s.0.tab = number(args[2], s.0.tabs.len())?
             s.0.picked = number(args[3], s.0.tabs[s.0.tab].count)?
             s.0.exploring = args[0] == "--explore" && s.0.opens()
-            provide { ui.WindowHost } { shot(move s.0, s.1, picture, args[1])? }
+            provide { ui.WindowHost } { shot(move s.0, s.1, move picture, args[1])? }
         } else {
-            if args.is_empty() || args[0].starts_with("-") { fail Refused { text: USAGE } }
-            let s = open_state(args[..])?
-            let picture = menu_picture(args[..])?
-            provide { ui.WindowHost } { run(move s.0, s.1, picture)? }
+            if !args.is_empty() && args[0].starts_with("-") { fail Refused { text: USAGE } }
+            let dirs = find_games(if args.is_empty() { [ask()?] } else { args[..].to_vec() })?
+            let s = open_state(dirs)?
+            let picture = menu_picture(dirs)?
+            provide { ui.WindowHost } { run(move s.0, s.1, move picture)? }
         }
         0
     } catch {
@@ -505,6 +582,62 @@ priv fn number(text: str, below: u64) -> u64 fails { Refused } {
     n
 }
 
+const ASK_NS: u64 = 3_600_000_000_000
+
+/// Asks for a folder in macOS's own window.
+priv fn ask() -> str needs { std.sys.Process } fails { Refused, std.sys.IoError } {
+    let script = "POSIX path of (choose folder with prompt \"Choose the folder with your Little Big Adventure files. It can hold one game or both.\")"
+    let command = std.sys.argv_command(["osascript", "-e", script])
+    // As long as it takes to find the folder, within reason.
+    command.timeout_ns = ASK_NS
+    let out = std.sys.Process.run(command) catch {
+        std.sys.Nonzero { .. } => fail Refused { text: "no folder was chosen" },
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+    }
+    let path = out.stdout.trim()
+    if path.len() > 1 && path.ends_with("/") { path[..path.len() - 1].clone() } else { path.clone() }
+}
+
+/// How many folders deep to look for a game.
+const DEEP: u64 = 2
+
+/// The folder of each game in `dirs` or their folders. Of several copies of a game, the one with the
+/// most of its files is taken, so a demo loses to the whole game.
+priv fn find_games(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let best: Vec<(u64, u64, str)> = []
+    let level = dirs.clone()
+    for _ in 0..=DEEP {
+        let below: Vec<str> = []
+        for dir in level {
+            if hqr.gallery.game_in(dir)? is .Some(found) {
+                keep(mut best, found.0, found.1, dir)
+                continue
+            }
+            for e in std.sys.Fs.list(dir) ?? [] {
+                if e.kind != .File && !e.hidden { below.push("$dir/${e.name}") }
+            }
+        }
+        // Copies further down don't count once there is one.
+        if !best.is_empty() { break }
+        below.sort()
+        level = move below
+    }
+    if best.is_empty() { fail Refused { text: "$NOTHING ${dirs[0]}" } }
+    let out: Vec<str> = []
+    for b in best { out.push(b.2.clone()) }
+    out
+}
+
+priv fn keep(mut best: Vec<(u64, u64, str)>, game: u64, count: u64, dir: str) {
+    for i in 0..best.len() {
+        if best[i].0 == game {
+            if count > best[i].1 { best[i] = (game, count, dir.clone()) }
+            return
+        }
+    }
+    best.push((game, count, dir.clone()))
+}
+
 priv fn open_state(dirs: [str]) -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs, std.sys.Env } fails { Refused, std.sys.IoError } {
     let sets: Vec<hqr.gallery.Set> = []
     for dir in dirs {
@@ -514,17 +647,27 @@ priv fn open_state(dirs: [str]) -> (State, Vec<hqr.gallery.Set>) needs { std.sys
         }
         sets.append_move(move more)
     }
+    sets.sort_by { a, b => rank(a).cmp(rank(b)) }
     let tabs: Vec<Tab> = []
     let scenes = read_names("${beside()}/names/lba2-scenes.txt")
     for set in sets {
         let kind = if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else { Kind.Pictures }
-        let tab = Tab { name: set.name.clone(), count: set.count, kind }
+        let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
+        // "LBA2 bricks" is "Bricks" under its game's title.
+        let title = "${std.text.ascii_upper_str(set.name[5..6].clone())}${set.name[6..]}"
+        let tab = Tab { game, title, name: set.name.clone(), count: set.count, kind }
         if kind == .Rooms && tab.name.starts_with("LBA2") {
             for i in 0..set.count { tab.names.push(name_of(scenes, set.scene(i))) }
         }
         tabs.push(move tab)
     }
     (State { tabs: move tabs }, move sets)
+}
+
+/// Where a set goes: by game, then what is most fun to look at first.
+priv fn rank(set: hqr.gallery.Set) -> u64 {
+    let place: u64 = match set.name[5..] { "models" => 0, "rooms" => 1, "sprites" => 2, "world" => 3, "animated" => 4, _ => 5 }
+    (if set.name.starts_with("LBA1") { 0 } else { 10 }) + place
 }
 
 /// The folder the program is in; its font and names are there.
@@ -568,6 +711,9 @@ priv fn menu_picture(dirs: [str]) -> Option<Vec<u8>> needs { std.sys.Fs } fails 
 /// What has been drawn so far: the page (its set and first picture) and how many of its cells, the
 /// picture the facts are about, and the open room with the part of it that is on screen.
 struct Stage {
+    /// The menus' picture, and the game whose rows the backdrops have.
+    picture_behind: Option<Vec<u8>> = .None
+    game: u64 = 0
     page: Option<(u64, u64)> = .None
     sheet: viewer.render.Image
     cells: u64 = 0
@@ -577,11 +723,13 @@ struct Stage {
     picture: Option<hqr.sprite.Sprite> = .None
     layers: u64 = 0
     seen: Option<(f64, f64, u64)> = .None
-    /// How the open model was last drawn.
-    turned: Option<viewer.turn.View> = .None
+    /// How the open model was last drawn: from where, and at which step of which animation.
+    turned: Option<(viewer.turn.View, u64, u64)> = .None
+    /// When the open model's time was last counted.
+    ticked: Option<u64> = .None
 }
 
-fn Stage.new() -> Stage { Stage { sheet: viewer.look.clear(1, 1) } }
+fn Stage.new(move behind: Option<Vec<u8>>) -> Stage { Stage { picture_behind: move behind, sheet: viewer.look.clear(1, 1) } }
 
 /// Uploads `image` in place of `old`.
 priv fn send(mut sh: ui.Window, old: ui.ImageId, image: viewer.render.Image) -> ui.ImageId needs { ui.WindowHost } {
@@ -590,14 +738,16 @@ priv fn send(mut sh: ui.Window, old: ui.ImageId, image: viewer.render.Image) -> 
 
 /// Sets the font and uploads what never changes. The font file is beside the program; without
 /// it the system's font is used.
-fn dress(mut s: State, mut sh: ui.Window, picture: Option<Vec<u8>>) needs { ui.WindowHost, std.sys.Env } {
+fn dress(mut s: State, mut sh: ui.Window) needs { ui.WindowHost, std.sys.Env } {
     let _ = sh.font(FONT, "${beside()}/fonts/ZillaSlab-Bold.ttf", 3)
-    s.back = send(mut sh, s.back, backdrop(s, picture, [SHEET, DETAIL, FACTS, BAND]))
-    s.room_back = send(mut sh, s.room_back, backdrop(s, picture, [viewer.explore.VIEW, BAND]))
     s.picture_chips = send(mut sh, s.picture_chips, chips(PICTURE_KEYS[..]))
     s.room_chips = send(mut sh, s.room_chips, chips(ROOM_KEYS[..]))
     s.explore_chips = send(mut sh, s.explore_chips, chips(EXPLORE_KEYS[..]))
     s.turn_chips = send(mut sh, s.turn_chips, chips(TURN_KEYS[..]))
+    let chip = viewer.look.clear(SWITCH.w, SWITCH.h)
+    let w = viewer.look.chip_w("Tab")
+    viewer.look.chip(mut chip, (SWITCH.w - w) / 2, 0, "Tab")
+    s.switch_chip = send(mut sh, s.switch_chip, chip)
     let row = viewer.look.clear(PLAY.w, PLAY.h)
     viewer.look.frame(mut row, viewer.look.Area { x: 0, y: 0, w: PLAY.w, h: PLAY.h }, .Shade { alpha: viewer.look.ROW_SHADE })
     s.row = send(mut sh, s.row, row)
@@ -618,12 +768,18 @@ fn plasma(mut s: State, mut sh: ui.Window, time: f64) needs { ui.WindowHost } {
 /// Draws and uploads what the state asks for and `g` doesn't have. True if anything changed. A page
 /// that takes long comes a few pictures at a time.
 fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+    if g.game != s.game() {
+        g.game = s.game()
+        s.back = send(mut sh, s.back, backdrop(s, g.picture_behind, [SHEET, DETAIL, FACTS, BAND]))
+        s.room_back = send(mut sh, s.room_back, backdrop(s, g.picture_behind, [viewer.explore.VIEW, BAND]))
+    }
     if s.exploring && s.in_models() { return turn(mut s, sets[s.tab], mut sh, mut g) }
     if s.exploring { return explore(mut s, sets[s.tab], mut sh, mut g) }
     if g.room is .Some(_) || g.turned is .Some(_) {
         // Back from a room or model: the voice was saying something about it.
         g.room = .None
         g.turned = .None
+        g.ticked = .None
         g.picture = .None
         g.picked = .None
     }
@@ -681,13 +837,19 @@ priv fn explore(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: St
     true
 }
 
-/// The same for the model that is open, or is opening.
-priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost } {
+/// The same for the model that is open, or is opening. Its animation goes by the clock.
+priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+    if s.turn is .None { s.motions = set.motions(s.picked) }
     let view = s.turn ?? viewer.turn.View {}
     s.turn = .Some(view)
-    if g.turned == .Some(view) { return false }
-    g.turned = .Some(view)
-    let image = view.render(set, s.picked) catch {
+    let now = std.sys.Clock.now()
+    if s.playing && g.ticked is .Some(then) { s.moved_ns += now - then }
+    g.ticked = .Some(now)
+    let seen = (view, s.motion, s.moved_ns / MODEL_NS)
+    if g.turned == .Some(seen) { return false }
+    g.turned = .Some(seen)
+    let doing: Option<(hqr.gallery.Motion, u64)> = if s.motion < s.motions.len() { .Some((s.motions[s.motion], s.moved_ns / 1_000_000)) } else { .None }
+    let image = view.render(set, s.picked, doing) catch {
         f => {
             leave(mut s)
             wrong(mut s, f)
@@ -695,7 +857,8 @@ priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage
         }
     }
     s.room = send(mut sh, s.room, image)
-    s.voice = "${s.called()} ${view.percent()}%."
+    let said = if doing is .Some(d) { "${d.0.name()}, ${s.motion + 1} of ${s.motions.len()}." } else { s.called() }
+    s.voice = "$said ${view.percent()}%."
     true
 }
 
@@ -729,9 +892,9 @@ pub fn describe(mut s: State, set: hqr.gallery.Set) {
     if set.cast is .Some(_) {
         match try set.model(s.picked) {
             .Ok(m) => {
-                s.facts.push(("Points", "${m.points_len()}"))
                 s.facts.push(("Shapes", "${m.shapes_len()}"))
                 s.facts.push(("Moving parts", "${m.groups_len()}"))
+                s.facts.push(("Animations", "${set.motions(s.picked).len()}"))
             }
             .Err(f) => wrong(mut s, f),
         }
@@ -756,14 +919,14 @@ priv fn wrong(mut s: State, f: hqr.gallery.Fault) {
     s.voice = "Can't be read. ${f.reason()}"
 }
 
-fn run(move s: State, sets: Vec<hqr.gallery.Set>, picture: Option<Vec<u8>>) needs { ui.WindowHost, std.sys.Env, std.sys.Clock } fails { Refused } {
+fn run(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>) needs { ui.WindowHost, std.sys.Env, std.sys.Clock } fails { Refused } {
     let sh = ui.Window.open(WIDTH, HEIGHT, "Little Big Adventure", .Dark, .Standard { min_w_pt: WIDTH, min_h_pt: HEIGHT })
     if !sh.is_open() { fail Refused { text: "no window could be opened" } }
-    dress(mut s, mut sh, picture)
+    dress(mut s, mut sh)
     let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
     let events: Vec<ui.engine.HostEvent> = Vec.filled(16, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let text = ui.OutlineText {}
-    let stage = Stage.new()
+    let stage = Stage.new(move picture)
     let start = std.sys.Clock.now()
     let drawn: u64 = 0
     let open = true
@@ -782,12 +945,14 @@ fn run(move s: State, sets: Vec<hqr.gallery.Set>, picture: Option<Vec<u8>>) need
     sh.close()
 }
 
-fn shot(move s: State, sets: Vec<hqr.gallery.Set>, picture: Option<Vec<u8>>, path: str) needs { ui.WindowHost, std.sys.Env, std.sys.Clock } fails { Refused } {
+fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str) needs { ui.WindowHost, std.sys.Env, std.sys.Clock } fails { Refused } {
     let sh = ui.Window.open(WIDTH, HEIGHT, "Little Big Adventure", .Dark, .Headless {})
     if !sh.is_open() { fail Refused { text: "no GPU surface could be opened" } }
-    dress(mut s, mut sh, picture)
+    dress(mut s, mut sh)
     let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
-    let stage = Stage.new()
+    let stage = Stage.new(move picture)
+    // Nothing moves in a picture.
+    s.moved_ns = SHOT_NS
     while refresh(mut s, sets, mut sh, mut stage) {}
     plasma(mut s, mut sh, 0.0)
     let kind = w.step_host_text_with(s, mut sh, sh.host_text(), draw)
