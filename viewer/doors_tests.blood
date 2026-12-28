@@ -18,7 +18,7 @@ priv fn middle(s: State) -> (f32, f32) {
 
 /// What a click asked for, kept in the voice.
 priv fn heard(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    if m is .Way(how) && how is .Click(_, _) { s.voice = if s.press is .Some(_) { "through" } else { "dragged" } }
+    if m is .Way(how) && how is .Click(x, y) { s.voice = if s.press is .None { "dragged" } else if s.door_at(x.to_f64(), y.to_f64()) is .Some(_) { "through" } else { "beside" } }
     on(mut s, m, c)
 }
 
@@ -32,6 +32,10 @@ test "a way out is marked under the mouse, a click goes through and a drag does 
     assert s.door == .Some(0) && s.of_room(s.view ?? viewer.explore.View.of(1, 1, 1, s.layout.view())) == "To cellar."
     w.input_with(mut s, .Down { x, y }, draw, heard)
     w.input_with(mut s, .Up { x, y }, draw, heard)
+    assert s.voice == "through" && s.door_at((s.layout.view().w / 2).to_f64(), (s.layout.view().h / 2).to_f64()) == .Some(0)
+    // At its upper edge too: the mouse is where the view says.
+    w.input_with(mut s, .Down { x, y: y - 16.0 }, draw, heard)
+    w.input_with(mut s, .Up { x, y: y - 16.0 }, draw, heard)
     assert s.voice == "through"
     w.input_with(mut s, .Down { x, y }, draw, heard)
     w.input_with(mut s, .Move { x: x + 60.0, y }, draw, heard)
