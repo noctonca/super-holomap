@@ -18,3 +18,20 @@ test "those at one spot of LBA1's globe share an arrow" {
     assert p.shown_at(0, .Some(1)) == 1 && p.shown_at(1, .Some(2)) == 0 && p.here(1) == (0, 2)
     assert round().shown_at(1, .Some(0)) == 1
 }
+
+test "what is under the mouse goes along on LBA1's globe too, wherever it is seen from" {
+    let ways: Vec<(f64, f64)> = [(12.0, 0.0), (-12.0, 0.0), (0.0, 12.0), (0.0, -12.0)]
+    let tilts: Vec<i64> = [0, 220, 400, 512, 700, 1000]
+    let turns: Vec<i64> = [0, 100, 200, 330, 512, 650, 850, 1000]
+    for tilt in tilts {
+        for turn in turns {
+            for (dx, dy) in ways {
+                let v = View { old: true, tilt: tilt * 4, turn: turn * 4 }
+                v.drag(old_round(), dx, dy, 1024.0)
+                let e = hqr.old.Eye.around(v.tilt >> 2, v.turn >> 2, v.distance(0), 1024)
+                let to = e.see(e.turned(hqr.old.over(tilt, turn, 1000)))
+                assert std.i64.abs(to.x - dx.to_i64()) <= 3 && std.i64.abs(to.y - dy.to_i64()) <= 3
+            }
+        }
+    }
+}

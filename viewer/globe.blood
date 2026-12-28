@@ -14,6 +14,8 @@ const TILT: i64 = 128
 pub const RESTED_MS: u64 = 2200
 /// 4096ths of a turn in a radian.
 const UNITS: f64 = 651.9
+/// LBA1's globe is dragged round no faster than this makes it, where it would only spin about the middle.
+const LEAST: f64 = 0.2
 /// What was dragged just now may be dragged on.
 const SOON_MS: u64 = 200
 
@@ -171,23 +173,33 @@ priv fn View.free(mut v: View) {
     v.touched = v.now
 }
 
-/// The poles never tip over the middle.
+/// The poles never tip over the middle. LBA1's globe goes round that way too.
 priv fn View.tip(mut v: View, by: i64) {
+    if v.old {
+        v.tilt = (v.tilt + by) & 4095
+        return
+    }
     let middle: i64 = if hqr.atlas.is_over(v.tilt) { 2048 } else { 0 }
     v.tilt = (middle + std.num.clamp(short(v.tilt - middle) + by, -1023, 1023)) & 4095
 }
 
 /// Dragged by this many points, with what is under the mouse staying there: `lens` is as for `hqr.holomap.View.zoom`
-/// if a pixel were a point.
+/// if a pixel were a point. LBA1's globe is tilted first and turned then, so what is seen moves less with the tilt the more
+/// it is turned, and backwards beyond a quarter.
 pub fn View.drag(mut v: View, p: Page, dx: f64, dy: f64, lens: f64) {
     let .Some(planet) = p.planet else { return }
     let speed = UNITS * (v.distance(planet).to_f64() - 1000.0) / 1000.0 / lens
-    let (x, y) = (v.rest_x + dx * speed, v.rest_y + dy * speed)
-    v.turn = (v.turn + (if hqr.atlas.is_over(v.tilt) { x } else { -x }).to_i64()) & 4095
+    let (x, y) = (v.rest_x + dx * speed, v.rest_y + dy * speed * (if v.old { steeper(v.turn) } else { 1.0 }))
+    v.turn = (v.turn + (if !v.old && hqr.atlas.is_over(v.tilt) { x } else { -x }).to_i64()) & 4095
     v.tip(-y.to_i64())
     v.rest_x = x - x.to_i64().to_f64()
     v.rest_y = y - y.to_i64().to_f64()
     v.free()
+}
+
+priv fn steeper(turn: i64) -> f64 {
+    let c = std.f64.cos(turn.to_f64() * std.f64.TAU / 4096.0)
+    if std.f64.abs(c) >= LEAST { 1.0 / c } else if c < 0.0 { -1.0 / LEAST } else { 1.0 / LEAST }
 }
 
 pub fn View.step(mut v: View, closer: bool) {
