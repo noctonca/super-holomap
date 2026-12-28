@@ -78,5 +78,5 @@ test "a long name of a room ends before the keys" {
     s.tabs[0].names = ["", "A house with a name that goes on and on for longer than there is room", ""]
     let .Some(v) = s.view else { fail Refused { text: "no view" } }
     let said = s.of_room(v)
-    assert said.starts_with("A house") && said.ends_with(".. 10 of 10 layers, 50%.") && said.len() < 50
+    assert said.starts_with("A house") && said.ends_with(".. 50%.") && said.len() < 50
 }

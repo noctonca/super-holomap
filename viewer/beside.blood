@@ -11,8 +11,9 @@ fn ask_beside(mut s: State, by: i64) {
 }
 
 /// Opens number `to` in place of what is open. If it can't be read, what was open stays and the voice says so.
-fn go_beside(mut s: State, set: hqr.gallery.Set, mut g: Stage, to: u64) {
+fn go_beside(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage, to: u64) {
     s.beside = .None
+    let set = sets[s.tab]
     if s.in_models() {
         // The angle and the size stay, and its middle is in the middle again.
         let view = s.turn ?? g.life.view()
@@ -57,22 +58,28 @@ fn go_beside(mut s: State, set: hqr.gallery.Set, mut g: Stage, to: u64) {
     match try set.room(to) {
         .Ok(room) => {
             s.picked = to
-            enter(mut s, mut g, move room)
+            enter(mut s, sets, mut g, move room)
         }
         .Err(_) => refuse(mut s, to),
     }
 }
 
-/// Shows a room that was read, all of it.
-fn enter(mut s: State, mut g: Stage, move room: hqr.gallery.Room) {
-    let (width, height) = room.size()
+/// Shows a room that was read, all of it and with whoever is there, from its middle or from where one comes in.
+fn enter(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage, move room: hqr.gallery.Room) {
+    g.folk = people_in(mut s, sets)
+    let (width, height) = if g.folk.is_empty() { room.size() } else { g.folk[0].size() }
     let view = viewer.explore.View.of(width, height, room.layers(), s.layout.view())
+    if !g.folk.is_empty() && s.arrive is .Some(at) { view = view.on(g.folk[0].spot(at)) }
+    s.arrive = .None
     let (layers, rows) = room.used()
     view.used_layers = layers
     view.used_rows = rows
     s.view = .Some(view)
     g.room = .Some(move room)
     g.picture = .None
+    g.view = []
+    g.ticked = .None
+    s.moved_ns = if s.lively { 0 } else { s.moved_ns }
 }
 
 /// Starts over an island that was read: as the large picture shows it, if that is of this one, or where it was left.
@@ -107,11 +114,18 @@ const LETTER: u64 = 9
 /// An open room's name, or number, and what of it is in view. A long name is cut off where the keys begin.
 fn State.of_room(s: State, view: viewer.explore.View) -> str {
     let t = s.tabs[s.tab]
-    let what = "${view.layers} of ${view.top} layers, ${if view.cut > 0 { "${view.cut} cut, " } else { "" }}${view.percent()}%."
+    if s.door is .Some(d) && d < s.doors.len() { return s.fitting("To ${s.doors[d].name}.") }
+    let what = "${if view.layers < view.top { "${view.layers} of ${view.top} layers, " } else { "" }}${if view.cut > 0 { "${view.cut} cut, " } else { "" }}${view.percent()}%."
     let name = if s.picked < t.names.len() { t.names[s.picked].clone() } else { "" }
     if name.is_empty() { name = "Room ${s.picked + 1} of ${t.count}" }
     let keys = legend_at(s.layout.band(), EXPLORE_KEYS[..], EXPLORE_KEYS.len() - 1) - s.layout.band().x
     "${shortened(name, (keys - 32) / LETTER - what.len() - 2)}. $what"
+}
+
+/// Words that end before the keys of an open room.
+priv fn State.fitting(s: State, text: str) -> str {
+    let keys = legend_at(s.layout.band(), EXPLORE_KEYS[..], EXPLORE_KEYS.len() - 1) - s.layout.band().x
+    shortened(text, (keys - 32) / LETTER)
 }
 
 /// An open island's name, cut off in the same way.

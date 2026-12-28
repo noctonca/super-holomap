@@ -144,6 +144,16 @@ scenes() {
     echo "same: every scene, number for number, as the games' own loaders read and start it"
     for g in 1 2; do ./build/hqr-blood hurt-scenes 100 "$ASSETS/lba$g-gog-dosbox"; done
 }
+people() {
+    ./build/hqr-blood people "$ASSETS/lba2-gog-dosbox" 2> "$tmp/people.2" | shasum -a 256 > "$tmp/people.b" & ./build/hqr-cpp-people "$ASSETS/lba2-gog-dosbox" | shasum -a 256 > "$tmp/people.c" & wait
+    cat "$tmp/people.2"
+    cmp "$tmp/people.c" "$tmp/people.b"
+    grep -q "LBA2: 148 rooms with 1413 people" "$tmp/people.2"
+    echo "same: every room of LBA2 with everybody in it, pixel for pixel, as lba2cc draws it"
+    [ -f "$LBA1RE/l1render.py" ] && command -v uv > /dev/null || { echo "SKIPPED: LBA1's rooms with their people, no lba1-re or uv"; return 0; }
+    # Every fifth room; all of them with 1, in about 20 s.
+    uv run -q --with unicorn==2.1.4 --with capstone python scripts/people1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE" "${PEOPLE_EVERY:-5}"
+}
 old_films() {
     disc=$ASSETS/lba1-gog-dosbox/LBA.DOT
     for v in "hqr-blood films" hqr-cpp-films; do ./build/$v "$disc" | LC_ALL=C sort > "$tmp/disc.${v%% *}"; done
@@ -204,7 +214,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old sounds scenes old_films films page damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old sounds scenes people old_films films page damage"
 start seeds tests $short
 finish $short
 start models

@@ -64,10 +64,13 @@ priv fn shrink(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, to
 
 /// Draws `s` shrunk to `w` by `h`. Each pixel is the mean of the solid ones it stands for, and as strong
 /// as their share.
-pub fn shrink_to(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, top: u64, w: u64, h: u64) {
-    for y in 0..h {
+pub fn shrink_to(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, top: u64, w: u64, h: u64) { shrink_part(mut to, s, palette, left, top, w, h, (0, 0, w, h)) }
+
+/// Only the pixels from and up to these, counted from `(left, top)`.
+pub fn shrink_part(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, top: u64, w: u64, h: u64, part: (u64, u64, u64, u64)) {
+    for y in part.1..part.3 {
         let (y0, y1) = (y * s.height / h, (y + 1) * s.height / h)
-        for x in 0..w {
+        for x in part.0..part.2 {
             let (x0, x1) = (x * s.width / w, (x + 1) * s.width / w)
             let (red, green, blue, solid): (u64, u64, u64, u64) = (0, 0, 0, 0)
             for sy in y0..y1 {
@@ -87,7 +90,7 @@ pub fn shrink_to(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, 
                 to.rgba[at + 1] = (green / solid).to_u8()
                 to.rgba[at + 2] = (blue / solid).to_u8()
                 to.rgba[at + 3] = (solid * 255 / ((y1 - y0) * (x1 - x0))).to_u8()
-            }
+            } else { for i in 0..4u64 { to.rgba[((top + y) * to.width + left + x) * 4 + i] = 0 } }
         }
     }
 }

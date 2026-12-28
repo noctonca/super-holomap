@@ -1,0 +1,32 @@
+namespace hqr.people
+
+test "areas grow around each other, and an empty one adds nothing" {
+    let a = Area { left: 2, top: 3, right: 5, bottom: 6 }
+    let none = Area { left: 1, top: 1, right: 0, bottom: 0 }
+    assert none.is_empty() && !a.is_empty()
+    assert a.with(none) == a && none.with(a) == a
+    assert a.with(Area { left: 0, top: 4, right: 3, bottom: 9 }) == Area { left: 0, top: 3, right: 5, bottom: 9 }
+}
+
+test "frames go round at their rate, and one picture stays" {
+    assert frame_at(4, 8, 0) == 0 && frame_at(4, 8, 130) == 1 && frame_at(4, 8, 499) == 3 && frame_at(4, 8, 500) == 0
+    assert frame_at(1, 8, 900) == 0 && frame_at(4, 0, 900) == 0
+}
+
+test "LBA1's people are painted from the back, and equal ones as its sort leaves them" {
+    assert by_depth([30, 10, 20]) == [1, 2, 0]
+    // The first changes places with the least, which takes it past its equal.
+    assert by_depth([5, 5, 1]) == [2, 1, 0]
+}
+
+priv fn cube(x: i64, y: i64, z: i64) -> Box { Box { low: [x, y, z], high: [x + 10, y + 10, z + 10] } }
+
+test "LBA2's boxes are painted from the back, and a ring of them ends" {
+    assert by_boxes([cube(20, 0, 0), cube(0, 0, 0)]) == [1, 0]
+    assert by_boxes([cube(0, 20, 0), cube(0, 0, 0), cube(0, 0, 20)]).len() == 3
+    // Each of these is behind the next, and the last behind the first.
+    let ring: Vec<Box> = [Box { low: [0, 0, 0], high: [30, 10, 10] }, Box { low: [20, 0, 20], high: [30, 30, 30] }, Box { low: [0, 20, 0], high: [10, 30, 30] }]
+    let order = by_boxes(ring)
+    order.sort()
+    assert order == [0, 1, 2]
+}

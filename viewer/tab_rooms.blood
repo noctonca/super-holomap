@@ -1,11 +1,13 @@
 /// What is special about rooms: looking around in one.
 namespace viewer
 
-/// The keys in the band, right to left: each chip's text, and the words after the group.
-const EXPLORE_KEYS: [(str, str); 9] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("]", "Cut"), ("[", ""), ("-", "Zoom"), ("+", ""), (".", "Next"), (",", "")]
+/// The keys in the band, right to left: each chip's text, and the words after the group. Cutting has
+/// none, for want of room.
+const EXPLORE_KEYS: [(str, str); 9] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), (".", "Next"), (",", ""), ("T", "People"), ("D", "Door")]
 
 /// The same for the room that is open, or is opening.
-priv fn explore(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost } {
+priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+    let set = sets[s.tab]
     if s.view is .None || g.room is .None {
         let room = set.room(s.picked) catch {
             f => {
@@ -14,20 +16,54 @@ priv fn explore(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: St
                 return true
             }
         }
-        enter(mut s, mut g, move room)
+        enter(mut s, sets, mut g, move room)
     }
     let .Some(was) = s.view else { return false }
     let view = was.within(s.layout.view())
     s.view = .Some(view.clone())
     let .Some(room) = g.room else { return false }
     let changed = s.say(s.of_room(view))
-    if g.picture is .None || g.left != .Some((view.layers, view.cut)) {
+    let now = std.sys.Clock.now()
+    if s.lively && s.folk && g.ticked is .Some(then) { s.moved_ns += now - then }
+    g.ticked = .Some(now)
+    let part = hqr.people.Part { layers: view.layers, cut: view.cut, hidden: s.unseen, people: s.folk }
+    let areas: Option<Vec<hqr.people.Area>> = .Some([])
+    if !g.folk.is_empty() { 
+        areas = g.folk[0].draw(part, s.moved_ns) catch {
+            f => {
+                // The room can still be looked at without them.
+                s.folk = false
+                wrong(mut s, f)
+                return true
+            }
+        }
+    } else if g.picture is .None || g.left != .Some((view.layers, view.cut)) {
         g.picture = .Some(room.draw(view.layers, view.cut))
         g.left = .Some((view.layers, view.cut))
-    } else if g.seen == .Some(view.clone()) { return changed }
+        areas = .None
+    }
+    let fresh = g.view.is_empty() || g.seen != .Some(view.clone()) || g.marked != s.door || areas is .None
+    if !fresh && areas is .Some(some) && some.is_empty() { return changed }
     g.seen = .Some(view.clone())
-    if g.picture is .Some(picture) { s.room = send(mut sh, s.room, view.render(picture, set.palette, s.layout.view())) }
+    g.marked = s.door
+    let image = if fresh { viewer.look.clear(1, 1) } else { g.view.pop() ?? viewer.look.clear(1, 1) }
+    if !g.folk.is_empty() { refill(mut image, view, g.folk[0].scenery[0].picture, set.palette, s.layout.view(), if fresh { .None } else { areas }) } else if g.picture is .Some(picture) { refill(mut image, view, picture, set.palette, s.layout.view(), .None) }
+    if s.door is .Some(d) && d < s.doors.len() { mark(mut image, view, s.doors[d]) }
+    s.room = send(mut sh, s.room, image)
+    g.view = [move image]
     true
+}
+
+/// Draws the view of a room's picture again, where it has changed or all of it.
+priv fn refill(mut image: viewer.render.Image, view: viewer.explore.View, picture: hqr.sprite.Sprite, palette: [u8], box: viewer.look.Area, areas: Option<Vec<hqr.people.Area>>) {
+    let .Some(some) = areas else {
+        image = view.render(picture, palette, box)
+        return
+    }
+    for a in some {
+        let (x, y) = (a.left - picture.hot_x, a.top - picture.hot_y)
+        view.again(mut image, picture, palette, (x.to_u64(), y.to_u64(), (a.right - picture.hot_x + 1).to_u64(), (a.bottom - picture.hot_y + 1).to_u64()))
+    }
 }
 
 priv fn room_facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
@@ -46,4 +82,9 @@ priv fn room_keys(mut v: ui.View<Msg>) {
     // Many keyboards have the brackets behind Alt.
     v.key(.PageDown, shift, .Cut(true))
     v.key(.PageUp, shift, .Cut(false))
+    v.key(.Char { ch: 't' }, none, .Folk)
+    v.key(.Char { ch: 'h' }, none, .Reveal)
+    v.key(.Char { ch: 'd' }, none, .Way(.Next(1)))
+    v.key(.Char { ch: 'd' }, shift, .Way(.Next(-1)))
+    v.key(.Enter, none, .Way(.Marked))
 }

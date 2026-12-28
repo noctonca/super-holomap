@@ -132,30 +132,49 @@ pub fn View.floor(v: View) -> View {
     out
 }
 
+/// The view from this pixel of the room, as far as the edges allow.
+pub fn View.on(v: View, at: (i64, i64)) -> View {
+    let out = v.clone()
+    out.x = at.0.to_f64()
+    out.y = at.1.to_f64()
+    out.pan(0.0, 0.0)
+}
+
+/// Where a pixel of the room is in the view, in points from its corner, and which pixel is at a point.
+pub fn View.over(v: View, x: f64, y: f64) -> (f64, f64) { ((x - v.x) / v.per_point() + v.box_w.to_f64() / 2.0, (y - v.y) / v.per_point() + v.box_h.to_f64() / 2.0) }
+
+pub fn View.under(v: View, x: f64, y: f64) -> (f64, f64) { (v.x + (x - v.box_w.to_f64() / 2.0) * v.per_point(), v.y + (y - v.box_h.to_f64() / 2.0) * v.per_point()) }
+
 /// The part of `room` in view, in a box of this size.
 pub fn View.render(v: View, room: hqr.sprite.Sprite, palette: [u8], box: viewer.look.Area) -> viewer.render.Image {
     let out = viewer.look.clear(box.w, box.h)
+    v.again(mut out, room, palette, (0, 0, room.width, room.height))
+    out
+}
+
+/// The same in a picture of the view that there is already, for the pixels of the room from and up to `part`.
+pub fn View.again(v: View, mut out: viewer.render.Image, room: hqr.sprite.Sprite, palette: [u8], part: (u64, u64, u64, u64)) {
     if v.whole {
         let (w, h) = ((v.width.to_f64() * v.size()).to_u64(), (v.height.to_f64() * v.size()).to_u64())
-        viewer.render.shrink_to(mut out, room, palette, (out.width - w) / 2, (out.height - h) / 2, w, h)
-        return out
+        let (left, top) = ((out.width - w) / 2, (out.height - h) / 2)
+        let there = (part.0 * w / v.width, part.1 * h / v.height, std.num.min(part.2 * w / v.width + 1, w), std.num.min(part.3 * h / v.height + 1, h))
+        viewer.render.shrink_part(mut out, room, palette, left, top, w, h, there)
+        return
     }
     let scale = v.scale().to_i64()
     // Where the view's corner is, in image pixels from the room's corner.
     let left = (v.x * scale.to_f64()).to_i64() - out.width.to_i64() / 2
     let top = (v.y * scale.to_f64()).to_i64() - out.height.to_i64() / 2
-    let (x0, x1) = span(left, out.width, room.width * v.scale())
-    let (y0, y1) = span(top, out.height, room.height * v.scale())
+    let (x0, x1) = span(left - part.0.to_i64() * scale, out.width, (part.2 - part.0) * v.scale())
+    let (y0, y1) = span(top - part.1.to_i64() * scale, out.height, (part.3 - part.1) * v.scale())
     for y in y0..y1 {
         let row = ((top + y.to_i64()) / scale).to_u64() * room.width
         for x in x0..x1 {
             let from = row + ((left + x.to_i64()) / scale).to_u64()
-            if room.solid[from] != 0 && !cut(x, y, out.width, out.height) {
-                viewer.render.colour(mut out, (y * out.width + x) * 4, palette, room.pixels[from], 255)
-            }
+            let at = (y * out.width + x) * 4
+            if room.solid[from] != 0 && !cut(x, y, out.width, out.height) { viewer.render.colour(mut out, at, palette, room.pixels[from], 255) } else { for i in 0..4u64 { out.rgba[at + i] = 0 } }
         }
     }
-    out
 }
 
 /// The view's pixels, of `length`, that show some of a room `size` long when the first one shows

@@ -823,14 +823,25 @@ pub fn Set.turned(s: Set, index: u64, doing: Option<(Motion, u64)>, turn: i64, t
 
 /// Where each brick of room `index` goes.
 priv fn Set.placed(s: Set, index: u64) -> Vec<hqr.room.Placed> fails { Fault } {
+    let (map, blocks) = s.map(index)?
+    hqr.room.place(map, blocks) catch { fault => fail Fault.Room { slot: s.first + index, fault } }
+}
+
+/// Which cells of room `index` stop people: `hqr.room.solids`.
+pub fn Set.solids(s: Set, index: u64) -> Vec<u8> fails { Fault } {
+    let (map, blocks) = s.map(index)?
+    hqr.room.solids(map, blocks) catch { fault => fail Fault.Room { slot: s.first + index, fault } }
+}
+
+/// The columns of room `index`, and its blocks.
+priv fn Set.map(s: Set, index: u64) -> (Vec<u8>, Vec<u8>) fails { Fault } {
     let .Some(r) = s.rooms else { fail Fault.Odd(s.name.clone()) }
     let slot = r.first_map + index
     let last = r.archives.len() - 1
     let map = read(r.archives[0], slot, s.name)?
     if map.len() <= r.header { fail Fault.Odd(s.name.clone()) }
     let set = r.first_blocks + (if r.header > 0 { map[0].to_u64() } else { index })
-    let blocks = read(r.archives[std.num.min(1, last)], set, s.name)?
-    hqr.room.place(map[r.header..], blocks) catch { fault => fail Fault.Room { slot, fault } }
+    (map[r.header..].to_vec(), read(r.archives[std.num.min(1, last)], set, s.name)?)
 }
 
 /// The numbers of the bricks that room `index` shows, as often as they are in it.
