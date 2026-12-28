@@ -20,7 +20,7 @@ priv fn moves() -> Vec<u8> {
     out
 }
 
-priv fn entries() -> Vec<Vec<u8>> {
+fn entries() -> Vec<Vec<u8>> {
     let out: Vec<Vec<u8>> = []
     for slot in 0..49 {
         out.push(match slot {
@@ -42,7 +42,7 @@ priv fn entries() -> Vec<Vec<u8>> {
     out
 }
 
-priv fn made(all: [Vec<u8>]) -> Holomap fails { Fault } {
+fn made(all: [Vec<u8>]) -> Holomap fails { Fault } {
     let archive = hqr.archive.parse(hqr.bank.archive_of(all)) catch { fault => fail Fault.Archive(fault) }
     read(archive)?
 }

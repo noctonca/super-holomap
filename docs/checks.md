@@ -62,9 +62,13 @@ view the game finds for each place, 240 globes with up to 8 arrows each (four pl
 three sizes of picture) and the 13 plans, each eight times with all its arrows. The arrows are put over places
 chosen here, not by a story. Not compared: the models of the buggy and the Dino-Fly, which are only read, and Twinsen, who is
 left out. The depths of a globe follow the fog of the island the game was last on; one fixed fog is used on both
-sides. LBA1's holomap is read and not drawn: its journeys are found by the game's own function, but its
-places, palette, relief and texture are only compared as raw bytes and numbers, and its models are just read.
+sides. LBA1's journeys are found by the game's own function, but aren't drawn, and their vehicles are just read.
 `hurt-holomap` damages LBA2's in 2,000 ways, and each is drawn or refused.
+LBA1's holomap is compared with the game itself: `scripts/lba1_globe.py` runs the whole `HoloMap` of `RELENT.EXE` in an
+emulator, on 12 visits with from 2 to all 120 arrows and Twinsen in a different place each time. Keys are pressed at given times: to the next
+arrow, back before it is there, and turning by hand. All 480 pictures that it copies to the screen are the same to the pixel, 301 by 281
+each. The screen's hardware, files, texts and the clock are answered by the script. Not compared: the sea's moving
+colours, the names, and what only the viewer does: other sizes and distances, dragging, going the short way, and the square at rest.
 How LBA2's holomap moves (`roam.blood`) is compared with the game's functions too, by `hqr-blood roam`: 200 turns to a
 place, step by step; 600 pictures of the globes while they are turned past their places, with the chosen place, its
 swinging arrow and the frame that closes and blinks around it; the place that each of the four keys goes to from each

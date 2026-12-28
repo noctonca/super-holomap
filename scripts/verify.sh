@@ -121,6 +121,10 @@ old() {
     [ -d "$LBA1RE" ] || { echo "SKIPPED: LBA1 against its own program, no $LBA1RE"; return 0; }
     uv run -q --with unicorn==2.1.4 --with capstone python scripts/lba1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE"
 }
+old_globe() {
+    [ -d "$LBA1RE" ] || { echo "SKIPPED: LBA1's holomap against its own program, no $LBA1RE"; return 0; }
+    uv run -q --with unicorn==2.1.4 --with capstone python scripts/lba1_globe.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE"
+}
 sounds() {
     # Any copy of LBA2 with its voices will do; the older GOG one has them inside its disc image.
     voices=
@@ -214,7 +218,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old sounds scenes people old_films films page damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes people old_films films page damage"
 start seeds tests $short
 finish $short
 start models
