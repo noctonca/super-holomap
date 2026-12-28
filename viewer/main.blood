@@ -24,6 +24,8 @@ const GLIDE_WAIT_MS: u64 = 4
 /// The plasma is redrawn this often.
 const PLASMA_NS: u64 = 50_000_000
 
+/// Looking for bricks in rooms gives way after this long.
+const LOOK_NS: u64 = 8_000_000
 /// Loading a page of rooms gives way to the window after this long.
 const TURN_NS: u64 = 25_000_000
 /// An arrow key moves a room this many points.
@@ -127,6 +129,8 @@ pub struct State {
     pub spoken: str = ""
     pub labels: Vec<str> = []
     pub facts: Vec<(str, str)> = []
+    /// Once it is known: a set of bricks and a brick, how many rooms have it, and the first of them.
+    pub built: Option<(u64, u64, u64, u64)> = .None
     pub back: ui.ImageId = ui.ImageId.none()
     pub cursor: ui.ImageId = ui.ImageId.none()
     pub slider: ui.ImageId = ui.ImageId.none()
@@ -152,6 +156,19 @@ fn State.gliding(s: State) -> bool { if s.fly is .Some(fly) { fly.glides() } els
 
 fn State.in_pictures(s: State) -> bool { s.tabs[s.tab].kind == .Pictures }
 
+/// For a set of bricks, the set of rooms built of them.
+fn State.rooms_of(s: State) -> Option<u64> {
+    if s.tabs[s.tab].title != "Bricks" { return .None }
+    for i in s.shown() { if s.tabs[i].kind == .Rooms { return .Some(i) } }
+    .None
+}
+
+/// The first room with the chosen brick, if one has it, and how many do.
+fn State.room_of(s: State) -> Option<(u64, u64)> {
+    let .Some(b) = s.built else { return .None }
+    if b.0 == s.tab && b.1 == s.picked && b.2 > 0 { .Some((b.3, b.2)) } else { .None }
+}
+
 fn State.in_sounds(s: State) -> bool { s.tabs[s.tab].kind == .Sounds }
 
 /// Whether what is in this set can be opened.
@@ -164,6 +181,7 @@ fn State.legend(s: State) -> Vec<(str, str)> {
     if s.exploring { return if s.in_isles() { FLY_KEYS[..].to_vec() } else if s.in_models() { TURN_KEYS[..].to_vec() } else { EXPLORE_KEYS[..].to_vec() } }
     let out: Vec<(str, str)> = []
     if s.has_inside() { out.push(("Enter", "Open")) }
+    if s.rooms_of() is .Some(_) { out.push(("Enter", "Room")) }
     if s.tabs[s.tab].animated || s.in_sounds() { out.push(("P", "Play")) }
     if s.in_pictures() { out.push(("B", if s.light { "Dark" } else { "Light" })) }
     out.push(("PgDn", "Page"))
@@ -239,6 +257,7 @@ priv fn browse(s: State, mut v: ui.View<Msg>) {
         target(mut v, "open", s.layout.detail(), hint, false, .Explore)
         button(s, mut v, label, .Explore)
     }
+    if s.room_of() is .Some(r) { button(s, mut v, if r.1 == 1 { "See its room" } else { "See the first of its rooms" }, .Explore) }
     if s.in_sounds() && !s.alert {
         target(mut v, "listen", s.layout.detail(), "Play or stop this sound", false, .Play)
         // A voice's words go under its wave.
@@ -558,6 +577,12 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             }
         }
         .Explore if s.in_sounds() => listen(mut s),
+        .Explore if s.in_pictures() => {
+            if s.room_of() is .Some(r) && s.rooms_of() is .Some(rooms) {
+                s.tabs[rooms].picked = r.0
+                open(mut s, rooms)
+            }
+        }
         .Explore => {
             s.exploring = s.opens()
             s.playing = s.exploring && s.in_models()
@@ -855,6 +880,8 @@ struct Stage {
     lives_from: u64 = 0
     /// How long it had moved for when it was paused.
     held: Option<u64> = .None
+    /// The rooms of each game's bricks, as far as they have been looked at.
+    uses: Vec<viewer.uses.Uses> = []
     played: u64 = 0
     heard: Option<viewer.wave.Heard> = .None
 }
@@ -901,7 +928,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
     if g.game != s.game() || g.layout != s.layout {
         // All that has been drawn has another size now.
         let was = move g
-        g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sheet: viewer.look.clear(1, 1), room: move was.room, isle: move was.isle, ticked: was.ticked, heard: was.heard }
+        g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sheet: viewer.look.clear(1, 1), room: move was.room, isle: move was.isle, ticked: was.ticked, heard: was.heard, uses: move was.uses }
         dress(mut s, mut sh, g.picture_behind)
     }
     if s.exploring && s.in_models() { return turn(mut s, sets[s.tab], mut sh, mut g) }
@@ -965,6 +992,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         s.sheet = send(mut sh, s.sheet, g.sheet)
         return true
     }
+    if s.rooms_of() is .Some(rooms) && !s.alert && look(mut s, sets, rooms, mut g.uses) { changed = true }
     // The page comes first, and what is played by hand moves by itself.
     if s.lively && !s.playing {
         let now = std.sys.Clock.now()
@@ -978,6 +1006,20 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         }
     }
     changed
+}
+
+/// Finds the rooms of the chosen brick, some rooms at a time. True until they are known.
+priv fn look(mut s: State, sets: Vec<hqr.gallery.Set>, rooms: u64, mut uses: Vec<viewer.uses.Uses>) -> bool needs { std.sys.Clock } {
+    if s.built is .Some(b) && b.0 == s.tab && b.1 == s.picked { return false }
+    let mine = uses.len()
+    for i in 0..uses.len() { if uses[i].tab == s.tab { mine = i } }
+    if mine == uses.len() { uses.push(viewer.uses.Uses.of(s.tab, s.tabs[s.tab].count)) }
+    let until = std.sys.Clock.now() + LOOK_NS
+    while uses[mine].step(sets[rooms]) { if std.sys.Clock.now() >= until { return true } }
+    let (count, first) = uses[mine].rooms(s.picked)
+    s.built = .Some((s.tab, s.picked, count, first))
+    s.facts.push(("Rooms with it", "$count"))
+    true
 }
 
 /// The large picture `ms` after it began to move, if it is a new one.
@@ -1090,6 +1132,7 @@ fn State.called(s: State) -> str {
 pub fn describe(mut s: State, set: hqr.gallery.Set) {
     s.voice = s.called()
     s.alert = false
+    s.built = .None
     s.facts = [("Slot", "${set.slot(s.picked)}")]
     if s.picked < set.lands.len() {
         s.facts = [("File", set.lands[s.picked].place.file.clone())]

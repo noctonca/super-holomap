@@ -336,3 +336,23 @@ test "B lights the pictures from behind, in every set of them and in no other" {
     act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '1' } }, .Key { key: .Char { ch: 'b' } }])
     assert !s.light
 }
+
+test "Enter on a brick goes to the first room with it, once that is known" {
+    let s = state()
+    s.tabs[0].title = "Bricks"
+    s.picked = 40
+    say(mut s, .Explore)
+    assert s.tab == 0
+    // What is known is about another brick.
+    s.built = .Some((0, 39, 2, 1))
+    say(mut s, .Explore)
+    assert s.tab == 0
+    s.built = .Some((0, 40, 0, 0))
+    say(mut s, .Explore)
+    assert s.tab == 0
+    s.built = .Some((0, 40, 5, 2))
+    say(mut s, .Explore)
+    assert s.tab == 1 && s.picked == 2 && !s.exploring
+    say(mut s, .Open(0))
+    assert s.picked == 40
+}

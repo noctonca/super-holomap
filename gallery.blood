@@ -680,8 +680,8 @@ pub fn Set.turned(s: Set, index: u64, doing: Option<(Motion, u64)>, turn: i64, t
     hqr.model.draw(m, pose, turn, m.camera(side, tilt), c.skin) catch { fault => fail Fault.Model { slot, fault } }
 }
 
-/// Room `index` of a set of rooms, with the bricks it needs.
-pub fn Set.room(s: Set, index: u64) -> Room fails { Fault } {
+/// Where each brick of room `index` goes.
+priv fn Set.placed(s: Set, index: u64) -> Vec<hqr.room.Placed> fails { Fault } {
     let .Some(r) = s.rooms else { fail Fault.Odd(s.name.clone()) }
     let slot = r.first_map + index
     let last = r.archives.len() - 1
@@ -689,7 +689,23 @@ pub fn Set.room(s: Set, index: u64) -> Room fails { Fault } {
     if map.len() <= r.header { fail Fault.Odd(s.name.clone()) }
     let set = r.first_blocks + (if r.header > 0 { map[0].to_u64() } else { index })
     let blocks = read(r.archives[std.num.min(1, last)], set, s.name)?
-    let placed = hqr.room.place(map[r.header..], blocks) catch { fault => fail Fault.Room { slot, fault } }
+    hqr.room.place(map[r.header..], blocks) catch { fault => fail Fault.Room { slot, fault } }
+}
+
+/// The numbers of the bricks that room `index` shows, as often as they are in it.
+pub fn Set.bricks_in(s: Set, index: u64) -> Vec<u64> fails { Fault } {
+    let .Some(r) = s.rooms else { fail Fault.Odd(s.name.clone()) }
+    let out: Vec<u64> = []
+    for p in s.placed(index)? { if r.hidden != .Some(p.brick) { out.push(p.brick) } }
+    out
+}
+
+/// Room `index` of a set of rooms, with the bricks it needs.
+pub fn Set.room(s: Set, index: u64) -> Room fails { Fault } {
+    let .Some(r) = s.rooms else { fail Fault.Odd(s.name.clone()) }
+    let slot = r.first_map + index
+    let last = r.archives.len() - 1
+    let placed = s.placed(index)?
     let bank: Vec<Option<hqr.sprite.Sprite>> = []
     for _ in 0..r.bricks { bank.push(.None) }
     for p in placed {
