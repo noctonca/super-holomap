@@ -19,6 +19,9 @@ pub struct View {
     pub tilt: i64 = hqr.gallery.TILT
     /// Which of `ZOOMS`.
     pub zoom: u64 = 0
+    /// What is in the middle of the view, from the model's middle, where 1 is the view's height.
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
 }
 
 /// Moves the view this many points around the model: what is in front goes the other way.
@@ -29,10 +32,21 @@ pub fn View.pan(v: View, dx: f64, dy: f64) -> View {
     out
 }
 
-pub fn View.step(v: View, closer: bool) -> View {
+/// Moves the view over the model this far, in heights of the view, up to the model's edge.
+pub fn View.slide(v: View, dx: f64, dy: f64) -> View {
+    let most = (ZOOMS[v.zoom] - ZOOMS[0]).to_f64() / 4.0
+    let out = v
+    out.x = std.num.clamp(v.x + dx, -most, most)
+    out.y = std.num.clamp(v.y + dy, -most, most)
+    out
+}
+
+/// One step closer or further. What is `(x, y)` from the middle of the view, in heights of it, stays there.
+pub fn View.step(v: View, closer: bool, x: f64, y: f64) -> View {
     let out = v
     out.zoom = if closer { std.num.min(v.zoom + 1, ZOOMS.len() - 1) } else { v.zoom.saturating_sub(1) }
-    out
+    let change = ZOOMS[out.zoom].to_f64() / ZOOMS[v.zoom].to_f64() - 1.0
+    out.slide((v.x + x) * change, (v.y + y) * change)
 }
 
 /// The size, where 100 has the whole model in view.
@@ -42,7 +56,7 @@ pub fn View.percent(v: View) -> i64 { ZOOMS[v.zoom] * 50 }
 pub fn View.render(v: View, set: hqr.gallery.Set, index: u64, doing: Option<(hqr.gallery.Motion, u64)>, box: viewer.look.Area) -> viewer.render.Image fails { hqr.gallery.Fault } {
     let s = set.turned(index, doing, v.turn, v.tilt, box.h.to_i64() * ZOOMS[v.zoom] / 2)?
     // Seen whole, a model that its animation takes out of view is followed.
-    let (x, y) = if v.zoom == 0 { (follow(s.hot_x, s.width, box.w), follow(s.hot_y, s.height, box.h)) } else { (0i64, 0i64) }
+    let (x, y) = if v.zoom == 0 { (follow(s.hot_x, s.width, box.w), follow(s.hot_y, s.height, box.h)) } else { ((v.x * box.h.to_f64()).to_i64(), (v.y * box.h.to_f64()).to_i64()) }
     // Shares the room's way of leaving the frame clear, with the model's middle in the view's.
     let place = viewer.explore.View {
         width: s.width,
