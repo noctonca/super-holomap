@@ -72,6 +72,12 @@ pub fn Layout.slider(l: Layout) -> viewer.look.Area {
     viewer.look.Area { x: sheet.x, y: sheet.y + sheet.h + BELOW, w: sheet.w, h: ROW }
 }
 
+/// Whether a wheel turns pages at this point: over the sheet or its slider.
+pub fn Layout.leafs(l: Layout, x: f32, y: f32) -> bool {
+    let (sheet, slider) = (l.sheet(), l.slider())
+    x >= sheet.x.to_f32() && x < (sheet.x + sheet.w).to_f32() && y >= sheet.y.to_f32() && y < (slider.y + slider.h).to_f32()
+}
+
 pub fn Layout.detail(l: Layout) -> viewer.look.Area {
     viewer.look.Area { x: l.width - MARGIN - l.large, y: TOP, w: l.large, h: l.large }
 }
@@ -94,4 +100,12 @@ pub fn Layout.view(l: Layout) -> viewer.look.Area {
 
 pub fn Layout.band(l: Layout) -> viewer.look.Area {
     viewer.look.Area { x: MARGIN, y: l.height - MARGIN - 50, w: l.width - 2 * MARGIN, h: 50 }
+}
+
+/// Where a choice goes, `by` steps of `step` pictures on. At either edge it stays where it is, or as far as it
+/// gets: a row or page that isn't full ends at the `last` picture.
+pub fn moved(from: u64, step: u64, by: i64, last: u64) -> u64 {
+    let here = from / step
+    if by < 0 { return from - std.num.min(by.unsigned_abs(), here) * step }
+    std.num.min(from + std.num.min(by.to_u64(), last / step - here) * step, last)
 }

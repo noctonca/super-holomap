@@ -1,0 +1,9 @@
+namespace viewer.uses
+
+test "a room counts once for each brick in it" {
+    let u = Uses.of(0, 4)
+    u.note([1, 1, 2])
+    u.note([])
+    u.note([2, 2, 3, 99])
+    assert u.rooms(0) == (0, 0) && u.rooms(1) == (1, 0) && u.rooms(2) == (2, 0) && u.rooms(3) == (1, 2)
+}

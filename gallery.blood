@@ -79,6 +79,8 @@ pub struct Set {
     pub count: u64
     pub palette: Vec<u8>
     pub animations: Vec<Animation>
+    /// How many frames they have, when the pictures are animations.
+    pub frames: u64 = 0
     /// Set when the pictures are whole rooms.
     pub rooms: Option<Rooms>
     /// Set when they are models.
@@ -88,6 +90,9 @@ pub struct Set {
     /// Set when they are islands.
     pub lands: Vec<Land> = []
 }
+
+/// Its pictures are the bricks that rooms are built of.
+pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() }
 
 pub struct Land { pub place: Place, opened: Opened }
 
@@ -179,7 +184,7 @@ priv fn open_lba2(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
     if has(dir, ["SPRITES.HQR"])? { out.push(whole("LBA2 sprites", "$dir/SPRITES.HQR", .Runs, palette)?) }
     if has(dir, ["SPRIRAW.HQR"])? { out.push(whole("LBA2 world", "$dir/SPRIRAW.HQR", .Plain, palette)?) }
     if has(dir, ["ANIM3DS.HQR"])? { out.push(open_lba2_animated("$dir/ANIM3DS.HQR", palette)?) }
-    out.push(open_lba2_bricks("$dir/LBA_BKG.HQR", palette)?)
+    out.push(open_lba2_bricks("$dir/LBA_BKG.HQR", read_room_palette(dir)?)?)
     out.push(open_lba2_rooms(dir)?)
     if has(dir, ["BODY.HQR", "ANIM.HQR"])? { out.push(open_lba2_models(dir)?) }
     let isles = open_lba2_isles(dir)?
@@ -263,6 +268,11 @@ priv fn open_lba2_animated(path: str, palette: Vec<u8>) -> Set needs { std.sys.F
     if s.count == 0 { fail Fault.Odd(path.clone()) }
     let names = read(s.archive, s.count, path)?
     s.animations = read_animations(names, s.count)
+    // A picture is an animation; without their names, each frame is one.
+    if !s.animations.is_empty() {
+        s.frames = s.count
+        s.count = s.animations.len()
+    }
     s
 }
 
@@ -632,14 +642,19 @@ pub fn Set.picture(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
     if s.rooms is .Some(_) { return s.room(index)?.draw(hqr.room.LAYERS) }
     if index < s.lands.len() { return s.lands[index].picture()? }
     if s.cast is .Some(_) { return s.turned(index, .None, TURN, TILT, MODEL_SIDE)? }
-    let slot = s.slot(index)
+    s.frame(if s.animations.is_empty() { index } else { s.animations[index].first })?
+}
+
+/// A frame of a set of animations, counted through all of them. Of other sets, a picture.
+pub fn Set.frame(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
+    let slot = s.first + index
     let data = read(s.archive, slot, s.name)?
     hqr.sprite.decode(data, s.layout) catch { fault => fail Fault.Picture { slot, fault } }
 }
 
 pub fn Set.slot(s: Set, index: u64) -> u64 {
     if s.sounds is .Some(b) { return b.slot(index) }
-    if s.cast is .Some(c) { c.slots[index] } else { s.first + index }
+    if s.cast is .Some(c) { c.slots[index] } else if s.animations.is_empty() { s.first + index } else { s.animations[index].first }
 }
 
 /// Sound `index` of a set of sounds or voices.
@@ -686,8 +701,8 @@ pub fn Set.turned(s: Set, index: u64, doing: Option<(Motion, u64)>, turn: i64, t
     hqr.model.draw(m, pose, turn, m.camera(side, tilt), c.skin) catch { fault => fail Fault.Model { slot, fault } }
 }
 
-/// Room `index` of a set of rooms, with the bricks it needs.
-pub fn Set.room(s: Set, index: u64) -> Room fails { Fault } {
+/// Where each brick of room `index` goes.
+priv fn Set.placed(s: Set, index: u64) -> Vec<hqr.room.Placed> fails { Fault } {
     let .Some(r) = s.rooms else { fail Fault.Odd(s.name.clone()) }
     let slot = r.first_map + index
     let last = r.archives.len() - 1
@@ -695,7 +710,23 @@ pub fn Set.room(s: Set, index: u64) -> Room fails { Fault } {
     if map.len() <= r.header { fail Fault.Odd(s.name.clone()) }
     let set = r.first_blocks + (if r.header > 0 { map[0].to_u64() } else { index })
     let blocks = read(r.archives[std.num.min(1, last)], set, s.name)?
-    let placed = hqr.room.place(map[r.header..], blocks) catch { fault => fail Fault.Room { slot, fault } }
+    hqr.room.place(map[r.header..], blocks) catch { fault => fail Fault.Room { slot, fault } }
+}
+
+/// The numbers of the bricks that room `index` shows, as often as they are in it.
+pub fn Set.bricks_in(s: Set, index: u64) -> Vec<u64> fails { Fault } {
+    let .Some(r) = s.rooms else { fail Fault.Odd(s.name.clone()) }
+    let out: Vec<u64> = []
+    for p in s.placed(index)? { if r.hidden != .Some(p.brick) { out.push(p.brick) } }
+    out
+}
+
+/// Room `index` of a set of rooms, with the bricks it needs.
+pub fn Set.room(s: Set, index: u64) -> Room fails { Fault } {
+    let .Some(r) = s.rooms else { fail Fault.Odd(s.name.clone()) }
+    let slot = r.first_map + index
+    let last = r.archives.len() - 1
+    let placed = s.placed(index)?
     let bank: Vec<Option<hqr.sprite.Sprite>> = []
     for _ in 0..r.bricks { bank.push(.None) }
     for p in placed {
@@ -713,14 +744,6 @@ pub fn Set.room(s: Set, index: u64) -> Room fails { Fault } {
 pub fn Set.scene(s: Set, index: u64) -> Option<u64> {
     let .Some(r) = s.rooms else { return .None }
     r.scenes[index]
-}
-
-/// The animation that picture `index` is a frame of.
-pub fn Set.animation_at(s: Set, index: u64) -> Option<u64> {
-    for i in 0..s.animations.len() {
-        if index >= s.animations[i].first && index <= s.animations[i].last { return .Some(i) }
-    }
-    .None
 }
 
 /// The picture behind LBA2's menus as 640 by 480 RGB, if `dir` has it.
