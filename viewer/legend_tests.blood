@@ -1,0 +1,51 @@
+namespace viewer
+
+priv fn key_of(chip: str) -> Option<ui.KeyIn> {
+    match chip {
+        "Esc" => .Some(.Escape),
+        "Enter" => .Some(.Enter),
+        "PgDn" => .Some(.PageDown),
+        "PgUp" => .Some(.PageUp),
+        "-" | "+" | "." | "," => .Some(.Char { ch: chip.byte(0).to_u32() }),
+        "P" | "T" | "D" | "H" | "B" => .Some(.Char { ch: chip.byte(0).to_u32() + 32 }),
+        _ => .None,
+    }
+}
+
+/// Counts what is asked for, if it is what the chip in `spoken` stands for.
+priv fn heard_of(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let want = match s.spoken { "left" => s.sideways(-1), "right" => s.sideways(1), _ => s.pressed(s.spoken) }
+    if want == .Some(m) { s.run += 1 }
+    move c
+}
+
+test "a click on a key's chip does what the key does, for every kind of set" {
+    let clicked: u64 = 0
+    let kinds: Vec<Kind> = [.Pictures, .Screens, .Rooms, .Models, .Sounds, .Islands, .Holomap, .Films]
+    for kind in kinds {
+        for open in [false, true] {
+            let s = State { tabs: [Tab { name: "LBA2 models", title: "Models", kind, group: kind.group(), count: 100, pages: [viewer.globe.round(), viewer.globe.flat()] }], exploring: open }
+            let legend = s.legend()
+            let w = ui.Scene.open<Msg>(1024, 1024.0, 710.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            for i in 0..legend.len() {
+                let chip = legend[i].0
+                let a = (legend_at(s.layout.band(), legend, i), viewer.look.chip_w(chip))
+                let halves: Vec<(f32, str, Option<ui.KeyIn>)> = if chip == ARROWS { [(0.25, "left", .Some(.Left)), (0.75, "right", .Some(.Right))] } else { [(0.5, chip.clone(), key_of(chip))] }
+                for (part, name, key) in halves.clone() {
+                    let .Some(k) = key else { continue }
+                    s.spoken = name.clone()
+                    s.run = 0
+                    let (x, y) = (a.0.to_f32() + a.1.to_f32() * part, (s.layout.band().y + 25).to_f32())
+                    w.input_with(mut s, .Down { x, y }, draw, heard_of)
+                    w.input_with(mut s, .Up { x, y }, draw, heard_of)
+                    w.input_with(mut s, .Key { key: k }, draw, heard_of)
+                    assert s.run == 2
+                    clicked += 1
+                }
+            }
+        }
+    }
+    assert clicked > 60
+}

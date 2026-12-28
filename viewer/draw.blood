@@ -2,6 +2,8 @@
 namespace viewer
 
 const GAP: u64 = 6
+/// The chip of Left and Right.
+const ARROWS: str = "<>"
 const LEGEND_WORD: u64 = 50
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
@@ -227,6 +229,40 @@ priv fn legend_at(band: viewer.look.Area, legend: [(str, str)], i: u64) -> u64 {
     x
 }
 
+/// What a chip's key does, for a click on the chip. The key that chooses between sets has the rows for that.
+fn State.pressed(s: State, keys: str) -> Option<Msg> {
+    let page = s.layout.per_page()
+    match keys {
+        "Esc" => .Some(.Leave),
+        "Enter" => .Some(.Explore),
+        "P" => .Some(.Play),
+        "PgDn" => .Some(if s.exploring { Msg.Peel(false) } else { Msg.Move(page, 1) }),
+        "PgUp" => .Some(if s.exploring { Msg.Peel(true) } else { Msg.Move(page, -1) }),
+        "-" => .Some(.Zoom(false, 0.0, 0.0)),
+        "+" => .Some(.Zoom(true, 0.0, 0.0)),
+        "." => .Some(.Beside(1)),
+        "," => .Some(.Beside(-1)),
+        "T" => .Some(.Folk),
+        "D" => .Some(.Way(.Next(1))),
+        "H" => .Some(.Reveal),
+        "B" => .Some(.Backing),
+        _ => .None,
+    }
+}
+
+/// The same for Left, -1, or Right.
+fn State.sideways(s: State, by: i64) -> Option<Msg> {
+    if !s.exploring { return .Some(.Move(1, by)) }
+    match s.tabs[s.tab].kind {
+        .Holomap => .Some(.Tour(.Next(by))),
+        .Films => .Some(.Skip(by)),
+        .Islands => .Some(.Fly(.Around, by)),
+        .Models => .Some(.Pan(-PAN * by.to_f64(), 0.0)),
+        .Rooms | .Screens => .Some(.Pan(PAN * by.to_f64(), 0.0)),
+        .Pictures | .Sounds => .None,
+    }
+}
+
 /// The chips are images, one for each set of keys, and the words are over them.
 priv fn legend(s: State, mut v: ui.View<Msg>) {
     let legend = s.legend()
@@ -234,6 +270,14 @@ priv fn legend(s: State, mut v: ui.View<Msg>) {
     at(mut v, "chips", s.layout.band().x, s.layout.band().y) { mut v => v.image("image", ui.Size { w: s.layout.band().w.to_f32(), h: s.layout.band().h.to_f32() }, chips) }
     for i in 0..legend.len() {
         let (keys, word) = legend[i]
+        let a = viewer.look.Area { x: legend_at(s.layout.band(), legend, i), y: s.layout.band().y + 15, w: viewer.look.chip_w(keys), h: viewer.look.CHIP_H }
+        if keys == ARROWS {
+            // Each half is a key.
+            for (half, by) in [(0u64, -1i64), (1, 1)] {
+                let part = viewer.look.Area { x: a.x + half * a.w / 2, y: a.y, w: a.w / 2, h: a.h }
+                if s.sideways(by) is .Some(msg) { target(mut v, "chip$i-$half", part, if by < 0 { "$word, left" } else { "$word, right" }, false, msg) }
+            }
+        } else if s.pressed(keys) is .Some(msg) { target(mut v, "chip$i", a, if word.is_empty() { keys } else { word }, false, msg) }
         if !word.is_empty() {
             let x = legend_at(s.layout.band(), legend, i) + viewer.look.chip_w(keys) + 6
             at(mut v, "legend$i", x, s.layout.band().y + 15) { mut v => words(mut v, "word", word, 15.0, viewer.look.MENU, 0.0) }

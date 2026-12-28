@@ -7,7 +7,8 @@ there is left out, so LBA2's demo opens too, without its animated sprites.
 With both games, Tab or a click on a title goes to the other one, at the same kind of set where it has
 one. The rows under the titles are groups, and keys 1 to 7 open them. A group with more than one set has a row for
 each over its pictures; click one, or press the group's key again for the next. Each group opens at the set you
-were last at, and each set remembers what you chose.
+were last at, and each set remembers what you chose. With something open, its own row goes back to the sheet. The keys that
+the band below names can be clicked as well.
 
 It starts at the **holomap**, open, and with both games at LBA2's: Twinsun as the game shows it, with arrows over its islands. Left and Right
 go to the next place, and the globe turns there as in the game, in half a second. Drag it to turn it freely, and what
