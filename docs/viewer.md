@@ -7,8 +7,8 @@ there is left out, so LBA2's demo opens too, without its animated sprites.
 With both games, Tab or a click on a title goes to the other one, at the same kind of set where it has
 one. Keys 1 to 9 pick a set of the game you are in, and each set remembers what you chose.
 
-The large picture moves once you stay on something: a model turns, an island is flown around, a room comes apart
-and together again, and an animation plays.
+The large picture moves once you stay on something: a model turns, an island is flown around, a room is built up
+from its lowest layer, and an animation plays.
 
 Click a picture or use the arrow keys, Page Up and Page Down, Home and End; drag the slider to leaf
 through. P plays LBA2's animated sprites, at 80 ms a frame, which is a guess and not the game's own
@@ -21,10 +21,16 @@ F goes to full screen and back. A larger window shows more pictures, somewhat la
 or island that is open; it can't be made smaller than 1024 by 710 points. In a window wider than about 1540
 points an island is drawn at half the display's resolution, to keep flying smooth.
 
-Click a chosen room again, or press Enter, to open it. Drag, scroll or use the arrow keys to move; a
-mouse wheel or + and - zoom in whole steps; Page Down takes off the highest layer and Page Up puts it
-back; Escape goes back. LBA1's outdoor places are rooms too. The people
+Click a chosen room again, or press Enter, to open it. Drag, scroll or use the arrow keys to move, as far as
+the room goes; a mouse wheel or + and - zoom in whole steps. A room too large for the window has one step
+more below 50%, shrunk to show all of it, so its pixels are averaged there. Page Down takes off the highest
+layer and Page Up puts it back; layers with nothing in them are passed over. ] cuts a row off the front,
+along both front walls, to see what is behind them, and [ puts it back. Home brings back the whole room,
+and End leaves only its lowest layer. Escape goes back. LBA1's outdoor places are rooms too. The people
 and objects in a room aren't here, nor the pieces a game swaps in, such as a roof that opens.
+
+In an open room, model or island, . goes to the next one and , to the one before. A model keeps the angle and
+the size. One that can't be read is said to be, and what was open stays; the same key again goes past it.
 
 LBA2's outdoors is under Islands, and opens the same way. Up and Down fly ahead and back, Left and Right
 turn, Page Up and Page Down rise and sink. Drag or scroll to look around; a mouse wheel or + and - go

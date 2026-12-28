@@ -33,9 +33,9 @@ const PAN: f64 = 48.0
 /// The keys in the band, right to left: each chip's text, and the words after the group.
 const PICTURE_KEYS: [(str, str); 5] = [("P", "Play"), ("PgDn", "Page"), ("PgUp", ""), ("<>", "Move"), ("1-9", "Set")]
 const ROOM_KEYS: [(str, str); 5] = [("Enter", "Open"), ("PgDn", "Page"), ("PgUp", ""), ("<>", "Move"), ("1-9", "Set")]
-const EXPLORE_KEYS: [(str, str); 6] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Move")]
-const TURN_KEYS: [(str, str); 7] = [("Esc", "Back"), ("P", "Play"), ("PgDn", "Action"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Turn")]
-const FLY_KEYS: [(str, str); 6] = [("Esc", "Back"), ("PgDn", "Lift"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Fly")]
+const EXPLORE_KEYS: [(str, str); 9] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("]", "Cut"), ("[", ""), ("-", "Zoom"), ("+", ""), (".", "Next"), (",", "")]
+const TURN_KEYS: [(str, str); 9] = [("Esc", "Back"), ("P", "Play"), ("PgDn", "Action"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Turn"), (".", "Next"), (",", "")]
+const FLY_KEYS: [(str, str); 8] = [("Esc", "Back"), ("PgDn", "Lift"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Fly"), (".", "Next"), (",", "")]
 const LEGEND_WORD: u64 = 50
 
 @derive(Copy, Eq)
@@ -67,6 +67,12 @@ pub enum Msg {
     Zoom(bool, f64, f64)
     /// Puts a layer back, or takes one off. For a model, the animation before, or the next.
     Peel(bool)
+    /// Cuts another row off the front of a room, or puts one back.
+    Cut(bool)
+    /// All of a room again, or only its floor.
+    All(bool)
+    /// Opens the room, model or island this many further on in place of the one that is open.
+    Beside(i64)
 }
 
 @derive(Copy, Eq)
@@ -101,6 +107,9 @@ pub struct State {
     pub loop_last: u64 = 0
     /// The room being explored. `.None` also while it is opening, and `exploring` is set.
     pub view: Option<viewer.explore.View> = .None
+    /// What to open in place of what is open, and what was last asked for and couldn't be read.
+    pub beside: Option<u64> = .None
+    pub refused: Option<u64> = .None
     /// The model being turned, in the same way.
     pub turn: Option<viewer.turn.View> = .None
     /// The island being flown over, in the same way.
@@ -431,6 +440,12 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: 'p' }, none, .Play)
         v.key(.PageUp, none, .Peel(true))
         v.key(.PageDown, none, .Peel(false))
+        v.key(.Char { ch: ']' }, none, .Cut(true))
+        v.key(.Char { ch: '[' }, none, .Cut(false))
+        v.key(.Home, none, .All(true))
+        v.key(.End, none, .All(false))
+        v.key(.Char { ch: '.' }, none, .Beside(1))
+        v.key(.Char { ch: ',' }, none, .Beside(-1))
         // `+` is on `=`, with or without shift.
         v.key(.Char { ch: '=' }, none, .Zoom(true, 0.0, 0.0))
         v.key(.Char { ch: '+' }, none, .Zoom(true, 0.0, 0.0))
@@ -482,6 +497,8 @@ priv fn sheet(s: State, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let last = s.tabs[s.tab].count - 1
+    // What couldn't be opened is said until the next key.
+    if s.exploring { s.alert = false }
     match msg {
         .Open(i) => {
             if i < s.tabs.len() { open(mut s, i) }
@@ -546,6 +563,13 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 s.playing = true
             }
         }
+        .Cut(more) => {
+            if s.view is .Some(view) { s.view = .Some(view.slice(more)) }
+        }
+        .All(on) => {
+            if s.view is .Some(view) { s.view = .Some(if on { view.home() } else { view.floor() }) }
+        }
+        .Beside(by) => ask_beside(mut s, by),
         .Play if s.in_sounds() => listen(mut s),
         .Play => {
             if s.exploring { s.playing = s.in_models() && !s.playing } else if s.playing { stop(mut s) } else if s.animated() {
@@ -586,6 +610,8 @@ priv fn leave(mut s: State) {
     if s.exploring { stop(mut s) }
     s.exploring = false
     s.motions = []
+    s.beside = .None
+    s.refused = .None
     s.view = .None
     s.turn = .None
     s.fly = .None
@@ -793,10 +819,10 @@ struct Stage {
     cells: u64 = 0
     picked: Option<(u64, u64)> = .None
     room: Option<hqr.gallery.Room> = .None
-    /// The room drawn with this many layers.
+    /// The room drawn with this many layers, and this many rows cut off.
     picture: Option<hqr.sprite.Sprite> = .None
-    layers: u64 = 0
-    seen: Option<(f64, f64, u64)> = .None
+    left: Option<(u64, u64)> = .None
+    seen: Option<viewer.explore.View> = .None
     /// How the open model was last drawn: from where, and at which step of which animation.
     turned: Option<(viewer.turn.View, u64, u64)> = .None
     /// The open island, if there is one; its water moves. And how it was last drawn: from where, and at which step.
@@ -860,6 +886,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sheet: viewer.look.clear(1, 1), room: move was.room, isle: move was.isle, ticked: was.ticked, heard: was.heard }
         dress(mut s, mut sh, g.picture_behind)
     }
+    if s.beside is .Some(to) { go_beside(mut s, sets[s.tab], mut g, to) }
     if s.exploring && s.in_models() { return turn(mut s, sets[s.tab], mut sh, mut g) }
     if s.exploring && s.in_isles() { return fly(mut s, sets[s.tab], mut sh, mut g) }
     if s.exploring { return explore(mut s, sets[s.tab], mut sh, mut g) }
@@ -947,21 +974,19 @@ priv fn explore(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: St
                 return true
             }
         }
-        let (width, height) = room.size()
-        s.view = .Some(viewer.explore.View.of(width, height, room.layers(), s.layout.view()))
-        g.room = .Some(move room)
-        g.picture = .None
+        enter(mut s, mut g, move room)
     }
-    let .Some(view) = s.view else { return false }
+    let .Some(was) = s.view else { return false }
+    let view = was.within(s.layout.view())
+    s.view = .Some(view.clone())
     let .Some(room) = g.room else { return false }
-    let now = (view.x, view.y, view.zoom)
-    if g.picture is .None || g.layers != view.layers {
-        g.picture = .Some(room.draw(view.layers))
-        g.layers = view.layers
-    } else if g.seen == .Some(now) { return false }
-    g.seen = .Some(now)
+    let changed = s.say(s.of_room(view))
+    if g.picture is .None || g.left != .Some((view.layers, view.cut)) {
+        g.picture = .Some(room.draw(view.layers, view.cut))
+        g.left = .Some((view.layers, view.cut))
+    } else if g.seen == .Some(view.clone()) { return changed }
+    g.seen = .Some(view.clone())
     if g.picture is .Some(picture) { s.room = send(mut sh, s.room, view.render(picture, set.palette, s.layout.view())) }
-    s.voice = "${s.called()} ${view.layers} of ${view.top} layers, ${view.scale() * 50}%."
     true
 }
 
@@ -974,9 +999,11 @@ priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage
     if s.playing && g.ticked is .Some(then) { s.moved_ns += now - then }
     g.ticked = .Some(now)
     let seen = (view, s.motion, s.moved_ns / MODEL_NS)
-    if g.turned == .Some(seen) { return false }
-    g.turned = .Some(seen)
     let doing: Option<(hqr.gallery.Motion, u64)> = if s.motion < s.motions.len() { .Some((s.motions[s.motion], s.moved_ns / 1_000_000)) } else { .None }
+    let said = if doing is .Some(d) { "${d.0.name()}, ${s.motion + 1} of ${s.motions.len()}." } else { s.called() }
+    let changed = s.say("$said ${view.percent()}%.")
+    if g.turned == .Some(seen) { return changed }
+    g.turned = .Some(seen)
     let image = view.render(set, s.picked, doing, s.layout.view()) catch {
         f => {
             leave(mut s)
@@ -985,8 +1012,6 @@ priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage
         }
     }
     s.room = send(mut sh, s.room, image)
-    let said = if doing is .Some(d) { "${d.0.name()}, ${s.motion + 1} of ${s.motions.len()}." } else { s.called() }
-    s.voice = "$said ${view.percent()}%."
     true
 }
 
@@ -1000,9 +1025,7 @@ priv fn fly(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage)
                 return true
             }
         }
-        g.isle = [move isle]
-        g.flown = .None
-        s.fly = .Some(viewer.fly.View.at(set.lands[s.picked].place.start))
+        land(mut s, set, mut g, move isle)
     }
     let .Some(view) = s.fly else { return false }
     let now = std.sys.Clock.now()
@@ -1016,11 +1039,11 @@ priv fn fly(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage)
     g.ticked = .Some(now)
     let camera = view.camera(g.isle[0])
     let step = s.moved_ns / WATER_NS
-    if g.flown == .Some((camera, step)) { return false }
+    let changed = s.say(s.called())
+    if g.flown == .Some((camera, step)) { return changed }
     g.flown = .Some((camera, step))
     if step > 0 { g.isle[0].flow(camera.x, camera.z, step) }
     s.room = send(mut sh, s.room, viewer.fly.render(g.isle[0], camera, set.colours(s.picked), s.layout.view()))
-    s.voice = s.called()
     true
 }
 

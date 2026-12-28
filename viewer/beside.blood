@@ -1,0 +1,102 @@
+/// What is open, and going from one room, model or island to the next without closing it.
+namespace viewer
+
+/// Asks for what is this many further on. After one that couldn't be read it goes on from there, past it.
+fn ask_beside(mut s: State, by: i64) {
+    if !s.exploring { return }
+    let last = s.tabs[s.tab].count - 1
+    let to = std.num.clamp((s.refused ?? s.picked).to_i64() + by, 0, last.to_i64()).to_u64()
+    s.refused = .None
+    if to != s.picked { s.beside = .Some(to) }
+}
+
+/// Opens number `to` in place of what is open. If it can't be read, what was open stays and the voice says so.
+fn go_beside(mut s: State, set: hqr.gallery.Set, mut g: Stage, to: u64) {
+    s.beside = .None
+    if s.in_models() {
+        // The angle and the size stay, so the next model is seen as this one was.
+        let view = s.turn ?? viewer.turn.View {}
+        if (try view.render(set, to, .None, s.layout.view())).err() is .Some(_) {
+            refuse(mut s, to)
+            return
+        }
+        s.picked = to
+        s.motions = set.motions(to)
+        s.motion = 0
+        s.moved_ns = 0
+        g.turned = .None
+        return
+    }
+    if s.in_isles() {
+        match try set.isle(to) {
+            .Ok(isle) => {
+                s.picked = to
+                land(mut s, set, mut g, move isle)
+            }
+            .Err(_) => refuse(mut s, to),
+        }
+        return
+    }
+    match try set.room(to) {
+        .Ok(room) => {
+            s.picked = to
+            enter(mut s, mut g, move room)
+        }
+        .Err(_) => refuse(mut s, to),
+    }
+}
+
+/// Shows a room that was read, all of it.
+fn enter(mut s: State, mut g: Stage, move room: hqr.gallery.Room) {
+    let (width, height) = room.size()
+    let view = viewer.explore.View.of(width, height, room.layers(), s.layout.view())
+    let (layers, rows) = room.used()
+    view.used_layers = layers
+    view.used_rows = rows
+    s.view = .Some(view)
+    g.room = .Some(move room)
+    g.picture = .None
+}
+
+/// Starts over an island that was read.
+fn land(mut s: State, set: hqr.gallery.Set, mut g: Stage, move isle: hqr.isle.Isle) {
+    g.isle = [move isle]
+    g.flown = .None
+    g.ticked = .None
+    s.moved_ns = 0
+    s.fly = .Some(viewer.fly.View.at(set.lands[s.picked].place.start))
+}
+
+/// The sheet says why, where there is room for it.
+priv fn refuse(mut s: State, to: u64) {
+    s.refused = .Some(to)
+    s.alert = true
+    s.voice = "Number ${to + 1} can't be read."
+}
+
+/// Says something about what is open, unless there is an alert. True if it is new.
+fn State.say(mut s: State, move text: str) -> bool {
+    if s.alert || s.voice == text { return false }
+    s.voice = move text
+    true
+}
+
+/// A letter of the voice is about this wide, in points.
+const LETTER: u64 = 9
+
+/// An open room's name, or number, and what of it is in view. A long name is cut off where the keys begin.
+fn State.of_room(s: State, view: viewer.explore.View) -> str {
+    let t = s.tabs[s.tab]
+    let what = "${view.layers} of ${view.top} layers, ${if view.cut > 0 { "${view.cut} cut, " } else { "" }}${view.percent()}%."
+    let name = if s.picked < t.names.len() { t.names[s.picked].clone() } else { "" }
+    if name.is_empty() { name = "Room ${s.picked + 1} of ${t.count}" }
+    let keys = legend_at(s.layout.band(), EXPLORE_KEYS[..], EXPLORE_KEYS.len() - 1) - s.layout.band().x
+    "${shortened(name, (keys - 32) / LETTER - what.len() - 2)}. $what"
+}
+
+fn shortened(name: str, most: u64) -> str {
+    if name.len() <= most { return name.clone() }
+    let end = most.saturating_sub(2)
+    while !name.is_char_boundary(end) { end -= 1 }
+    "${name[..end].trim()}.."
+}

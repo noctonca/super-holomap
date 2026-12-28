@@ -40,12 +40,17 @@ pub fn colour(mut to: Image, at: u64, palette: [u8], index: u8, alpha: u8) {
     to.rgba[at + 3] = alpha
 }
 
-/// Draws `s` in the middle of a box `side` square, shrunk so that it fits. Each pixel is the mean of
-/// the solid ones it stands for, and as strong as their share.
+/// Draws `s` in the middle of a box `side` square, shrunk so that it fits.
 priv fn shrink(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, top: u64, side: u64) {
     let longest = std.num.max(s.width, s.height)
     let w = std.num.max(s.width * side / longest, 1)
     let h = std.num.max(s.height * side / longest, 1)
+    shrink_to(mut to, s, palette, left + (side - w) / 2, top + (side - h) / 2, w, h)
+}
+
+/// Draws `s` shrunk to `w` by `h`. Each pixel is the mean of the solid ones it stands for, and as strong
+/// as their share.
+pub fn shrink_to(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, top: u64, w: u64, h: u64) {
     for y in 0..h {
         let (y0, y1) = (y * s.height / h, (y + 1) * s.height / h)
         for x in 0..w {
@@ -63,7 +68,7 @@ priv fn shrink(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, to
                 }
             }
             if solid > 0 {
-                let at = ((top + (side - h) / 2 + y) * to.width + left + (side - w) / 2 + x) * 4
+                let at = ((top + y) * to.width + left + x) * 4
                 to.rgba[at] = (red / solid).to_u8()
                 to.rgba[at + 1] = (green / solid).to_u8()
                 to.rgba[at + 2] = (blue / solid).to_u8()
