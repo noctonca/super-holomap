@@ -1,9 +1,11 @@
 /// The music alone, for comparing it with other programs. No sound is played.
 namespace music
 
-const USAGE: str = "usage: music vorbis FILE... | list GAME DIR | samples GAME DIR | jumps GAME DIR"
+const USAGE: str = "usage: music vorbis FILE... | list GAME DIR | samples GAME DIR | jumps GAME DIR | hurt CASES FILE"
 
 const JUMPS: u64 = 60
+/// The first pages of a file, which say how the rest is kept, are about this long.
+const HEADERS: u64 = 4_500
 
 pub struct Refused { pub text: str }
 
@@ -18,6 +20,8 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             for p in found(args[1], args[2])? { samples(p)? }
         } else if args.len() == 3 && args[0] == "jumps" {
             for p in found(args[1], args[2])? { jumps(p)? }
+        } else if args.len() == 3 && args[0] == "hurt" {
+            hurt(std.num.parse_u64(args[1]) catch { _ => fail Refused { text: USAGE } }, args[2])?
         } else { fail Refused { text: USAGE } }
         0
     } catch {
@@ -43,6 +47,40 @@ fn vorbis(path: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { 
     let done = std.sys.Clock.now()
     std.sys.Stdio.eprintln("$path: ${s.len} samples, opened in ${(opened - from) / 1000} us, read in ${(done - opened) / 1000} us")
     write(all)?
+}
+
+/// Reads damaged copies of an Ogg Vorbis file, whose pages are signed again so that it isn't refused for that. Half of the damage
+/// is where the file says how everything is kept.
+fn hurt(cases: u64, path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let whole = std.sys.Fs.read(path)?
+    let (state, good, refused): (u64, u64, u64) = (1, 0, 0)
+    for case in 0..cases {
+        let data = whole.clone()
+        for _ in 0..1 + case % 8 {
+            let to = if next(mut state) % 2 == 0 { std.num.min(HEADERS, data.len()) } else { data.len() }
+            data[next(mut state) % to] = (next(mut state) % 256).to_u8()
+        }
+        hqr.ogg.sign(mut data)
+        match try hqr.vorbis.open(move data) {
+            .Err(_) => refused += 1
+            .Ok(s) => {
+                let some: Vec<i16> = []
+                while s.more(mut some) {}
+                if some.len() > s.len * s.channels { fail Refused { text: "case $case: more sound than it said" } }
+                s.go(next(mut state) % (s.len + 1))
+                let _ = s.more(mut some)
+                good += 1
+            }
+        }
+    }
+    std.sys.Stdio.write_out("damaged Ogg Vorbis: $good played, $refused refused\n")?
+}
+
+priv fn next(mut state: u64) -> u64 {
+    state = state ^ (state << 13)
+    state = state ^ (state >> 7)
+    state = state ^ (state << 17)
+    state >> 8
 }
 
 priv fn write(samples: [i16]) needs { std.sys.Stdio } fails { std.sys.IoError } {

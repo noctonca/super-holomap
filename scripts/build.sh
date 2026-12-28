@@ -15,6 +15,7 @@ blood() {
     "${BLOOD:-$HOME/.blood/bin/blood}" build hqr.main -o build/hqr-blood
     "${BLOOD:-$HOME/.blood/bin/blood}" build viewer.main -o build/viewer
     "${BLOOD:-$HOME/.blood/bin/blood}" build reel.main -o build/reel
+    "${BLOOD:-$HOME/.blood/bin/blood}" build music.main -o build/music
     scripts/page.sh
 }
 rust() {
@@ -196,4 +197,13 @@ for f in InitFla GestionPalette 'Ticks()' 'Wait()'; do grep -qF "$f" build/lba1-
 awk '/^static void PushCurrentFrameVideoAudio\(/ { on = 1 } on; /^}/ { on = 0 }' "$room/PLAYACF.CPP" > build/lba2cc-playacf.inc
 grep -q PushVideoAudio build/lba2cc-playacf.inc
 also films
+# The music of LBA2 by lba2cc's decoders, and which piece each number means there.
+music() {
+    clang -std=c11 -O2 -w -c "$FLADE/iso9660.c" -o build/music-iso9660.o
+    clang++ -std=c++17 -O2 -w -DLBA2_AIL_XAUDIO2 -D__cdecl= -I"$lib/H" -I"$lib/AIL/SDL" -I"$FLADE" -DLISTS_INC="\"$PWD/build/lba2cc-music.inc\"" \
+        -DSTB_VORBIS_C="\"$lib/AIL/SDL/stb_vorbis.c\"" cpp/music.cpp "$lib/AIL/SDL/WAV_DECODE.CPP" build/music-iso9660.o -o build/hqr-cpp-music
+}
+awk '/^(char ListJingle|U8 TrackCD)\[/ { on = 1 } on; /^};/ { on = 0 }' "$room/MUSIC.CPP" > build/lba2cc-music.inc
+[ "$(grep -c '^};' build/lba2cc-music.inc)" = 2 ]
+also music
 for j in $jobs; do wait "$j"; done

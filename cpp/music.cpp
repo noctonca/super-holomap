@@ -2,7 +2,7 @@
 // and lba2cc's WAV decoder, off the disk or, through flade's reader of CD images, off the CD, and for LBA1 the image's own bytes.
 // Which file a number of LBA2 means is taken from lba2cc's MUSIC.CPP (LISTS_INC, cut out by scripts/build.sh).
 //   GAME DIR SAMPLES      each piece against its file
-//   same SAMPLES SAMPLES  two releases of a CD, whose tracks begin a little apart
+//   same SAMPLES SAMPLES  two releases of a CD: their tracks begin a little apart, and here and there a few samples differ
 #include "SDK.H"
 #include "WAV_DECODE.H"
 #include <algorithm>
@@ -22,6 +22,8 @@ extern "C" {
 #define NB_JINGLE 26
 #define JINGLE 0x80
 #include LISTS_INC
+
+bool AIL_SetError(const char *, ...) { return false; }
 
 struct Piece { U32 rate, channels; std::vector<S16> pcm; };
 typedef std::vector<U8> Bytes;
@@ -144,6 +146,7 @@ static void game1(const std::string &dir, std::map<U32, Piece> &ours) {
 static void two(std::map<U32, Piece> a, std::map<U32, Piece> b) {
     size_t count = 0;
     long far = 0;
+    size_t same = 0;
     for (auto &p : a) {
         std::vector<S16> &x = p.second.pcm, &y = b[p.first].pcm;
         // A stretch from the middle of the one, looked for in the other, as far as 1 second away.
@@ -154,11 +157,14 @@ static void two(std::map<U32, Piece> a, std::map<U32, Piece> b) {
         if (!by) refuse("piece " + std::to_string(p.first) + ": another sound");
         by &= ~1L;
         size_t from = by < 0 ? -by : 0, to = std::min((long)x.size(), (long)y.size() - by);
-        if (memcmp(&x[from], &y[from + by], (to - from) * 2)) refuse("piece " + std::to_string(p.first) + ": differs");
+        size_t alike = 0;
+        for (size_t i = from; i < to; i++) alike += x[i] == y[i + by];
+        if (alike < (to - from) / 10 * 9 || labs(by) / 2 >= 588) refuse("piece " + std::to_string(p.first) + ": differs");
+        same += alike;
         count += to - from;
         far = std::max(far, labs(by) / 2);
     }
-    printf("same: %zu samples of %zu tracks on both, which begin at most %ld samples apart\n", count, a.size(), far);
+    printf("alike: %.2f%% of %zu samples of LBA1's %zu CD tracks in two releases, which begin at most %ld samples apart, less than a sector\n", 100.0 * same / count, count, a.size(), far);
 }
 
 int main(int argc, char **argv) {
