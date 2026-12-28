@@ -26,6 +26,8 @@ pub fn Fault.reason(f: Fault) -> str {
         .Io { fault } => "${fault.path}: could not be read",
         .Film { fault: .Old { fault } } => "$fault",
         .Film { fault: .New { fault } } => "$fault",
+        .Film { fault: .Empty } => "It has no pictures",
+        .Film { fault: .Size { width, height } } => "Its pictures are $width x $height",
         .Bank { fault } => "$fault",
         .Nowhere => "Films can't be played here",
     }

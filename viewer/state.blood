@@ -167,6 +167,8 @@ pub struct State {
     pub detail: ui.ImageId = ui.ImageId.none()
     /// What of the chosen sound's cell has been played.
     pub filled: ui.ImageId = ui.ImageId.none()
+    /// How far the open film is.
+    pub bar: ui.ImageId = ui.ImageId.none()
     pub room_back: ui.ImageId = ui.ImageId.none()
     pub room: ui.ImageId = ui.ImageId.none()
     pub leaf_chips: ui.ImageId = ui.ImageId.none()

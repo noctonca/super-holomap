@@ -37,6 +37,7 @@ pub fn sample(slot: u64, entry: [u8]) -> Option<Sample> {
 }
 
 /// One sample as it is played: from which moment to which, and how.
+@derive(Copy)
 struct Voice {
     sample: u64
     from: u64

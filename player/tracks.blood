@@ -8,11 +8,11 @@ const ENGLISH: u64 = 3
 /// Only films with a name that starts so have voices.
 const SPOKEN: str = "INTRO"
 
-/// Which of a film's tracks are played.
-pub fn chosen(name: str, tracks: [smacker.guard.Track]) -> Vec<u64> {
+/// Which of a film's tracks, with these numbers, are played.
+pub fn chosen(name: str, numbers: [u64]) -> Vec<u64> {
     let out: Vec<u64> = []
-    for i in 0..tracks.len() {
-        if tracks[i].number == MUSIC || tracks[i].number == ENGLISH && name.starts_with(SPOKEN) { out.push(i) }
+    for i in 0..numbers.len() {
+        if numbers[i] == MUSIC || numbers[i] == ENGLISH && name.starts_with(SPOKEN) { out.push(i) }
     }
     out
 }

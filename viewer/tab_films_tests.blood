@@ -1,0 +1,218 @@
+namespace viewer
+
+@derive(Copy)
+struct Asked { slot: u64, times: u64 }
+@derive(Copy)
+struct Tape { at: f64, on: bool }
+
+/// Films of ten seconds, whose picture is all of the second it is at. That in slot 1 can't be read. The sound takes one
+/// more call than one, unless the film is in slot 2, which has none.
+layer Player.Even: player.Player {
+    let asked: std.sync.Mutex<Asked> = std.sync.Mutex.new(Asked { slot: 0, times: 0 })
+    fn open(place: player.Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> player.Length fails { player.Fault } {
+        let _ = (place, bank is .None)
+        if reel.slot == 1 { fail .Nowhere }
+        asked.with { mut a =>
+            a = Asked { slot: reel.slot, times: 0 }
+        }
+        player.Length { us: 10_000_000, whole: 20_000_000 }
+    }
+    fn sound(until: u64) -> Option<Vec<u8>> {
+        let _ = until
+        asked.with { mut a =>
+            a.times += 1
+            if a.slot == 2 { .Some([]) } else if a.times == 1 { .None } else { .Some([1]) }
+        }
+    }
+    fn show(place: player.Place, us: u64, until: u64) -> player.strip.Shown {
+        let _ = (place, until)
+        let light = std.num.min(us / 1_000_000 * 30, 255).to_u8()
+        let pixels = Vec.filled<u8>(FILM_W * FILM_H, 1)
+        for i in 0..FILM_W * 50 { pixels[i] = 0 }
+        let palette = Vec.filled<u8>(768, light)
+        for i in 0..3 { palette[i] = 0 }
+        player.strip.Shown.Picture { pixels: move pixels, palette: move palette }
+    }
+    fn close(place: player.Place) { let _ = place }
+}
+
+/// A speaker that is a second further each time it is asked, unless it is held, and that is over after ten.
+layer Speaker.Steps: speaker.Speaker {
+    let tape: std.sync.Mutex<Tape> = std.sync.Mutex.new(Tape { at: 0.0, on: false })
+    fn start(wav: [u8]) -> Option<speaker.Playing> {
+        if wav.is_empty() { return .None }
+        tape.with { mut i =>
+            i = Tape { at: 0.0, on: true }
+        }
+        .Some(speaker.Playing { handle: 7 })
+    }
+    fn at(p: speaker.Playing) -> Option<f64> {
+        let _ = p.handle
+        tape.with { mut i =>
+            if i.on { i.at += 1.0 }
+            if i.at > 10.0 { .None } else { .Some(i.at) }
+        }
+    }
+    fn hold(p: speaker.Playing) {
+        let _ = p.handle
+        tape.with { mut i =>
+            i.on = false
+        }
+    }
+    fn go(p: speaker.Playing, seconds: f64) {
+        let _ = p.handle
+        tape.with { mut i =>
+            i = Tape { at: seconds, on: true }
+        }
+    }
+    fn stop(p: speaker.Playing) {
+        let _ = p.handle
+        tape.with { mut i =>
+            i.on = false
+        }
+    }
+}
+
+priv fn films() -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs } fails { std.sys.IoError, hqr.archive.Fault } {
+    std.sys.Fs.write("/A.FLA", [1])?
+    let (list, names): (Vec<hqr.reels.Reel>, Vec<str>) = ([], [])
+    for slot in 0..3u64 {
+        list.push(hqr.reels.Reel { name: "F$slot", old: true, slot, span: hqr.disc.plain("/A.FLA")? })
+        names.push("F$slot")
+    }
+    let set = hqr.gallery.Set {
+        name: "LBA1 films", archive: hqr.archive.parse([4, 0, 0, 0])?, layout: .Plain, first: 0, count: 3, palette: [], animations: [],
+        rooms: .None, cast: .None, films: .Some(hqr.reels.Reels { list: move list, bank: .None }),
+    }
+    (State { tabs: [Tab { name: "LBA1 films", title: "Films", kind: .Films, group: .Films, count: 3, names: move names }] }, [move set])
+}
+
+
+priv fn tell(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
+
+/// As a frame of the window does it.
+priv fn pass(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage) needs { player.Player, speaker.Speaker, std.sys.Clock } {
+    hear_film(mut s, mut g)
+    let _ = read_films(mut s, sets, mut g)
+}
+
+priv fn time(s: State) -> u64 { if s.film is .Some(f) { f.us / 1_000_000 } else { 99 } }
+
+test "a film plays with its sound, is held, skips, ends and begins again" {
+    provide { std.sys.MemFs, Player.Even, Speaker.Steps, std.sys.Clock.Fixed } {
+        let (s, sets) = films()?
+        let g = Stage.new(.None)
+        tell(mut s, .Explore)
+        pass(mut s, sets, mut g)
+        // The sound isn't there yet, and nothing is shown before it is.
+        assert s.playing && s.film is .Some(f) && !f.ready && !f.lit
+        pass(mut s, sets, mut g)
+        assert s.film is .Some(f) && f.ready && f.lit && time(s) == 0
+        pass(mut s, sets, mut g)
+        pass(mut s, sets, mut g)
+        assert time(s) == 2
+        tell(mut s, .Play)
+        pass(mut s, sets, mut g)
+        pass(mut s, sets, mut g)
+        assert !s.playing && time(s) == 2
+        // It goes elsewhere while it is held, and stays held.
+        tell(mut s, .Skip(1))
+        pass(mut s, sets, mut g)
+        pass(mut s, sets, mut g)
+        assert time(s) == 7 && g.roll[0].fresh is .Some(p) && p.1[3] == 210
+        tell(mut s, .Play)
+        pass(mut s, sets, mut g)
+        assert time(s) == 8
+        tell(mut s, .Skip(-1))
+        tell(mut s, .Skip(-1))
+        pass(mut s, sets, mut g)
+        assert s.film is .Some(f) && f.us == 0
+        pass(mut s, sets, mut g)
+        assert time(s) == 1
+        tell(mut s, .Seek(0.9))
+        for _ in 0..4 { pass(mut s, sets, mut g) }
+        assert time(s) == 10 && !s.playing && s.exploring
+        // At its end it stays, until it is played again.
+        tell(mut s, .Play)
+        pass(mut s, sets, mut g)
+        pass(mut s, sets, mut g)
+        assert s.playing && time(s) <= 1
+        tell(mut s, .Leave)
+        pass(mut s, sets, mut g)
+        assert !s.exploring && !s.playing && s.film is .None && g.roll.is_empty()
+    }
+}
+
+test "the next film opens in its place, and one that can't be read leaves it playing" {
+    provide { std.sys.MemFs, Player.Even, Speaker.Steps, std.sys.Clock.Fixed } {
+        let (s, sets) = films()?
+        let g = Stage.new(.None)
+        tell(mut s, .Explore)
+        for _ in 0..4 { pass(mut s, sets, mut g) }
+        let before = time(s)
+        tell(mut s, .Beside(1))
+        go_beside(mut s, sets, mut g, s.beside ?? 0)
+        pass(mut s, sets, mut g)
+        assert s.picked == 0 && s.alert && s.exploring
+        pass(mut s, sets, mut g)
+        assert time(s) > before
+        // From there on it goes past that one. The film there has no sound, and the clock moves it.
+        tell(mut s, .Beside(1))
+        go_beside(mut s, sets, mut g, s.beside ?? 0)
+        pass(mut s, sets, mut g)
+        pass(mut s, sets, mut g)
+        assert s.picked == 2 && !s.alert && s.playing && g.roll[0].playing is .None && g.roll[0].on
+        tell(mut s, .Leave)
+        tell(mut s, .Pick(1))
+        tell(mut s, .Explore)
+        for _ in 0..2 { pass(mut s, sets, mut g) }
+        assert !s.exploring && s.alert && g.roll.is_empty()
+    }
+}
+
+test "every film gets a still that is light enough, the chosen one first" {
+    provide { std.sys.MemFs, Player.Even, Speaker.Steps, std.sys.Clock.Fixed } {
+        let (s, sets) = films()?
+        let g = Stage.new(.None)
+        tell(mut s, .Pick(2))
+        pass(mut s, sets, mut g)
+        assert g.stills.all.len() == 1 && g.stills.all[0].index == 2 && g.stills.all[0].wrong.is_empty()
+        // At 2 s it is too dark.
+        assert g.stills.all[0].at == 3_000_000 && g.stills.all[0].long == 20_000_000
+        for _ in 0..3 { pass(mut s, sets, mut g) }
+        assert g.stills.all.len() == 3 && !g.stills.all[2].wrong.is_empty()
+        film_length(mut s, g)
+        assert s.facts[s.facts.len() - 1].1 == "0:20" && s.cell_label(1) == "Film 2: "
+    }
+}
+
+test "the picture of an open film is in whole steps, with room for its bar" {
+    for (w, h) in [(1024u64, 710u64), (1440, 900), (1920, 1200), (3000, 1000)] {
+        let view = viewer.layout.Layout.of(w, h).view()
+        let (a, bar) = film_area(view)
+        assert a.w % 160 == 0 && a.h * 8 == a.w * 5 && a.x >= view.x && a.y >= view.y
+        assert a.y + a.h <= bar.y && bar.y + bar.h < view.y + view.h && bar.x == a.x && bar.w == a.w
+    }
+    assert film_area(viewer.layout.Layout {}.view()).0.w == 800
+    let image = enlarged(Vec.filled<u8>(FILM_W * FILM_H, 1), [0, 0, 0, 1, 2, 3], 2)
+    assert image.width == 640 && image.height == 400 && image.rgba[image.rgba.len() - 4..] == [1, 2, 3, 255]
+    assert clock(65_900_000) == "1:05"
+}
+
+test "a click holds a film, and the bar takes it anywhere" {
+    let s = State { tabs: [Tab { name: "LBA1 films", title: "Films", kind: .Films, group: .Films, count: 1, names: ["A"] }] }
+    s.exploring = true
+    s.playing = true
+    s.film = .Some(Film { long: 10_000_000, ready: true, lit: true })
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Down { x: 500.0, y: 300.0 }, draw, on)
+    w.input_with(mut s, .Up { x: 500.0, y: 300.0 }, draw, on)
+    assert !s.playing
+    let (_, bar) = film_area(s.layout.view())
+    w.input_with(mut s, .Down { x: (bar.x + bar.w / 2).to_f32(), y: (bar.y + 3).to_f32() }, draw, on)
+    assert s.film is .Some(f) && f.to == .Some(5_000_000)
+    w.input_with(mut s, .Key { key: .Space }, draw, on)
+    assert s.playing
+}

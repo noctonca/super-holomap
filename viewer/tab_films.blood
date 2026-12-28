@@ -14,8 +14,8 @@ const SHOT_US: u64 = 10_000_000
 /// A film that is this far behind where it was is at its end: the sound went back to its start.
 const BACK_US: u64 = 1_000_000
 
-const FILM_W: u64 = 320
-const FILM_H: u64 = 200
+const FILM_W: u64 = player.strip.WIDTH
+const FILM_H: u64 = player.strip.HEIGHT
 /// Under an open film, in points: room for the bar, and the bar.
 const BAR_ROOM: u64 = 24
 const BAR_H: u64 = 10
@@ -269,7 +269,7 @@ priv fn show_film(mut s: State, mut sh: ui.Window, mut g: Stage) -> bool needs {
         g.roll[0].bar = .Some(to)
         let image = viewer.look.clear(bar.w, bar.h)
         viewer.look.frame(mut image, viewer.look.Area { x: 0, y: 0, w: bar.w, h: bar.h }, .Value { to, time: f.us.to_f64() / 1e6 })
-        s.slider = send(mut sh, s.slider, image)
+        s.bar = send(mut sh, s.bar, image)
         changed = true
     }
     changed
@@ -312,7 +312,7 @@ priv fn film(s: State, mut v: ui.View<Msg>) {
     }
     at(mut v, "bar", bar.x, a.y + a.h - BAR_ROOM) { mut v =>
         v.stack("box", ui.Box.fixed(bar.w.to_f32(), BAR_ROOM.to_f32())) { mut v =>
-            at(mut v, "at", 0, bar.y - (a.y + a.h - BAR_ROOM)) { mut v => v.image("image", ui.Size { w: bar.w.to_f32(), h: bar.h.to_f32() }, s.slider) }
+            at(mut v, "at", 0, bar.y - (a.y + a.h - BAR_ROOM)) { mut v => v.image("image", ui.Size { w: bar.w.to_f32(), h: bar.h.to_f32() }, s.bar) }
             v.rect("grip", ui.Box.fixed(bar.w.to_f32(), BAR_ROOM.to_f32()))
             v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
                 match ev.kind {
@@ -417,7 +417,14 @@ priv fn sample_film(s: State, set: hqr.gallery.Set, mut g: Stage, until: u64) ne
     if g.stills.film != .Some((s.tab, s.picked)) {
         g.stills.film = .None
         g.stills.from = .None
-        g.stills.length = player.Player.open(.Taste, films.list[s.picked], .None) catch { _ => return }
+        g.stills.length = player.Player.open(.Taste, films.list[s.picked], .None) catch {
+            f => {
+                // The file is gone since.
+                g.stills.all[i].wrong = f.reason()
+                g.picked = .None
+                return
+            }
+        }
         g.stills.film = .Some((s.tab, s.picked))
     }
     let start = g.stills.all[i].at

@@ -177,7 +177,7 @@ fn play(game: u64, dir: str, to: str, names: [str]) needs { std.sys.Fs, std.sys.
             turns += 1
         }
         let heard = std.sys.Clock.now() - start - opened
-        if sound is .Some(wav) { std.sys.Fs.write("$to/${reel.name}.wav", wav.clone())? }
+        if sound is .Some(wav) { std.sys.Fs.write("$to/${reel.name}.wav", wav)? }
         let out = "film ${reel.name} $long"
         let seen: Vec<(u64, u64, u64)> = []
         let (all, slowest): (u64, u64) = (0, 0)

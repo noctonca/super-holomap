@@ -37,7 +37,7 @@ pub fn find(dir: str, game: u64, names: [str]) -> Reels needs { std.sys.Fs } {
         }
     }
     for e in std.sys.Fs.list(dir) ?? [] {
-        let end = std.text.ascii_upper_str(e.name.clone())
+        let end = std.text.ascii_upper_str(e.name)
         if e.kind == .Dir || !IMAGES[..].any({ i => end.ends_with(i) }) { continue }
         let .Some(disc) = (try hqr.disc.open("$dir/${e.name}")).ok() else { continue }
         let found = if game == 1 { on_disc(disc) } else if disc.find(VIDEO) is .Some(i) { (try in_video(disc.span(i), names)).ok() ?? none.clone() } else { none.clone() }
@@ -53,7 +53,7 @@ priv fn loose(dir: str) -> Option<Reels> needs { std.sys.Fs } {
     for e in std.sys.Fs.list(dir) ?? [] { if e.kind != .Dir { names.push(e.name.clone()) } }
     names.sort()
     for name in names {
-        let upper = std.text.ascii_upper_str(name.clone())
+        let upper = std.text.ascii_upper_str(name)
         if !upper.ends_with(OLD) && upper != BANK { continue }
         if (try hqr.disc.plain("$dir/$name")).ok() is .Some(span) { add(mut out, upper, move span) }
     }
