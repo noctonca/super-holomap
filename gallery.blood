@@ -22,7 +22,8 @@ const MOTION: u8 = 3
 const END: u8 = 255
 /// LBA1 has fewer numbers with a fixed meaning, but those are the same.
 const LBA1_USES: u64 = 25
-const UNNAMED: u64 = 65535
+/// The first four characters of each game are its hero, one for each way he can behave.
+const MOODS: [str; 4] = ["Normal", "Sporty", "Aggressive", "Discreet"]
 /// 16 shades of each of 256 colours, for each of 16 depths of fog. The brightest light can reach the
 /// second depth.
 const SHADE_BYTES: u64 = 65536
@@ -472,7 +473,7 @@ pub fn open_lba1_cast(dir: str) -> Cast needs { std.sys.Fs } fails { Fault, std.
     }
     for i in 0..characters.slots.len() {
         if characters.slots[i] == hqr.archive.Slot.End { continue }
-        read_character(read(characters, i, path)?, 0, .Lba1, mut c.motions)
+        read_character(read(characters, i, path)?, 0, .Lba1, i, mut c.motions)
     }
     c
 }
@@ -536,7 +537,14 @@ pub fn Cast.motions_len(c: Cast, slot: u64) -> u64 { c.motions[slot].len() }
 
 /// One of a model's animations: what the game uses it for, and its slot.
 @derive(Copy, Eq)
-pub struct Motion { pub use: u64, pub slot: u64 }
+pub struct Motion {
+    pub use: u64
+    pub slot: u64
+    /// Whether the number has a fixed meaning, one of `MOTION_NAMES`.
+    pub known: bool = true
+    /// Which of `MOODS` it is for, when it is for one only.
+    pub mood: Option<u64> = .None
+}
 
 /// The animations that go with each of `bodies` models. The table starts with where each character
 /// is in it.
@@ -546,32 +554,38 @@ priv fn read_motions(table: [u8], bodies: u64) -> Vec<Vec<Motion>> {
     if table.len() < 4 { return out }
     for c in 0..std.bytes.load_u32_le(table, 0).to_u64() / 4 {
         if c * 4 + 4 > table.len() { break }
-        read_character(table, std.bytes.load_u32_le(table, c * 4).to_u64(), .Lba2, mut out)
+        read_character(table, std.bytes.load_u32_le(table, c * 4).to_u64(), .Lba2, c, mut out)
     }
     out
 }
 
 /// A character is a list of records, up to a 255: a model it can look like, or an animation it can do.
 /// The game's number for each comes first, two bytes for LBA2's animations and one otherwise, then the
-/// record's length from there and the slot.
-priv fn read_character(table: [u8], start: u64, units: hqr.model.Units, mut out: Vec<Vec<Motion>>) {
+/// record's length from there and the slot. `who` is the character's number.
+priv fn read_character(table: [u8], start: u64, units: hqr.model.Units, who: u64, mut out: Vec<Vec<Motion>>) {
     let at = start
     let looks: Vec<u64> = []
     let motions: Vec<Motion> = []
+    let mood: Option<u64> = if who < MOODS.len() { .Some(who) } else { .None }
+    let names = if units == .Lba1 { LBA1_USES } else { MOTION_NAMES.len() }
     while at + 6 <= table.len() && table[at] != END {
         let wide: u64 = if table[at] == MOTION && units == .Lba2 { 1 } else { 0 }
         let use = table[at + 1].to_u64() + (if wide == 1 { table[at + 2].to_u64() * 256 } else { 0 })
         let length = at + 2 + wide
         let slot = std.bytes.load_u16_le(table, length + 1).to_u64()
         if table[at] == LOOK { looks.push(slot) }
-        if table[at] == MOTION { motions.push(Motion { use: if units == .Lba1 && use >= LBA1_USES { UNNAMED } else { use }, slot }) }
+        if table[at] == MOTION { motions.push(Motion { use, slot, known: use < names, mood }) }
         at = length + table[length].to_u64()
     }
     for look in looks {
         if look >= out.len() { continue }
         for m in motions {
             let known = false
-            for k in out[look] { if k.slot == m.slot { known = true } }
+            for i in 0..out[look].len() {
+                if out[look][i].slot != m.slot { continue }
+                known = true
+                if out[look][i].mood != m.mood { out[look][i].mood = .None }
+            }
             if !known { out[look].push(m) }
         }
     }
@@ -587,9 +601,10 @@ const MOTION_NAMES: [str; 48] = [
     "Dodging right", "Dodging left", "Dodging forward", "Dodging back", "Fire", "Blowtron", "Gas", "Labyrinth",
 ]
 
-/// What the game uses it for, where that is known.
+/// What the game uses it for, or else its number for it, and how the hero behaves then.
 pub fn Motion.name(m: Motion) -> str {
-    if m.use < MOTION_NAMES.len() { MOTION_NAMES[m.use].clone() } else { "Animation" }
+    let name = if m.known && m.use < MOTION_NAMES.len() { MOTION_NAMES[m.use].clone() } else { "Animation ${m.use}" }
+    if m.mood is .Some(mood) { "$name, ${MOODS[mood]}" } else { name }
 }
 
 /// The palette of LBA2's rooms: the main one as the game shows it indoors.
@@ -665,6 +680,12 @@ pub fn Set.model(s: Set, index: u64) -> (u64, u64) fails { Fault } {
 /// The animations that model `index` can do.
 pub fn Set.motions(s: Set, index: u64) -> Vec<Motion> {
     if s.cast is .Some(c) { c.motions[c.slots[index]].clone() } else { [] }
+}
+
+/// How long an animation takes to its last frame, and then once around.
+pub fn Set.lasts(s: Set, m: Motion) -> (u64, u64) fails { Fault } {
+    let .Some(c) = s.cast else { fail Fault.Odd(s.name.clone()) }
+    c.moves(m.slot)?.lasts()
 }
 
 /// The same model, drawn from a side and at a size at which `side` pixels hold all of it when it stands

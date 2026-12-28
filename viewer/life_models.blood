@@ -1,23 +1,59 @@
-/// A chosen model turns around, doing the first of its animations.
+/// A chosen model turns around, doing the first of its animations and then walking, if it can, by turns.
 namespace viewer.life_models
 
-const STEP_MS: u64 = 33
-/// Once around.
-const ROUND_MS: u64 = 9000
+/// The game's number for walking.
+const WALK: u64 = 1
+/// Each animation goes on for two rounds, and for short ones as many as take this long.
+const ROUNDS: u64 = 2
+const LEAST_MS: u64 = 4000
 
-@derive(Copy)
-pub struct Life { doing: Option<hqr.gallery.Motion>, last: Option<u64> = .None }
+pub struct Life {
+    /// Each animation, and for how long.
+    doing: Vec<(hqr.gallery.Motion, u64)>
+    /// How the model was last seen, for when it is opened.
+    pub view: viewer.turn.View = viewer.turn.View {}
+    last: Option<u64> = .None
+}
 
 pub fn begin(set: hqr.gallery.Set, index: u64) -> Life {
     let motions = set.motions(index)
-    Life { doing: if motions.is_empty() { .None } else { .Some(motions[0]) } }
+    let doing: Vec<(hqr.gallery.Motion, u64)> = []
+    for i in 0..motions.len() {
+        let walks = motions[i].use == WALK && motions[i].known
+        if i > 0 && !walks { continue }
+        // One that can't be read shows when it is drawn, or is left out.
+        let (first, round) = set.lasts(motions[i]) ?? (0, 0)
+        if i == 0 || first + round > 0 { doing.push((motions[i], long(first, round))) }
+        if walks { break }
+    }
+    Life { doing: move doing }
 }
 
 pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> fails { hqr.gallery.Fault } {
-    let step = ms / STEP_MS
+    let step = ms / viewer.turn.STEP_MS
     if l.last == .Some(step) { return .None }
     l.last = .Some(step)
-    let view = viewer.turn.View { turn: (hqr.gallery.TURN + (ms % ROUND_MS * 4096 / ROUND_MS).to_i64()) & 4095 }
-    let doing: Option<(hqr.gallery.Motion, u64)> = if l.doing is .Some(m) { .Some((m, ms)) } else { .None }
-    .Some(view.render(set, index, doing, viewer.look.Area { x: 0, y: 0, w: points, h: points })?)
+    l.view = viewer.turn.View {}.spin(0, ms)
+    .Some(l.view.render(set, index, now(l.doing, ms), viewer.look.Area { x: 0, y: 0, w: points, h: points })?)
+}
+
+/// How long to go on with an animation that takes `first` to its last frame and `round` from there to there, so that
+/// it stops at that frame.
+fn long(first: u64, round: u64) -> u64 {
+    if round == 0 { return std.num.max(first, LEAST_MS) }
+    let rounds = std.num.max(ROUNDS - 1, (LEAST_MS.saturating_sub(first) + round - 1) / round)
+    first + rounds * round
+}
+
+/// The animation after `ms`, and how far into it.
+fn now(doing: Vec<(hqr.gallery.Motion, u64)>, ms: u64) -> Option<(hqr.gallery.Motion, u64)> {
+    let all: u64 = 0
+    for d in doing { all += d.1 }
+    if doing.len() < 2 || all == 0 { return if doing.is_empty() { .None } else { .Some((doing[0].0, ms)) } }
+    let left = ms % all
+    for d in doing {
+        if left < d.1 { return .Some((d.0, left)) }
+        left -= d.1
+    }
+    .None
 }
