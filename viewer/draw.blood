@@ -56,8 +56,9 @@ priv fn browse(s: State, mut v: ui.View<Msg>) {
 /// A room or model to drag around. Scrolling moves it too, and a mouse's wheel zooms.
 priv fn room(s: State, mut v: ui.View<Msg>) {
     doors(s, mut v)
+    stops(s, mut v)
     let a = s.layout.view()
-    let ways = !s.doors.is_empty()
+    let (ways, arrows) = (!s.doors.is_empty(), s.globe is .Some(_))
     at(mut v, "room", a.x, a.y) { mut v =>
         v.stack("box", ui.Box.fixed(a.w.to_f32(), a.h.to_f32())) { mut v =>
             v.image("image", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.room)
@@ -67,6 +68,7 @@ priv fn room(s: State, mut v: ui.View<Msg>) {
                     .Start => .Some(Msg.Grab(ev.x, ev.y))
                     .Move => .Some(Msg.Drag(ev.x, ev.y))
                     // A drag counts from the window's corner.
+                    .End if arrows => .Some(Msg.Tour(.Click(ev.x - a.x.to_f32(), ev.y - a.y.to_f32())))
                     .End if ways => .Some(Msg.Way(.Click(ev.x - a.x.to_f32(), ev.y - a.y.to_f32())))
                     _ => .None
                 }
@@ -78,6 +80,8 @@ priv fn room(s: State, mut v: ui.View<Msg>) {
                         if dy == 0.0 { return .Take }
                         .Send(.Zoom(dy < 0.0, (ev.x - ev.rect.w / 2.0).to_f64(), (ev.y - ev.rect.h / 2.0).to_f64()))
                     }
+                    .Move if arrows => .Send(.Tour(.Under(ev.x, ev.y)))
+                    .Leave if arrows => .Send(.Tour(.Gone))
                     .Move if ways => .Send(.Way(.Under(ev.x, ev.y)))
                     .Leave if ways => .Send(.Way(.Gone))
                     _ => .Pass

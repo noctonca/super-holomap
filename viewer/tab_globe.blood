@@ -69,17 +69,28 @@ pub enum Tour {
     Stop(u64)
     /// Back to the first. It never opens.
     First
+    /// The mouse was let go here, in points of the view, is over it here, or has gone.
+    Click(f32, f32)
+    Under(f32, f32)
+    Gone
 }
 
 fn tour(mut s: State, how: Tour) {
     let .Some(was) = s.globe else { return }
     let v = was.clone()
     if s.page_here() is .Some(p) {
+        let at: Option<u64> = match how {
+            .Stop(i) => .Some(i),
+            .Click(x, y) if s.press is .Some(_) => v.nearest_spot(x, y),
+            _ => .None,
+        }
         match how {
             .Next(by) => v.next(p, by),
             .Upright(up) => v.upright(p, up),
             .First => v.go(p, p.first),
-            .Stop(i) => if v.chosen == .Some(i) { v.enter(p) } else { v.go(p, i) },
+            .Stop(_) | .Click(_, _) => if at is .Some(i) && i < p.stops.len() { if v.chosen == at { v.enter(p) } else { v.go(p, i) } },
+            .Under(x, y) => v.under = v.nearest_spot(x, y),
+            .Gone => v.under = .None,
         }
     }
     s.globe = .Some(move v)
@@ -211,19 +222,32 @@ priv fn globe_facts(mut s: State) {
     if p.planet is .None { s.facts.push(("With a name", "$named")) }
 }
 
-/// Over the picture: a box to click on each arrow and at both ends of the name, and the name itself, spelled as the
-/// game does it.
+/// The arrows for those who can't see them, under the picture, which takes the clicks.
+priv fn stops(s: State, mut v: ui.View<Msg>) {
+    let .Some(globe) = s.globe else { return }
+    let .Some(page) = s.page_here() else { return }
+    for spot in globe.spots {
+        let (i, x, y) = spot
+        if i >= page.stops.len() || x < NEAR || y < NEAR { continue }
+        target(mut v, "stop$i", s.around(x, y), page.stops[i].name, globe.chosen == .Some(i), .Tour(.Stop(i)))
+    }
+}
+
+priv fn State.around(s: State, x: u64, y: u64) -> viewer.look.Area { viewer.look.Area { x: s.layout.view().x + x - NEAR, y: s.layout.view().y + y - NEAR, w: 2 * NEAR, h: 2 * NEAR } }
+
+/// Over the picture: a tint on the arrow under the mouse, a box to click at both ends of the name, and the name itself,
+/// spelled as the game does it.
 priv fn places(s: State, mut v: ui.View<Msg>) {
     let .Some(globe) = s.globe else { return }
     let .Some(page) = s.page_here() else { return }
     let view = s.layout.view()
-    // The chosen one is under the others, so that those close to it can be reached.
-    for first in [true, false] {
-        for spot in globe.spots {
-            let (i, x, y) = spot
-            if i >= page.stops.len() || (globe.chosen == .Some(i)) != first || x < NEAR || y < NEAR { continue }
-            let a = viewer.look.Area { x: view.x + x - NEAR, y: view.y + y - NEAR, w: 2 * NEAR, h: 2 * NEAR }
-            target(mut v, "stop$i", a, page.stops[i].name, first, .Tour(.Stop(i)))
+    let tint = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 0.6)), radius: 5.0 })
+    for spot in globe.spots {
+        let (i, x, y) = spot
+        if globe.under != .Some(i) || globe.chosen == .Some(i) || x < NEAR || y < NEAR { continue }
+        at(mut v, "under", s.around(x, y).x, s.around(x, y).y) { mut v =>
+            v.rect("fill", ui.Box { w: .Fixed((2 * NEAR).to_f32()), h: .Fixed((2 * NEAR).to_f32()), style: tint })
+            v.decorative()
         }
     }
     let row = viewer.globe.name_box(view)
