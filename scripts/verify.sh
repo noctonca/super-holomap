@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tests, lint, then every entry of both games against lba2cc's decoder, every picture, room and
-# LBA2 model against its drawing code, every LBA2 animation against its moving code, every sound against flade and lba2cc, and damaged archives against the Rust version. Run scripts/build.sh
+# LBA2 model against its drawing code, every LBA2 animation against its moving code, every sound against flade and lba2cc, every film
+# against flade, and damaged archives against the Rust version. Run scripts/build.sh
 # first. CASES is the damaged copies per archive.
 set -eu
 . "$(dirname "$0")/common.sh"
@@ -93,6 +94,38 @@ sounds() {
     awk '{ n += $2; s += $4 } END { printf "same: %d sounds and voices, %d seconds, sample for sample, as flade and lba2cc decode them\n", n, s }' "$tmp/snames.blood"
     [ "$(grep -c ' sounds, ' "$tmp/snames.blood")" = $# ]
 }
+old_films() {
+    disc=$ASSETS/lba1-gog-dosbox/LBA.DOT
+    for v in "hqr-blood films" hqr-cpp-films; do ./build/$v "$disc" | LC_ALL=C sort > "$tmp/disc.${v%% *}"; done
+    cmp "$tmp/disc.hqr-cpp-films" "$tmp/disc.hqr-blood"
+    set -- $(sed -n 's|^/LBA/FLA/\(.*\.FLA\) .*|\1|p' "$tmp/disc.hqr-cpp-films")
+    ./build/hqr-blood films "$disc" "$@" > "$tmp/fla.blood" & b=$!
+    ./build/hqr-cpp-films "$disc" "$@" > "$tmp/fla.cpp"
+    wait "$b"
+    cmp "$tmp/fla.cpp" "$tmp/fla.blood"
+    echo "same: $(grep -c '^[0-9]' "$tmp/fla.blood") frames of $# LBA1 films, with their colours and cues, and $(grep -c ^sample "$tmp/disc.hqr-blood") sounds, as flade and the game's code have them"
+    [ $# = 23 ]
+}
+films() {
+    video=$ASSETS/lba2-gog-classic/Common/VIDEO/VIDEO.HQR
+    [ -f "$video" ] || { echo "SKIPPED: LBA2's films, no $video"; return 0; }
+    [ "$(./build/reel names "$ASSETS/lba2-gog-dosbox/RESS.HQR" | wc -l)" -eq 34 ]
+    for v in "reel frames" hqr-cpp-smacker; do
+        # Shared out so that the four take about as long; film 16 is the longest by far.
+        jobs=
+        for part in "16 13 18" "11 27 0 17 21" "2 25 7 8 20 10 1 29 4 31 15 28 30" "3 5 6 9 12 14 19 22 23 24 26 32 33"; do
+            ./build/$v "$video" $part > "$tmp/smk.${v%% *}.${part%% *}" & jobs="$jobs $!"
+        done
+        for j in $jobs; do wait "$j"; done
+    done
+    for part in 16 11 2 3; do cmp "$tmp/smk.hqr-cpp-smacker.$part" "$tmp/smk.reel.$part"; done
+    echo "same: $(cat "$tmp"/smk.reel.* | grep -c '^[0-9]') frames of $(cat "$tmp"/smk.reel.* | grep -c '^film') LBA2 films, with their colours and sound, as flade's older libsmacker has them"
+    [ "$(cat "$tmp"/smk.reel.* | grep -c '^film')" = 34 ]
+    # What the library says about them on stderr is long.
+    ./build/reel hurt 0 1000 "$video" 18 2> /dev/null
+    [ -f build/reel.wasm ] || { echo "SKIPPED: a film in WebAssembly, not built"; return 0; }
+    node scripts/reel_test.mjs "$video" 18 "$tmp/smk.reel.16"
+}
 page() {
     [ -f build/page/viewer.wasm ] || { echo "SKIPPED: the web page, not built"; return 0; }
     node scripts/page_test.mjs $games
@@ -121,7 +154,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures rooms moves isles hurt old sounds page damage"
+short="entries pictures rooms moves isles hurt old sounds old_films films page damage"
 start seeds tests $short
 finish $short
 start models

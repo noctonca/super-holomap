@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds every version into build/. LBA2CC is a checkout of lba2-classic-community, FLADE one of flade.
+# Builds every version into build/. LBA2CC is a checkout of lba2-classic-community, FLADE one of flade,
+# LBA1 one of lba1-classic.
 set -eu
 cd "$(dirname "$0")/.."
 LBA2CC=${LBA2CC:-../lba2-classic-community}
@@ -13,6 +14,7 @@ also() { "$@" & jobs="$jobs $!"; }
 blood() {
     "${BLOOD:-$HOME/.blood/bin/blood}" build hqr.main -o build/hqr-blood
     "${BLOOD:-$HOME/.blood/bin/blood}" build viewer.main -o build/viewer
+    "${BLOOD:-$HOME/.blood/bin/blood}" build reel.main -o build/reel
     scripts/page.sh
 }
 rust() {
@@ -26,6 +28,15 @@ sounds() {
     clang++ -std=c++17 -O2 -w -DSAMPLE_RATE=44100 -I"$lib/H" -I"$lib/AIL/SDL" -DLZ_CPP="\"$lz\"" \
         -DVOC_CPP="\"$lib/AIL/SDL/VOC_HEADER.CPP\"" -DSAMPLE_INC="\"$PWD/build/lba2cc-sample.inc\"" \
         -DVOC_H="\"$FLADE/voc.h\"" cpp/sounds.cpp build/flade-voc.o -o build/hqr-cpp-sounds
+}
+films() {
+    # LBA1's own C for drawing a film's pictures, but for the header that wants all of the game.
+    sed 1d "$LBA1/ADFLI_A.C" > build/lba1-adfli.inc
+    for f in fla iso9660 hqr voc; do clang -std=c11 -O2 -w -c "$FLADE/$f.c" -o "build/film-$f.o"; done
+    clang++ -std=c++17 -O2 -w -I"$FLADE" -DADFLI_INC="\"$PWD/build/lba1-adfli.inc\"" cpp/films.cpp build/film-*.o -o build/hqr-cpp-films
+    # flade's copy of libsmacker, not the one in smacker/.
+    for f in smacker smk_bitstream smk_hufftree; do clang -O2 -w -c "$FLADE/libsmacker/$f.c" -o "build/flade-$f.o"; done
+    clang++ -std=c++17 -O2 -w -I"$FLADE/libsmacker" cpp/smacker.cpp build/flade-smacker.o build/flade-smk_*.o -o build/hqr-cpp-smacker
 }
 also blood
 mkdir -p build/fonts
@@ -71,4 +82,6 @@ FLADE=$(cd "${FLADE:-../flade}/src" && pwd)
 awk '/^\/\* ── / { on = /IMA ADPCM|WAV parser/ } on' "$lib/AIL/SDL/SAMPLE.CPP" > build/lba2cc-sample.inc
 grep -q DecodeImaAdpcm build/lba2cc-sample.inc && grep -q SkipWavHeaderIfPresent build/lba2cc-sample.inc
 also sounds
+LBA1=$(cd "${LBA1:-../lba1-classic}/SOURCES" && pwd)
+also films
 for j in $jobs; do wait "$j"; done
