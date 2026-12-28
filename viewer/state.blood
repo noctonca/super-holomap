@@ -107,6 +107,8 @@ pub struct State {
     pub fly: Option<viewer.fly.View> = .None
     /// Where each island was left that has been flown over.
     pub parked: Vec<(u64, viewer.fly.View)> = []
+    /// The scenes of each game that has the files for them.
+    pub stages: Vec<Scenes> = []
     pub exploring: bool = false
     /// The set and the thing in it that were open when one in another set was opened from there: Escape goes back.
     pub came: Option<(u64, u64)> = .None

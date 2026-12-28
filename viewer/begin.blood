@@ -44,11 +44,13 @@ priv fn keep(mut best: Vec<(u64, u64, str)>, game: u64, count: u64, dir: str) {
 /// The sets of the games in these folders. `scenes` has names for LBA2's rooms.
 pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
     let sets: Vec<hqr.gallery.Set> = []
+    let stages: Vec<Scenes> = []
     for dir in dirs {
         let more = hqr.gallery.open(dir) catch {
             std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
             f => fail Refused { text: f.text() },
         }
+        if open_scenes(dir, more) is .Some(found) { stages.push(move found) }
         sets.append_move(move more)
     }
     sets.sort_by { a, b => rank(a).cmp(rank(b)) }
@@ -68,7 +70,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
         if set.sounds is .Some(b) { for i in 0..set.count { tab.words.push(b.says(i)) } }
         tabs.push(move tab)
     }
-    let s = State { tabs: move tabs }
+    let s = State { tabs: move tabs, stages: move stages }
     s.split()
     (move s, move sets)
 }

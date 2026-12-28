@@ -1,0 +1,66 @@
+/// Going to a place that a scene of the games is about: its room, or its spot on an island.
+namespace viewer
+
+/// The scenes of one game, and what of its sets they need: the file of each island there is, and which way it is
+/// first seen.
+pub struct Scenes {
+    pub game: u64
+    pub stage: hqr.stage.Stage
+    pub isles: Vec<(str, i64)>
+}
+
+/// The scenes of the game in `dir`. Without the files for them there are none, and nothing else misses them.
+fn open_scenes(dir: str, sets: Vec<hqr.gallery.Set>) -> Option<Scenes> needs { std.sys.Fs } {
+    let .Some(found) = (try hqr.gallery.game_in(dir)).ok() ?? .None else { return .None }
+    let .Some(stage) = (try hqr.stage.open(dir)).ok() else { return .None }
+    let isles: Vec<(str, i64)> = []
+    if found.0 == 2 { for set in sets { for land in set.lands { isles.push((land.place.file.clone(), land.place.start.2)) } } }
+    .Some(Scenes { game: found.0, stage: move stage, isles: move isles })
+}
+
+/// The scenes of the game being looked at.
+fn State.scenes(s: State) -> Option<view Scenes> {
+    for i in 0..s.stages.len() { if s.stages[i].game == s.game() { return s.stages.get_view(i) } }
+    .None
+}
+
+/// The first set of this kind in the game being looked at.
+fn State.set_of(s: State, kind: Kind) -> Option<u64> {
+    for i in s.shown() { if s.tabs[i].kind == kind { return .Some(i) } }
+    .None
+}
+
+/// Opens the scene with this number, counted as the games count them, of the game being looked at: its room, or its
+/// island, flown over from where the hero comes in or from `at`, a spot of that scene. `later` is for an island as
+/// it is later in the story, if it changes. False, and nothing happens, if there is no such place to open.
+fn visit_scene(mut s: State, scene: u64, at: Option<hqr.scene.Spot> = .None, later: bool = false) -> bool {
+    let way: Option<(Kind, u64, Option<viewer.fly.View>)> = .None
+    if s.scenes() is .Some(p) {
+        if p.stage.room_of(scene) is .Some(room) { way = .Some((.Rooms, room, .None)) } else if (try p.stage.scene(scene)).ok() is .Some(found) {
+            if over(p.isles, found, at ?? found.start, later) is .Some(o) { way = .Some((.Islands, o.0, .Some(o.1))) }
+        }
+    }
+    let .Some((kind, pick, flight)) = way else { return false }
+    let .Some(set) = s.set_of(kind) else { return false }
+    if pick >= s.tabs[set].count { return false }
+    if flight is .Some(f) { viewer.fly.park(mut s.parked, pick, f) }
+    visit(mut s, set, pick)
+    true
+}
+
+/// Which of the islands a scene is on, and the first view of a flight that starts at a spot of the scene.
+fn over(isles: Vec<(str, i64)>, scene: hqr.scene.Scene, at: hqr.scene.Spot, later: bool) -> Option<(u64, viewer.fly.View)> {
+    let files = hqr.stage.isles_of(scene)
+    let spot = hqr.stage.on_isle(scene, at)
+    // One without its file is seen as it is at the other time.
+    for k in 0..files.len() {
+        let file = files[if later { files.len() - 1 - k } else { k }]
+        for i in 0..isles.len() {
+            if isles[i].0 != file { continue }
+            let view = viewer.fly.View.at((spot.x, spot.z, isles[i].1))
+            view.moved = true
+            return .Some((i, view))
+        }
+    }
+    .None
+}

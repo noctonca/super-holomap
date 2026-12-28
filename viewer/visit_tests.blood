@@ -1,0 +1,27 @@
+namespace viewer
+
+priv fn outside(island: u64) -> hqr.scene.Scene {
+    hqr.scene.Scene { units: .Lba2, island, square: (7, 8), outdoors: true, light: (0, 0), every: (0, 0), start: hqr.scene.Spot { x: 100, y: 9, z: 200 } }
+}
+
+test "a scene outdoors is flown to on its island, from its own square" {
+    let isles: Vec<(str, i64)> = [("DESERT", 512), ("CITADEL", 2560), ("CITABAU", 3584)]
+    let scene = outside(0)
+    let .Some((first, v)) = over(isles, scene, scene.start, false) else { fail Refused { text: "no way" } }
+    assert first == 1 && v.x == 7.0 * 32768.0 + 100.0 && v.z == 8.0 * 32768.0 + 200.0 && v.turn == 2560.0
+    // It is kept as a place to come back to, or the flight wouldn't start there.
+    let parked: Vec<(u64, viewer.fly.View)> = []
+    viewer.fly.park(mut parked, first, v)
+    assert parked.len() == 1
+    let .Some((later, _)) = over(isles, scene, scene.start, true) else { fail Refused { text: "no way" } }
+    assert later == 2
+    let .Some((alone, w)) = over([("CITADEL", 0)], scene, hqr.scene.Spot { x: 1, y: 0, z: 2 }, true) else { fail Refused { text: "no way" } }
+    assert alone == 0 && w.x == 7.0 * 32768.0 + 1.0
+}
+
+test "there is no way to an island without a file, or without scenes" {
+    let scene = outside(1)
+    assert over([("CITADEL", 0)], scene, scene.start, false) is .None
+    let s = State { tabs: [Tab { name: "LBA2 rooms", kind: .Rooms, group: .Rooms, count: 3 }] }
+    assert !visit_scene(mut s, 0) && !s.exploring
+}

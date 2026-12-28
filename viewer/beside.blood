@@ -79,6 +79,8 @@ fn land(mut s: State, set: hqr.gallery.Set, mut g: Stage, move isle: hqr.isle.Is
     s.moved_ns = 0
     let seen: Option<viewer.fly.View> = if g.picked == .Some((s.tab, s.picked)) { g.life.flight() } else { .None }
     s.fly = .Some(seen ?? viewer.fly.parked_at(s.parked, s.picked) ?? viewer.fly.View.at(set.lands[s.picked].place.start))
+    // Coming back from a visit, it is where it was left, and not where the large picture was.
+    g.picked = .None
 }
 
 /// The sheet says why, where there is room for it.
