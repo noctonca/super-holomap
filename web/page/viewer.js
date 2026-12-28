@@ -6,7 +6,7 @@ const FONT = 'Zilla Slab'
 /** The smallest window the viewer is laid out for. In a smaller one it is drawn smaller. */
 const WIDTH = 1024, HEIGHT = 710
 const KEYS = {
-  Tab: 9, Enter: 13, Escape: 27, ' ': 32, ArrowUp: 63232, ArrowDown: 63233, ArrowLeft: 63234, ArrowRight: 63235,
+  Tab: 9, Enter: 13, Backspace: 127, Escape: 27, ' ': 32, ArrowUp: 63232, ArrowDown: 63233, ArrowLeft: 63234, ArrowRight: 63235,
   Home: 63273, End: 63275, PageUp: 63276, PageDown: 63277,
 }
 

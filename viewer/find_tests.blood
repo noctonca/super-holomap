@@ -1,0 +1,83 @@
+namespace viewer.find
+
+priv fn state() -> viewer.State {
+    let words: Vec<str> = ["Good day.", "The Book of Bù, Twinsen!", "", "Don't trust Dr. FunFrock", "A good Dino-Fly", "FunFrock's fort"]
+    viewer.State { tabs: [viewer.Tab { name: "LBA1 voices", title: "Voices", kind: .Sounds, count: 6, words: move words }, viewer.Tab { name: "LBA1 bricks", count: 50 }] }
+}
+
+priv fn typed(mut s: viewer.State, text: str) { for c in text.chars() { press(mut s, .Letter(c)) } }
+
+test "text is folded to what someone would type" {
+    assert fold("The Book of BÙ, l'été!") == " the book of bu lete "
+    assert fold("Dino-Fly... 10") == " dino fly 10 " && fold("...") == " " && fold("Straße") == " strase "
+}
+
+test "typing goes to the first that has the words, and Enter round the rest" {
+    let s = state()
+    s.picked = 1
+    s.playing = true
+    press(mut s, .Begin)
+    assert s.picked == 1 && s.playing
+    typed(mut s, "funfrock")
+    assert s.picked == 3 && !s.playing
+    let .Some(f) = s.find else { fail viewer.Refused { text: "not finding" } }
+    assert f.says(3) == "Find \"funfrock\": 1 of 2. Enter goes to the next, Esc ends."
+    press(mut s, .Step(1))
+    assert s.picked == 5
+    press(mut s, .Step(1))
+    assert s.picked == 3
+    press(mut s, .Step(-1))
+    assert s.picked == 5
+    press(mut s, .End)
+    assert s.find is .None && s.picked == 5
+}
+
+test "what isn't there leaves the choice, and taking letters back finds again" {
+    let s = state()
+    s.picked = 4
+    press(mut s, .Begin)
+    typed(mut s, "good  dax")
+    let .Some(f) = s.find else { fail viewer.Refused { text: "not finding" } }
+    assert f.text == "good dax" && f.hits.is_empty() && s.picked == 4
+    press(mut s, .Step(1))
+    assert s.picked == 4
+    // "good d" is in both; it began at the later one.
+    press(mut s, .Rub)
+    press(mut s, .Rub)
+    assert s.picked == 4
+    press(mut s, .Letter('a'))
+    assert s.picked == 0
+    for _ in 0..20 { press(mut s, .Rub) }
+    assert s.picked == 4
+}
+
+test "a set without words can't be looked through" {
+    let s = state()
+    s.tab = 1
+    press(mut s, .Begin)
+    assert s.find is .None
+    press(mut s, .Letter('a'))
+    assert s.find is .None
+}
+
+/// Input, then a new frame, as in the viewer's own tests.
+priv fn act(mut s: viewer.State, mut w: ui.Scene<viewer.Msg>, mut sh: ui.FakeShell, inputs: [ui.Input]) {
+    for ev in inputs {
+        w.input_with(mut s, ev, viewer.draw, viewer.on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, viewer.draw)
+    }
+}
+
+test "while finding, P, F and 2 are letters, and another set ends it" {
+    let s = state()
+    let w = ui.Scene.open<viewer.Msg>(1024, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, viewer.draw)
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '/' } }, .Key { key: .Char { ch: 'f' } }, .Key { key: .Char { ch: 'p' } }, .Key { key: .Char { ch: '2' } }, .Key { key: .Space }])
+    let .Some(f) = s.find else { fail viewer.Refused { text: "not finding" } }
+    assert f.text == "fp2 " && s.tab == 0 && !s.playing && sh.fullscreens == 0
+    act(mut s, mut w, mut sh, [.Key { key: .Backspace }, .Key { key: .Escape }, .Key { key: .Char { ch: '/' } }])
+    assert s.find is .Some(_)
+    let _ = viewer.on(mut s, .Open(1), ui.Cmds.new())
+    assert s.find is .None && s.tab == 1
+}

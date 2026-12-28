@@ -130,6 +130,7 @@ pub fn show(mut s: viewer.State, set: hqr.gallery.Set) -> Shown fails { hqr.gall
         spoken = b.spoken
         if spoken {
             s.spoken = cut(b.says(s.picked), SPOKEN_MAX)
+            if s.findable() { s.voice = "${s.voice} Press / to find words." }
             s.facts = [("Slot", "${b.file(s.picked)}, ${b.slot(s.picked)}")]
         } else if b.says(s.picked).is_empty() {
             s.voice = "${s.voice} It has no known name."

@@ -50,6 +50,11 @@ of the same place in `TEXT.HQR`. The voices are those of the first language ther
 French, German, Spanish, Italian and Portuguese. LBA2's older GOG release has its voices inside a disc
 image, which the viewer doesn't open; its newer one has them in `VOX`.
 
+Press / to find a voice by its words, and type some of them: "funfrock" or "book of bu". Capitals, accents
+and punctuation don't matter. Enter or an arrow goes to the next that has them, and Escape ends it and stays
+there; meanwhile every letter is part of the words, P and F too. It works for whatever else has a name here: islands,
+LBA2's named sounds, and its rooms where they have names.
+
 Only 22 of LBA2's 607 sounds have a name here, after what lba2cc's source calls the ones that the program
 plays by itself. The rest, and all 230 of LBA1's, have only a number, and the viewer says so. Music isn't here.
 

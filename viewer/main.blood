@@ -67,6 +67,8 @@ pub enum Msg {
     Zoom(bool, f64, f64)
     /// Puts a layer back, or takes one off. For a model, the animation before, or the next.
     Peel(bool)
+    /// Looks for a thing by its words.
+    Find(viewer.find.Key)
 }
 
 @derive(Copy, Eq)
@@ -84,6 +86,8 @@ pub struct Tab {
     pub kind: Kind = .Pictures
     /// What each picture is called, for those that have a name.
     pub names: Vec<str> = []
+    /// What each says or is called, to be found by.
+    pub words: Vec<str> = []
 }
 
 /// What `on` changes, and what `refresh` tells `draw` about the chosen picture.
@@ -119,6 +123,8 @@ pub struct State {
     pub spoken: str = ""
     pub labels: Vec<str> = []
     pub facts: Vec<(str, str)> = []
+    /// What is being looked for.
+    pub find: Option<viewer.find.Find> = .None
     pub back: ui.ImageId = ui.ImageId.none()
     pub cursor: ui.ImageId = ui.ImageId.none()
     pub slider: ui.ImageId = ui.ImageId.none()
@@ -195,8 +201,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         for i in 0..shown.len() { tab(s, mut v, i, shown[i]) }
         if s.exploring { room(s, mut v) } else { browse(s, mut v) }
         let voice = if s.alert { viewer.look.ALERT } else { viewer.look.VOICE }
-        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", s.voice, 20.0, voice, 0.053) }
-        legend(s, mut v)
+        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
+        // Its keys are in what the band says.
+        if s.find is .None { legend(s, mut v) }
     }
 }
 
@@ -408,6 +415,7 @@ fn chips(band: viewer.look.Area, legend: [(str, str)]) -> viewer.render.Image {
 }
 
 priv fn keys(s: State, mut v: ui.View<Msg>) {
+    if viewer.find.keys(s, mut v) { return }
     let none = ui.Mods {}
     let shown = s.shown()
     for i in 0..shown.len() { v.key(.Char { ch: '1' + i.to_u32() }, none, .Open(shown[i])) }
@@ -511,11 +519,13 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Explore if s.in_sounds() => listen(mut s),
         .Explore => {
             s.exploring = s.opens()
+            s.find = .None
             s.playing = s.exploring && s.in_models()
             s.motion = 0
             s.moved_ns = 0
         }
         .Leave => leave(mut s),
+        .Find(key) => viewer.find.press(mut s, key),
         .Full => cmds.fullscreen(),
         .Pan(x, y) => pan(mut s, x, y),
         .Fly(way, by) => {
@@ -578,6 +588,7 @@ priv fn open(mut s: State, set: u64) {
     s.tabs[s.tab].picked = s.picked
     s.tab = set
     s.picked = s.tabs[set].picked
+    s.find = .None
     stop(mut s)
     leave(mut s)
 }
@@ -732,6 +743,8 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
             for i in 0..set.count { tab.names.push(name_of(scenes, set.scene(i))) }
         }
         for land in set.lands { tab.names.push(land.place.name.clone()) }
+        tab.words = tab.names.clone()
+        if set.sounds is .Some(b) { for i in 0..set.count { tab.words.push(b.says(i)) } }
         tabs.push(move tab)
     }
     (State { tabs: move tabs }, move sets)
