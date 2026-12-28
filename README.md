@@ -86,6 +86,11 @@ anything is compared.
 Moving or zooming the largest rooms takes about 7.5 ms a frame, taking off a layer about 17 ms. The
 window uses about 10% of one core when idle, for the plasma.
 
+The ground, sea and sky of LBA2's 14 islands match lba2cc's own outdoor code (`cpp/isles.cpp`): 1,380
+views, 20 for each square of land, from many sides, heights and distances. Objects on them aren't drawn
+yet. lba2cc's corrected arithmetic is used, which closes the hairline gaps that the 1997 game had
+between squares.
+
 LBA1's 132 models are compared with **the game itself**: `scripts/lba1.py` runs the drawing routine of the
 1994 `RELENT.EXE` in an emulator, each model from 64 sides, distances and heights, half at rest and
 half in poses of its own animations. All 8,429 views that fit its screen are the same to the pixel (19

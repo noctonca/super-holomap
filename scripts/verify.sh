@@ -62,6 +62,17 @@ moves() {
     grep -q "LBA2 moves: 2083 animations" "$tmp/vnames"
     echo "same: $(($(wc -c < "$tmp/vb"))) bytes of poses from every LBA2 animation, as lba2cc moves them"
 }
+isles() {
+    # File name, and the slots of RESS.HQR with its waves and its shades.
+    jobs=
+    for a in CITADEL:11:27 DESERT:13:29 EMERAUDE:14:30 MOON:14:30 OTRINGAL:15:31 KNARTAS:19:35 PLATFORM:17:33 \
+        MOSQUIBE:18:34 SOUSCELB:22:38 ILOTCX:20:36 ASCENCE:21:37 CELEBRAT:16:32 CELEBRA2:16:32 CITABAU:26:42; do
+        n=${a%%:*}; l=${a##*:}; w=${a#*:}; w=${w%:*}
+        ./build/hqr-blood isles "$n" 20 "$ASSETS/lba2-gog-dosbox" | ./build/hqr-cpp-isles "$ASSETS/lba2-gog-dosbox" "$n" "$w" "$l" > "$tmp/isle.$n" & jobs="$jobs $!"
+    done
+    for j in $jobs; do wait "$j"; done
+    cat "$tmp"/isle.* | awk '{ v += $2; d += $6 } END { print "same: " v " views of " NR " islands, pixel for pixel, as lba2cc draws them"; exit d != 0 || NR != 14 || v != 1380 }'
+}
 old() {
     [ -d "$LBA1RE" ] || { echo "SKIPPED: LBA1 against its own program, no $LBA1RE"; return 0; }
     uv run -q --with unicorn==2.1.4 --with capstone python scripts/lba1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE"
@@ -78,7 +89,7 @@ damage() {
 }
 
 # The parts don't depend on each other. The models keep every core busy, so they come after.
-parts="tests entries pictures rooms moves old damage"
+parts="tests entries pictures rooms moves isles old damage"
 for p in $parts; do (set -e; "$p" "$@") > "$tmp/$p.log" 2>&1 & echo $! > "$tmp/$p.pid"; done
 failed=
 for p in $parts; do

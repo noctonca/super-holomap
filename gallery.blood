@@ -93,6 +93,7 @@ pub enum Fault {
     Picture { slot: u64, fault: hqr.sprite.Fault }
     Room { slot: u64, fault: hqr.room.Fault }
     Model { slot: u64, fault: hqr.model.Fault }
+    Isle { path: str, fault: hqr.isle.Fault }
 }
 
 pub fn Fault.text(f: Fault) -> str {
@@ -103,6 +104,7 @@ pub fn Fault.text(f: Fault) -> str {
         .Picture { slot, fault } => "slot $slot: $fault",
         .Room { slot, fault } => "slot $slot: $fault",
         .Model { slot, fault } => "slot $slot: $fault",
+        .Isle { path, fault } => "$path: $fault",
     }
 }
 
@@ -114,6 +116,7 @@ pub fn Fault.reason(f: Fault) -> str {
         .Picture { fault, .. } => "$fault",
         .Room { fault, .. } => "$fault",
         .Model { fault, .. } => "$fault",
+        .Isle { fault, .. } => "$fault",
         _ => f.text(),
     }
 }
@@ -272,6 +275,54 @@ priv fn read_palette(dir: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault, st
     let palette = read(open_archive(path)?, 0, path)?
     if palette.len() != PALETTE_BYTES { fail Fault.Odd(move path) }
     palette
+}
+
+/// An island: its files, what players call it, and the slots of `RESS.HQR` with its waves and clouds
+/// and with its palette and shades.
+pub struct Place { pub file: str, pub name: str, waves: u64, look: u64 }
+
+/// The islands in `dir`, in the order the story reaches them. Two have a second version.
+pub fn isles_in(dir: str) -> Vec<Place> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<Place> = [
+        Place { file: "CITADEL", name: "Citadel Island, in the rain", waves: 11, look: 27 },
+        Place { file: "CITABAU", name: "Citadel Island", waves: 26, look: 42 },
+        Place { file: "DESERT", name: "White Leaf Desert", waves: 13, look: 29 },
+        Place { file: "EMERAUDE", name: "Emerald Moon", waves: 14, look: 30 },
+        Place { file: "MOON", name: "Emerald Moon, second visit", waves: 14, look: 30 },
+        Place { file: "OTRINGAL", name: "Otringal", waves: 15, look: 31 },
+        Place { file: "KNARTAS", name: "Francos Island", waves: 19, look: 35 },
+        Place { file: "PLATFORM", name: "Island of the Wannies", waves: 17, look: 33 },
+        Place { file: "MOSQUIBE", name: "Island of the Mosquibees", waves: 18, look: 34 },
+        Place { file: "SOUSCELB", name: "Volcano Island", waves: 22, look: 38 },
+        Place { file: "ILOTCX", name: "Island CX", waves: 20, look: 36 },
+        Place { file: "ASCENCE", name: "Elevator to the Undergas", waves: 21, look: 37 },
+        Place { file: "CELEBRAT", name: "Celebration Island", waves: 16, look: 32 },
+        Place { file: "CELEBRA2", name: "Celebration Island, with the statue", waves: 16, look: 32 },
+    ]
+    let found: Vec<Place> = []
+    for p in all { if has(dir, ["${p.file}.ILE", "RESS.HQR"])? { found.push(p.clone()) } }
+    found
+}
+
+/// An island, and its palette.
+pub fn open_isle(dir: str, place: Place) -> (hqr.isle.Isle, Vec<u8>) needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let (path, looks) = ("$dir/${place.file}.ILE", "$dir/RESS.HQR")
+    let (archive, shared) = (open_archive(path)?, open_archive(looks)?)
+    let parts: Vec<Vec<u8>> = []
+    for slot in 0..archive.slots.len() {
+        // A square without objects has no list of them.
+        parts.push(if archive.slots[slot] is .Entry(_) { read(archive, slot, path)? } else { [] })
+    }
+    let look = read(shared, place.look, looks)?
+    if look.len() < 8 { fail Fault.Odd(move looks) }
+    let at = std.bytes.load_u32_le(look, 4).to_u64()
+    if at > look.len() || look.len() - at < PALETTE_BYTES { fail Fault.Odd(move looks) }
+    let palette = look[at..at + PALETTE_BYTES].to_vec()
+    let waves = read(shared, place.waves, looks)?
+    let isle = hqr.isle.parse(parts, waves, look) catch {
+        fault => fail Fault.Isle { path: move path, fault },
+    }
+    (move isle, move palette)
 }
 
 /// LBA2's 3D models, their animations, and the look they share.

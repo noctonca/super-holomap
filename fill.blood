@@ -181,9 +181,9 @@ priv fn deep_across(a: Corner, b: Corner, d: Corner, scale: f64) -> Steps {
 }
 
 /// Cut, and kept to 32 bits as the games do.
-priv fn whole(x: f64) -> i64 { signed_word(x.to_i64()) }
+fn whole(x: f64) -> i64 { signed_word(x.to_i64()) }
 
-priv fn slope(to_b: i64, to_d: i64, high_b: f64, high_d: f64, part: f64) -> f64 {
+fn slope(to_b: i64, to_d: i64, high_b: f64, high_d: f64, part: f64) -> f64 {
     let (d, b) = (hqr.chop.mul(to_d.to_f64(), high_b), hqr.chop.mul(to_b.to_f64(), high_d))
     hqr.chop.mul(hqr.chop.add(d, -b), part)
 }
@@ -200,10 +200,10 @@ priv fn deep_down(from: Corner, to: Corner, per_row: f64) -> (Steps, Steps) {
     (at, down)
 }
 
-priv fn chopped(a: i64, b: f64) -> i64 { hqr.chop.mul(a.to_f64(), b).to_i64() }
+fn chopped(a: i64, b: f64) -> i64 { hqr.chop.mul(a.to_f64(), b).to_i64() }
 
 /// How far a side moves in a row. The games add one 65536th, so that whole steps stay whole.
-priv fn side(change: i64, per_row: f64) -> i64 {
+fn side(change: i64, per_row: f64) -> i64 {
     hqr.chop.add(hqr.chop.mul((change * ONE).to_f64(), per_row), 1.0).to_i64()
 }
 
@@ -279,7 +279,7 @@ priv fn dither(mut c: Canvas, y: i64, x: i64, end: i64, start: i64, across: i64)
 }
 
 /// The low byte turned left by `by` bits, wrapping round.
-priv fn turned(x: i64, by: i64) -> i64 {
+fn turned(x: i64, by: i64) -> i64 {
     let (low, n) = (x & 255, by & 7)
     ((low << n) | (low >> (8 - n))) & 255
 }
@@ -343,10 +343,10 @@ priv fn deep(mut c: Canvas, y: i64, x: i64, end: i64, start: Steps, across: Step
     }
 }
 
-priv fn pair(high: i64, low: i64) -> i64 { ((high & 65535) << 16) | (low & 65535) }
+fn pair(high: i64, low: i64) -> i64 { ((high & 65535) << 16) | (low & 65535) }
 
 /// A depth to divide by.
-priv fn not_tiny(w: i64) -> i64 { if w >= -1 && w <= 1 { 2 } else { w } }
+fn not_tiny(w: i64) -> i64 { if w >= -1 && w <= 1 { 2 } else { w } }
 
 /// The number's low 32 bits, with a sign.
 priv fn signed_word(x: i64) -> i64 { ((x & WORD) ^ 0x80000000) - 0x80000000 }

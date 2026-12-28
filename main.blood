@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | old-models PART PARTS DIR"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | old-models PART PARTS DIR"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -33,6 +33,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n >= 2 && args[0] == "rooms" { return rooms(args[1..])? }
     if n == 2 && args[0] == "models" { return models(args[1])? }
     if n == 4 && args[0] == "old-models" { return old_models(args[3], number(args[1])?, number(args[2])?)? }
+    if n == 4 && args[0] == "isles" { return isles(args[3], args[1], number(args[2])?)? }
     if n == 2 && args[0] == "moves" { return moves(args[1])? }
     fail Refused { text: USAGE }
 }
@@ -320,6 +321,46 @@ fn old_models(dir: str, part: u64, parts: u64) needs { std.sys.Fs, std.sys.Stdio
         }
         std.sys.Stdio.write_out(out)?
     }
+}
+
+/// Views of an island from all sides, heights and distances, `views` for each of its squares. Before
+/// each picture come its width and height, the square, what it looks at from the square's corner, the
+/// turn, tilt and distance, the zoom, whether it has objects, and its number. `cpp/isles.cpp` draws the
+/// same with lba2cc's code.
+fn isles(dir: str, name: str, views: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    for place in hqr.gallery.isles_in(dir)? {
+        if place.file != name { continue }
+        let (isle, _) = hqr.gallery.open_isle(dir, place) catch {
+            std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+            f => fail Refused { text: f.text() },
+        }
+        let distances: [i64; 5] = [10500, 17000, 4000, 30000, 8000]
+        let tilts: [i64; 7] = [341, 150, 500, 40, 700, 250, 1000]
+        let count: i64 = 0
+        for square in isle.squares_at() {
+            for v in 0..views {
+                let k = v.to_i64() * 7 + count
+                let (x, z) = ((k * 9973) % hqr.isle.SQUARE, (k * 26017 + 4000) % hqr.isle.SQUARE)
+                let (width, height): (u64, u64) = if v % 5 == 4 { (641, 353) } else { (640, 480) }
+                let view = hqr.isle.View {
+                    x: square.0 * hqr.isle.SQUARE + x, z: square.1 * hqr.isle.SQUARE + z,
+                    y: isle.height(square.0 * hqr.isle.SQUARE + x, square.1 * hqr.isle.SQUARE + z) + (k * 131) % 2000,
+                    turn: (k * 577) % 4096, tilt: tilts[(k % 7).to_u64()], distance: distances[(k % 5).to_u64()],
+                    zoom: if k % 11 == 5 { 1100 } else { 600 },
+                }
+                let picture = hqr.isle.draw(isle, view, width, height)
+                let out = std.bytes.Bytes.new()
+                for n in [width.to_i64(), height.to_i64(), square.0, square.1, x, view.y, z, view.turn, view.tilt, view.distance, view.zoom, 0, count] {
+                    out.push_u32_le((n & 0xFFFFFFFF).to_u32())
+                }
+                out.push_bytes(picture.pixels)
+                std.sys.Stdio.write_out(out)?
+                count += 1
+            }
+        }
+        return
+    }
+    fail Refused { text: "$dir: no island $name" }
 }
 
 /// Every animation of a game while it runs twice, as `cpp/moves.cpp` writes it: at a third and two thirds

@@ -1,0 +1,83 @@
+namespace hqr.isle
+
+priv fn put(mut d: Vec<u8>, at: u64, n: i64) { for i in 0..4 { d[at + i] = ((n >> (i.to_i64() * 8)) & 255).to_u8() } }
+
+/// An island of one flat square in the middle of the map, in shade `16 bank + 11` all over.
+priv fn parts(height: u8, bank: i64) -> Vec<Vec<u8>> {
+    let map = Vec.filled<u8>(256, 0)
+    map[7 * 16 + 7] = 129
+    let facts = Vec.filled<u8>(40, 0)
+    put(mut facts, 12, 9000)
+    let halves = Vec.filled<u8>(32768, 0)
+    for i in 0..8192 { halves[i * 4] = (bank | 64).to_u8() }
+    let heights = Vec.filled<u8>(8450, 0)
+    for i in 0..4225 { heights[i * 2 + 1] = height }
+    [move map, Vec.filled<u8>(65536, 5), Vec.filled<u8>(65536, 0), move facts, [], move halves, [], move heights, Vec.filled<u8>(4225, 0)]
+}
+
+/// Shades that leave a colour as it is, but for the fog's row.
+priv fn look() -> Vec<u8> {
+    let d = Vec.filled<u8>(812 + 65536, 0)
+    put(mut d, 12, 812)
+    put(mut d, 24, 12)
+    put(mut d, 32, 224)
+    for i in 0..65536 { d[812 + i] = (i % 256).to_u8() }
+    d
+}
+
+priv fn above(distance: i64) -> View {
+    View { x: 7 * SQUARE + 16000, y: 0, z: 7 * SQUARE + 16000, turn: 0, tilt: 700, distance, zoom: 60 }
+}
+
+test "ground above the sea hides it, and ground below doesn't" {
+    let waves = Vec.filled<u8>(65536, 9)
+    let isle = parse(parts(1, 3), waves, look())?
+    assert draw(isle, above(10500), 64, 48).pixels[24 * 64 + 32] == 59
+    let sunk = parts(1, 3)
+    for i in 0..4225 { sunk[7][i * 2 + 1] = 255 }
+    let isle = parse(sunk, waves, look())?
+    // Without any part of the sea marked, one looks through to the ground.
+    assert draw(isle, above(10500), 64, 48).pixels[24 * 64 + 32] == 59
+    for i in 2..4 { sunk[3][i] = 255 }
+    let isle = parse(sunk, waves, look())?
+    assert draw(isle, above(10500), 64, 48).pixels[24 * 64 + 32] == 9
+}
+
+test "where the map has nothing there is sea" {
+    let isle = parse(parts(1, 3), Vec.filled<u8>(65536, 9), look())?
+    let view = above(10500)
+    view.x = 0
+    view.z = 0
+    assert draw(isle, view, 64, 48).pixels[24 * 64 + 32] == 9
+    assert isle.squares_at() == [(7, 7)]
+    assert isle.height(view.x, view.z) == 0 && isle.height(7 * SQUARE, 7 * SQUARE) == 256
+}
+
+test "refuses parts that are too short, and a map that names a square too many" {
+    let waves = Vec.filled<u8>(65536, 0)
+    let short = parts(1, 3)
+    short[5].truncate(32767)
+    assert (try parse(short, waves, look())) is .Err(Fault.Truncated { slot: 5, need: 32768, have: 32767 })
+    let more = parts(1, 3)
+    more[0][3] = 2
+    assert (try parse(more, waves, look())) is .Err(Fault.NoSquare { square: 2 })
+    assert (try parse(parts(1, 3), waves, [1, 2])) is .Err(_)
+    assert (try parse([], waves, look())) is .Err(_)
+}
+
+test "any square is drawn from anywhere" (seed: u64, mut t: std.Tape) {
+    let p = parts(1, 3)
+    for slot in [3u64, 5, 7, 8] {
+        for hit in t.bytes(6) {
+            // In runs, so that whole pieces of ground go wrong.
+            let at = hit.to_u64() * 256 % p[slot].len()
+            for j in at..std.num.min(at + 90, p[slot].len()) { p[slot][j] = hit ^ (j % 7).to_u8() }
+        }
+    }
+    let isle = parse(p, Vec.filled<u8>(65536, 9), look())?
+    let s = seed.to_i64()
+    let e = eye(turning((s * 91) % 4096, (s * 577) % 4096), [(s * 7919) % 40000, (s * 131) % 9000, (s * 104729) % 40000], 20 + s % 90, 16, 12)
+    let screen = hqr.depth.Screen.new(16, 12, 0)
+    ground(mut screen, isle, isle.squares[0], e)
+    assert screen.pixels.len() == 16 * 12
+}
