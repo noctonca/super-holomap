@@ -1,11 +1,11 @@
 /// The holomap of LBA1, which is in `RESS.HQR`: one planet, a place for each scene, and the journeys between
-/// islands with what one travels in. It is only read here, and not drawn: LBA1 fills its globe in its own way.
+/// islands with what one travels in. `hqr.oldglobe` draws it.
 /// Angles are in 1024ths of a turn.
 namespace hqr.oldmap
 
 const PALETTE_SLOT: u64 = 5
 const RELIEF_SLOT: u64 = 6
-const TEXTURE_SLOT: u64 = 7
+pub const TEXTURE_SLOT: u64 = 7
 const PLACES_SLOT: u64 = 8
 /// Twinsen, an arrow, both together, and the cone that marks a journey's stops.
 const MARKS_SLOTS: [u64; 4] = [9, 10, 11, 29]
@@ -31,6 +31,12 @@ pub enum Fault {
 /// `height` is above the sea, which is 1000 from the planet's middle. `text` is the number of its name.
 @derive(Copy, Eq, Show)
 pub struct Place { pub tilt: i64, pub turn: i64, pub height: i64, pub text: Option<u64> }
+
+/// Whether it was put on the map.
+fn Place.is_filled(p: Place) -> bool { p.text is .Some(_) && (p.tilt != 0 || p.turn != 0 || p.height != 0) }
+
+/// Whether both are at one spot, whatever their height.
+fn Place.over(p: Place, q: Place) -> bool { p.tilt == q.tilt && p.turn == q.turn }
 
 /// `from` and `to` are places. The view's three angles are those the globe is shown from. A stop is a tilt
 /// and a turn, as a place's are.

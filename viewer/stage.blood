@@ -138,7 +138,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
                 .Err(f) => wrong(mut s, f),
             }
         }
-        g.life = viewer.life.begin(sets[s.tab], s.picked, if s.in_isles() { viewer.fly.parked_at(s.parked, s.picked) } else { .None }, if s.in_holomap() { viewer.globe.left_at(s.toured, s.picked) } else { .None })
+        g.life = viewer.life.begin(sets[s.tab], s.picked, if s.in_isles() { viewer.fly.parked_at(s.parked, s.picked) } else { .None }, if s.in_holomap() { viewer.globe.left_at(s.toured, s.leaf(s.picked)) } else { .None })
         g.lives_from = std.sys.Clock.now()
         g.held = .None
         let detail = if s.in_films() { film_large(s, g) } else if g.wave is .Some(w) { w.image(s, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }

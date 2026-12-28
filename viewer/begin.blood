@@ -56,7 +56,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
     sets.sort_by { a, b => rank(a).cmp(rank(b)) }
     let tabs: Vec<Tab> = []
     for set in sets {
-        let kind = if set.atlas is .Some(_) { Kind.Holomap } else if set.films is .Some(_) { Kind.Films } else if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else if !set.screens.is_empty() { Kind.Screens } else { Kind.Pictures }
+        let kind = if set.atlas is .Some(_) || set.planet is .Some(_) { Kind.Holomap } else if set.films is .Some(_) { Kind.Films } else if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else if !set.screens.is_empty() { Kind.Screens } else { Kind.Pictures }
         let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
         // "LBA2 bricks" is "Bricks" under its game's title.
         let title = "${std.text.ascii_upper_str(set.name[5..6].clone())}${set.name[6..]}"
@@ -72,6 +72,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
             for i in 0..a.names.len() { called.push(place_name(a.names[i], i, scenes)) }
             for i in 0..set.count { tab.pages.push(viewer.globe.page_of(a, i, called)) }
         }
+        if set.planet is .Some(g) { tab.pages.push(viewer.globe.page_of_old(g)) }
         if set.sounds is .Some(b) { for i in 0..set.count { tab.words.push(b.says(i)) } }
         tabs.push(move tab)
     }

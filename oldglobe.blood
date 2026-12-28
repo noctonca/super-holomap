@@ -1,0 +1,304 @@
+/// LBA1's holomap drawn, as `SOURCES/HOLOMAP.C` of the LBA1 sources and the fill in `LIB_SVGA/TEXTURE.ASM` draw it:
+/// the planet, and the arrows over its places. Angles are in 1024ths of a turn, times in milliseconds. What the viewer
+/// needs besides is at the end.
+namespace hqr.oldglobe
+
+/// The points go round in 32 steps, and once more at the start, in 17 rows from pole to pole.
+const COLUMNS: u64 = 33
+const ROWS: u64 = 17
+const STEP: i64 = 32
+const RADIUS: i64 = 1000
+const SQUARES: u64 = 512
+/// Further out than anything on the planet: what tells the front from the back.
+const ABOVE: i64 = 1500
+/// `ZOOM_BIG_HOLO`.
+pub const DISTANCE: i64 = 9500
+/// Nearer than this one would be inside the planet.
+const DISTANCE_MIN: i64 = 2000
+/// The square that the game shows in the middle while the planet turns, and its colour.
+const CURSOR: i64 = 20
+const CURSOR_COLOUR: u8 = 15
+/// The planet turns to a place in 75 ticks of the game's clock.
+const TURN_TICKS: u64 = 75
+const TICK_MS: u64 = 20
+pub const TURN_MS: u64 = 1500
+/// The colours of the sea, which go round.
+const SEA: u64 = 192
+const SEA_COLOURS: u64 = 32
+
+const ONE: i64 = 65536
+const ALMOST_HALF: i64 = 0x7FFF
+
+pub struct Globe {
+    pub map: hqr.oldmap.Holomap
+    /// The game's names for its places, in English, or nothing.
+    pub names: Vec<str>
+    /// Row by row, from pole to pole.
+    points: Vec<hqr.old.Point>
+    /// Where each is in the texture, in 256ths of a texel.
+    texels: Vec<(i64, i64)>
+}
+
+/// How it is seen, as `hqr.holomap.View` has it.
+@derive(Copy, Eq)
+pub struct View { pub tilt: i64, pub turn: i64, pub distance: i64 = DISTANCE, pub zoom: i64 = 1024, pub raise: i64 = 0 }
+
+/// What is at a place: an arrow, the hero, or both.
+@derive(Copy)
+pub struct Mark { pub place: u64, pub arrow: bool = true, pub hero: bool = false }
+
+/// `ComputeCoorMapping` and `ComputeCoorGlobe`. `texts` has the game's numbered names.
+pub fn Globe.new(move map: hqr.oldmap.Holomap, texts: Vec<(u64, str)>) -> Globe {
+    let names: Vec<str> = []
+    for p in map.places {
+        let name = ""
+        for t in texts { if p.text == .Some(t.0) { name = t.1.clone() } }
+        names.push(move name)
+    }
+    let points: Vec<hqr.old.Point> = []
+    let texels: Vec<(i64, i64)> = []
+    for row in 0..ROWS {
+        let tilt = row.to_i64() * STEP - 256
+        for column in 0..COLUMNS {
+            let high = map.relief[row * (COLUMNS - 1) + column % (COLUMNS - 1)].to_i64()
+            let (across, up) = hqr.old.swung(RADIUS + high * 2, tilt)
+            let (x, z) = hqr.old.swung(across, column.to_i64() * STEP)
+            points.push(hqr.old.Point { x, y: up, z })
+            texels.push((std.num.min(column.to_i64() * STEP * 65535 / 1023, 65535), std.num.min(row.to_i64() * STEP * 128, 65535)))
+        }
+    }
+    Globe { map: move map, names: move names, points: move points, texels: move texels }
+}
+
+priv fn eye(view: View) -> hqr.old.Eye { hqr.old.Eye.around(view.tilt, view.turn, std.num.max(view.distance, DISTANCE_MIN), view.zoom) }
+
+/// Draws the planet on black, with what is over its places. `cursor` is what the square is around: in the game it is there
+/// while the planet turns, around the middle.
+pub fn Globe.draw(g: Globe, view: View, marks: [Mark], width: u64, height: u64, cursor: Option<(i64, i64)> = .None) -> Vec<u8> fails { hqr.oldmap.Fault } {
+    let s = Screen { width: width.to_i64(), height: height.to_i64(), mid_x: (width / 2).to_i64(), mid_y: (height / 2).to_i64() - view.raise, pixels: Vec.filled<u8>(width * height, 0) }
+    let e = eye(view)
+    g.marks(mut s, e, marks, false)?
+    g.planet(mut s, e)
+    g.marks(mut s, e, marks, true)?
+    if cursor is .Some(mid) {
+        for k in -CURSOR..=CURSOR {
+            for (x, y) in [(k, -CURSOR), (k, CURSOR), (-CURSOR, k), (CURSOR, k)] { s.put(mid.0 + x, mid.1 + y, CURSOR_COLOUR) }
+        }
+    }
+    s.pixels.clone()
+}
+
+/// `DrawListPos`: those in front of the planet or behind it, the furthest first.
+priv fn Globe.marks(g: Globe, mut s: Screen, e: hqr.old.Eye, marks: [Mark], front: bool) fails { hqr.oldmap.Fault } {
+    let order: Vec<(i64, u64)> = []
+    for i in 0..marks.len() {
+        if marks[i].place >= g.map.places.len() || !marks[i].arrow && !marks[i].hero { continue }
+        let p = g.map.places[marks[i].place]
+        let (z, above) = (e.turned(hqr.old.over(p.tilt, p.turn, RADIUS + p.height)).z, e.turned(hqr.old.over(p.tilt, p.turn, ABOVE)).z)
+        if if front { above >= z } else { above <= z } { order.push((z, i)) }
+    }
+    nearest_last(mut order)
+    for o in order {
+        let (mark, p) = (marks[o.1], g.map.places[marks[o.1].place])
+        let model: u64 = if !mark.arrow { 0 } else if mark.hero { 2 } else { 1 }
+        let drawn = e.draw(g.map.marks[model], hqr.old.over(p.tilt, p.turn, RADIUS + p.height), p.tilt, p.turn) catch { fault => fail hqr.oldmap.Fault.Model { slot: hqr.oldmap.MARKS_SLOTS[model], fault } }
+        s.place(drawn)
+    }
+}
+
+/// `SmallSort`: each time the first of the least goes to the front, and what was there to its place.
+priv fn nearest_last(mut all: Vec<(i64, u64)>) {
+    for i in 0..all.len() {
+        let best = i
+        for j in i + 1..all.len() { if all[j].0 < all[best].0 { best = j } }
+        all.swap(i, best)
+    }
+}
+
+/// `DrawHoloMap`: two triangles for each four points, the furthest of the first points first.
+priv fn Globe.planet(g: Globe, mut s: Screen, e: hqr.old.Eye) {
+    let corners: Vec<Corner> = Vec.with_capacity(g.points.len())
+    let order: Vec<(i64, u64)> = Vec.with_capacity(SQUARES)
+    for i in 0..g.points.len() {
+        let at = e.turned(g.points[i])
+        if i / COLUMNS < ROWS - 1 && i % COLUMNS < COLUMNS - 1 { order.push((at.z, i)) }
+        let q = e.see(at)
+        corners.push(Corner { x: q.x + s.mid_x, y: q.y + s.mid_y, u: g.texels[i].0, v: g.texels[i].1 })
+    }
+    sort(mut order)
+    let rows = Rows { left: [], right: [] }
+    for o in order {
+        let (a, b, c, d) = (corners[o.1], corners[o.1 + COLUMNS], corners[o.1 + COLUMNS + 1], corners[o.1 + 1])
+        triangle(mut s, mut rows, [a, b, d], g.map.texture)
+        triangle(mut s, mut rows, [b, c, d], g.map.texture)
+    }
+}
+
+/// The program's `qsort`, which leaves those that are as far in an order of its own.
+priv fn sort(mut all: Vec<(i64, u64)>) {
+    let parts: Vec<(u64, u64)> = [(0, all.len())]
+    loop {
+        let (from, count) = parts.pop() catch { std.NotFound => return }
+        while count > 1 {
+            if count == 2 {
+                if all[from].0 > all[from + 1].0 { all.swap(from, from + 1) }
+                break
+            }
+            all.swap(from, from + count / 2)
+            let pivot = all[from].0
+            // How many aren't after the pivot, and how many of them come before the last that isn't equal to it.
+            let (low, last): (u64, u64) = (0, 0)
+            for i in 1..count {
+                let far = all[from + i].0
+                if far <= pivot {
+                    low += 1
+                    if low != i { all.swap(from + i, from + low) }
+                }
+                if far != pivot { last = low }
+            }
+            if low == count - 1 && last == 0 { break }
+            if low > 0 { all.swap(from, from + low) }
+            let (after, more) = (from + low + 1, count - low - 1)
+            let before = if low != last { last + 1 } else { low }
+            if before < more {
+                parts.push((after, more))
+                count = before
+            } else {
+                parts.push((from, before))
+                from = after
+                count = more
+            }
+        }
+    }
+}
+
+/// The picture, and where in it the planet's middle is.
+struct Screen { width: i64, height: i64, mid_x: i64, mid_y: i64, pixels: Vec<u8> }
+
+@derive(Copy)
+struct Corner { x: i64, y: i64, u: i64, v: i64 }
+
+/// One end of a triangle's row: where it is, and what of the texture is there.
+@derive(Copy)
+struct End { x: i64 = 0, u: i64 = 0, v: i64 = 0 }
+
+struct Rows { left: Vec<End>, right: Vec<End> }
+
+priv fn Screen.put(mut s: Screen, x: i64, y: i64, colour: u8) {
+    if x >= 0 && y >= 0 && x < s.width && y < s.height { s.pixels[(y * s.width + x).to_u64()] = colour }
+}
+
+priv fn Screen.place(mut s: Screen, p: hqr.sprite.Sprite) {
+    for y in 0..p.height {
+        for x in 0..p.width {
+            let from = y * p.width + x
+            if p.solid[from] != 0 { s.put(s.mid_x + p.hot_x + x.to_i64(), s.mid_y + p.hot_y + y.to_i64(), p.pixels[from]) }
+        }
+    }
+}
+
+/// `TestVuePoly`, `AsmTexturedTriangleNoClip` and `FillTextPolyNoClip`. Sides that go down are on the left. A row's last
+/// pixel isn't drawn.
+priv fn triangle(mut s: Screen, mut rows: Rows, t: [Corner; 3], texture: [u8]) {
+    let (a, b, c) = (t[0], t[1], t[2])
+    if (a.x - c.x) * (b.y - a.y) >= (a.y - c.y) * (b.x - a.x) { return }
+    let (top, bottom) = (std.num.min(a.y, std.num.min(b.y, c.y)), std.num.max(a.y, std.num.max(b.y, c.y)))
+    if bottom < 0 || top >= s.height { return }
+    let high = (bottom - top).to_u64() + 1
+    while rows.left.len() < high {
+        rows.left.push(End {})
+        rows.right.push(End {})
+    }
+    side(mut rows, a, b, top)
+    side(mut rows, b, c, top)
+    side(mut rows, c, a, top)
+    for y in std.num.max(top, 0)..=std.num.min(bottom, s.height - 1) {
+        let (from, to) = (rows.left[(y - top).to_u64()], rows.right[(y - top).to_u64()])
+        let wide = to.x - from.x
+        if wide <= 0 { continue }
+        let (across, down) = ((to.u - from.u + 1) / wide, (to.v - from.v + 1) / wide)
+        let first = std.num.max(-from.x, 0)
+        let (u, v) = (from.u + across * first, from.v + down * first)
+        let row = y * s.width + from.x
+        for x in first..std.num.min(wide, s.width - from.x) {
+            s.pixels[(row + x).to_u64()] = texture[((v & 0xFF00) | ((u >> 8) & 255)).to_u64()]
+            u += across
+            v += down
+        }
+    }
+}
+
+priv fn side(mut rows: Rows, a: Corner, b: Corner, top: i64) {
+    if a.y == b.y { return }
+    let (from, to) = if a.y < b.y { (a, b) } else { (b, a) }
+    let high = to.y - from.y
+    let (x, u, v) = (Walk.new(from.x, to.x, high), Walk.new(from.u, to.u, high), Walk.new(from.v, to.v, high))
+    let first = (from.y - top).to_u64()
+    for i in first..=first + high.to_u64() {
+        let end = End { x: x.next(), u: u.next(), v: v.next() }
+        if a.y < b.y { rows.left[i] = end } else { rows.right[i] = end }
+    }
+}
+
+/// `A_FillPropNoClip`: from one number to another in so many steps. The 65536ths carry over a step late.
+@derive(Copy)
+struct Walk { at: i64, part: i64, step: i64, step_part: i64, way: i64, carry: i64 = 0 }
+
+priv fn Walk.new(from: i64, to: i64, steps: i64) -> Walk {
+    let wide = std.i64.abs(to - from) * ONE
+    let step = wide / steps
+    Walk { at: from, part: wide % steps / 2 + ALMOST_HALF, step: step >> 16, step_part: step & 65535, way: if to >= from { 1 } else { -1 } }
+}
+
+priv fn Walk.next(mut w: Walk) -> i64 {
+    let at = w.at
+    w.at += (w.step + w.carry) * w.way
+    w.part += w.step_part * w.way
+    w.carry = if w.part >= ONE || w.part < 0 { 1 } else { 0 }
+    w.part &= 65535
+    at
+}
+
+/// Where a place is in the picture, or none if it is on the far side.
+pub fn Globe.spot(g: Globe, place: u64, view: View, width: u64, height: u64) -> Option<(i64, i64)> {
+    if place >= g.map.places.len() { return .None }
+    let (p, e) = (g.map.places[place], eye(view))
+    let at = e.turned(hqr.old.over(p.tilt, p.turn, RADIUS + p.height))
+    if at.z <= 0 { return .None }
+    let q = e.see(at)
+    .Some((q.x + (width / 2).to_i64(), q.y + (height / 2).to_i64() - view.raise))
+}
+
+/// From where the planet is seen `ms` after it began to turn from one place to another.
+pub fn turned(from: (i64, i64), to: (i64, i64), ms: u64) -> (i64, i64) {
+    let ticks = ms / TICK_MS
+    (hqr.roam.towards(from.0, to.0, TURN_TICKS, ticks), hqr.roam.towards(from.1, to.1, TURN_TICKS, ticks))
+}
+
+/// The palette with the sea's colours gone round by so many steps.
+pub fn sea(palette: [u8], steps: u64) -> Vec<u8> {
+    let out = palette.to_vec()
+    for i in 0..SEA_COLOURS * 3 { out[SEA * 3 + i] = palette[SEA * 3 + (i + steps % SEA_COLOURS * 3) % (SEA_COLOURS * 3)] }
+    out
+}
+
+/// The places that were put on the map, by their number, but those at one spot after each other. The last of the game's
+/// scenes has a name and no spot.
+pub fn Globe.order(g: Globe) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..g.map.places.len() {
+        let p = g.map.places[i]
+        if !p.is_filled() || out.contains(i) { continue }
+        for k in i..g.map.places.len() { if g.map.places[k].is_filled() && g.map.places[k].over(p) { out.push(k) } }
+    }
+    out
+}
+
+const SIDE: u64 = 480
+
+/// The planet as it is seen from its first place, closer by.
+pub fn Globe.picture(g: Globe) -> hqr.sprite.Sprite fails { hqr.oldmap.Fault } {
+    let first: (i64, i64) = if g.map.places.is_empty() { (0, 0) } else { (g.map.places[0].tilt, g.map.places[0].turn) }
+    let pixels = g.draw(View { tilt: first.0, turn: first.1, distance: DISTANCE * 9 / 16 }, [], SIDE, SIDE)?
+    hqr.sprite.Sprite { width: SIDE, height: SIDE, hot_x: 0, hot_y: 0, pixels: move pixels, solid: Vec.filled<u8>(SIDE * SIDE, 1) }
+}
