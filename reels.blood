@@ -1,0 +1,99 @@
+/// Where a game's films are. LBA1 has a file each, on its CD, and LBA2 has all in `VIDEO.HQR`, in a folder of its own
+/// or on its CD. The CD is an image beside the game's other files. Only the lists are read here; a film is read
+/// when it is asked for, or its first part.
+namespace hqr.reels
+
+pub struct Reel {
+    /// Its file's name on LBA1's CD, and on LBA2's the one in the game's list.
+    pub name: str
+    /// Of LBA1.
+    pub old: bool
+    pub slot: u64
+    pub span: hqr.disc.Span
+}
+
+pub struct Reels {
+    pub list: Vec<Reel>
+    /// The sounds that LBA1's films play.
+    pub bank: Option<hqr.disc.Span>
+}
+
+/// How a CD's image can end.
+const IMAGES: [str; 5] = [".DOT", ".GOG", ".BIN", ".ISO", ".IMG"]
+const OLD: str = ".FLA"
+const BANK: str = "FLASAMP.HQR"
+const VIDEO: str = "VIDEO.HQR"
+const HEADER_BYTES: u64 = 10
+/// The games have 34 in LBA2.
+const FILMS_MAX: u64 = 1000
+
+/// The films of a game whose files are in `dir`. `names` are those of LBA2's films. What can't be read is left out.
+pub fn find(dir: str, game: u64, names: [str]) -> Reels needs { std.sys.Fs } {
+    let none = Reels { list: [], bank: .None }
+    if game == 1 && loose("$dir/FLA") is .Some(found) { return move found }
+    if game == 2 {
+        for path in ["$dir/VIDEO/$VIDEO", "$dir/$VIDEO"] {
+            if (try hqr.disc.plain(path)).ok() is .Some(span) { return (try in_video(span, names)).ok() ?? move none }
+        }
+    }
+    for e in std.sys.Fs.list(dir) ?? [] {
+        let end = std.text.ascii_upper_str(e.name)
+        if e.kind == .Dir || !IMAGES[..].any({ i => end.ends_with(i) }) { continue }
+        let .Some(disc) = (try hqr.disc.open("$dir/${e.name}")).ok() else { continue }
+        let found = if game == 1 { on_disc(disc) } else if disc.find(VIDEO) is .Some(i) { (try in_video(disc.span(i), names)).ok() ?? none.clone() } else { none.clone() }
+        if !found.list.is_empty() { return move found }
+    }
+    move none
+}
+
+/// LBA1's films as files of their own.
+priv fn loose(dir: str) -> Option<Reels> needs { std.sys.Fs } {
+    let out = Reels { list: [], bank: .None }
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir) ?? [] { if e.kind != .Dir { names.push(e.name.clone()) } }
+    names.sort()
+    for name in names {
+        let upper = std.text.ascii_upper_str(name)
+        if !upper.ends_with(OLD) && upper != BANK { continue }
+        if (try hqr.disc.plain("$dir/$name")).ok() is .Some(span) { add(mut out, upper, move span) }
+    }
+    if out.list.is_empty() { .None } else { .Some(move out) }
+}
+
+priv fn on_disc(d: hqr.disc.Disc) -> Reels {
+    let out = Reels { list: [], bank: .None }
+    for i in 0..d.files.len() {
+        let path = d.files[i].path
+        let from = match (try path.rfind("/")).ok() { .Some(at) => at + 1, .None => 0 }
+        add(mut out, path[from..].clone(), d.span(i))
+    }
+    out
+}
+
+/// `name` is in capitals.
+priv fn add(mut out: Reels, name: str, move span: hqr.disc.Span) {
+    if name == BANK {
+        out.bank = .Some(move span)
+    } else if name.ends_with(OLD) {
+        out.list.push(Reel { name: name[..name.len() - OLD.len()].clone(), old: true, slot: out.list.len(), span: move span })
+    }
+}
+
+/// An archive of films, none of which is packed: their table, and where each one is.
+priv fn in_video(all: hqr.disc.Span, names: [str]) -> Reels needs { std.sys.Fs } fails { std.sys.IoError, hqr.disc.Fault } {
+    let out = Reels { list: [], bank: .None }
+    let first = std.bytes.load_u32_le(all.part(0, 4)?.read()?, 0).to_u64()
+    if first / 4 > FILMS_MAX { return move out }
+    let table = all.part(0, first / 4 * 4)?.read()?
+    for slot in 0..first / 4 {
+        let at = std.bytes.load_u32_le(table, slot * 4).to_u64()
+        if at == 0 || at == all.size { continue }
+        let head = all.part(at, HEADER_BYTES)?.read()?
+        if std.bytes.load_u16_le(head, 8) != 0 { continue }
+        let name = if slot < names.len() { names[slot].clone() } else { "Film ${slot + 1}" }
+        let upper = std.text.ascii_upper_str(name)
+        if upper.ends_with(".SMK") { upper = upper[..upper.len() - 4].clone() }
+        out.list.push(Reel { name: move upper, old: false, slot, span: all.part(at + HEADER_BYTES, std.bytes.load_u32_le(head, 0).to_u64())? })
+    }
+    out
+}

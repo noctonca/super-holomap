@@ -1,0 +1,10 @@
+/// Plays the films of both games: which picture belongs to a moment, and all of a film's sound.
+Package {
+    name: "player"
+    version: "0.1.0"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
+        Dep { name: "smacker", allow_ffi: true }
+    ]
+}

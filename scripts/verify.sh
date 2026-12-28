@@ -4,6 +4,8 @@
 # against flade, and damaged archives against the Rust version. Run scripts/build.sh
 # first. CASES is the damaged copies per archive.
 set -eu
+# A program that stops with an error fails its part, also in front of a pipe.
+set -o pipefail
 . "$(dirname "$0")/common.sh"
 CASES=${CASES:-2000}
 LBA1RE=${LBA1RE:-../lba1-re/tools}
@@ -26,18 +28,23 @@ seeds() {
     done
 }
 entries() {
-    for v in cpp rust blood; do ./build/hqr-$v dump "$@" > "$tmp/$v" & done; wait
+    ./build/hqr-cpp dump "$@" > "$tmp/cpp" & c=$!
+    ./build/hqr-rust dump "$@" > "$tmp/rust" & r=$!
+    ./build/hqr-blood dump "$@" > "$tmp/blood"
+    wait $c; wait $r
     cmp "$tmp/cpp" "$tmp/rust"; cmp "$tmp/cpp" "$tmp/blood"
     echo "same: $(wc -c < "$tmp/blood" | tr -d ' ') bytes from $# archives, C++ = Rust = Blood"
 }
 pictures() {
-    ./build/hqr-blood pictures $games > "$tmp/pb" 2> "$tmp/pnames" & ./build/hqr-cpp-sprites $games > "$tmp/pc" & wait
+    ./build/hqr-blood pictures $games > "$tmp/pb" 2> "$tmp/pnames" & ./build/hqr-cpp-sprites $games > "$tmp/pc"
+    wait $!
     cmp "$tmp/pc" "$tmp/pb"
     cat "$tmp/pnames"
     echo "same: every picture, pixel for pixel, as lba2cc draws it"
 }
 rooms() {
-    ./build/hqr-blood rooms $games 2> "$tmp/rnames" | shasum -a 256 > "$tmp/rb" & ./build/hqr-cpp-rooms $games | shasum -a 256 > "$tmp/rc" & wait
+    ./build/hqr-blood rooms $games 2> "$tmp/rnames" | shasum -a 256 > "$tmp/rb" & ./build/hqr-cpp-rooms $games | shasum -a 256 > "$tmp/rc"
+    wait $!
     cmp "$tmp/rc" "$tmp/rb"
     cat "$tmp/rnames"
     grep -q "LBA2 rooms: 148 rooms" "$tmp/rnames"
@@ -63,20 +70,23 @@ drawn() {
     for f in "$at"/slots.*; do ./build/hqr-cpp-models "$ASSETS/lba2-gog-dosbox" "$2" $(cat "$f") > "$at/drawn.${f##*.}" & jobs="$jobs $!"; done
     for j in $jobs; do wait "$j"; done
     # cmp takes a minute for this much, so it only finds where a difference is.
-    shasum -a 256 < "$at/blood" > "$at/sum.blood" & cat "$at"/drawn.* | shasum -a 256 > "$at/sum.cpp"; wait
+    shasum -a 256 < "$at/blood" > "$at/sum.blood" & cat "$at"/drawn.* | shasum -a 256 > "$at/sum.cpp"
+    wait $!
     cmp -s "$at/sum.blood" "$at/sum.cpp" || { cat "$at"/drawn.* | cmp - "$at/blood"; return 1; }
     cut -d: -f1,2 "$at/names"
     grep -q "LBA2 $1: $4" "$at/names"
 }
 screens() {
-    ./build/hqr-blood screens $games > "$tmp/screens.blood" 2> "$tmp/screens.names" & ./build/hqr-cpp-screens $games > "$tmp/screens.cpp" & wait
+    ./build/hqr-blood screens $games > "$tmp/screens.blood" 2> "$tmp/screens.names" & ./build/hqr-cpp-screens $games > "$tmp/screens.cpp"
+    wait $!
     cmp "$tmp/screens.cpp" "$tmp/screens.blood"
     cat "$tmp/screens.names"
     grep -q "LBA1 screens: 9 " "$tmp/screens.names" && grep -q "LBA2 screens: 39 " "$tmp/screens.names"
     echo "same: every full-screen picture and its palette, as the games' code shows it"
 }
 moves() {
-    ./build/hqr-blood moves "$ASSETS/lba2-gog-dosbox" > "$tmp/vb" 2> "$tmp/vnames" & ./build/hqr-cpp-moves "$ASSETS/lba2-gog-dosbox" > "$tmp/vc" & wait
+    ./build/hqr-blood moves "$ASSETS/lba2-gog-dosbox" > "$tmp/vb" 2> "$tmp/vnames" & ./build/hqr-cpp-moves "$ASSETS/lba2-gog-dosbox" > "$tmp/vc"
+    wait $!
     cmp "$tmp/vc" "$tmp/vb"
     grep -q "LBA2 moves: 2083 animations" "$tmp/vnames"
     echo "same: $(($(wc -c < "$tmp/vb"))) bytes of poses from every LBA2 animation, as lba2cc moves them"
@@ -133,15 +143,17 @@ sounds() {
     done
     set -- "$ASSETS/lba1-gog-dosbox/SAMPLES.HQR" "$ASSETS/lba2-gog-dosbox/SAMPLES.HQR" $voices
     (./build/hqr-blood sounds "$@" 2> "$tmp/snames.blood" || echo failed) | shasum -a 256 > "$tmp/s.blood" &
-    (./build/hqr-cpp-sounds "$@" || echo stopped) | shasum -a 256 > "$tmp/s.cpp" & wait
+    (./build/hqr-cpp-sounds "$@" || echo stopped) | shasum -a 256 > "$tmp/s.cpp"
+    wait $!
     cmp "$tmp/s.cpp" "$tmp/s.blood"
     awk '{ n += $2; s += $4 } END { printf "same: %d sounds and voices, %d seconds, sample for sample, as flade and lba2cc decode them\n", n, s }' "$tmp/snames.blood"
     [ "$(grep -c ' sounds, ' "$tmp/snames.blood")" = $# ]
 }
 scenes() {
-    ./build/hqr-c-scenes1 "$ASSETS/lba1-gog-dosbox" > "$tmp/scenes.1c" & ./build/hqr-cpp-scenes "$ASSETS/lba2-gog-dosbox" > "$tmp/scenes.2c" &
+    ./build/hqr-c-scenes1 "$ASSETS/lba1-gog-dosbox" > "$tmp/scenes.1c" & c=$!
+    ./build/hqr-cpp-scenes "$ASSETS/lba2-gog-dosbox" > "$tmp/scenes.2c" & d=$!
     for g in 1 2; do ./build/hqr-blood scenes "$ASSETS/lba$g-gog-dosbox" > "$tmp/scenes.${g}b" 2> "$tmp/scenes.$g"; done
-    wait
+    wait $c; wait $d
     for g in 1 2; do cmp "$tmp/scenes.${g}c" "$tmp/scenes.${g}b"; cat "$tmp/scenes.$g"; done
     grep -q "LBA1: 120 scenes, 1118 actors" "$tmp/scenes.1"
     grep -q "LBA2: 222 scenes, 2893 actors" "$tmp/scenes.2"
@@ -149,7 +161,8 @@ scenes() {
     for g in 1 2; do ./build/hqr-blood hurt-scenes 100 "$ASSETS/lba$g-gog-dosbox"; done
 }
 people() {
-    ./build/hqr-blood people "$ASSETS/lba2-gog-dosbox" 2> "$tmp/people.2" | shasum -a 256 > "$tmp/people.b" & ./build/hqr-cpp-people "$ASSETS/lba2-gog-dosbox" | shasum -a 256 > "$tmp/people.c" & wait
+    ./build/hqr-blood people "$ASSETS/lba2-gog-dosbox" 2> "$tmp/people.2" | shasum -a 256 > "$tmp/people.b" & ./build/hqr-cpp-people "$ASSETS/lba2-gog-dosbox" | shasum -a 256 > "$tmp/people.c"
+    wait $!
     cat "$tmp/people.2"
     cmp "$tmp/people.c" "$tmp/people.b"
     grep -q "LBA2: 148 rooms with 1413 people" "$tmp/people.2"
@@ -190,6 +203,38 @@ films() {
     [ -f build/reel.wasm ] || { echo "SKIPPED: a film in WebAssembly, not built"; return 0; }
     node scripts/reel_test.mjs "$video" 18 "$tmp/smk.reel.16"
 }
+player() {
+    # All of LBA1's, and of LBA2's the longest, which has a voice, and a few more, off the CD's image. Nothing is played aloud.
+    video=$ASSETS/lba2-gog-classic/Common/VIDEO/VIDEO.HQR; one=$ASSETS/lba1-gog-dosbox; two=$ASSETS/lba2-gog-dosbox
+    at=$tmp/player; mkdir "$at"
+    if [ -f "$video" ]; then
+        ./build/reel play 2 "$two" "$at" INTRO > "$at/blood.intro" 2> "$at/times.intro" & a=$!
+        ./build/reel play 2 "$two" "$at" BALDINO SENDELL LUNES1 > "$at/blood.rest" 2> "$at/times.rest" & b=$!
+        ./build/hqr-cpp-player2 "$video" "$at" 16 INTRO 2 BALDINO 26 SENDELL 17 LUNES1 > "$at/cpp" 2> /dev/null & c=$!
+    else echo "SKIPPED: playing LBA2's films, no $video"; fi
+    ./build/reel play 1 "$one" "$at" > "$at/blood.1" 2> "$at/times.1"
+    set -- $(sed -n 's/^film \([^ ]*\) .*/\1/p' "$at/blood.1")
+    ./build/hqr-c-player1 "$one/LBA.DOT" "$at" "$@" > "$at/c"
+    # A picture that is the same as before isn't seen to come.
+    changes='/^film/ { if (n++) print "until", l; print $1, $2; l = $3; a = b = ""; next }
+        $2 != a || $3 != b { print } { a = $2; b = $3 } END { print "until", l }'
+    awk "$changes" "$at/blood.1" | cmp "$at/c" -
+    [ $# = 23 ]
+    echo "same: $(grep -c '^[0-9]' "$at/c") changes on the screen in $# LBA1 films, to the thousandth of a second, as the game's own loop and fades make them"
+    if command -v uv > /dev/null && [ -f "$LBA1RE/hqr.py" ]; then
+        uv run -q --with unicorn==2.1.4 python scripts/lba1films.py "$one" "$LBA1RE" "$at" "$at" "$@"
+    else echo "SKIPPED: the sound of LBA1's films, no uv or no tools (LBA1RE)"; fi
+    if [ -f "$video" ]; then
+        for j in "$a" "$b" "$c"; do wait "$j"; done
+        cat "$at/blood.intro" "$at/blood.rest" | awk "$changes" > "$at/blood"
+        # In the order of their names, as both have them in another.
+        for f in blood cpp; do awk '/^film/ { n = $2 } { print n, $0 }' "$at/$f" | sort -s -k 1,1 > "$at/$f.sorted"; done
+        cmp "$at/cpp.sorted" "$at/blood.sorted"
+        for f in INTRO BALDINO SENDELL LUNES1; do tail -c +45 "$at/$f.wav" | cmp "$at/$f.raw" -; done
+        echo "same: $(grep -c '^[0-9]' "$at/cpp") changes on the screen in 4 LBA2 films, and their sound, sample for sample, as lba2cc mixes it"
+    fi
+    sed -n 's/^\(INTROD*\): /\1: /p' "$at"/times.*
+}
 page() {
     [ -f build/page/viewer.wasm ] || { echo "SKIPPED: the web page, not built"; return 0; }
     node scripts/page_test.mjs $games
@@ -218,7 +263,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes people old_films films page damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes people old_films films player page damage"
 start seeds tests $short
 finish $short
 start models

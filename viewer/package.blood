@@ -7,6 +7,8 @@ Package {
     deps: [
         Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
         Dep { name: "speaker", allow_ffi: true }
+        Dep { name: "player", caps: [.Fs, .Env, .Stdio, .Clock], allow_ffi: true }
+        Dep { name: "smacker", allow_ffi: true }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
     ]
 }

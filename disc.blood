@@ -42,6 +42,16 @@ pub struct Disc {
     priv sectors: u64
 }
 
+/// Bytes that lie together: a file on a disc, or a part of a file, on a disc or not. Any part of them can be read alone.
+pub struct Span {
+    /// The file that is opened for them.
+    pub path: str
+    pub size: u64
+    priv layout: (u64, u64)
+    /// Where they start, in bytes that count.
+    priv start: u64
+}
+
 struct Folder {
     path: str
     sector: u64
@@ -138,4 +148,41 @@ pub fn Disc.read(d: Disc, path: str) -> Vec<u8> needs { std.sys.Fs } fails { std
     let fd = std.sys.Fs.open(d.path, .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     d.bytes(fd, d.files[i].sector, d.files[i].size)?
+}
+
+/// Where file `i` is.
+pub fn Disc.span(d: Disc, i: u64) -> Span { Span { path: d.path.clone(), size: d.files[i].size, layout: d.layout, start: d.files[i].sector * SECTOR } }
+
+/// All of a file that isn't on a disc.
+pub fn plain(path: str) -> Span needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    Span { path: path.clone(), size: std.sys.Fs.size(fd)?, layout: (SECTOR, 0), start: 0 }
+}
+
+/// `size` bytes of it, `from` its start on.
+pub fn Span.part(s: Span, from: u64, size: u64) -> Span fails { Fault } {
+    if from > s.size || size > s.size - from { fail Fault.PastEnd { sector: (s.start + from) / SECTOR, size } }
+    Span { path: s.path.clone(), size, layout: s.layout, start: s.start + from }
+}
+
+pub fn Span.read(s: Span) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(s.path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let (whole, skip) = s.layout
+    if whole == SECTOR { return std.sys.Fs.read_exact_at(fd, s.start, s.size)? }
+    let out = std.bytes.Bytes.with_capacity(s.size)
+    while out.len() < s.size {
+        let sector = (s.start + out.len()) / SECTOR
+        // Only the first lump can start inside a sector.
+        let into = (s.start + out.len()) % SECTOR
+        let some = std.num.min(READ_SECTORS, (into + s.size - out.len() + SECTOR - 1) / SECTOR)
+        let raw = std.sys.Fs.read_exact_at(fd, sector * whole, some * whole)?
+        for i in 0..some {
+            let after = if i == 0 { into } else { 0 }
+            let take = std.num.min(SECTOR - after, s.size - out.len())
+            out.push_bytes(raw[i * whole + skip + after..i * whole + skip + after + take])
+        }
+    }
+    std.bytes.Bytes.into_vec(move out)
 }

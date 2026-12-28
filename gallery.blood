@@ -94,12 +94,14 @@ pub struct Set {
     pub names: Vec<str> = []
     /// The holomap's globes and plans.
     pub atlas: Option<hqr.atlas.Atlas> = .None
+    /// Set when they are films, which have no pictures here: `player` reads them.
+    pub films: Option<hqr.reels.Reels> = .None
     /// LBA1's holomap, which is one globe.
     pub planet: Option<hqr.oldglobe.Globe> = .None
 }
 
 /// Its pictures are the bricks that rooms are built of.
-pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() && s.atlas is .None && s.planet is .None }
+pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() && s.atlas is .None && s.planet is .None && s.films is .None }
 
 pub struct Land { pub place: Place, opened: Opened }
 
@@ -224,6 +226,17 @@ priv fn add_screens(path: str, game: u64, palette: Vec<u8>, mut out: Vec<Set>) n
     }
     s.count = s.screens.len()
     if s.count > 0 { out.push(move s) }
+}
+
+/// A set of films that were found for a game: `hqr.reels` finds them, for whoever can play them.
+pub fn film_set(game: u64, move films: hqr.reels.Reels) -> Set fails { Fault } {
+    let archive = hqr.archive.parse([4, 0, 0, 0]) catch { fault => fail Fault.Archive { path: "", fault } }
+    let names: Vec<str> = []
+    for f in films.list { names.push(f.name.clone()) }
+    Set {
+        name: "LBA$game films", archive: move archive, layout: .Plain, first: 0, count: films.list.len(), palette: [], animations: [],
+        rooms: .None, cast: .None, names: move names, films: .Some(move films),
+    }
 }
 
 /// The game's sounds, and its voices.
@@ -790,6 +803,7 @@ pub fn Set.frame(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
 
 pub fn Set.slot(s: Set, index: u64) -> u64 {
     if s.sounds is .Some(b) { return b.slot(index) }
+    if s.films is .Some(f) { return f.list[index].slot }
     if index < s.screens.len() { return s.screens[index].0.slot }
     if s.atlas is .Some(a) { return a.slot(index) }
     if s.planet is .Some(_) { return hqr.oldmap.TEXTURE_SLOT }

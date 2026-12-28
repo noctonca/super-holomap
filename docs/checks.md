@@ -101,6 +101,24 @@ before the library sees it, and nothing it let through crashed: 1,000 copies in 
 an address sanitizer in the C too. Evidence, not proof. A film whose pictures alone are damaged is let through and shows what it can.
 One film is also read in WebAssembly, and four of its frames are the same.
 
+**How films are played.** `reel play` runs whole films through the part that the viewer plays them with (`player/`), on a clock it is given, and
+writes the picture and colours for every thousandth of a second, and the sound. For LBA1 that is compared with the game's own loop,
+its fades and its drawing (`PLAYFLA.C`, `AMBIANCE.C`, `ADFLI_A.C`), compiled into `cpp/player1.c` on a clock that moves only when the game waits: all 6,186 changes on
+the screen in 23 films come at the same thousandth. One line is changed there: the source as it is would stop no sounds where the shipped
+program stops all. The clock itself is ours: a tick of 20 ms, and a screen of 70.086 pictures a second. The sounds that the
+loop starts and stops are then given to `W_SB16.DLL`, the sound driver that LBA1 ships with, run in an emulator
+(`scripts/lba1films.py`), and what it mixes is, but for its loudness, ours: 8,722,560 moments, except 114 just after the driver
+began a new piece, where it can forget the sample before.
+
+For LBA2, `cpp/player2.cpp` takes the pictures from flade's libsmacker and mixes the sound with lba2cc's own code (`PushCurrentFrameVideoAudio`).
+`verify.sh` does four films, among them the introduction with its voice; all 34 were the same by hand. A frame stays for
+the 66.66 ms that the file says; lba2cc drops the part after the point. Four jumps to random times in each film show what playing did.
+That the viewer keeps the picture at the speaker's place is only tested with a made-up speaker (`viewer/tab_films_tests.blood`). Nobody has yet
+compared by ear.
+
+A frame of an open film takes about 5 ms to read, draw and show at 1024 by 710. The introduction, 76 MB, opens in half a second, with no
+frame of the window longer than 70 ms; LBA1's longest in 45 ms.
+
 Every scene of both games, 120 and 222 of them, is read as the games' own loaders read it (`cpp/scenes.cpp`,
 `cpp/scenes1.c`): `LoadScene` of lba2cc and of lba1-classic runs on the same files, and every light, sound, actor,
 zone, point and patch is compared as text, with where each script starts and where the scene ends. The bytes

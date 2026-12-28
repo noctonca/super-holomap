@@ -5,7 +5,7 @@ asks. Of several copies of a game it takes the one with the most of its files. A
 there is left out, so LBA2's demo opens too, without its animated sprites.
 
 With both games, Tab or a click on a title goes to the other one, at the same kind of set where it has
-one. The rows under the titles are groups, and keys 1 to 6 open them. A group with more than one set has a row for
+one. The rows under the titles are groups, and keys 1 to 7 open them. A group with more than one set has a row for
 each over its pictures; click one, or press the group's key again for the next. Each group opens at the set you
 were last at, and each set remembers what you chose.
 
@@ -51,12 +51,27 @@ Each of LBA2's animated sprites is one picture that plays when it is chosen, and
 lets it go on. A frame takes 80 ms, which is a guess and not the game's own timing. A picture that can't be
 read is a red square, with the reason in the band below.
 `build/viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window, and `--explore` does
-the same for an open room, model, screen or island. SET counts from 0 in the order of the rows, LBA1's first.
+the same for an open room, model, screen or island. A film is drawn ten seconds in. SET counts from 0 in the order of the rows, LBA1's first, or is a title, like Films.
 `--size 1728x1080` before either makes the picture as large as such a window.
 
 F goes to full screen and back. A larger window shows more pictures, somewhat larger, and more of the room
 or island that is open; it can't be made smaller than 1024 by 710 points. In a window wider than about 1540
 points an island is drawn at half the display's resolution, to keep flying smooth.
+
+**Films** has the 23 of LBA1 and the 34 of LBA2, where the files are there: LBA1's are read out of the CD's image beside the
+game (`LBA.DOT`) or from a folder `FLA`, LBA2's from `VIDEO.HQR` or out of the image. They have the names of their files;
+the games give no others. Each has a still: the first picture from two seconds on that isn't dark or plain, or the best of
+the first nine. The stills come one by one. The chosen film's beginning then plays, small and silent.
+
+Enter, a click on the chosen one or the button plays it with its sound. P, Space or a click on the picture pauses it. Left and Right go five
+seconds back or on, Home to the start, and a click in the bar below anywhere. `.` and `,` go to the next film and the one before, and Escape stops it.
+At its end the last picture stays, and P plays it again. LBA2's films can only be read from their start,
+so going back takes a moment, up to two or three seconds near the end of the introduction; the sound goes on until the picture is there. So
+does a film's sound have to be made before it starts: half a second for the introduction, much less for others.
+
+The picture is where the sound is, so they stay together. LBA2's introduction has voices in three languages and is played in English, as
+the game does. LBA1's films light up out of the dark as in the game. Both games darken the last picture once a film is over; here it stays.
+LBA1's sound is four times as loud as its sound driver mixes it, which is quiet next to the rest here. The music that its films ask the game for isn't here.
 
 The full-screen pictures are under Pictures, as Screens. Each is in its own palette, which the facts give the slot of;
 LBA1's menu is in the game's main one. A picture has a name if the game's source has a constant for it. In LBA2 that

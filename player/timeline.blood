@@ -1,0 +1,93 @@
+/// When each frame of a film is on the screen, and how bright. In LBA2 every frame stays as long. In LBA1 a film comes
+/// up from black, and can go dark and come back, and the game waits while it does.
+namespace player.timeline
+
+/// A picture goes dark or comes up in 51 steps, 0 to 100 by twos, each for one picture of a screen that shows 70 a
+/// second (`FadeToBlack` and `FadeToPal` in LBA1's `AMBIANCE.C`; VGA's mode 13h has 70.086).
+const STEPS: u64 = 51
+const STEP_US: u64 = 14_268
+const FADE_US: u64 = STEPS * STEP_US
+/// The clock that the game waits by: a frame's time counts from the clock's last tick.
+const TICK_US: u64 = 20_000
+
+/// What is on the screen: a frame, and its light from 0 to 100.
+@derive(Copy, Eq, Show)
+pub struct Moment { pub frame: u64, pub light: u64 }
+
+@derive(Copy)
+struct Frame {
+    from: u64
+    /// The frame before goes dark first.
+    dark: bool
+    light: bool
+    /// It isn't seen.
+    black: bool
+}
+
+/// All times are in millionths of a second.
+pub struct Timeline { frames: Vec<Frame>, pub long: u64 }
+
+pub fn even(count: u64, us: u64) -> Timeline {
+    let frames = Vec.with_capacity<Frame>(count)
+    for i in 0..count { frames.push(Frame { from: i * us, dark: false, light: false, black: false }) }
+    Timeline { frames: move frames, long: count * us }
+}
+
+/// LBA1's, by what each frame asks for.
+pub fn of(film: hqr.film.Film) -> Timeline {
+    let out = Timeline { frames: [], long: 0 }
+    let black = true
+    for i in 0..film.frames.len() {
+        let f = Frame { from: out.long, dark: false, light: i == 0, black: false }
+        let colours = false
+        for e in film.asks(i) {
+            match e {
+                .Dark if !black => {
+                    f.dark = true
+                    black = true
+                }
+                .Light => f.light = true,
+                .Palette => colours = true,
+                _ => {}
+            }
+        }
+        // New colours are shown at once, dark or not.
+        if f.light || colours { black = false }
+        f.black = black
+        let fades: u64 = (if f.dark { 1 } else { 0 }) + (if f.light { 1 } else { 0 })
+        out.long = std.num.max(out.long / TICK_US * TICK_US + film.ms * 1000, out.long + fades * FADE_US)
+        out.frames.push(f)
+    }
+    out
+}
+
+/// When frame `i` comes, or begins to push the one before into the dark.
+pub fn Timeline.from(t: Timeline, i: u64) -> u64 { t.frames[i].from }
+
+pub fn Timeline.len(t: Timeline) -> u64 { t.frames.len() }
+
+pub fn Timeline.at(t: Timeline, us: u64) -> Moment {
+    let (low, high): (u64, u64) = (0, t.frames.len() - 1)
+    while low < high {
+        let middle = (low + high + 1) / 2
+        if t.frames[middle].from <= us { low = middle } else { high = middle - 1 }
+    }
+    let f = t.frames[low]
+    let into = us - f.from
+    if f.dark {
+        if into < FADE_US { return Moment { frame: low - 1, light: 100 - faded(into) } }
+        into -= FADE_US
+    }
+    Moment { frame: low, light: if f.black { 0 } else if f.light { faded(into) } else { 100 } }
+}
+
+/// How much of a fade is done. Each step waits for the screen's next picture, the first one too.
+priv fn faded(into: u64) -> u64 { std.num.min(into / STEP_US, STEPS).saturating_sub(1) * 2 }
+
+/// These colours in that light, as the game works them out and its screen takes them, in steps of 4.
+pub fn lit(palette: [u8], light: u64) -> Vec<u8> {
+    if light == 100 { return palette.to_vec() }
+    let out = Vec.with_capacity<u8>(palette.len())
+    for c in palette { out.push((c.to_u64() * light / 100 / 4 * 4).to_u8()) }
+    out
+}

@@ -1,0 +1,170 @@
+/// A film of either game that is being shown: its picture at any moment, and all of its sound.
+namespace player.strip
+
+/// The sound of an LBA1 film is made this many moments at a time.
+const PIECE: u64 = 5_500
+const WAV_HEADER: u64 = 44
+
+/// More sound than this isn't made: ten times that of the longest film.
+const SOUND_MAX: u64 = 200_000_000
+pub const WIDTH: u64 = 320
+pub const HEIGHT: u64 = 200
+
+@derive(Copy)
+pub enum Fault {
+    Old { fault: hqr.film.Fault }
+    New { fault: smacker.guard.Fault }
+    /// It has no frames.
+    Empty
+    /// Not the size that all films of the games have.
+    Size { width: u64, height: u64 }
+}
+
+/// It has to be given back with `close`.
+pub linear struct Strip {
+    /// One of the two has one film in it. They are lists so that it can be changed where it is.
+    old: Vec<hqr.film.Film> = []
+    new: Vec<smacker.Film> = []
+    pub time: player.timeline.Timeline
+    shown: Option<player.timeline.Moment> = .None
+    /// What LBA1's frames play, or which of the tracks of LBA2's are heard.
+    tune: hqr.tune.Tune
+    tracks: Vec<u64> = []
+    rate: u64
+    /// The sound as far as it is made, as a WAV file, and how much more there will be.
+    wav: std.bytes.Bytes
+    moments: u64
+    heard: bool = false
+}
+
+pub enum Shown {
+    /// What was given last.
+    Same
+    /// It takes longer to get there. Ask again.
+    Coming
+    Picture { pixels: Vec<u8>, palette: Vec<u8> }
+}
+
+/// `bank` is what `FLASAMP.HQR` holds, for LBA1's.
+pub fn open(name: str, old: bool, move data: Vec<u8>, bank: Option<hqr.archive.Archive>) -> Strip needs { smacker.Smacker } fails { Fault } {
+    if !old {
+        let film = smacker.Smacker.open(data) catch { fault => fail Fault.New(fault) }
+        if (film.width, film.height) != (WIDTH, HEIGHT) {
+            let (width, height) = (film.width, film.height)
+            smacker.Smacker.close(move film)
+            fail Fault.Size { width, height }
+        }
+        let numbers: Vec<u64> = []
+        for t in film.tracks { numbers.push(t.number) }
+        let tracks = player.tracks.chosen(name, numbers)
+        let rate = if tracks.is_empty() { 0 } else { film.tracks[tracks[0]].rate }
+        smacker.Smacker.over(mut film, true, [])
+        let time = player.timeline.even(film.frames, film.us)
+        return Strip { new: [move film], time: move time, tune: hqr.tune.Tune.new(), tracks: move tracks, rate, wav: std.bytes.Bytes.new(), moments: 0 }
+    }
+    let film = hqr.film.open(move data) catch { fault => fail Fault.Old(fault) }
+    if film.frames.is_empty() { fail .Empty }
+    let time = player.timeline.of(film)
+    let tune = hqr.tune.Tune.new()
+    if bank is .Some(b) {
+        for i in 0..film.frames.len() {
+            for e in film.asks(i) {
+                if e is .Play { sample, .. } && sample >= 0 && !tune.has(sample.to_u64()) {
+                    if hqr.tune.sample(sample.to_u64(), b.get(sample.to_u64()) ?? []) is .Some(s) { tune.add(move s) }
+                }
+                tune.take(e, time.from(i) * hqr.tune.RATE / 1_000_000)
+            }
+        }
+    }
+    Strip { old: [move film], time: move time, tune: move tune, rate: if bank is .Some(_) { hqr.tune.RATE } else { 0 }, wav: std.bytes.Bytes.new(), moments: 0 }
+}
+
+pub fn close(move s: Strip) needs { smacker.Smacker } {
+    let Strip { new, .. } = move s
+    for f in move new { smacker.Smacker.close(move f) }
+}
+
+/// How long it is, in millionths of a second.
+pub fn Strip.long(s: Strip) -> u64 { s.time.long }
+
+/// The picture for a moment, if it isn't the one given last. A film can only be read from its start on, so what
+/// lies before the last frame read takes as long as all until there. It stops at `until`.
+pub fn Strip.show(mut s: Strip, us: u64, until: u64) -> Shown needs { smacker.Smacker, std.sys.Clock } {
+    let want = s.time.at(us)
+    if s.shown == .Some(want) { return .Same }
+    if s.read() > want.frame + 1 { s.back() }
+    while s.read() < want.frame + 1 {
+        s.step()
+        if s.read() < want.frame + 1 && std.sys.Clock.now() >= until { return .Coming }
+    }
+    s.shown = .Some(want)
+    if s.old.is_empty() { return Shown.Picture { pixels: s.new[0].pixels.clone(), palette: s.new[0].palette.clone() } }
+    Shown.Picture { pixels: s.old[0].pixels.clone(), palette: player.timeline.lit(s.old[0].palette, want.light) }
+}
+
+/// How many frames have been read.
+priv fn Strip.read(s: Strip) -> u64 {
+    if s.old.is_empty() { s.new[0].at } else { s.old[0].at }
+}
+
+priv fn Strip.back(mut s: Strip) needs { smacker.Smacker } {
+    if s.old.is_empty() { smacker.Smacker.over(mut s.new[0], true, []) } else { s.old[0].back() }
+}
+
+/// A frame that is damaged is shown as far as it can be read.
+priv fn Strip.step(mut s: Strip) needs { smacker.Smacker } {
+    let _ = if s.old.is_empty() { (try smacker.Smacker.step(mut s.new[0])).is_ok() } else { (try s.old[0].step()).is_ok() }
+}
+
+/// Makes more of the film's sound, until it is all there or it is `until`. True once it is. It is made before
+/// anything is shown, as both need the film from its start on.
+pub fn Strip.hear(mut s: Strip, until: u64) -> bool needs { smacker.Smacker, std.sys.Clock } {
+    let total = s.time.long * s.rate / 1_000_000
+    if s.heard || total == 0 || total > SOUND_MAX / 4 { return true }
+    if s.wav.is_empty() {
+        s.wav = header(s.rate, total)
+        if s.old.is_empty() { smacker.Smacker.over(mut s.new[0], false, s.tracks) }
+    }
+    while s.moments < total {
+        let more: Vec<i16> = []
+        if !s.old.is_empty() {
+            s.tune.mix(s.moments, std.num.min(s.moments + PIECE, total), mut more)
+        } else if (try smacker.Smacker.step(mut s.new[0])) == .Ok(true) {
+            let parts: Vec<Vec<i16>> = []
+            for t in s.tracks { parts.push(smacker.Smacker.heard(s.new[0], t)) }
+            player.tracks.mix(parts, mut more)
+        } else {
+            // What is missing at the end is silence.
+            more = Vec.filled<i16>((total - s.moments) * 2, 0)
+        }
+        let count = std.num.min(more.len() / 2, total - s.moments)
+        for i in 0..count * 2 { s.wav.push_u16_le((more[i].to_i64() & 65_535).to_u16()) }
+        s.moments += count
+        if s.moments < total && std.sys.Clock.now() >= until { return false }
+    }
+    s.heard = true
+    s.back()
+    true
+}
+
+/// The sound that was made, as a WAV file. Empty without any.
+pub fn Strip.take(mut s: Strip) -> Vec<u8> { std.bytes.Bytes.into_vec(std.mem.replace(mut s.wav, std.bytes.Bytes.new())) }
+
+/// For 16 bits and two channels.
+priv fn header(rate: u64, moments: u64) -> std.bytes.Bytes {
+    let size = moments * 4
+    let out = std.bytes.Bytes.with_capacity(WAV_HEADER + size)
+    out.push_str("RIFF")
+    out.push_u32_le((WAV_HEADER - 8 + size).to_u32())
+    out.push_str("WAVEfmt ")
+    out.push_u32_le(16)
+    out.push_u16_le(1)
+    out.push_u16_le(2)
+    out.push_u32_le(rate.to_u32())
+    out.push_u32_le((rate * 4).to_u32())
+    out.push_u16_le(4)
+    out.push_u16_le(16)
+    out.push_str("data")
+    out.push_u32_le(size.to_u32())
+    out
+}

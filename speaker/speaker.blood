@@ -10,6 +10,10 @@ pub service Speaker {
     /// How many seconds in it is, or `.None` once it has stopped by itself. The system can be late to say
     /// so, and then this is 0 again.
     fn at(p: Playing) -> Option<f64>;
+    /// Holds it where it is, for as long as it takes.
+    fn hold(p: Playing);
+    /// Goes on from this many seconds in, also after its end.
+    fn go(p: Playing, seconds: f64);
     fn stop(p: Playing);
 }
 
@@ -29,6 +33,10 @@ pub extern service Cocoa {
     @objc("stop") fn stop(on: Object) -> bool
     @objc("isPlaying") fn playing(on: Object) -> bool
     @objc("currentTime") fn time(on: Object) -> f64
+    @objc("setCurrentTime:") fn set_time(on: Object, seconds: f64)
+    @objc("pause") fn pause(on: Object) -> bool
+    /// False for one that isn't paused.
+    @objc("resume") fn resume(on: Object) -> bool
     @objc("release") fn release(on: Object)
 }
 
@@ -47,6 +55,12 @@ pub layer Speaker.Live: Speaker needs { Cocoa } {
     fn at(p: Playing) -> Option<f64> {
         let sound = Object { raw: p.handle }
         if Cocoa.playing(sound) { .Some(Cocoa.time(sound)) } else { .None }
+    }
+    fn hold(p: Playing) { let _ = Cocoa.pause(Object { raw: p.handle }) }
+    fn go(p: Playing, seconds: f64) {
+        let sound = Object { raw: p.handle }
+        Cocoa.set_time(sound, seconds)
+        if !Cocoa.resume(sound) && !Cocoa.playing(sound) { let _ = Cocoa.play(sound) }
     }
     fn stop(p: Playing) {
         let sound = Object { raw: p.handle }

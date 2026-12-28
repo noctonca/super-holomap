@@ -42,7 +42,7 @@ priv fn keep(mut best: Vec<(u64, u64, str)>, game: u64, count: u64, dir: str) {
 }
 
 /// The sets of the games in these folders. `scenes` has names for LBA2's rooms.
-pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs, player.Player } fails { Refused, std.sys.IoError } {
     let sets: Vec<hqr.gallery.Set> = []
     let stages: Vec<Scenes> = []
     for dir in dirs {
@@ -51,12 +51,15 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
             f => fail Refused { text: f.text() },
         }
         if open_scenes(dir, more) is .Some(found) { stages.push(move found) }
+        let game: u64 = if !more.is_empty() && more[0].name.starts_with("LBA1") { 1 } else { 2 }
+        let films = player.Player.find(dir, game)
         sets.append_move(move more)
+        if !films.list.is_empty() { sets.push(hqr.gallery.film_set(game, move films) catch { f => fail Refused { text: f.text() } }) }
     }
     sets.sort_by { a, b => rank(a).cmp(rank(b)) }
     let tabs: Vec<Tab> = []
     for set in sets {
-        let kind = if set.atlas is .Some(_) || set.planet is .Some(_) { Kind.Holomap } else if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else if !set.screens.is_empty() { Kind.Screens } else { Kind.Pictures }
+        let kind = if set.atlas is .Some(_) || set.planet is .Some(_) { Kind.Holomap } else if set.films is .Some(_) { Kind.Films } else if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else if !set.screens.is_empty() { Kind.Screens } else { Kind.Pictures }
         let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
         // "LBA2 bricks" is "Bricks" under its game's title.
         let title = "${std.text.ascii_upper_str(set.name[5..6].clone())}${set.name[6..]}"
@@ -84,7 +87,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
 
 /// Where a set goes: by game, then what is most fun to look at first.
 priv fn rank(set: hqr.gallery.Set) -> u64 {
-    let place: u64 = match set.name[5..] { "holomap" => 0, "islands" => 1, "models" => 2, "objects" => 3, "rooms" => 4, "sprites" => 5, "world" => 6, "animated" => 7, "bricks" => 8, "screens" => 9, "sounds" => 10, _ => 11 }
+    let place: u64 = match set.name[5..] { "holomap" => 0, "islands" => 1, "models" => 2, "objects" => 3, "rooms" => 4, "films" => 5, "sprites" => 6, "world" => 7, "animated" => 8, "bricks" => 9, "screens" => 10, "sounds" => 11, _ => 12 }
     (if set.name.starts_with("LBA1") { 0 } else { 20 }) + place
 }
 
