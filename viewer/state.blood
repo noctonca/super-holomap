@@ -108,6 +108,8 @@ pub struct State {
     /// Where each island was left that has been flown over.
     pub parked: Vec<(u64, viewer.fly.View)> = []
     pub exploring: bool = false
+    /// The set and the thing in it that were open when one in another set was opened from there: Escape goes back.
+    pub came: Option<(u64, u64)> = .None
     /// The open model's animations, which one it is doing, and for how long.
     pub motions: Vec<hqr.gallery.Motion> = []
     pub motion: u64 = 0
@@ -238,13 +240,30 @@ priv fn open(mut s: State, set: u64) {
     s.split()
     s.picked = s.tabs[set].picked
     s.find = .None
+    s.alert = false
     stop(mut s)
     leave(mut s)
+}
+
+/// Opens a thing of any set, from whatever is open now.
+fn visit(mut s: State, set: u64, pick: u64) {
+    let from = s.came ?? (s.tab, s.picked)
+    let back = (s.exploring || s.came is .Some(_)) && from.0 != set
+    open(mut s, set)
+    s.picked = std.num.min(pick, s.tabs[set].count - 1)
+    s.exploring = s.opens()
+    if back { s.came = .Some(from) }
+}
+
+/// Back to where a visit began, or to the sheet.
+fn go_back(mut s: State) {
+    if s.came is .Some(from) { visit(mut s, from.0, from.1) } else { leave(mut s) }
 }
 
 priv fn leave(mut s: State) {
     if s.exploring { stop(mut s) }
     s.exploring = false
+    s.came = .None
     s.spinning = false
     s.motions = []
     s.beside = .None

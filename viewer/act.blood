@@ -111,7 +111,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             s.motion = 0
             s.moved_ns = 0
         }
-        .Leave => leave(mut s),
+        .Leave => go_back(mut s),
         .Find(key) => viewer.find.press(mut s, key),
         .Full => cmds.fullscreen(),
         .Pan(x, y) => pan(mut s, x, y),
