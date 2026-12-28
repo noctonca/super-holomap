@@ -90,3 +90,30 @@ test "it climbs before a cliff comes, and never looks into the ground" {
         assert last > 9000
     }
 }
+
+test "around a place it goes once, higher on the far side, and ends where it began" {
+    let v = middle()
+    let (begun, half, done) = (v.after(0), v.after(ROUND_MS / 2), v.after(ROUND_MS))
+    assert begun.turn == v.turn && begun.lift == v.lift && begun.tilt == v.tilt
+    assert half.turn == 2048.0 && half.lift == ROUND_LIFT && half.tilt == ROUND_TILT
+    assert done.turn == v.turn && done.lift == v.lift && half.x == v.x && half.z == v.z
+    // What is already higher stays there.
+    v.lift = 9000.0
+    assert v.after(ROUND_MS / 2).lift == 9000.0
+}
+
+test "an island that was flown over is remembered as it was left" {
+    let parked: Vec<(u64, View)> = []
+    park(mut parked, 3, middle())
+    assert parked.is_empty()
+    let v = middle().pan(100.0, 0.0).push(.Ahead, 1.0)
+    park(mut parked, 3, v)
+    park(mut parked, 5, middle().step(true))
+    v.lift = 4000.0
+    park(mut parked, 3, v)
+    let .Some(back) = parked_at(parked, 3) else { fail viewer.Refused { text: "not there" } }
+    assert parked.len() == 2 && back.turn == v.turn && back.lift == 4000.0 && !back.glides()
+    assert parked_at(parked, 4) is .None
+    let home = back.back()
+    assert home.turn == 0.0 && home.lift == middle().lift && home.x == middle().x && home.moved
+}

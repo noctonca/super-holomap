@@ -11,6 +11,11 @@ const TILT_MAX: f64 = 900.0
 /// In the islands' units, of which a tile has 512, and in 4096ths of a turn: how much in a second.
 const AHEAD: f64 = 14000.0
 const AROUND: f64 = 700.0
+/// Flying around a place by itself: once in this many milliseconds, and halfway at least this high and this far tilted,
+/// to look over the roofs that come in front.
+const ROUND_MS: u64 = 40000
+const ROUND_LIFT: f64 = 2700.0
+const ROUND_TILT: f64 = 431.0
 const UP: f64 = 6000.0
 const LIFT_MAX: f64 = 16000.0
 /// How many seconds a first press lasts, until its repeats come, and how many a repeat.
@@ -54,21 +59,61 @@ pub struct View {
     ahead: Glide = Glide {}
     around: Glide = Glide {}
     up: Glide = Glide {}
+    /// Someone has flown it, so that it is worth coming back to.
+    pub moved: bool = false
+    /// Where it began.
+    home: (i64, i64, i64)
 }
 
-pub fn View.at(start: (i64, i64, i64)) -> View { View { x: start.0.to_f64(), z: start.1.to_f64(), turn: start.2.to_f64() } }
+pub fn View.at(start: (i64, i64, i64)) -> View { View { x: start.0.to_f64(), z: start.1.to_f64(), turn: start.2.to_f64(), home: start } }
+
+/// Seen as at first again.
+pub fn View.back(v: View) -> View { View { x: v.home.0.to_f64(), z: v.home.1.to_f64(), turn: v.home.2.to_f64(), home: v.home, moved: true } }
+
+/// The same place and direction, going nowhere.
+pub fn View.still(v: View) -> View { View { x: v.x, z: v.z, lift: v.lift, turn: v.turn, tilt: v.tilt, zoom: v.zoom, moved: v.moved, home: v.home } }
+
+/// Where a slow flight around the place, that began here, is after `ms`.
+pub fn View.after(v: View, ms: u64) -> View {
+    let part = (ms % ROUND_MS).to_f64() / ROUND_MS.to_f64()
+    let up = (1.0 - std.f64.cos(part * std.f64.TAU)) / 2.0
+    let out = v.still()
+    out.turn = round(v.turn + part * 4096.0)
+    out.lift = v.lift + up * std.num.max(ROUND_LIFT - v.lift, 0.0)
+    out.tilt = v.tilt + up * std.num.max(ROUND_TILT - v.tilt, 0.0)
+    out
+}
+
+/// Remembers the view of island `index`, if someone has flown there.
+pub fn park(mut parked: Vec<(u64, View)>, index: u64, v: View) {
+    if !v.moved { return }
+    for i in 0..parked.len() {
+        if parked[i].0 == index {
+            parked[i] = (index, v.still())
+            return
+        }
+    }
+    parked.push((index, v.still()))
+}
+
+pub fn parked_at(parked: [(u64, View)], index: u64) -> Option<View> {
+    for p in parked { if p.0 == index { return .Some(p.1.clone()) } }
+    .None
+}
 
 /// Looks around by this many points: what is in front goes the other way.
 pub fn View.pan(v: View, dx: f64, dy: f64) -> View {
     let out = v.clone()
     out.turn = round(v.turn + dx * SPEED)
     out.tilt = std.num.clamp(v.tilt + dy * SPEED, 0.0, TILT_MAX)
+    out.moved = true
     out
 }
 
 pub fn View.step(v: View, closer: bool) -> View {
     let out = v.clone()
     out.zoom = if closer { v.zoom.saturating_sub(1) } else { std.num.min(v.zoom + 1, DISTANCES.len() - 1) }
+    out.moved = true
     out
 }
 
@@ -79,6 +124,7 @@ pub fn View.push(v: View, way: Way, by: f64) -> View {
         .Around => out.around = v.around.push(by)
         .Up => out.up = v.up.push(by)
     }
+    out.moved = true
     out
 }
 

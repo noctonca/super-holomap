@@ -38,9 +38,11 @@ and objects in a room aren't here, nor the pieces a game swaps in, such as a roo
 LBA2's outdoors is under Islands, and opens the same way. Up and Down fly ahead and back, Left and Right
 turn, Page Up and Page Down rise and sink. Drag or scroll to look around; a mouse wheel or + and - go
 closer and further. The water moves as in the game. "Emerald Moon, unused file" is `MOON.ILE`: lba2cc's
-source of the game never loads it, and its ground is stored in another way than the rest. The camera
-keeps out of the ground, and climbs before it comes to a cliff. People, vehicles, rain and what the story
-hides at its start aren't there, and the fog ends the view where the game's does.
+source of the game never loads it, and its ground is stored in another way than the rest. It opens as the
+large picture shows it at that moment, an island that you flew over is where you left it as long as the
+viewer is open, and Home goes back to its first view. The camera keeps out of the ground, and climbs
+before it comes to a cliff. People, vehicles, rain and what the story hides at its start aren't there,
+and the fog ends the view where the game's does.
 
 A chosen model opens the same way. Drag, scroll or use the arrow keys to turn it. A mouse wheel zooms to where the
 mouse is, + and - to the middle, and Shift with the arrow keys then moves over the model, to its face for one. R lets it turn by itself, and stops it. It plays its animations, at the game's own speed: Page Down and Page Up go to the next

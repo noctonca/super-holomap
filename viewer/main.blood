@@ -69,6 +69,8 @@ pub enum Msg {
     Slide(f64, f64)
     /// Starts to fly this way over the island, 1 or -1, or goes on.
     Fly(viewer.fly.Way, i64)
+    /// Back to where the open island is seen from at first.
+    Home
     /// The mouse took hold of what is open here, or has dragged it here.
     Grab(f32, f32)
     Drag(f32, f32)
@@ -123,6 +125,8 @@ pub struct State {
     pub turn: Option<viewer.turn.View> = .None
     /// The island being flown over, in the same way.
     pub fly: Option<viewer.fly.View> = .None
+    /// Where each island was left that has been flown over.
+    pub parked: Vec<(u64, viewer.fly.View)> = []
     pub exploring: bool = false
     /// The open model's animations, which one it is doing, and for how long.
     pub motions: Vec<hqr.gallery.Motion> = []
@@ -491,6 +495,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
             v.key(.Right, none, .Fly(.Around, 1))
             v.key(.Up, none, .Fly(.Ahead, 1))
             v.key(.Down, none, .Fly(.Ahead, -1))
+            v.key(.Home, none, .Home)
         } else {
             v.key(.Left, none, .Pan(-way, 0.0))
             v.key(.Right, none, .Pan(way, 0.0))
@@ -647,6 +652,9 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         }
         .Fly(way, by) => {
             if s.fly is .Some(fly) { s.fly = .Some(fly.push(way, by.to_f64())) }
+        }
+        .Home => {
+            if s.fly is .Some(fly) { s.fly = .Some(fly.back()) }
         }
         .Grab(x, y) => {
             s.grab_x = x
@@ -1017,7 +1025,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
                 .Err(f) => wrong(mut s, f),
             }
         }
-        g.life = viewer.life.begin(sets[s.tab], s.picked)
+        g.life = viewer.life.begin(sets[s.tab], s.picked, if s.in_isles() { viewer.fly.parked_at(s.parked, s.picked) } else { .None })
         g.lives_from = std.sys.Clock.now()
         g.held = .None
         let detail = if g.wave is .Some(w) { w.image(s, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }
@@ -1161,7 +1169,9 @@ priv fn fly(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage)
         }
         g.isle = [move isle]
         g.flown = .None
-        s.fly = .Some(viewer.fly.View.at(set.lands[s.picked].place.start))
+        // It goes on from the large picture, if that is of this island.
+        let seen: Option<viewer.fly.View> = if g.picked == .Some((s.tab, s.picked)) { g.life.flight() } else { .None }
+        s.fly = .Some(seen ?? viewer.fly.parked_at(s.parked, s.picked) ?? viewer.fly.View.at(set.lands[s.picked].place.start))
     }
     let .Some(view) = s.fly else { return false }
     let now = std.sys.Clock.now()
@@ -1172,6 +1182,7 @@ priv fn fly(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage)
             s.fly = .Some(view.clone())
         }
     }
+    viewer.fly.park(mut s.parked, s.picked, view)
     g.ticked = .Some(now)
     let camera = view.camera(g.isle[0], s.layout.view())
     let step = s.moved_ns / WATER_NS

@@ -17,16 +17,20 @@ pub enum Life {
 }
 
 /// What can't be read is still, and so is a sound, whose wave has its own way of moving.
-pub fn begin(set: hqr.gallery.Set, index: u64) -> Life {
+/// An island is seen from where it is `parked`, if it is.
+pub fn begin(set: hqr.gallery.Set, index: u64, parked: Option<viewer.fly.View> = .None) -> Life {
     if index >= set.count || set.sounds is .Some(_) { return .Still }
     if set.cast is .Some(_) { return .Model(viewer.life_models.begin(set, index)) }
-    if index < set.lands.len() { return if viewer.life_isles.begin(set, index) is .Some(l) { .Isle(l) } else { .Still } }
+    if index < set.lands.len() { return if viewer.life_isles.begin(set, index, parked) is .Some(l) { .Isle(l) } else { .Still } }
     if set.rooms is .Some(_) { return if viewer.life_rooms.begin(set, index) is .Some(l) { .Room(l) } else { .Still } }
     if viewer.life_frames.begin(set, index) is .Some(l) { .Frames(l) } else { .Still }
 }
 
 /// From where a model is seen now, if it is one.
 pub fn Life.view(l: Life) -> viewer.turn.View { if l is .Model(m) { m.view } else { viewer.turn.View {} } }
+
+/// The same for an island.
+pub fn Life.flight(l: Life) -> Option<viewer.fly.View> { if l is .Isle(i) { .Some(i.view.clone()) } else { .None } }
 
 pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> fails { hqr.gallery.Fault } {
     // Each is taken out to be changed, and put back.
@@ -43,7 +47,7 @@ pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points:
         }
         .Isle(was) => {
             let one = move was
-            let next = one.draw(set, index, ms, points)
+            let next = one.draw(ms, points)
             l = .Isle(move one)
             next
         }
