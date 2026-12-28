@@ -77,6 +77,10 @@ test "while finding, P, F and 2 are letters, and another set ends it" {
     act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '/' } }, .Key { key: .Char { ch: 'f' } }, .Key { key: .Char { ch: 'p' } }, .Key { key: .Char { ch: '2' } }, .Key { key: .Space }])
     let .Some(f) = s.find else { fail viewer.Refused { text: "not finding" } }
     assert f.text == "fp2 " && s.tab == 0 && !s.playing && sh.fullscreens == 0
+    // So are the other tabs' keys, and a mark is a space.
+    for c in "rbh,b.h".chars() { act(mut s, mut w, mut sh, [.Key { key: .Char { ch: c } }]) }
+    let .Some(f) = s.find else { fail viewer.Refused { text: "not finding" } }
+    assert f.text == "fp2 rbh b h" && s.picked == 0
     act(mut s, mut w, mut sh, [.Key { key: .Backspace }, .Key { key: .Escape }, .Key { key: .Char { ch: '/' } }])
     assert s.find is .Some(_)
     let _ = viewer.on(mut s, .Open(1), ui.Cmds.new())
