@@ -1,0 +1,66 @@
+/// The full-screen pictures: 640 by 480 bytes, each a colour of a palette that is in a slot of its own. LBA2 has them in
+/// `SCREEN.HQR`, LBA1 among other things in `RESS.HQR`.
+namespace hqr.screen
+
+pub const WIDTH: u64 = 640
+pub const HEIGHT: u64 = 480
+const PALETTE_BYTES: u64 = 768
+
+/// One picture: its slot, that of its palette, and what the game's source calls it, or nothing.
+pub struct Screen { pub slot: u64, pub palette: u64, pub name: str }
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    Archive { fault: hqr.archive.Fault }
+    /// The slot of a picture or a palette holds something else.
+    Size { slot: u64, need: u64, have: u64 }
+}
+
+/// LBA2's by the constants for them in lba2cc's `SOURCES/COMMON.H`, from `PCR_LOGO` to `PCR_VIRGIN`. Those that Twinsen's
+/// slate has at first (`ListArdoise` in `INVENT.CPP`) are the ones with an A for `ARDOISE` before what they show.
+const LBA2_NAMES: [(u64, str); 17] = [
+    (0, "Adeline logo"), (2, "Title"), (4, "Menu"), (6, "Slate"), (8, "Sewer plan"), (10, "Sewer plan on the slate"),
+    (12, "Labyrinth plan"), (14, "Labyrinth plan on the slate"), (16, "Moon plan"), (18, "Moon plan on the slate"),
+    (20, "Hacienda"), (22, "View of the lighthouse"), (24, "Second view of the lighthouse"), (60, "CD-ROM"), (72, "Activision logo"),
+    (74, "Electronic Arts logo"), (76, "Virgin logo"),
+]
+
+/// LBA1's, by the constants in its `SOURCES/COMMON.H`: the slot, that of the palette, and the name. The menu's has no
+/// palette of its own and is shown in the game's main one (`PERSO.C`).
+const LBA1: [(u64, u64, str); 9] = [
+    (12, 13, "Title in the US"), (14, 0, "Menu"), (15, 16, "Twinsun"), (17, 18, "Introduction 2"), (19, 20, "Introduction 3"),
+    (25, 26, "Sendell"), (27, 28, "Adeline logo"), (49, 50, "Title"), (52, 53, "Electronic Arts logo"),
+]
+
+/// Those that `SCREEN.HQR` has. The game doubles a picture's number, and takes the palette from the slot after it
+/// (`EffectPcx` and `ShowLogo` in lba2cc's `GAMEMENU.CPP`). A demo leaves some slots empty.
+pub fn lba2(a: hqr.archive.Archive) -> Vec<Screen> {
+    let out: Vec<Screen> = []
+    for i in 0..a.slots.len() / 2 {
+        if !(a.slots[i * 2] is .Entry(_)) { continue }
+        let name = ""
+        for n in LBA2_NAMES { if n.0 == i * 2 { name = n.1.clone() } }
+        out.push(Screen { slot: i * 2, palette: i * 2 + 1, name: move name })
+    }
+    out
+}
+
+/// Those that `RESS.HQR` has.
+pub fn lba1(a: hqr.archive.Archive) -> Vec<Screen> {
+    let out: Vec<Screen> = []
+    for s in LBA1 { if s.0 < a.slots.len() && a.slots[s.0] is .Entry(_) { out.push(Screen { slot: s.0, palette: s.1, name: s.2.clone() }) } }
+    out
+}
+
+pub fn Screen.picture(s: Screen, a: hqr.archive.Archive) -> hqr.sprite.Sprite fails { Fault } {
+    let pixels = sized(a, s.slot, WIDTH * HEIGHT)?
+    hqr.sprite.Sprite { width: WIDTH, height: HEIGHT, hot_x: 0, hot_y: 0, pixels: move pixels, solid: Vec.filled<u8>(WIDTH * HEIGHT, 1) }
+}
+
+pub fn Screen.colours(s: Screen, a: hqr.archive.Archive) -> Vec<u8> fails { Fault } { sized(a, s.palette, PALETTE_BYTES)? }
+
+/// The slot's bytes, if there are `need` of them. What says it is larger isn't unpacked.
+priv fn sized(a: hqr.archive.Archive, slot: u64, need: u64) -> Vec<u8> fails { Fault } {
+    if slot < a.slots.len() && a.slots[slot] is .Entry(e) && e.unpacked_size != need { fail Fault.Size { slot, need, have: e.unpacked_size } }
+    a.get(slot) catch { fault => fail Fault.Archive(fault) }
+}

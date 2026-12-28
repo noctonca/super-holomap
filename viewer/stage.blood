@@ -18,8 +18,9 @@ struct Stage {
     page: Option<(u64, u64)> = .None
     sheet: viewer.render.Image
     cells: u64 = 0
-    /// The set whose keys the band has.
+    /// The set whose keys the band has, and that for whose open things it has them.
     leaf: Option<u64> = .None
+    open_leaf: Option<u64> = .None
     picked: Option<(u64, u64)> = .None
     room: Option<hqr.gallery.Room> = .None
     /// The room drawn with this many layers, and this many rows cut off.
@@ -59,9 +60,6 @@ priv fn dress(mut s: State, mut sh: ui.Window, picture: Option<Vec<u8>>) needs {
     let l = s.layout
     s.back = send(mut sh, s.back, backdrop(s, picture, s.sets_shown(), [l.sheet(), l.detail(), l.facts(), l.band()]))
     s.room_back = send(mut sh, s.room_back, backdrop(s, picture, 0, [l.view(), l.band()]))
-    s.explore_chips = send(mut sh, s.explore_chips, chips(s.layout.band(), EXPLORE_KEYS[..]))
-    s.turn_chips = send(mut sh, s.turn_chips, chips(s.layout.band(), TURN_KEYS[..]))
-    s.fly_chips = send(mut sh, s.fly_chips, chips(s.layout.band(), FLY_KEYS[..]))
     let chip = viewer.look.clear(s.layout.switch().w, s.layout.switch().h)
     let w = viewer.look.chip_w("Tab")
     viewer.look.chip(mut chip, (s.layout.switch().w - w) / 2, 0, "Tab")
@@ -93,8 +91,12 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         dress(mut s, mut sh, g.picture_behind)
     }
     if s.beside is .Some(to) { go_beside(mut s, sets[s.tab], mut g, to) }
+    if s.exploring && g.open_leaf != .Some(s.tab) {
+        g.open_leaf = .Some(s.tab)
+        s.open_chips = send(mut sh, s.open_chips, chips(s.layout.band(), s.legend()))
+    }
     if s.exploring { return show_open(mut s, sets[s.tab], mut sh, mut g) }
-    if g.room is .Some(_) || g.turned is .Some(_) || !g.isle.is_empty() {
+    if g.room is .Some(_) || g.picture is .Some(_) || g.turned is .Some(_) || !g.isle.is_empty() {
         // Back from a room or model: the voice was saying something about it.
         g.room = .None
         g.turned = .None

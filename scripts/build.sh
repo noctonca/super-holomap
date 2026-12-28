@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds every version into build/. LBA2CC is a checkout of lba2-classic-community, FLADE one of flade.
+# Builds every version into build/. LBA2CC is a checkout of lba2-classic-community, FLADE one of flade, LBA1SRC one of
+# lba1-classic.
 set -eu
 cd "$(dirname "$0")/.."
 LBA2CC=${LBA2CC:-../lba2-classic-community}
@@ -68,10 +69,10 @@ also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-stric
 # The globe and the plans in one program: their files' shared header can be read only once. And the functions
 # that find a text or a journey, cut out of both games' sources.
 for f in HOLOPLAN HOLOBODY; do sed '/#include "C_EXTERN.H"/d' "$room/$f.CPP" > build/$f.CPP; done
-LBA1C=$(cd "${LBA1C:-../lba1-classic}/SOURCES" && pwd)
+one=${LBA1SRC:-../lba1-classic}/SOURCES
 awk '/^S32 (FindText|GetText)\(/ { on = 1 } on; /^}/ { on = 0 }' "$room/MESSAGE.CPP" > build/lba2cc-text.inc
 awk '/^LONG +(FindText|GetText)\(/ || /^WORD.*GiveTrajPtr/ { on = 1 } on; /^}/ { on = 0 }' \
-    "$LBA1C/MESSAGE.C" "$LBA1C/HOLOMAP.C" > build/lba1-holomap.inc
+    "$one/MESSAGE.C" "$one/HOLOMAP.C" > build/lba1-holomap.inc
 grep -q GetText build/lba2cc-text.inc && grep -q GetText build/lba1-holomap.inc && grep -q GiveTrajPtr build/lba1-holomap.inc
 also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$lib/H" -I"$room" -I"$ext" -Ibuild/empty \
     -DLBA_GAME -DLZ_CPP="\"$lz\"" -DHOLOGLOB_CPP="\"$room/HOLOGLOB.CPP\"" -DHOLOPLAN_CPP="\"$PWD/build/HOLOPLAN.CPP\"" \
@@ -85,4 +86,13 @@ FLADE=$(cd "${FLADE:-../flade}/src" && pwd)
 awk '/^\/\* ── / { on = /IMA ADPCM|WAV parser/ } on' "$lib/AIL/SDL/SAMPLE.CPP" > build/lba2cc-sample.inc
 grep -q DecodeImaAdpcm build/lba2cc-sample.inc && grep -q SkipWavHeaderIfPresent build/lba2cc-sample.inc
 also sounds
+# The functions that show a full-screen picture, by their first lines, and LBA1's numbers for the pictures.
+awk '/^void EffectPcx\(/ { on = 1 } on; /^}/ { on = 0 }' "$room/GAMEMENU.CPP" > build/lba2cc-effectpcx.inc
+awk '/^void[ \t]+RessPict\(/ { on = 1 } on; /^}/ { on = 0 }' "$one/GAMEMENU.C" > build/lba1-resspict.inc
+grep -E '^#define[[:space:]]+RESS_(PAL|[A-Z0-9_]+_P(CR|AL))[[:space:]]' "$one/COMMON.H" > build/lba1-screens.h
+grep -q EffectPcx build/lba2cc-effectpcx.inc && grep -q RessPict build/lba1-resspict.inc
+also clang++ -std=c++17 -O2 -w -I"$lib/H" -I"$room" -DEFFECT_PCX="\"$PWD/build/lba2cc-effectpcx.inc\"" \
+    -DRESS_PICT="\"$PWD/build/lba1-resspict.inc\"" -DLBA1_CONSTANTS="\"$PWD/build/lba1-screens.h\"" cpp/screens.cpp \
+    "$room/IMAGE_LOAD.CPP" "$lib"/SYSTEM/HQRLOAD.CPP "$lib"/SYSTEM/HQFILE.CPP "$lib"/SYSTEM/LZ.CPP \
+    -Wl,-dead_strip -o build/hqr-cpp-screens
 for j in $jobs; do wait "$j"; done

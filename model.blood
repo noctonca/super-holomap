@@ -13,7 +13,7 @@ const LIGHT_TURN: i64 = 136
 const LIGHT: i64 = 15360
 const NEAREST: i64 = 16
 /// Kinds of fill that only things on the islands have: `hqr.standing` draws those.
-const OUTDOORS: [u64; 4] = [7, 16, 18, 20]
+const OUTDOORS: [u64; 3] = [7, 16, 18]
 /// Divided by the depth for textures that follow it.
 const NEARNESS: i64 = 1 << 30
 
@@ -559,12 +559,13 @@ priv fn paint(mut c: hqr.fill.Canvas, m: Model, s: Shape, seen: Vec<Seen>, posed
     if s.corners == 4 { hqr.fill.triangle(mut c, [corners[0], corners[2], corners[3]], paint, skin) }
 }
 
-/// How a textured fill is painted. From 12 on, texel 0 is see-through; 17 and 21 follow the depth.
+/// How a textured fill is painted. From 12 on, texel 0 is see-through; 17, 20 and 21 follow the depth.
 priv fn skinned(texture: u32, fill: u64, row: u64) -> hqr.fill.Paint {
     let t = texture.to_u64()
     let (at, mask) = (t & 65535, t >> 16)
-    let cut = fill == 12 || fill == 13 || fill == 14 || fill == 21
-    if fill == 17 || fill == 21 { return hqr.fill.Paint.Deep { at, mask, row, cut } }
+    let cut = fill == 12 || fill == 13 || fill == 14 || fill >= 20
+    if fill == 17 || fill == 21 { return hqr.fill.Paint.Deep { at, mask, row: .Some(row), cut } }
+    if fill == 20 { return hqr.fill.Paint.Deep { at, mask, row: .None, cut } }
     let shade = match fill {
         8 | 12 => hqr.fill.Shade.None
         9 | 13 => hqr.fill.Shade.Row(row)

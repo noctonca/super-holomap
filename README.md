@@ -18,7 +18,9 @@ No game files are included. You need either game, or both; the GOG releases and 
 | **Islands** | as rooms | 14, with their water moving |
 | **Rooms** | 120 | 148 |
 | **Models** | 132, with their animations | 469, with their animations |
+| **Objects** | 28, from the inventory | 99, the inventory and more |
 | **Sprites and bricks** | all | all, and the animated ones |
+| **Full-screen pictures** | 9 | 39 |
 | **Sounds** | 230 | 607 |
 | **Voices** | with the words they say | with the words they say |
 
@@ -31,7 +33,7 @@ and there is no music.
 | | |
 |---|---|
 | **Tab** | The other game |
-| **1** to **5** | Islands, models, rooms and so on; again for the next kind of pictures or sounds |
+| **1** to **5** | Islands, models, rooms and so on; again for the next kind of models, pictures or sounds |
 | **Arrows**, **Page Up**, **Page Down** | Choose |
 | **Enter**, **Escape** | Open, and go back |
 | **,** and **.** | With something open, the one before and the next |
@@ -69,8 +71,9 @@ build/hqr-blood extract FILE SLOT OUT
 
 `scripts/build.sh` builds all of it and the programs it is checked against, and `scripts/verify.sh` runs the
 checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`), and checkouts of
-[lba2-classic-community](https://github.com/LBALab/lba2-classic-community) (`LBA2CC`) and
-[flade](https://github.com/noctonca/flade) (`FLADE`) beside this one.
+[lba2-classic-community](https://github.com/LBALab/lba2-classic-community) (`LBA2CC`),
+[lba1-classic](https://github.com/LBALab/lba1-classic) (`LBA1SRC`) and [flade](https://github.com/noctonca/flade)
+(`FLADE`) beside this one.
 
 - [Using the viewer](docs/viewer.md)
 - [How it was checked, and how fast it is](docs/checks.md)
@@ -81,7 +84,7 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 [GPL-2.0](LICENSE). To be exact to the pixel, the drawing code (`model.blood`, `fill.blood`, `chop.blood`,
 `old.blood`, `oldfill.blood`) closely follows the games' own, which has been released under the GPL-2.0, and
 [LBA2 Classic Community](https://github.com/LBALab/lba2-classic-community), which looks after it. The programs in
-`cpp/` include files of lba2cc and flade from checkouts when they are built; none are copied here.
+`cpp/` include files of lba2cc, lba1-classic and flade from checkouts when they are built; none are copied here.
 
 Under licences of their own: `rust/src/lz.rs`, from opar (MIT or Apache-2.0, texts in `rust/`), and Zilla Slab in
 `viewer/fonts/` (SIL Open Font License).

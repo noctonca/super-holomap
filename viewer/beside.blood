@@ -40,6 +40,16 @@ fn go_beside(mut s: State, set: hqr.gallery.Set, mut g: Stage, to: u64) {
         }
         return
     }
+    if s.tabs[s.tab].kind == .Screens {
+        match try set.picture(to) {
+            .Ok(picture) => {
+                s.picked = to
+                spread(mut s, mut g, move picture)
+            }
+            .Err(_) => refuse(mut s, to),
+        }
+        return
+    }
     match try set.room(to) {
         .Ok(room) => {
             s.picked = to

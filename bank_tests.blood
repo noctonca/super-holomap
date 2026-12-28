@@ -66,3 +66,23 @@ test "voices come in the first language there is, with their texts" {
         assert voices("/none", 1)? is .None
     }
 }
+
+test "a text is found by its number, in its language" {
+    let none: Vec<u8> = []
+    for game in [1u64, 2] {
+        // Numbers 40 and 7. LBA2's texts have a byte before them.
+        let order: Vec<u8> = [40, 0, 7, 0]
+        let data: Vec<u8> = if game == 1 { [6, 0, 9, 0, 12, 0, 'H', 'i', 0, 'N', 'o', 0] } else { [6, 0, 10, 0, 14, 0, 1, 'H', 'i', 0, 1, 'N', 'o', 0] }
+        let all: Vec<Vec<u8>> = [[1]]
+        while all.len() < (stride(game) + PLACE_NAMES) * 2 { all.push(none.clone()) }
+        all.push(move order)
+        all.push(move data)
+        provide { std.sys.MemFs } {
+            std.sys.Fs.make_dir_all("/g")?
+            std.sys.Fs.write("/g/TEXT.HQR", archive_of(all))?
+            let found = numbered("/g", PLACE_NAMES, game, 1)
+            assert found.len() == 2 && found[0].0 == 40 && found[0].1 == "Hi" && found[1].0 == 7 && found[1].1 == "No"
+            assert numbered("/g", PLACE_NAMES, game, 0).is_empty() && numbered("/g", 99, game, 5).is_empty() && numbered("/none", PLACE_NAMES, game, 1).is_empty()
+        }
+    }
+}

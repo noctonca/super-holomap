@@ -5,6 +5,9 @@ namespace viewer
 const MODEL_NS: u64 = 33_000_000
 const TURN_KEYS: [(str, str); 9] = [("Esc", "Back"), ("P", "Play"), ("PgDn", "Action"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Turn"), (".", "Next"), (",", "")]
 
+/// Objects have no animations.
+const OBJECT_KEYS: [(str, str); 6] = [("Esc", "Back"), ("-", "Zoom"), ("+", ""), ("<>", "Turn"), (".", "Next"), (",", "")]
+
 /// The same for the model that is open, or is opening. Its animation goes by the clock.
 priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
     if s.turn is .None { s.motions = set.motions(s.picked) }
@@ -17,7 +20,7 @@ priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage
     }
     s.turn = .Some(view)
     g.ticked = .Some(now)
-    let seen = (view, s.motion, s.moved_ns / MODEL_NS)
+    let seen = (view, s.motion, if s.motions.is_empty() { 0 } else { s.moved_ns / MODEL_NS })
     let doing: Option<(hqr.gallery.Motion, u64)> = if s.motion < s.motions.len() { .Some((s.motions[s.motion], s.moved_ns / 1_000_000)) } else { .None }
     let said = if doing is .Some(d) { "${d.0.name()}, ${s.motion + 1} of ${s.motions.len()}." } else { s.called() }
     let changed = s.say(if view.percent() == 100 { said } else { "$said ${view.percent()}%." })
@@ -38,7 +41,7 @@ priv fn model_facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Faul
     let m = set.model(s.picked)?
     s.facts.push(("Shapes", "${m.0}"))
     s.facts.push(("Moving parts", "${m.1}"))
-    s.facts.push(("Animations", "${set.motions(s.picked).len()}"))
+    if s.tabs[s.tab].title != "Objects" { s.facts.push(("Animations", "${set.motions(s.picked).len()}")) }
 }
 
 priv fn model_keys(mut v: ui.View<Msg>) {
