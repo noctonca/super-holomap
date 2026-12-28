@@ -1,0 +1,54 @@
+/// What to say of files that can't be read, in plain words. What is wrong with them is for the terminal.
+namespace viewer
+
+/// Of more sets than this, it is shorter to say what is left.
+const MOST: u64 = 4
+
+/// Adds a sentence for each file of a game that something was lost with. `left` are the sets there still are.
+fn tell_lost(mut s: State, game: u64, lost: Vec<hqr.gallery.Lost>, left: Vec<hqr.gallery.Set>) {
+    let files: Vec<str> = []
+    for l in lost {
+        let why = "${l.file}: ${if l.missing { "isn't there" } else { l.why }}"
+        if !s.whys.contains(why) { s.whys.push(why) }
+        if !files.contains(l.file) { files.push(l.file.clone()) }
+    }
+    for file in files {
+        let (gone, missing): (Vec<str>, bool) = ([], false)
+        for l in lost {
+            if l.file != file { continue }
+            gone.push(plain(l.what))
+            missing = l.missing
+        }
+        let has = if gone.len() <= MOST { "no ${listed(gone, "or")}" } else {
+            let still: Vec<str> = []
+            for set in left { still.push(plain(set.name[5..].clone())) }
+            if still.is_empty() { "nothing to show" } else { "only ${listed(still, "and")}" }
+        }
+        s.notices.push("$file ${if missing { "isn't there" } else { "can't be read" }}, so LBA$game has $has.")
+    }
+}
+
+/// What a set is called within a sentence.
+priv fn plain(set: str) -> str {
+    match set {
+        "world" => "world sprites",
+        "animated" => "animated sprites",
+        "screens" => "full-screen pictures",
+        _ => set.clone(),
+    }
+}
+
+/// "a, b or c".
+priv fn listed(names: Vec<str>, last: str) -> str {
+    let out = ""
+    for i in 0..names.len() { out = "$out${if i == 0 { "" } else if i + 1 == names.len() { " $last " } else { ", " }}${names[i]}" }
+    out
+}
+
+/// Whether the user did something, and the mouse didn't just move.
+fn Msg.is_done(m: Msg) -> bool {
+    match m {
+        .Way(.Under(_, _)) | .Way(.Gone) | .Tour(.Under(_, _)) | .Tour(.Gone) | .About(.Point(_)) => false,
+        _ => true,
+    }
+}

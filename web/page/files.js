@@ -25,7 +25,7 @@ export function pick(chosen) {
     // Of several copies of a game, the one with the most of its files, and then with voices.
     let best = null, most = 0
     for (const [dir, has] of dirs) {
-      if (!has.has(sign) || !has.has('RESS.HQR')) continue
+      if (!has.has(sign)) continue
       const count = files.filter(f => has.has(f)).length * 2 + (dirs.has(`${dir}VOX/`) ? 1 : 0)
       if (count > most) { best = dir; most = count }
     }
@@ -38,7 +38,7 @@ export function pick(chosen) {
     for (const [name, file] of spoken) if (language && name.startsWith(`${language}_`)) out.push([`/${game}/VOX/${name}`, file])
     const large = ['', 'FLA/', 'VIDEO/'].flatMap(sub => [...dirs.get(best + sub) ?? []].map(([name, file]) => [sub + name, file])).filter(([name]) => FILMS[game].test(name))
     // LBA2's list of their names is in RESS.HQR.
-    if (large.length) films.push(...[...large, ['RESS.HQR', has.get('RESS.HQR')]].map(([name, file]) => [`/${game}/${name}`, file]))
+    if (large.length) films.push(...[...large, ...(has.has('RESS.HQR') ? [['RESS.HQR', has.get('RESS.HQR')]] : [])].map(([name, file]) => [`/${game}/${name}`, file]))
   }
   return Object.assign(out, { films })
 }

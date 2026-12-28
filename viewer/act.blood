@@ -51,11 +51,16 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let last = s.tabs[s.tab].count - 1
+    if !s.notices.is_empty() && msg.is_done() { let _ = s.notices.remove(0) ?? "" }
     // What couldn't be opened is said until the next key.
     if s.exploring { s.alert = false }
     match msg {
         .Open(i) => {
             if i < s.tabs.len() { open(mut s, i) }
+        }
+        .Group(group) if s.exploring && group == s.group() => {
+            s.find = .None
+            leave(mut s)
         }
         .Group(group) => {
             if s.entry(group) is .Some(i) && i != s.tab { open(mut s, i) }
@@ -99,10 +104,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         }
         .Explore if s.in_sounds() => listen(mut s),
         .Explore if s.in_pictures() => {
-            if s.room_of() is .Some(r) && s.rooms_of() is .Some(rooms) {
-                s.tabs[rooms].picked = r.0
-                open(mut s, rooms)
-            }
+            if s.room_of() is .Some(r) && s.rooms_of() is .Some(rooms) { visit(mut s, rooms, r.0) }
         }
         .Explore if s.globe is .Some(_) => enter_place(mut s),
         .Tour(how) => tour(mut s, how),

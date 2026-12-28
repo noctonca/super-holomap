@@ -40,3 +40,14 @@ test "LBA2's pieces by either of their names" {
         assert list[0].called == "Mosquibees"
     }
 }
+
+test "a sheet whose tracks aren't there names their file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/g")?
+        assert lost("/g") is .None
+        std.sys.write_text("/g/A.DAT", "FILE A.DOT BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:04:00\n")?
+        assert find("/g", 1).is_empty() && lost("/g") == .Some(("A.DOT", true))
+        std.sys.Fs.write("/g/A.DOT", [1, 2])?
+        assert find("/g", 1).is_empty() && lost("/g") == .Some(("A.DOT", false))
+    }
+}

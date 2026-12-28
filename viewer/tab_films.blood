@@ -198,7 +198,8 @@ priv fn open_film(mut s: State, set: hqr.gallery.Set, mut g: Stage) needs { play
             } else {
                 leave(mut s)
                 s.alert = true
-                s.voice = "Can't be played. ${f.reason()}"
+                s.voice = "This film can't be played."
+                s.whys = ["${s.called()} ${f.reason()}"]
             }
             return
         }
@@ -543,6 +544,7 @@ priv fn film_length(mut s: State, g: Stage) {
         s.facts.push(("Length", clock(g.stills.all[i].long)))
     } else {
         s.alert = true
-        s.voice = "Can't be played. ${g.stills.all[i].wrong}"
+        s.voice = "This film can't be played."
+        s.whys = ["${s.called()} ${g.stills.all[i].wrong}"]
     }
 }

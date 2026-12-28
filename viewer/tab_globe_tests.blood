@@ -103,3 +103,28 @@ test "with both games it begins at LBA2's holomap, and each is left as it was" {
     begin_at_holomap(mut s)
     assert s.tab == 0
 }
+
+test "a click takes the nearest arrow, also where they crowd, and a drag from one takes none" {
+    let s = mapped()
+    begin_at_holomap(mut s)
+    open_page(mut s, 1, .None, false)
+    if s.globe is .Some(was) {
+        let v = was.clone()
+        v.spots = [(0, 100, 100), (1, 108, 100), (2, 116, 102), (3, 300, 200)]
+        s.globe = .Some(move v)
+    }
+    let view = s.layout.view()
+    for (x, y, stop) in [(107.0f32, 99.0f32, 1u64), (120.0, 104.0, 2), (97.0, 96.0, 0), (105.0, 112.0, 1), (310.0, 215.0, 3), (320.0, 220.0, 3), (111.0, 90.0, 1)] {
+        let w = ui.Scene.open<Msg>(1024, 1024.0, 710.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let (px, py) = (view.x.to_f32() + x, view.y.to_f32() + y)
+        w.input_with(mut s, .Down { x: px, y: py }, draw, on)
+        w.input_with(mut s, .Up { x: px, y: py }, draw, on)
+        assert s.globe is .Some(v) && v.chosen == .Some(stop)
+        w.input_with(mut s, .Down { x: px, y: py }, draw, on)
+        w.input_with(mut s, .Move { x: px + 30.0, y: py }, draw, on)
+        w.input_with(mut s, .Up { x: view.x.to_f32() + 100.0, y: view.y.to_f32() + 100.0 }, draw, on)
+        assert s.globe is .Some(v) && v.chosen == .Some(stop) && !v.enters
+    }
+}

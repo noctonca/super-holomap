@@ -2,12 +2,15 @@
 
 Give it the folder of either game, both, or one that holds them, up to two folders down; with none, it
 asks. Of several copies of a game it takes the one with the most of its files. A set whose files aren't
-there is left out, so LBA2's demo opens too, without its animated sprites.
+there is left out, so LBA2's demo opens too, without its animated sprites. One whose file is damaged is left out as well,
+and the band first says which file that is, until you do something: "BODY.HQR can't be read, so LBA2 has no models or
+people in its rooms." What exactly is wrong is printed in the terminal.
 
 With both games, Tab or a click on a title goes to the other one, at the same kind of set where it has
 one. The rows under the titles are groups, and keys 1 to 7 open them. A group with more than one set has a row for
 each over its pictures; click one, or press the group's key again for the next. Each group opens at the set you
-were last at, and each set remembers what you chose.
+were last at, and each set remembers what you chose. With something open, its own row goes back to the sheet. The keys that
+the band below names can be clicked as well.
 
 It starts at the **holomap**, open, and with both games at LBA2's: Twinsun as the game shows it, with arrows over its islands. Left and Right
 go to the next place, and the globe turns there as in the game, in half a second. Drag it to turn it freely, and what
@@ -44,12 +47,12 @@ the sheet, to leaf through. With Shift, Page Up and Page Down go ten pages.
 
 All bricks of a page are drawn at one scale. Sprites have three, by their own size: 4 times up to 22 pixels,
 twice up to 64, and as they are above that. B puts a light grey behind sprites and bricks, for the dark
-ones. Under a brick is how many of the game's rooms have it, and Enter goes to the first; bricks in none may
+ones. Under a brick is how many of the game's rooms have it. Enter opens the first, and Escape comes back; bricks in none may
 be in the pieces a game swaps in.
 
 Each of LBA2's animated sprites is one picture that plays when it is chosen, and P holds it at a frame or
 lets it go on. A frame takes 80 ms, which is a guess and not the game's own timing. A picture that can't be
-read is a red square, with the reason in the band below.
+read is a red square, and the reason is printed in the terminal.
 `build/viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window, and `--explore` does
 the same for an open room, model, screen or island. A film is drawn ten seconds in. SET counts from 0 in the order of the rows, LBA1's first, or is a title, like Films.
 `--size 1728x1080` before either makes the picture as large as such a window.

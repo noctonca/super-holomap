@@ -1,0 +1,32 @@
+namespace viewer
+
+priv fn lost(what: str, file: str, missing: bool = false) -> hqr.gallery.Lost { hqr.gallery.Lost { what: what.clone(), file: file.clone(), why: "Fault.Odd", missing } }
+
+test "each file that can't be read is named once, with what there is none of, or with what is left" {
+    let s = State { tabs: [] }
+    tell_lost(mut s, 1, [lost("models", "BODY.HQR"), lost("sounds", "SAMPLES.HQR"), lost("people in its rooms", "BODY.HQR")], [])
+    assert s.notices == ["BODY.HQR can't be read, so LBA1 has no models or people in its rooms.", "SAMPLES.HQR can't be read, so LBA1 has no sounds."]
+    assert s.whys.len() == 2 && s.whys[0] == "BODY.HQR: Fault.Odd"
+    s.notices = []
+    let all: Vec<hqr.gallery.Lost> = []
+    for what in ["sprites", "world", "rooms", "models", "holomap"] { all.push(lost(what, "RESS.HQR", true)) }
+    tell_lost(mut s, 2, all, [])
+    assert s.notices == ["RESS.HQR isn't there, so LBA2 has nothing to show."]
+}
+
+test "a notice is said until something is done, and then the next one" {
+    let s = State { tabs: [Tab { name: "LBA1 sprites", count: 100 }], voice: "Sprite.", notices: ["One.", "Two."] }
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert w.rect_of(ui.key("root").child("legend0")) is .None
+    let _ = on(mut s, .Way(.Gone), ui.Cmds.new())
+    assert s.notices.len() == 2
+    let _ = on(mut s, .Move(1, 1), ui.Cmds.new())
+    assert s.notices == ["Two."] && s.picked == 1
+    let _ = on(mut s, .Move(1, 1), ui.Cmds.new())
+    assert s.notices.is_empty()
+    let after = ui.Scene.open<Msg>(512, 1024.0, 710.0)
+    let _ = after.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert after.rect_of(ui.key("root").child("legend0")) is .Some(_)
+}

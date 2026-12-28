@@ -4,7 +4,7 @@ namespace viewer
 @derive(Copy, Eq)
 pub enum Msg {
     Open(u64)
-    /// Opens a group at the set last looked at there. In the group already, its next set.
+    /// Opens a group at the set last looked at there. In the group already, its next set, or the sheet if one of it is open.
     Group(Group)
     /// The other game, at the same kind of set if it has one.
     Switch
@@ -165,6 +165,10 @@ pub struct State {
     pub voice: str = ""
     /// The voice is saying what is wrong.
     pub alert: bool = false
+    /// What is said once at the start, one after the other: which files can't be read.
+    pub notices: Vec<str> = []
+    /// What was wrong with what couldn't be read, for the terminal.
+    pub whys: Vec<str> = []
     /// The words of the chosen voice, and those under the sounds of the page, as far as it is drawn.
     pub spoken: str = ""
     pub labels: Vec<str> = []
@@ -294,7 +298,7 @@ priv fn open(mut s: State, set: u64) {
 /// Opens a thing of any set, from whatever is open now.
 fn visit(mut s: State, set: u64, pick: u64) {
     let from = s.came ?? (s.tab, s.picked)
-    let back = (s.exploring || s.came is .Some(_)) && from.0 != set
+    let back = (s.exploring || s.in_pictures() || s.came is .Some(_)) && from.0 != set
     open(mut s, set)
     s.picked = std.num.min(pick, s.tabs[set].count - 1)
     s.exploring = s.opens()
@@ -327,5 +331,6 @@ priv fn leave(mut s: State) {
 
 priv fn wrong(mut s: State, f: hqr.gallery.Fault) {
     s.alert = true
-    s.voice = "Can't be read. ${f.reason()}"
+    s.voice = "This ${s.tabs[s.tab].one()} can't be read."
+    s.whys = ["${s.tabs[s.tab].name}, ${s.picked + 1}: ${f.text()}"]
 }

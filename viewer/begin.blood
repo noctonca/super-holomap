@@ -45,19 +45,27 @@ priv fn keep(mut best: Vec<(u64, u64, str)>, game: u64, count: u64, dir: str) {
 pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs, player.Player, music.Music } fails { Refused, std.sys.IoError } {
     let sets: Vec<hqr.gallery.Set> = []
     let stages: Vec<Scenes> = []
+    let told = State { tabs: [] }
     for dir in dirs {
-        let more = hqr.gallery.open(dir) catch {
+        let (more, lost) = hqr.gallery.open_most(dir) catch {
             std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
             f => fail Refused { text: f.text() },
         }
-        if open_scenes(dir, more) is .Some(found) { stages.push(move found) }
-        let game: u64 = if !more.is_empty() && more[0].name.starts_with("LBA1") { 1 } else { 2 }
+        let game: u64 = if hqr.gallery.game_in(dir)? is .Some(g) { g.0 } else { 2 }
+        match try open_scenes(dir, more) {
+            .Ok(found) => if found is .Some(there) { stages.push(move there) },
+            // Without rooms nobody is missed in them.
+            .Err(f) => if f is .Gallery(fault) && still_rooms(lost) { lost.push(hqr.gallery.Lost { what: "people in its rooms", file: fault.file(), why: fault.text() }) },
+        }
         let films = player.Player.find(dir, game)
-        sets.append_move(move more)
+        if !films.list.is_empty() { more.push(hqr.gallery.film_set(game, move films) catch { f => fail Refused { text: f.text() } }) }
         let pieces = music.Music.find(dir, game)
-        if !pieces.is_empty() { sets.push(hqr.gallery.music_set(game, move pieces) catch { f => fail Refused { text: f.text() } }) }
-        if !films.list.is_empty() { sets.push(hqr.gallery.film_set(game, move films) catch { f => fail Refused { text: f.text() } }) }
+        if pieces.is_empty() && hqr.pieces.lost(dir) is .Some(l) { lost.push(hqr.gallery.Lost { what: "music", file: l.0.clone(), why: "its tracks could not be read", missing: l.1 }) }
+        if !pieces.is_empty() { more.push(hqr.gallery.music_set(game, move pieces) catch { f => fail Refused { text: f.text() } }) }
+        tell_lost(mut told, game, lost, more)
+        sets.append_move(move more)
     }
+    if sets.is_empty() { fail Refused { text: if told.notices.is_empty() { "$NOTHING ${dirs[0]}" } else { std.text.join(told.notices, " ") } } }
     sets.sort_by { a, b => rank(a).cmp(rank(b)) }
     let tabs: Vec<Tab> = []
     for set in sets {
@@ -87,10 +95,15 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
         if set.sounds is .Some(b) { for i in 0..set.count { tab.words.push(b.says(i)) } }
         tabs.push(move tab)
     }
-    let s = State { tabs: move tabs, stages: move stages }
+    let s = State { tabs: move tabs, stages: move stages, notices: told.notices.clone(), whys: told.whys.clone() }
     s.split()
     begin_at_holomap(mut s)
     (move s, move sets)
+}
+
+priv fn still_rooms(lost: Vec<hqr.gallery.Lost>) -> bool {
+    for l in lost { if l.what == "rooms" { return false } }
+    true
 }
 
 /// Where a set goes: by game, then what is most fun to look at first.
@@ -124,14 +137,10 @@ fn place_name(own: str, place: u64, scenes: Vec<(u64, str)>) -> str {
     if name.is_empty() { "Scene $scene." } else { "$name." }
 }
 
-/// The first menu picture any of the folders has.
-pub fn menu_picture(dirs: [str]) -> Option<Vec<u8>> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+/// The first menu picture any of the folders has. One that can't be read is as good as none.
+pub fn menu_picture(dirs: [str]) -> Option<Vec<u8>> needs { std.sys.Fs } {
     for dir in dirs {
-        let picture = hqr.gallery.menu_picture(dir) catch {
-            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
-            f => fail Refused { text: f.text() },
-        }
-        if picture is .Some(_) { return move picture }
+        if (try hqr.gallery.menu_picture(dir)).ok() is .Some(.Some(picture)) { return .Some(move picture) }
     }
     .None
 }

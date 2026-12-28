@@ -2,6 +2,8 @@
 namespace viewer
 
 const GAP: u64 = 6
+/// The chip of Left and Right.
+const ARROWS: str = "<>"
 const LEGEND_WORD: u64 = 50
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
@@ -12,10 +14,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         let groups = s.groups()
         for i in 0..groups.len() { tab(s, mut v, i, groups[i]) }
         if s.exploring && s.in_films() { film(s, mut v) } else if s.exploring && s.in_music() { tune_view(s, mut v) } else if s.exploring { room(s, mut v) } else { browse(s, mut v) }
-        let voice = if s.alert { viewer.look.ALERT } else { viewer.look.VOICE }
-        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
-        // Its keys are in what the band says.
-        if s.find is .None { legend(s, mut v) }
+        let noticed = !s.notices.is_empty()
+        let voice = if s.alert || noticed { viewer.look.ALERT } else { viewer.look.VOICE }
+        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if noticed { s.notices[0].clone() } else if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
+        // Its keys are in what the band says, and a notice needs their room.
+        if s.find is .None && !noticed { legend(s, mut v) }
         if s.exploring { panel(s, mut v) }
     }
     // Under the pictures' own boxes, which only take clicks.
@@ -57,9 +60,10 @@ priv fn browse(s: State, mut v: ui.View<Msg>) {
 /// A room or model to drag around. Scrolling moves it too, and a mouse's wheel zooms.
 priv fn room(s: State, mut v: ui.View<Msg>) {
     doors(s, mut v)
+    stops(s, mut v)
     folk(s, mut v)
     let a = s.layout.view()
-    let ways = !s.doors.is_empty() || !s.people.is_empty()
+    let (ways, arrows) = (!s.doors.is_empty() || !s.people.is_empty(), s.globe is .Some(_))
     at(mut v, "room", a.x, a.y) { mut v =>
         v.stack("box", ui.Box.fixed(a.w.to_f32(), a.h.to_f32())) { mut v =>
             v.image("image", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.room)
@@ -69,6 +73,7 @@ priv fn room(s: State, mut v: ui.View<Msg>) {
                     .Start => .Some(Msg.Grab(ev.x, ev.y))
                     .Move => .Some(Msg.Drag(ev.x, ev.y))
                     // A drag counts from the window's corner, and the mouse over the room from the room's.
+                    .End if arrows => .Some(Msg.Tour(.Click(ev.x - ev.rect.x, ev.y - ev.rect.y)))
                     .End if ways => .Some(Msg.Way(.Click(ev.x - ev.rect.x, ev.y - ev.rect.y)))
                     _ => .None
                 }
@@ -80,6 +85,8 @@ priv fn room(s: State, mut v: ui.View<Msg>) {
                         if dy == 0.0 { return .Take }
                         .Send(.Zoom(dy < 0.0, (ev.x - ev.rect.w / 2.0).to_f64(), (ev.y - ev.rect.h / 2.0).to_f64()))
                     }
+                    .Move if arrows => .Send(.Tour(.Under(ev.x, ev.y)))
+                    .Leave if arrows => .Send(.Tour(.Gone))
                     .Move if ways => .Send(.Way(.Under(ev.x, ev.y)))
                     .Leave if ways => .Send(.Way(.Gone))
                     _ => .Pass
@@ -226,6 +233,43 @@ priv fn legend_at(band: viewer.look.Area, legend: [(str, str)], i: u64) -> u64 {
     x
 }
 
+/// What a chip's key does, for a click on the chip. The key that chooses between sets has the rows for that.
+fn State.pressed(s: State, keys: str) -> Option<Msg> {
+    let page = s.layout.per_page()
+    match keys {
+        "Esc" => .Some(.Leave),
+        "Enter" => .Some(.Explore),
+        "P" => .Some(.Play),
+        "PgDn" => .Some(if s.exploring { Msg.Peel(false) } else { Msg.Move(page, 1) }),
+        "PgUp" => .Some(if s.exploring { Msg.Peel(true) } else { Msg.Move(page, -1) }),
+        "-" => .Some(.Zoom(false, 0.0, 0.0)),
+        "+" => .Some(.Zoom(true, 0.0, 0.0)),
+        "." => .Some(.Beside(1)),
+        "," => .Some(.Beside(-1)),
+        "T" => .Some(.Folk),
+        "D" => .Some(.Way(.Next(1))),
+        "S" => .Some(.About(.Next(1))),
+        "L" => .Some(.About(.Other)),
+        "H" => .Some(.Reveal),
+        "B" => .Some(.Backing),
+        "R" if s.in_music() => .Some(.Tune(.Place)),
+        _ => .None,
+    }
+}
+
+/// The same for Left, -1, or Right.
+fn State.sideways(s: State, by: i64) -> Option<Msg> {
+    if !s.exploring { return .Some(.Move(1, by)) }
+    match s.tabs[s.tab].kind {
+        .Holomap => .Some(.Tour(.Next(by))),
+        .Films | .Music => .Some(.Skip(by)),
+        .Islands => .Some(.Fly(.Around, by)),
+        .Models => .Some(.Pan(-PAN * by.to_f64(), 0.0)),
+        .Rooms | .Screens => .Some(.Pan(PAN * by.to_f64(), 0.0)),
+        .Pictures | .Sounds => .None,
+    }
+}
+
 /// The chips are images, one for each set of keys, and the words are over them.
 priv fn legend(s: State, mut v: ui.View<Msg>) {
     let legend = s.legend()
@@ -233,6 +277,14 @@ priv fn legend(s: State, mut v: ui.View<Msg>) {
     at(mut v, "chips", s.layout.band().x, s.layout.band().y) { mut v => v.image("image", ui.Size { w: s.layout.band().w.to_f32(), h: s.layout.band().h.to_f32() }, chips) }
     for i in 0..legend.len() {
         let (keys, word) = legend[i]
+        let a = viewer.look.Area { x: legend_at(s.layout.band(), legend, i), y: s.layout.band().y + 15, w: viewer.look.chip_w(keys), h: viewer.look.CHIP_H }
+        if keys == ARROWS {
+            // Each half is a key.
+            for (half, by) in [(0u64, -1i64), (1, 1)] {
+                let part = viewer.look.Area { x: a.x + half * a.w / 2, y: a.y, w: a.w / 2, h: a.h }
+                if s.sideways(by) is .Some(msg) { target(mut v, "chip$i-$half", part, if by < 0 { "$word, left" } else { "$word, right" }, false, msg) }
+            }
+        } else if s.pressed(keys) is .Some(msg) { target(mut v, "chip$i", a, if word.is_empty() { keys } else { word }, false, msg) }
         if !word.is_empty() {
             let x = legend_at(s.layout.band(), legend, i) + viewer.look.chip_w(keys) + 6
             at(mut v, "legend$i", x, s.layout.band().y + 15) { mut v => words(mut v, "word", word, 15.0, viewer.look.MENU, 0.0) }

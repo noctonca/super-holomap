@@ -177,7 +177,7 @@ fn put(mut to: viewer.render.Image, x: u64, y: u64, colour: u32, alpha: u8) {
     to.rgba[at + 3] = alpha
 }
 
-const CHIP_H: u64 = 20
+pub const CHIP_H: u64 = 20
 
 /// How wide the key chip for `text` is, in points.
 pub fn chip_w(text: str) -> u64 { text.len() * 8 + 12 }
