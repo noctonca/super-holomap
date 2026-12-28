@@ -97,6 +97,31 @@ function travel({ key, said, wait, view }) {
   wait(LONG)
   if (named() !== globe) return `Escape from a plan gave: ${named()}, not: ${globe}`
 }
+/** The same from LBA1's globe, where every place is a room: to one, back, on by hand, to that one's, and back. */
+function visit({ key, said, wait }) {
+  const LONG = 5000
+  const named = () => said().join('|')
+  const line = () => said().find(t => /\.$/.test(t))
+  wait(LONG)
+  const seen = new Set()
+  for (let i = 0; i < 30; i++) {
+    const room = /Room (\d+)/.exec(line())?.[1]
+    if (!room) return `place ${i} says: ${line()}`
+    seen.add(room)
+    const globe = named()
+    key(ENTER)
+    wait(100)
+    if (!line().includes(`Room ${room} of`)) return `room ${room} gave: ${line()}`
+    key(ESCAPE)
+    wait(LONG)
+    if (named() !== globe) return `Escape from a room gave: ${named()}, not: ${globe}`
+    // Now and then it is tilted first, which chooses what is then in the middle.
+    if (i % 14 === 13) { key(UP); wait(100) }
+    key(RIGHT)
+    wait(LONG)
+  }
+  if (seen.size < 12) return `only ${seen.size} different rooms`
+}
 /** Through every way out of the first rooms and back, with the people moving and still. Says what is wrong. */
 function walk({ key, said, wait, view }, group, outdoors) {
   const same = (a, b) => a.length === b.length && a.every((n, i) => n === b[i])
@@ -180,7 +205,8 @@ for (const dir of process.argv.slice(2)) {
   const { key, said, wait, view } = begin(files)
   // A game with a holomap starts with it open.
   if (said().includes('Holomap')) {
-    const wrong = travel(begin(files))
+    // LBA1 has no islands to fly over.
+    const wrong = (said().includes('Islands') ? travel : visit)(begin(files))
     if (wrong) failed++
     console.log(wrong ? `DIFFERENT: a journey on the holomap: ${wrong}` : 'same: every way back from a journey on the holomap leads to what was left')
     key(27)
@@ -198,12 +224,14 @@ for (const dir of process.argv.slice(2)) {
     if (i > 0 || !first) key(49 + i)
     set++
     if (!OPENED.includes(tab)) continue
-    key(63235)
+    // LBA1's holomap has a single page.
+    const pick = tab === 'Holomap' && !groups.includes('Islands') ? 0 : 1
+    if (pick) key(63235)
     key(13)
     wait(tab === 'Holomap' ? RESTED_MS : SHOT_MS)
     const mine = view()
     const to = join(temporary, 'shot.png')
-    execFileSync(join(root, 'build/viewer'), ['--explore', to, String(set), '1', dir])
+    execFileSync(join(root, 'build/viewer'), ['--explore', to, String(set), String(pick), dir])
     const theirs = png(to)
     let different = mine ? 0 : -1
     if (mine) for (let y = 0; y < mine.h; y++) for (let x = 0; x < mine.w; x++) {

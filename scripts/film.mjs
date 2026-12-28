@@ -31,12 +31,12 @@ const SCENES = [
   ...Array(4).fill({ press: [']'], pictures: 3 }),
   ...Array(5).fill({ press: ['PageDown'], pictures: 2 }),
   // LBA1: a voice found by its words, and an elephant.
-  { press: ['Escape', 'Tab', '4', '4'], pictures: 7 },
+  { press: ['Escape', 'Tab', '5', '5'], pictures: 7 },
   { press: ['/'], pictures: 3 },
   ...[...'funfrock'].map(key => ({ press: [key], pictures: 1 })),
   { pictures: 6 },
   { press: ['Enter'], pictures: 7 },
-  { press: ['Escape', '1'], pictures: 5 },
+  { press: ['Escape', '2'], pictures: 5 },
   ...Array(6).fill({ press: ['ArrowRight'], pictures: 1 }),
   { press: ['ArrowDown'], pictures: 24 },
 ]

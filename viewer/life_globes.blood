@@ -26,10 +26,27 @@ pub fn begin(a: hqr.atlas.Atlas, index: u64, left: Option<viewer.globe.View>) ->
     Life { page: move page, view: move view, plan: move plan, from }
 }
 
+/// LBA1's.
+pub fn begin_old(g: hqr.oldglobe.Globe, left: Option<viewer.globe.View>) -> Life {
+    let page = viewer.globe.page_of_old(g)
+    let view = if left is .Some(l) { l.clone() } else { viewer.globe.View.of(page) }
+    let from = view.turn
+    Life { page: move page, view: move view, from }
+}
+
 pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> fails { hqr.gallery.Fault } {
     let step = ms / STEP_MS
     if l.last == .Some(step) { return .None }
     l.last = .Some(step)
+    let box = viewer.look.Area { x: 0, y: 0, w: points, h: points }
+    let turn = (l.from + (ms % ROUND_MS * 4096 / ROUND_MS).to_i64()) & 4095
+    if set.planet is .Some(g) {
+        l.view.chosen = .None
+        l.view.turn = turn
+        l.view.now = ms
+        let image = l.view.old_globe(g, l.page, box, false) catch { fault => fail hqr.gallery.Fault.Planet(fault) }
+        return .Some(move image)
+    }
     let .Some(atlas) = set.atlas else { return .None }
     let palette = set.colours(index)
     if l.plan is .Some(plan) {
@@ -46,7 +63,7 @@ pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points:
     }
     let .Globe(planet) = atlas.pages[index].sheet else { return .None }
     l.view.chosen = .None
-    l.view.turn = (l.from + (ms % ROUND_MS * 4096 / ROUND_MS).to_i64()) & 4095
-    let image = l.view.globe(atlas, l.page, planet, palette, viewer.look.Area { x: 0, y: 0, w: points, h: points }, false) catch { fault => fail hqr.gallery.Fault.Holomap(fault) }
+    l.view.turn = turn
+    let image = l.view.globe(atlas, l.page, planet, palette, box, false) catch { fault => fail hqr.gallery.Fault.Holomap(fault) }
     .Some(move image)
 }

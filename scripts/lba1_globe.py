@@ -119,7 +119,7 @@ if __name__ == '__main__':
     with ProcessPoolExecutor(PARTS) as pool:
         results = list(pool.map(visits, range(PARTS)))
     wrong = [w for r in results for w in r[1]]
-    print('LBA1 holomap: %d pictures of visits to it the same as the game\'s' % sum(r[0] for r in results))
-    if wrong or not results[0][0]:
+    print('LBA1 holomap: %d pictures of visits to it the same as the game\'s own' % sum(r[0] for r in results))
+    if wrong or sum(r[0] for r in results) != 480:
         print('DIFFERENT: %d pictures, first %s' % (len(wrong), wrong[:12]))
         sys.exit(1)

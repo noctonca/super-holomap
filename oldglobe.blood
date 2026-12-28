@@ -1,5 +1,6 @@
 /// LBA1's holomap drawn, as `SOURCES/HOLOMAP.C` of the LBA1 sources and the fill in `LIB_SVGA/TEXTURE.ASM` draw it:
-/// the planet, and the arrows over its places. Angles are in 1024ths of a turn, times in milliseconds.
+/// the planet, and the arrows over its places. Angles are in 1024ths of a turn, times in milliseconds. What the viewer
+/// needs besides is at the end.
 namespace hqr.oldglobe
 
 /// The points go round in 32 steps, and once more at the start, in 17 rows from pole to pole.
@@ -30,6 +31,8 @@ const ALMOST_HALF: i64 = 0x7FFF
 
 pub struct Globe {
     pub map: hqr.oldmap.Holomap
+    /// The game's names for its places, in English, or nothing.
+    pub names: Vec<str>
     /// Row by row, from pole to pole.
     points: Vec<hqr.old.Point>
     /// Where each is in the texture, in 256ths of a texel.
@@ -44,8 +47,14 @@ pub struct View { pub tilt: i64, pub turn: i64, pub distance: i64 = DISTANCE, pu
 @derive(Copy)
 pub struct Mark { pub place: u64, pub arrow: bool = true, pub hero: bool = false }
 
-/// `ComputeCoorMapping` and `ComputeCoorGlobe`.
-pub fn Globe.new(move map: hqr.oldmap.Holomap) -> Globe {
+/// `ComputeCoorMapping` and `ComputeCoorGlobe`. `texts` has the game's numbered names.
+pub fn Globe.new(move map: hqr.oldmap.Holomap, texts: Vec<(u64, str)>) -> Globe {
+    let names: Vec<str> = []
+    for p in map.places {
+        let name = ""
+        for t in texts { if p.text == .Some(t.0) { name = t.1.clone() } }
+        names.push(move name)
+    }
     let points: Vec<hqr.old.Point> = []
     let texels: Vec<(i64, i64)> = []
     for row in 0..ROWS {
@@ -58,21 +67,22 @@ pub fn Globe.new(move map: hqr.oldmap.Holomap) -> Globe {
             texels.push((std.num.min(column.to_i64() * STEP * 65535 / 1023, 65535), std.num.min(row.to_i64() * STEP * 128, 65535)))
         }
     }
-    Globe { map: move map, points: move points, texels: move texels }
+    Globe { map: move map, names: move names, points: move points, texels: move texels }
 }
 
 priv fn eye(view: View) -> hqr.old.Eye { hqr.old.Eye.around(view.tilt, view.turn, std.num.max(view.distance, DISTANCE_MIN), view.zoom) }
 
-/// Draws the planet on black, with what is over its places. `cursor` is there while it turns.
-pub fn Globe.draw(g: Globe, view: View, marks: [Mark], width: u64, height: u64, cursor: bool = false) -> Vec<u8> fails { hqr.oldmap.Fault } {
+/// Draws the planet on black, with what is over its places. `cursor` is what the square is around: in the game it is there
+/// while the planet turns, around the middle.
+pub fn Globe.draw(g: Globe, view: View, marks: [Mark], width: u64, height: u64, cursor: Option<(i64, i64)> = .None) -> Vec<u8> fails { hqr.oldmap.Fault } {
     let s = Screen { width: width.to_i64(), height: height.to_i64(), mid_x: (width / 2).to_i64(), mid_y: (height / 2).to_i64() - view.raise, pixels: Vec.filled<u8>(width * height, 0) }
     let e = eye(view)
     g.marks(mut s, e, marks, false)?
     g.planet(mut s, e)
     g.marks(mut s, e, marks, true)?
-    if cursor {
+    if cursor is .Some(mid) {
         for k in -CURSOR..=CURSOR {
-            for (x, y) in [(k, -CURSOR), (k, CURSOR), (-CURSOR, k), (CURSOR, k)] { s.put(s.mid_x + x, s.mid_y + y, CURSOR_COLOUR) }
+            for (x, y) in [(k, -CURSOR), (k, CURSOR), (-CURSOR, k), (CURSOR, k)] { s.put(mid.0 + x, mid.1 + y, CURSOR_COLOUR) }
         }
     }
     s.pixels.clone()
@@ -270,4 +280,25 @@ pub fn sea(palette: [u8], steps: u64) -> Vec<u8> {
     let out = palette.to_vec()
     for i in 0..SEA_COLOURS * 3 { out[SEA * 3 + i] = palette[SEA * 3 + (i + steps % SEA_COLOURS * 3) % (SEA_COLOURS * 3)] }
     out
+}
+
+/// The places that were put on the map, by their number, but those at one spot after each other. The last of the game's
+/// scenes has a name and no spot.
+pub fn Globe.order(g: Globe) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..g.map.places.len() {
+        let p = g.map.places[i]
+        if !p.is_filled() || out.contains(i) { continue }
+        for k in i..g.map.places.len() { if g.map.places[k].is_filled() && g.map.places[k].over(p) { out.push(k) } }
+    }
+    out
+}
+
+const SIDE: u64 = 480
+
+/// The planet as it is seen from its first place, closer by.
+pub fn Globe.picture(g: Globe) -> hqr.sprite.Sprite fails { hqr.oldmap.Fault } {
+    let first: (i64, i64) = if g.map.places.is_empty() { (0, 0) } else { (g.map.places[0].tilt, g.map.places[0].turn) }
+    let pixels = g.draw(View { tilt: first.0, turn: first.1, distance: DISTANCE * 9 / 16 }, [], SIDE, SIDE)?
+    hqr.sprite.Sprite { width: SIDE, height: SIDE, hot_x: 0, hot_y: 0, pixels: move pixels, solid: Vec.filled<u8>(SIDE * SIDE, 1) }
 }

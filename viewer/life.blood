@@ -22,6 +22,7 @@ pub enum Life {
 pub fn begin(set: hqr.gallery.Set, index: u64, parked: Option<viewer.fly.View> = .None, left: Option<viewer.globe.View> = .None) -> Life {
     if index >= set.count || set.sounds is .Some(_) { return .Still }
     if set.atlas is .Some(a) { return .Globe(viewer.life_globes.begin(a, index, left)) }
+    if set.planet is .Some(g) { return .Globe(viewer.life_globes.begin_old(g, left)) }
     if set.cast is .Some(_) { return .Model(viewer.life_models.begin(set, index)) }
     if index < set.lands.len() { return if viewer.life_isles.begin(set, index, parked) is .Some(l) { .Isle(l) } else { .Still } }
     if set.rooms is .Some(_) { return if viewer.life_rooms.begin(set, index) is .Some(l) { .Room(l) } else { .Still } }

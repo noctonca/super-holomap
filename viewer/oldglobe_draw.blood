@@ -1,0 +1,58 @@
+/// LBA1's holomap in the viewer: its places as stops, and its globe in a box, as large as LBA2's.
+namespace viewer.globe
+
+/// The sea moves on by a colour in this time. The game does it with every picture, so its speed was that of the computer.
+const SEA_MS: u64 = 80
+
+/// The one page there is. The places are seen from where the game sees them, some with the poles the other way up.
+pub fn page_of_old(g: hqr.oldglobe.Globe) -> Page {
+    let stops: Vec<Stop> = []
+    for i in g.order() {
+        let p = g.map.places[i]
+        stops.push(Stop { place: i, name: g.names[i].clone(), at: ((p.tilt & 1023) * 4, (p.turn & 1023) * 4), to: .Scene(i, false) })
+    }
+    Page { planet: .Some(0), stops: move stops, first: 0, old: true }
+}
+
+priv fn View.old_seen(v: View, high: u64) -> hqr.oldglobe.View {
+    hqr.oldglobe.View { tilt: v.tilt >> 2, turn: v.turn >> 2, distance: v.distance(0), zoom: (LENS * high / HIGH).to_i64(), raise: (RAISE * high / HIGH).to_i64() }
+}
+
+/// As `View.find`: the place nearest to the middle, if one is near enough.
+pub fn View.find_old(mut v: View, g: hqr.oldglobe.Globe, p: Page, box: viewer.look.Area) {
+    if v.held { return }
+    let (wide, high) = canvas(box)
+    let seen = v.old_seen(high)
+    let (x, y) = ((wide / 2).to_i64(), (high / 2).to_i64() - seen.raise)
+    let (best, nearest): (Option<u64>, i64) = (.None, hqr.roam.REACH * hqr.roam.REACH)
+    for i in 0..p.stops.len() {
+        let .Some(at) = g.spot(p.stops[i].place, seen, wide, high) else { continue }
+        let far = (at.0 - x) * (at.0 - x) + (at.1 - y) * (at.1 - y)
+        if far < nearest {
+            nearest = far
+            best = .Some(i)
+        }
+    }
+    v.choose(best)
+}
+
+/// The globe in a box of this size, and where its arrows are. `named` leaves the box for a name. The game's square is in
+/// the middle while the globe turns to a place. Here it then stays around the chosen one, as many are close together.
+pub fn View.old_globe(mut v: View, g: hqr.oldglobe.Globe, p: Page, box: viewer.look.Area, named: bool) -> viewer.render.Image fails { hqr.oldmap.Fault } {
+    let (side, (wide, high)) = (side(box), canvas(box))
+    let seen = v.old_seen(high)
+    let marks: Vec<hqr.oldglobe.Mark> = []
+    let square: Option<(i64, i64)> = if v.goal is .Some(_) { .Some(((wide / 2).to_i64(), (high / 2).to_i64() - seen.raise)) } else { .None }
+    v.spots = []
+    for i in 0..p.stops.len() {
+        if p.shown_at(i, v.chosen) != i { continue }
+        marks.push(hqr.oldglobe.Mark { place: p.stops[i].place })
+        let .Some(at) = g.spot(p.stops[i].place, seen, wide, high) else { continue }
+        if v.goal is .None && v.chosen == .Some(i) { square = .Some(at) }
+        if at.0 > 0 && at.1 > 0 && at.0 < wide.to_i64() && at.1 < high.to_i64() { v.spots.push((i, at.0.to_u64() * side / viewer.look.DENSITY, at.1.to_u64() * side / viewer.look.DENSITY)) }
+    }
+    let drawn = g.draw(seen, marks, wide, high, square)?
+    let out = viewer.render.framed(drawn, wide, side, hqr.oldglobe.sea(g.map.palette, v.now / SEA_MS), box.w * viewer.look.DENSITY, box.h * viewer.look.DENSITY)
+    if named { name_row(mut out, box) }
+    out
+}

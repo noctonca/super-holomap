@@ -937,7 +937,7 @@ fn old_holomap(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, st
 fn old_globe(dir: str, part: u64, parts: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     let archive = open("$dir/RESS.HQR")?
     let map = hqr.oldmap.read(archive) catch { f => fail Refused { text: "RESS.HQR: $f" } }
-    let g = hqr.oldglobe.Globe.new(move map)
+    let g = hqr.oldglobe.Globe.new(move map, [])
     let out = std.bytes.Bytes.new()
     for k in part..GLOBE_VISITS {
         if k % parts != part { continue }
@@ -967,7 +967,7 @@ fn old_globe(dir: str, part: u64, parts: u64) needs { std.sys.Fs, std.sys.Stdio 
             }
             // By hand only once it has come to rest.
             if turns { at = hqr.oldglobe.turned(from, to, (ticks - since) * 20) } else if hand { at = ((at.0 - 8) & 1023, (at.1 + 8) & 1023) }
-            let picture = g.draw(hqr.oldglobe.View { tilt: at.0, turn: at.1 }, marks, 301, 281, turns) catch { f => fail Refused { text: "RESS.HQR: $f" } }
+            let picture = g.draw(hqr.oldglobe.View { tilt: at.0, turn: at.1 }, marks, 301, 281, if turns { .Some((150, 140)) } else { .None }) catch { f => fail Refused { text: "RESS.HQR: $f" } }
             if at == to { turns = false }
             push_all(mut out, [ticks.to_i64(), if right { 8 } else if left { 4 } else if hand { 9 } else { 0 }, if hand { 4 } else { 0 }])
             out.push_bytes(picture)

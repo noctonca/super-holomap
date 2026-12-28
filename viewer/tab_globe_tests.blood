@@ -80,3 +80,17 @@ test "a click on an arrow goes there, and the next one opens it" {
 test "places without a name of the game's have their scene's, or its number" {
     assert place_name("House.", 53, []) == "House." && place_name("", 53, [(3, "Cellar")]) == "Cellar." && place_name("", 54, [(3, "Cellar")]) == "Scene 4."
 }
+
+test "with both games it begins at LBA2's holomap, and each is left as it was" {
+    let s = mapped()
+    s.tabs[0] = Tab { name: "LBA1 holomap", game: 1, kind: .Holomap, group: .Holomap, count: 1, pages: [viewer.globe.old_round()] }
+    begin_at_holomap(mut s)
+    assert s.tab == 1 && s.leaf(0) == 0
+    s.tab = 0
+    assert s.leaf(0) == OLD_LEAF
+    s.exploring = true
+    assert s.legend().len() == OLD_KEYS.len()
+    s.tabs = [s.tabs[0].clone()]
+    begin_at_holomap(mut s)
+    assert s.tab == 0
+}
