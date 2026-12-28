@@ -144,6 +144,16 @@ scenes() {
     echo "same: every scene, number for number, as the games' own loaders read and start it"
     for g in 1 2; do ./build/hqr-blood hurt-scenes 100 "$ASSETS/lba$g-gog-dosbox"; done
 }
+scripts() {
+    ./build/hqr-c-scripts1 "$ASSETS/lba1-gog-dosbox" > "$tmp/scripts.1c" & ./build/hqr-cpp-scripts "$ASSETS/lba2-gog-dosbox" > "$tmp/scripts.2c" &
+    for g in 1 2; do ./build/hqr-blood scripts "$ASSETS/lba$g-gog-dosbox" > "$tmp/scripts.${g}b" 2> "$tmp/scripts.$g"; done
+    wait
+    for g in 1 2; do cmp "$tmp/scripts.${g}c" "$tmp/scripts.${g}b"; cat "$tmp/scripts.$g"; done
+    grep -q "LBA1: 1238 people and things with 17982 orders in their tracks and 31488 in" "$tmp/scripts.1"
+    grep -q "LBA2: 3115 people and things with 58582 orders in their tracks and 92442 in" "$tmp/scripts.2"
+    echo "same: where every order of every script ends and goes on, as the games' own code goes through them"
+    for g in 1 2; do ./build/hqr-blood hurt-scripts 100 "$ASSETS/lba$g-gog-dosbox"; done
+}
 people() {
     ./build/hqr-blood people "$ASSETS/lba2-gog-dosbox" 2> "$tmp/people.2" | shasum -a 256 > "$tmp/people.b" & ./build/hqr-cpp-people "$ASSETS/lba2-gog-dosbox" | shasum -a 256 > "$tmp/people.c" & wait
     cat "$tmp/people.2"
@@ -214,7 +224,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old sounds scenes people old_films films page damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old sounds scenes scripts people old_films films page damage"
 start seeds tests $short
 finish $short
 start models

@@ -146,5 +146,36 @@ people() {
         -Wl,-dead_strip,-undefined,dynamic_lookup,-no_fixup_chains -o build/hqr-cpp-people
 }
 also people
+# The scripts of both games, by their own DoTrack and DoLife. Those call most of a game, so whatever isn't there gets a
+# stand-in (cpp/stand_ins.py). They need clang's object files, one for each source.
+scripts() {
+    mkdir -p build/scripts1/LIB_SYS build/scripts2
+    for f in GERETRAK GERELIFE; do
+        sed '/#include "C_EXTERN.H"/d' "$room/$f.CPP" > build/scripts2/$f.CPP
+        sed '/#include.*"c_extern.h"/d' "$one/$f.C" > build/scripts1/$f.C
+    done
+    for f in cpp/scripts.cpp "$room"/DISKFUNC.CPP "$room"/OBJECT.CPP "$room"/GLOBAL.CPP "$room"/GRILLE_A.CPP "$lib"/3D/*.CPP "$lib"/ANIM/CLEAR.CPP "$lib"/ANIM/BODY.CPP; do
+        clang++ -std=c++14 -O1 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$lib/H" -I"$room" -I"$ext" -Ibuild/empty \
+            -DLZ_CPP="\"$lz\"" -DGRILLE_CPP="\"$room/GRILLE.CPP\"" -DSCENES_INC="\"$PWD/build/lba2cc-scenes.inc\"" \
+            -DGERETRAK_CPP="\"$PWD/build/scripts2/GERETRAK.CPP\"" -DGERELIFE_CPP="\"$PWD/build/scripts2/GERELIFE.CPP\"" \
+            -c "$f" -o "build/scripts2/$(basename "$(dirname "$f")")_$(basename "$f").o"
+    done
+    # Its `long` is four bytes, in the scripts too.
+    { echo '#include <signal.h>'; echo '#include <unistd.h>'; echo '#define long int'; sed 's/long int/int/' "$one/../LIB386/LIB_SYS/ADELINE.H"; } > build/scripts1/LIB_SYS/ADELINE.H
+    for f in cpp/scripts1.c "$one"/DISKFUNC.C "$one"/OBJECT.C "$one"/GLOBAL.C "$one"/GRILLE.C "$one"/GRILLE_A.C; do
+        clang -x c -std=gnu89 -O1 -w -fno-strict-aliasing -Dmain=game_main -Dcdecl= -Dfar= -D__far= -D__loadds= -D__interrupt= -D__cdecl= \
+            -D_MAX_PATH=256 -D_MAX_DRIVE=4 -D_MAX_DIR=256 -D_MAX_FNAME=256 -D_MAX_EXT=256 -Ibuild/scripts1 -Ibuild/empty -I"$one/../LIB386" -I"$one" \
+            -DSEARCH_INC="\"$PWD/build/lba1-search.inc\"" -DGERETRAK_C="\"$PWD/build/scripts1/GERETRAK.C\"" \
+            -DGERELIFE_C="\"$PWD/build/scripts1/GERELIFE.C\"" -c "$f" -o "build/scripts1/$(basename "$f").o"
+    done
+    clang++ -std=c++17 -O2 -w -I"$lib/H" -DLZ_CPP="\"$lz\"" -c cpp/entry.cpp -o build/scripts1/entry.cpp.o
+    for g in 1 2; do
+        python3 cpp/stand_ins.py build/scripts$g/stand_ins.c build/scripts$g/*.[cCp]*.o
+        clang -w -c build/scripts$g/stand_ins.c -o build/scripts$g/stand_ins.o
+    done
+    clang++ build/scripts1/*.o -o build/hqr-c-scripts1
+    clang++ build/scripts2/*.o -o build/hqr-cpp-scripts
+}
+also scripts
 also films
 for j in $jobs; do wait "$j"; done

@@ -1,0 +1,278 @@
+/// The scripts of a scene. Everybody in it has two: a track, which says where they go, and a life, which says what they
+/// decide. Each is a list of orders, one or more bytes each, that the games go through in `DoTrack` and `DoLife`:
+/// `SOURCES/GERETRAK.C` and `GERELIFE.C` of LBA1, and the files of the same names in lba2cc. The numbers of the orders
+/// are those of each game's `COMMON.H`, and so are their names here.
+namespace hqr.script
+
+/// What follows the number of each order, one letter for each value:
+/// `b` a byte, `c` one with a sign, `w` two bytes with a sign, `u` two without, `l` four, `s` words up to a 0;
+/// `j` a place in the same script, `t` one in a track, `f` one in a life, both of whoever the byte before says, or else
+/// of its own; `m` a way of going about, with a byte more for some; `?` a question with its comparison, `q` a question
+/// alone, and `k` a comparison for the last such question. `!` is no order.
+/// Some orders keep a value of their own in the script: how often, or until when. It is the last of theirs.
+const TRACK1: [str; 35] = [
+    "", "", "b", "b", "b", "", "", "w", "b", "b", "j", "", "b", "bb", "w", "b", "w", "b", "bl", "", "w", "w", "w", "w", "w", "", "", "w", "w", "w",
+    "s", "w", "w", "w", "ww",
+]
+const TRACK2: [str; 53] = [
+    "", "", "b", "u", "b", "", "bbj", "w", "b", "b", "j", "", "b", "bb", "w", "b", "w", "b", "bl", "", "w", "w", "w", "w", "w", "", "", "w", "w", "w",
+    "s", "w", "w", "w", "ww", "", "bl", "", "w", "bl", "", "b", "b", "b", "b", "b", "", "", "b", "bl", "w", "w", "b",
+]
+const LIFE1: [str; 106] = [
+    "", "", "?j", "j", "?j", "!", "!", "!", "!", "!", "b", "", "?j", "?j", "?j", "j", "", "b", "bb", "b", "bb", "f", "bf", "t", "bt", "w", "b", "m", "bm", "b",
+    "b", "bb", "b", "f", "bf", "", "bb", "b", "", "", "w", "", "", "", "bw", "", "b", "w", "w", "w", "w", "b", "b", "b", "b", "?j", "b", "b", "b", "b",
+    "b", "bb", "bb", "bb", "s", "b", "", "b", "w", "w", "w", "b", "b", "b", "b", "b", "b", "w", "bw", "", "w", "", "", "", "", "", "", "", "b", "",
+    "", "bw", "", "", "", "b", "b", "", "", "", "b", "", "", "w", "", "",
+]
+const LIFE2: [str; 155] = [
+    "", "", "?j", "j", "?j", "!", "!", "!", "!", "!", "b", "", "?j", "?j", "?j", "j", "", "b", "bb", "u", "bu", "bb", "b", "t", "bt", "w", "b", "m", "bm", "b",
+    "b", "bb", "b", "f", "bf", "", "bw", "b", "", "", "w", "", "", "", "bw", "", "b", "w", "w", "w", "w", "b", "b", "b", "b", "?j", "b", "bb", "b", "b",
+    "b", "bb", "bb", "bb", "s", "b", "", "b", "w", "w", "b", "b", "b", "b", "b", "b", "bb", "bb", "w", "", "w", "b", "", "b", "w", "b", "buw", "bu", "w", "b",
+    "b", "bw", "b", "", "", "u", "b", "", "", "bb", "b", "b", "b", "b", "bw", "", "", "bb", "c", "bc", "bb", "bb", "?j", "q", "jk", "jk", "", "j", "", "bb",
+    "", "", "w", "w", "w", "w", "wb", "b", "bw", "bw", "bb", "bb", "", "bb", "", "", "w", "b", "b", "b", "b", "", "", "", "", "bb", "bb", "u", "bb", "",
+    "b", "wbw", "wwbw", "bb", "bbbw",
+]
+/// For each question whether a byte follows it, `b`, and what it is compared with: a byte with a sign, `c`, or without,
+/// `b`, or two bytes, `w`.
+const ASKS1: [str; 30] = [
+    "c", "bc", "bw", "c", "bc", "c", "bc", "c", "bc", "c", "bc", "bc", "bw", "c", "c", "bc", "c", "bc", "c", "w", "c", "c", "bw", "c", "c", "bc", "w", "c", "c", "c",
+]
+const ASKS2: [str; 46] = [
+    "c", "bc", "bw", "c", "bc", "c", "bc", "w", "bw", "b", "bb", "bb", "bw", "c", "c", "bw", "w", "bw", "c", "w", "c", "c", "bw", "c", "c", "bc", "w", "w", "c", "c",
+    "bc", "bb", "bc", "w", "bw", "bc", "bw", "bw", "bc", "bw", "c", "b", "bc", "c", "bc", "bw",
+]
+const COMPARISONS: u64 = 6
+/// The ways of going about that have a byte more: `LM_SET_DIR` and `AdjustDirObject`.
+const FOLLOWING1: [i64; 1] = [2]
+const FOLLOWING2: [i64; 5] = [2, 6, 9, 10, 11]
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    /// An order goes past the end of its script.
+    Truncated { at: u64 }
+    /// No order has this number, or no question.
+    Unknown { at: u64, code: u64 }
+    /// A jump to where no order starts.
+    Astray { at: u64, to: i64 }
+}
+
+/// What is asked, of whom or of what if that has to be said, and what the answer is compared with.
+@derive(Copy, Eq, Show)
+pub struct Test {
+    pub ask: u64
+    pub of: Option<i64> = .None
+    /// 0 is, 1 more than, 2 less than, 3 at least, 4 at most, 5 is not. None yet for `LM_SWITCH`.
+    pub how: Option<u64> = .None
+    pub than: i64 = 0
+}
+
+/// Whose script, by their number in the scene; the hero is 0.
+@derive(Copy, Eq, Show)
+pub enum Whose { Track(u64), Life(u64) }
+
+@derive(Copy, Eq, Show)
+pub struct Jump {
+    pub to: Whose
+    pub offset: i64
+    /// Which step that is. None for LBA1's -1, which stops the script.
+    pub step: Option<u64> = .None
+}
+
+@derive(Eq, Show)
+pub struct Step {
+    /// The byte of the script it starts at, and its number.
+    pub at: u64
+    pub code: u64
+    pub args: Vec<i64> = []
+    /// The name of a film.
+    pub words: str = ""
+    pub asked: Option<Test> = .None
+    pub jump: Option<Jump> = .None
+}
+
+/// Both scripts of somebody.
+@derive(Eq, Show)
+pub struct Pair { pub track: Vec<Step>, pub life: Vec<Step> }
+
+/// How the game goes on after an order.
+@derive(Copy, Eq, Show)
+pub enum Way { On, Jumps, Either, Ends }
+
+
+pub fn Step.leads(s: Step, life: bool, units: hqr.model.Units) -> Way {
+    if life {
+        if s.code == 0 || s.code == RETURN || s.code == END_BEHAVIOUR || s.code == END_LIFE { return .Ends }
+        if s.code == OFFSET || s.code == ELSE || s.code == BREAK { return .Jumps }
+        return if s.asked is .Some(_) && s.jump is .Some(_) { .Either } else { .On }
+    }
+    if s.code == 0 || s.code == STOP { return .Ends }
+    if s.code == GOTO || s.code == LOOP && units == .Lba1 { return .Jumps }
+    if s.code == LOOP { .Either } else { .On }
+}
+
+/// Numbers of tracks, then of lives.
+const LOOP: u64 = 6
+const GOTO: u64 = 10
+const STOP: u64 = 11
+const OFFSET: u64 = 3
+const RETURN: u64 = 11
+const ELSE: u64 = 15
+const END_BEHAVIOUR: u64 = 35
+const END_LIFE: u64 = 41
+const BREAK: u64 = 117
+
+/// The scripts of the hero and then of everybody in `Scene.actors`. `data` is what the scene was read from.
+pub fn read(data: [u8], scene: hqr.scene.Scene) -> Vec<Pair> fails { Fault } {
+    let out = [Pair { track: steps(data, scene.track, scene.units, .Track(0))?, life: steps(data, scene.life, scene.units, .Life(0))? }]
+    for i in 0..scene.actors.len() {
+        let a = scene.actors[i]
+        out.push(Pair { track: steps(data, a.track, scene.units, .Track(i + 1))?, life: steps(data, a.life, scene.units, .Life(i + 1))? })
+    }
+    resolve(mut out, scene.units)?
+    out
+}
+
+/// Finds the step that each jump goes to.
+fn resolve(mut out: Vec<Pair>, units: hqr.model.Units) fails { Fault } {
+    for i in 0..out.len() {
+        for life in [false, true] {
+            for n in 0..(if life { out[i].life.len() } else { out[i].track.len() }) {
+                let step = if life { out[i].life[n].clone() } else { out[i].track[n].clone() }
+                let .Some(jump) = step.jump else { continue }
+                if jump.offset == -1 && units == .Lba1 { continue }
+                let .Some(found) = landing(out, jump) else { fail Fault.Astray { at: step.at, to: jump.offset } }
+                jump.step = .Some(found)
+                if life { out[i].life[n].jump = .Some(jump) } else { out[i].track[n].jump = .Some(jump) }
+            }
+        }
+    }
+}
+
+/// The script `whose` is.
+pub fn script_of(all: Vec<Pair>, whose: Whose) -> Option<view Vec<Step>> {
+    match whose {
+        .Track(who) => if who < all.len() { .Some(all[who].track) } else { .None }
+        .Life(who) => if who < all.len() { .Some(all[who].life) } else { .None }
+    }
+}
+
+priv fn landing(all: Vec<Pair>, jump: Jump) -> Option<u64> {
+    if jump.offset < 0 { return .None }
+    let .Some(there) = script_of(all, jump.to) else { return .None }
+    let (low, high): (u64, u64) = (0, there.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if there[middle].at < jump.offset.to_u64() { low = middle + 1 } else { high = middle }
+    }
+    if low < there.len() && there[low].at.to_i64() == jump.offset { .Some(low) } else { .None }
+}
+
+/// Where the reading is, and the end of the script.
+@derive(Copy)
+priv struct Reader { at: u64, end: u64, from: u64, begun: u64 = 0 }
+
+/// The bytes after the next `count` were passed.
+priv fn Reader.take(mut r: Reader, count: u64) -> u64 fails { Fault } {
+    if count > r.end - r.at { fail Fault.Truncated { at: r.begun } }
+    r.at += count
+    r.at - count
+}
+
+priv fn Reader.byte(mut r: Reader, data: [u8]) -> i64 fails { Fault } { data[r.take(1)?].to_i64() }
+priv fn Reader.word(mut r: Reader, data: [u8]) -> i64 fails { Fault } { std.bytes.load_u16_le(data, r.take(2)?).to_i64() }
+priv fn Reader.short(mut r: Reader, data: [u8]) -> i64 fails { Fault } {
+    let n = r.word(data)?
+    if n >= 32768 { n - 65536 } else { n }
+}
+
+/// One value of a kind that the tables have a letter for.
+priv fn Reader.value(mut r: Reader, data: [u8], kind: u8) -> i64 fails { Fault } {
+    match kind {
+        'b' => r.byte(data)?
+        'c' => {
+            let n = r.byte(data)?
+            if n >= 128 { n - 256 } else { n }
+        }
+        'u' => r.word(data)?
+        'l' => std.bytes.load_u32_le(data, r.take(4)?).to_i64()
+        _ => r.short(data)?
+    }
+}
+
+/// The orders of one script, up to its last byte. Its jumps have no steps yet.
+pub fn steps(data: [u8], script: hqr.scene.Script, units: hqr.model.Units, whose: Whose) -> Vec<Step> fails { Fault } {
+    let old = units == .Lba1
+    let life = whose is .Life(_)
+    let orders = if life { if old { LIFE1[..] } else { LIFE2[..] } } else if old { TRACK1[..] } else { TRACK2[..] }
+    let asks = if old { ASKS1[..] } else { ASKS2[..] }
+    let owner = match whose { .Track(who) => who, .Life(who) => who }
+    let r = Reader { at: script.at, end: std.num.min(script.at + script.len, data.len()), from: script.at }
+    if script.at + script.len > data.len() { fail Fault.Truncated { at: 0 } }
+    let out: Vec<Step> = []
+    // What the last switch asks.
+    let switched: Option<Test> = .None
+    while r.at < r.end {
+        r.begun = r.at - r.from
+        let code = r.byte(data)?.to_u64()
+        if code >= orders.len() || orders[code] == "!" { fail Fault.Unknown { at: r.begun, code } }
+        let step = Step { at: r.begun, code }
+        let kinds = orders[code]
+        for i in 0..kinds.len() {
+            match kinds.byte(i) {
+                's' => step.words = r.name(data)?
+                'j' => step.jump = .Some(Jump { to: whose, offset: r.short(data)? })
+                't' | 'f' => {
+                    let who = if i > 0 { step.args[0].to_u64() } else { owner }
+                    step.jump = .Some(Jump { to: if kinds.byte(i) == 't' { .Track(who) } else { .Life(who) }, offset: r.short(data)? })
+                }
+                'm' => {
+                    let way = r.byte(data)?
+                    step.args.push(way)
+                    if followed(way, old) { step.args.push(r.byte(data)?) }
+                }
+                '?' | 'q' => {
+                    let ask = r.byte(data)?.to_u64()
+                    if ask >= asks.len() { fail Fault.Unknown { at: r.begun, code: ask } }
+                    let asked = Test { ask }
+                    if asks[ask].len() == 2 { asked.of = .Some(r.byte(data)?) }
+                    if kinds.byte(i) == 'q' { switched = .Some(asked) } else { r.compare(data, asks, mut asked)? }
+                    step.asked = .Some(asked)
+                }
+                'k' => {
+                    let .Some(asked) = switched else { fail Fault.Unknown { at: r.begun, code } }
+                    r.compare(data, asks, mut asked)?
+                    step.asked = .Some(asked)
+                }
+                kind => step.args.push(r.value(data, kind)?)
+            }
+        }
+        // LBA1's goes back to the start and doesn't say so.
+        if !life && old && code == LOOP { step.jump = .Some(Jump { to: whose, offset: 0 }) }
+        out.push(move step)
+    }
+    out
+}
+
+
+fn followed(way: i64, old: bool) -> bool {
+    for f in if old { FOLLOWING1[..] } else { FOLLOWING2[..] } { if f == way { return true } }
+    false
+}
+
+priv fn Reader.compare(mut r: Reader, data: [u8], asks: [str], mut asked: Test) fails { Fault } {
+    let how = r.byte(data)?.to_u64()
+    if how >= COMPARISONS { fail Fault.Unknown { at: r.begun, code: how } }
+    asked.how = .Some(how)
+    let kinds = asks[asked.ask]
+    asked.than = r.value(data, kinds.byte(kinds.len() - 1))?
+}
+
+priv fn Reader.name(mut r: Reader, data: [u8]) -> str fails { Fault } {
+    let out = ""
+    loop {
+        let b = r.byte(data)?
+        if b == 0 { return out }
+        // They are names of DOS files.
+        out.push(std.text.from_scalar((if b >= 32 && b < 127 { b } else { 63 }).to_u32()))
+    }
+}

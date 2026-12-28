@@ -4,6 +4,9 @@
    P_TRIGO.ASM, which is assembly and is written again here; scripts/lba1.py runs the original. */
 #include "C_EXTERN.H"
 #undef main
+#ifdef SCENES_MAIN /* cpp/scripts1.c, which has this file in it */
+#define main SCENES_MAIN
+#endif
 
 extern const UBYTE *entry(const char *path, unsigned slot, unsigned *size);
 extern UBYTE *PtrScene;

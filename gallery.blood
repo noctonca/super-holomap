@@ -23,7 +23,7 @@ const END: u8 = 255
 /// LBA1 has fewer numbers with a fixed meaning, but those are the same.
 const LBA1_USES: u64 = 25
 /// The first four characters of each game are its hero, one for each way he can behave.
-const MOODS: [str; 4] = ["Normal", "Sporty", "Aggressive", "Discreet"]
+pub const MOODS: [str; 4] = ["Normal", "Sporty", "Aggressive", "Discreet"]
 /// 16 shades of each of 256 colours, for each of 16 depths of fog. The brightest light can reach the
 /// second depth.
 const SHADE_BYTES: u64 = 65536
@@ -595,16 +595,29 @@ priv fn open_object_set(dir: str, game: u64, palette: Vec<u8>) -> Set needs { st
     let s = whole("LBA$game objects", "$dir/${cast.file}", .Brick, palette)?
     let texts = hqr.bank.numbered(dir, INVENTORY_TEXTS, game, 0)
     for slot in cast.slots {
-        let name = ""
-        if game == 1 || slot < LBA2_CARRIED {
-            for t in texts { if t.0 == NAMED_FROM + slot { name = if game == 1 { first_words(t.1) } else { t.1.clone() } } }
-        }
-        s.names.push(if name.ends_with(".") { name[..name.len() - 1].clone() } else { move name })
+        s.names.push(named(texts, slot, game))
     }
     s.count = cast.slots.len()
     if s.count == 0 { fail Fault.Odd("$dir/${cast.file}") }
     s.cast = .Some(move cast)
     s
+}
+
+/// What the inventory calls object `slot`. `texts` are those of the game's second place.
+priv fn named(texts: Vec<(u64, str)>, slot: u64, game: u64) -> str {
+    let name = ""
+    if game == 1 || slot < LBA2_CARRIED {
+        for t in texts { if t.0 == NAMED_FROM + slot { name = if game == 1 { first_words(t.1) } else { t.1.clone() } } }
+    }
+    if name.ends_with(".") { name[..name.len() - 1].clone() } else { name }
+}
+
+/// The names of what can be carried, by the number of the flag that says whether it is.
+pub fn things(dir: str, game: u64) -> Vec<str> needs { std.sys.Fs } {
+    let texts = hqr.bank.numbered(dir, INVENTORY_TEXTS, game, 0)
+    let out: Vec<str> = []
+    for i in 0..(if game == 1 { 28 } else { LBA2_CARRIED }) { out.push(named(texts, i, game)) }
+    out
 }
 
 /// LBA1 begins what it says of an object with its name. That is what comes before the first stop, comma, colon or
