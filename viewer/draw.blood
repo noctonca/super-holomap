@@ -218,9 +218,7 @@ priv fn legend_at(band: viewer.look.Area, legend: [(str, str)], i: u64) -> u64 {
 /// The chips are images, one for each set of keys, and the words are over them.
 priv fn legend(s: State, mut v: ui.View<Msg>) {
     let legend = s.legend()
-    let chips = if s.exploring {
-        if s.in_isles() { s.fly_chips } else if s.in_models() { s.turn_chips } else { s.explore_chips }
-    } else { s.leaf_chips }
+    let chips = if s.exploring { s.open_chips } else { s.leaf_chips }
     at(mut v, "chips", s.layout.band().x, s.layout.band().y) { mut v => v.image("image", ui.Size { w: s.layout.band().w.to_f32(), h: s.layout.band().h.to_f32() }, chips) }
     for i in 0..legend.len() {
         let (keys, word) = legend[i]
