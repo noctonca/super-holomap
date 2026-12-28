@@ -1,0 +1,52 @@
+namespace hqr.archive
+
+/// Four slots: a stored entry, an empty slot, a packed entry and the end.
+priv fn sample() -> Vec<u8> {
+    let packed = hqr.lz.pack(b"twinsen twinsen twinsen", 2)
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(16)
+    b.push_u32_le(0)
+    b.push_u32_le(29)
+    b.push_u32_le((39 + packed.len()).to_u32())
+    b.push_u32_le(3)
+    b.push_u32_le(3)
+    b.push_u16_le(0)
+    b.push_str("zoe")
+    b.push_u32_le(23)
+    b.push_u32_le(packed.len().to_u32())
+    b.push_u16_le(1)
+    b.push_bytes(packed)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+test "reads stored, empty, packed and end slots from a file in memory" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/RESS.HQR", sample())?
+        let a = open("/RESS.HQR")?
+        assert a.slots.len() == 4
+        assert a.get(0)? == b"zoe"
+        assert a.slots[1] == Slot.Empty
+        assert a.get(2)? == b"twinsen twinsen twinsen"
+        assert a.slots[3] == Slot.End
+        assert (try a.get(1)).err() == .Some(Fault.NoEntry(1))
+        assert (try a.get(4)).err() == .Some(Fault.NoSlot(4))
+    }
+}
+
+test "a missing file is an I/O failure" {
+    provide { std.sys.MemFs } {
+        let kind = try { let _ = open("/NONE.HQR")?; std.sys.IoKind.Invalid } catch {
+            std.sys.IoError { kind, .. } => kind,
+            f => fail f,
+        }
+        assert kind is .NotFound
+    }
+}
+
+test "every truncation of an archive is refused" {
+    let whole = sample()
+    for len in 0..whole.len() {
+        let r = try parse(whole.view_of()[..len].to_vec())
+        assert r.is_err()
+    }
+}

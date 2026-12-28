@@ -1,0 +1,102 @@
+namespace hqr.lz
+
+/// The furthest a back-reference reaches: 12 bits of offset, plus one.
+const DISTANCE_MAX: u64 = 4096
+
+/// How much longer than `min_match` a back-reference can be: 4 bits.
+const LENGTH_EXTRA_MAX: u64 = 15
+
+/// Packs `data` greedily, taking the longest match in reach. It is slow and simple: its job is to
+/// make valid streams for the tests.
+pub fn pack(data: [u8], min_match: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    while at < data.len() {
+        let flag_at = out.len()
+        let flags: u8 = 0
+        out.push(0)
+        for bit in 0u8..8 {
+            if at >= data.len() { break }
+            let found = longest_match(data, at, min_match + LENGTH_EXTRA_MAX)
+            if found.length >= min_match {
+                let back = found.distance - 1
+                out.push((((back & 15) << 4) | (found.length - min_match)).to_u8())
+                out.push((back >> 4).to_u8())
+                at += found.length
+            } else {
+                flags |= 1u8 << bit
+                out.push(data[at])
+                at += 1
+            }
+        }
+        out[flag_at] = flags
+    }
+    out
+}
+
+@derive(Copy)
+priv struct Match { distance: u64, length: u64 }
+
+priv fn longest_match(data: [u8], at: u64, length_max: u64) -> Match {
+    let best = Match { distance: 0, length: 0 }
+    let reach = std.num.min(at, DISTANCE_MAX)
+    let limit = std.num.min(length_max, data.len() - at)
+    for distance in 1..=reach {
+        let length: u64 = 0
+        while length < limit && data[at + length - distance] == data[at + length] {
+            length += 1
+        }
+        if length > best.length { best = Match { distance, length } }
+    }
+    best
+}
+
+test "an overlapping reference repeats a pair" {
+    assert expand([0b0000_0011, 'a', 'b', 0x10, 0x00], 4, 2)? == b"abab"
+}
+
+test "distance one repeats a byte" {
+    assert expand([0b0000_0001, 'x', 0x03, 0x00], 6, 2)? == b"xxxxxx"
+}
+
+test "a copy stops at the size and the rest is ignored" {
+    assert expand([0b0000_0001, 'z', 0x0F, 0x00, 0xEE], 3, 2)? == b"zzz"
+}
+
+test "an empty output reads nothing" {
+    assert expand([], 0, 3)?.is_empty()
+}
+
+test "a reference into empty output is refused" {
+    let r = try expand([0, 0x10, 0x00], 2, 2)
+    assert r.err() == .Some(Fault.BadReference { distance: 2, have: 0 })
+}
+
+test "a short stream is refused" {
+    let r = try expand([0xFF, 'a'], 4, 2)
+    assert r.err() == .Some(Fault.Truncated { need: 3, have: 2 })
+}
+
+test "a huge size is refused before anything is allocated" {
+    let r = try expand([], SIZE_MAX + 1, 2)
+    assert r.err() == .Some(Fault.TooLarge(SIZE_MAX + 1))
+}
+
+/// Two letters make long, overlapping matches likely.
+priv fn letters(mut t: std.Tape) -> Vec<u8> {
+    t.vec(200) { mut t => t.pick(2).to_u8() + 'a' }
+}
+
+test "packing and unpacking gives the input back" (seed: u64, mut t: std.Tape) {
+    let data = letters(mut t)
+    let min_match = 2 + t.pick(2)
+    assert expand(pack(data, min_match), data.len(), min_match)? == data
+}
+
+test "any bytes at all unpack or are refused" (seed: u64, mut t: std.Tape) {
+    let src = t.bytes(64)
+    let size = t.pick(300)
+    let r = try expand(src, size, 2)
+    let ok = match r { .Ok(out) => out.len() == size, .Err(_) => true }
+    assert ok
+}

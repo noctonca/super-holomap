@@ -1,0 +1,6 @@
+/build/
+/rust/target/
+.DS_Store
+# Game data never belongs here.
+*.HQR
+*.hqr

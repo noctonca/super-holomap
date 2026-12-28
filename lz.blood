@@ -1,0 +1,58 @@
+/// The LZ packing of HQR entries stored with method 1 or 2. A stream is groups of one flag byte,
+/// read from its lowest bit up, and up to eight items: a set bit is a literal byte, a clear bit a
+/// two-byte back-reference, copied one byte at a time so an overlapping copy repeats itself.
+namespace hqr.lz
+
+/// The largest unpacked size accepted, so a damaged header can't ask for gigabytes.
+pub const SIZE_MAX: u64 = 16_777_216
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    /// The stream ends before the output is full.
+    Truncated { need: u64, have: u64 }
+    /// A back-reference reaches before the start of the output.
+    BadReference { distance: u64, have: u64 }
+    /// The unpacked size is above `SIZE_MAX`.
+    TooLarge { size: u64 }
+}
+
+/// Unpacks `src` into exactly `size` bytes. `min_match` is 2 for method 1 and 3 for method 2.
+pub fn expand(src: [u8], size: u64, min_match: u64) -> Vec<u8> fails { Fault } {
+    if size > SIZE_MAX { fail Fault.TooLarge(size) }
+    let out = Vec.with_capacity<u8>(size)
+    let at: u64 = 0
+    // Every group consumes at least its flag byte, so the stream bounds the loop.
+    while out.len() < size {
+        let flags = byte(src, at)?
+        at += 1
+        for bit in 0u8..8 {
+            if out.len() >= size { break }
+            if (flags >> bit) & 1 == 1 {
+                out.push(byte(src, at)?)
+                at += 1
+            } else {
+                let lo = byte(src, at)?.to_u64()
+                let hi = byte(src, at + 1)?.to_u64()
+                at += 2
+                let length = (lo & 15) + min_match
+                let distance = ((hi << 4) | (lo >> 4)) + 1
+                copy_back(mut out, distance, length, size)?
+            }
+        }
+    }
+    out
+}
+
+priv fn byte(src: [u8], at: u64) -> u8 fails { Fault } {
+    if at >= src.len() { fail Fault.Truncated { need: at + 1, have: src.len() } }
+    src[at]
+}
+
+priv fn copy_back(mut out: Vec<u8>, distance: u64, length: u64, size: u64) fails { Fault } {
+    if distance > out.len() { fail Fault.BadReference { distance, have: out.len() } }
+    for _ in 0..length {
+        if out.len() >= size { break }
+        let b = out[out.len() - distance]
+        out.push(b)
+    }
+}

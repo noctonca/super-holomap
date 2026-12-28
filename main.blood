@@ -1,0 +1,183 @@
+/// The command line: `list` and `extract` for people, and `dump`, `bench` and `fuzz`, which the
+/// Rust program shares so their output can be compared.
+namespace hqr
+
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE"
+
+/// Why a command stopped, in words.
+pub struct Refused { pub text: str }
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    try {
+        run(std.os.args())?
+        0
+    } catch {
+        Refused { text } => complain(text),
+        std.sys.IoError { path, .. } => complain("$path: could not be read or written"),
+    }
+}
+
+priv fn complain(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("hqr: $text")
+    1
+}
+
+pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let n = args.len()
+    if n == 2 && args[0] == "list" { return list(args[1])? }
+    if n == 4 && args[0] == "extract" { return extract(args[1], number(args[2])?, args[3])? }
+    if n >= 2 && args[0] == "dump" { return dump(args[1..])? }
+    if n >= 3 && args[0] == "bench" { return bench(number(args[1])?, args[2..])? }
+    if n == 3 && args[0] == "fuzz" { return fuzz(number(args[1])?, args[2])? }
+    fail Refused { text: USAGE }
+}
+
+priv fn number(text: str) -> u64 fails { Refused } {
+    std.num.parse_u64(text) catch { _ => fail Refused { text: "not a number: $text" } }
+}
+
+priv fn open(path: str) -> hqr.archive.Archive needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    hqr.archive.open(path) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        f => fail Refused { text: "$path: $f" },
+    }
+}
+
+priv fn entry(a: hqr.archive.Archive, slot: u64, path: str) -> Vec<u8> fails { Refused } {
+    a.get(slot) catch { f => fail Refused { text: "$path: $f" } }
+}
+
+fn list(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let a = open(path)?
+    let out = std.bytes.Bytes.new()
+    for i in 0..a.slots.len() {
+        match a.slots[i] {
+            .Empty => out.push_str("$i empty\n"),
+            .End => out.push_str("$i end\n"),
+            .Entry(e) => out.push_str("$i offset ${e.offset} size ${e.unpacked_size} stored ${e.stored_size} method ${e.method}\n"),
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+fn extract(path: str, slot: u64, to: str) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let a = open(path)?
+    std.sys.Fs.write(to, entry(a, slot, path)?)?
+}
+
+/// Every entry of every archive: slot and size as `u32`, then the unpacked bytes.
+fn dump(paths: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    for path in paths {
+        let a = open(path)?
+        for i in 0..a.slots.len() {
+            if a.slots[i] is .Entry(_) {
+                let data = entry(a, i, path)?
+                out.push_u32_le(i.to_u32())
+                out.push_u32_le(data.len().to_u32())
+                out.push_bytes(data)
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        out.clear()
+    }
+}
+
+/// Unpacks every packed entry `rounds` times, and prints each round's nanoseconds.
+fn bench(rounds: u64, paths: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let archives: Vec<hqr.archive.Archive> = []
+    let bytes: u64 = 0
+    for path in paths {
+        let a = open(path)?
+        for s in a.slots {
+            if s is .Entry(e) && e.method != 0 { bytes += e.unpacked_size }
+        }
+        archives.push(move a)
+    }
+    let out = "bytes $bytes\n"
+    for _ in 0..rounds {
+        let start = std.perf.now_ns()
+        let sum: u64 = 0
+        for a in archives {
+            for s in a.slots {
+                if s is .Entry(e) && e.method != 0 {
+                    let data = hqr.lz.expand(a.body(e), e.unpacked_size, e.method + 1) catch {
+                        f => fail Refused { text: "$f" },
+                    }
+                    if !data.is_empty() { sum += data[data.len() - 1].to_u64() }
+                }
+            }
+        }
+        let took = std.perf.now_ns() - start
+        out.push("ns $took sum $sum\n")
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+/// SplitMix64, so that the Rust program damages archives in exactly the same way.
+@overflow(wrap)
+priv fn next(mut state: u64) -> u64 {
+    state += 0x9E37_79B9_7F4A_7C15
+    let z = state
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
+    z ^ (z >> 31)
+}
+
+/// FNV-1a, carried on from `h`.
+@overflow(wrap)
+priv fn mix(h: u64, data: [u8]) -> u64 {
+    let acc = h
+    for b in data { acc = (acc ^ b.to_u64()) * 1_099_511_628_211 }
+    acc
+}
+
+/// Cuts the archive short one time in four, and flips one to eight bits the other three. Half the
+/// flips land in the first kilobyte, where the offset table is.
+priv fn damage(whole: [u8], mut state: u64) -> Vec<u8> {
+    if next(mut state) % 4 == 0 { return whole[..next(mut state) % whole.len()].to_vec() }
+    let data = whole.to_vec()
+    for _ in 0..next(mut state) % 8 + 1 {
+        let near = next(mut state) % 2 == 0
+        let span = if near { std.num.min(data.len(), 1024) } else { data.len() }
+        let at = next(mut state) % span
+        let bit = next(mut state) % 8
+        data[at] = data[at] ^ (1u8 << bit.to_u8())
+    }
+    data
+}
+
+/// Opens `cases` damaged copies of an archive and unpacks what it can. The digest covers every
+/// verdict and every byte, so two programs that print the same line behaved the same.
+fn fuzz(cases: u64, path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let whole = std.sys.Fs.read(path)?
+    if whole.is_empty() { fail Refused { text: "$path: empty" } }
+    let state: u64 = 1
+    let digest: u64 = 14_695_981_039_346_656_037
+    let refused: u64 = 0
+    let good: u64 = 0
+    let bad: u64 = 0
+    for _ in 0..cases {
+        match try hqr.archive.parse(damage(whole, mut state)) {
+            .Err(_) => {
+                refused += 1
+                digest = mix(digest, [1])
+            }
+            .Ok(a) => {
+                for i in 0..a.slots.len() {
+                    match try a.get(i) {
+                        .Ok(data) => {
+                            good += 1
+                            digest = mix(mix(digest, [2]), data)
+                        }
+                        .Err(_) => {
+                            bad += 1
+                            digest = mix(digest, [3])
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std.sys.Stdio.write_out("cases $cases refused $refused unpacked $good not-unpacked $bad digest $digest\n")?
+}

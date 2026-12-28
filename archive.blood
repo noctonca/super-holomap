@@ -1,0 +1,119 @@
+/// HQR, the resource archives of Little Big Adventure 1 and 2: a table of `u32` offsets, one per
+/// slot, then entries of a 10-byte header and the stored bytes. The first offset divided by four
+/// gives the slot count. The whole table is checked when an archive opens.
+namespace hqr.archive
+
+pub const ARCHIVE_BYTES_MAX: u64 = 268_435_456
+
+/// The most slots accepted. The most in the games is 18,102, in LBA2's `LBA_BKG.HQR`.
+pub const SLOTS_MAX: u64 = 65_536
+
+const SLOT_BYTES: u64 = 4
+const HEADER_BYTES: u64 = 10
+
+@derive(Copy, Eq, Show)
+pub struct Entry {
+    pub offset: u64
+    pub unpacked_size: u64
+    pub stored_size: u64
+    /// 0 stored as is, 1 or 2 packed. Any other value is refused by `get`.
+    pub method: u64
+}
+
+@derive(Copy, Eq, Show)
+pub enum Slot {
+    /// Offset 0: the games leave some slots unused.
+    Empty
+    /// The offset is the archive's own length.
+    End
+    Entry { entry: Entry }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    TooLong { len: u64 }
+    TableTruncated { need: u64, len: u64 }
+    TooManySlots { count: u64 }
+    OffsetInTable { slot: u64, offset: u64 }
+    HeaderPastEnd { slot: u64, offset: u64 }
+    BytesPastEnd { slot: u64, offset: u64 }
+    NoSlot { slot: u64 }
+    NoEntry { slot: u64 }
+    Method { slot: u64, method: u64 }
+    Unpack { slot: u64, fault: hqr.lz.Fault }
+}
+
+pub struct Archive {
+    pub data: Vec<u8>
+    pub slots: Vec<Slot>
+}
+
+/// Opens the archive in `data`, checking every slot of its table.
+pub fn parse(move data: Vec<u8>) -> Archive fails { Fault } {
+    let len = data.len()
+    if len > ARCHIVE_BYTES_MAX { fail Fault.TooLong(len) }
+    if len < SLOT_BYTES { fail Fault.TableTruncated { need: SLOT_BYTES, len } }
+    let first = u32_at(data, 0)
+    let count = first / SLOT_BYTES
+    if count == 0 { fail Fault.OffsetInTable { slot: 0, offset: first } }
+    if count > SLOTS_MAX { fail Fault.TooManySlots(count) }
+    let table_end = count * SLOT_BYTES
+    if table_end > len { fail Fault.TableTruncated { need: table_end, len } }
+    let slots = Vec.with_capacity<Slot>(count)
+    for slot in 0..count {
+        slots.push(read_slot(data, table_end, slot)?)
+    }
+    Archive { data: move data, slots: move slots }
+}
+
+/// Reads the archive at `path` and opens it.
+pub fn open(path: str) -> Archive needs { std.sys.Fs } fails { std.sys.IoError, Fault } {
+    parse(std.sys.Fs.read(path)?)?
+}
+
+priv fn read_slot(data: [u8], table_end: u64, slot: u64) -> Slot fails { Fault } {
+    let len = data.len()
+    let offset = u32_at(data, slot * SLOT_BYTES)
+    if offset == 0 { return Slot.Empty }
+    if offset == len { return Slot.End }
+    if offset < table_end { fail Fault.OffsetInTable { slot, offset } }
+    if offset + HEADER_BYTES > len { fail Fault.HeaderPastEnd { slot, offset } }
+    let entry = Entry {
+        offset,
+        unpacked_size: u32_at(data, offset),
+        stored_size: u32_at(data, offset + 4),
+        method: std.bytes.load_u16_le(data, offset + 8).to_u64(),
+    }
+    if offset + HEADER_BYTES + entry.body_size() > len { fail Fault.BytesPastEnd { slot, offset } }
+    Slot.Entry(entry)
+}
+
+priv fn u32_at(data: [u8], at: u64) -> u64 { std.bytes.load_u32_le(data, at).to_u64() }
+
+/// How many bytes follow the header: a stored entry goes by its unpacked size, as in the games.
+pub fn Entry.body_size(e: Entry) -> u64 {
+    if e.method == 0 { e.unpacked_size } else { e.stored_size }
+}
+
+/// The entry's bytes as they lie in the archive, still packed.
+pub fn Archive.body(a: Archive, e: Entry) -> [u8] from { a } {
+    let start = e.offset + HEADER_BYTES
+    a.data[start..start + e.body_size()]
+}
+
+/// The entry in `slot`, unpacked.
+pub fn Archive.get(a: Archive, slot: u64) -> Vec<u8> fails { Fault } {
+    if slot >= a.slots.len() { fail Fault.NoSlot(slot) }
+    let e = match a.slots[slot] {
+        .Entry(entry) => entry,
+        _ => fail Fault.NoEntry(slot),
+    }
+    if e.method > 2 { fail Fault.Method { slot, method: e.method } }
+    if e.unpacked_size > hqr.lz.SIZE_MAX {
+        fail Fault.Unpack { slot, fault: hqr.lz.Fault.TooLarge(e.unpacked_size) }
+    }
+    if e.method == 0 { return a.body(e).to_vec() }
+    hqr.lz.expand(a.body(e), e.unpacked_size, e.method + 1) catch {
+        fault => fail Fault.Unpack { slot, fault },
+    }
+}
