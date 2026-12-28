@@ -12,8 +12,14 @@ const DETAIL_SIDE: u64 = 9
 /// From the top of the box to a voice's line of silence, and from there to the loudest there can be.
 const VOICE_MIDDLE: u64 = 70
 const DETAIL_REACH: u64 = 62
-/// The words that fit under a cell's wave and beside a voice's large one, in letters.
-const LABEL_MAX: u64 = 13
+/// In a voice's cell the wave is this much each way, and the words start this far down.
+const WORDED_REACH: u64 = 15
+pub const WORDS_TOP: u64 = 41
+/// For every 100 points of a cell's width, so many letters fit in a voice's three lines.
+const LABEL_LETTERS: u64 = 34
+/// The letters of a sound's name that fit in its one line.
+const NAME_MAX: u64 = 17
+/// The words that fit beside a voice's large wave, in letters.
 const SPOKEN_MAX: u64 = 190
 /// How long after a sound's end it is taken as over, whatever the system says.
 const LATE_NS: u64 = 500_000_000
@@ -77,15 +83,16 @@ fn draw(mut to: viewer.render.Image, bars: [(i64, i64)], left: u64, middle: u64,
     }
 }
 
-/// Draws sound `start + i` in its cell of a sheet, `at`, and gives the words under it. One that can't be read is
-/// a red square, as a picture is.
+/// Draws sound `start + i` in its cell of a sheet, `at`, and gives the words under it: what a voice says or a sound
+/// is called, or how long it is. One that can't be read is a red square, as a picture is.
 pub fn cell(mut out: viewer.render.Image, set: hqr.gallery.Set, start: u64, i: u64, at: viewer.look.Area) -> str {
     if start + i >= set.count { return "" }
     match try set.sound(start + i) {
         .Ok(s) => {
-            let reach = (at.h - CELL_FOOT) / 2 - 8
-            draw(mut out, peaks(s, (at.w - 2 * CELL_SIDE) * viewer.look.DENSITY / BAR), at.x + CELL_SIDE, at.y + reach + 8, reach, 0)
-            if set.sounds is .Some(b) && b.spoken { cut(b.says(start + i), LABEL_MAX) } else { seconds(s.ms()) }
+            let (words, spoken) = if set.sounds is .Some(b) { (b.says(start + i), b.spoken) } else { ("", false) }
+            let (middle, reach) = cell_wave(at, spoken)
+            draw(mut out, cell_peaks(s, at), at.x + CELL_SIDE, at.y + middle, reach, 0)
+            if words.is_empty() { seconds(s.ms()) } else { cut(words, if spoken { at.w * LABEL_LETTERS / 100 } else { NAME_MAX }) }
         }
         .Err(_) => {
             viewer.render.cell(mut out, set, start, i, at)
@@ -93,6 +100,14 @@ pub fn cell(mut out: viewer.render.Image, set: hqr.gallery.Set, start: u64, i: u
         }
     }
 }
+
+/// How far down a cell's line of silence is, and how far from there the loudest there can be.
+fn cell_wave(at: viewer.look.Area, spoken: bool) -> (u64, u64) {
+    let reach = if spoken { WORDED_REACH } else { (at.h - CELL_FOOT) / 2 - 8 }
+    (reach + 8, reach)
+}
+
+fn cell_peaks(s: hqr.sound.Sound, at: viewer.look.Area) -> Vec<(i64, i64)> { peaks(s, (at.w - 2 * CELL_SIDE) * viewer.look.DENSITY / BAR) }
 
 /// At most `most` letters of `text`, where a capital counts as one and a half, up to the end of a word if there is one, and a sign that it goes on.
 fn cut(text: str, most: u64) -> str {

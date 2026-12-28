@@ -151,6 +151,8 @@ fn State.gliding(s: State) -> bool { if s.fly is .Some(fly) { fly.glides() } els
 
 fn State.in_sounds(s: State) -> bool { s.tabs[s.tab].kind == .Sounds }
 
+fn State.in_voices(s: State) -> bool { s.in_sounds() && s.tabs[s.tab].title == "Voices" }
+
 /// Whether what is in this set can be opened.
 fn State.has_inside(s: State) -> bool { s.tabs[s.tab].kind == .Rooms || s.in_models() || s.in_isles() }
 
@@ -460,6 +462,17 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Enter, none, .Explore)
 }
 
+/// What `index` says or is called, or nothing.
+fn Tab.says(t: Tab, index: u64) -> str { if index < t.words.len() { t.words[index].clone() } else { "" } }
+
+/// A cell for those who can't see it: a voice by its words, and a sound by its name where it has one.
+fn State.cell_label(s: State, index: u64) -> str {
+    let tab = s.tabs[s.tab]
+    let kind = if !s.in_sounds() { "Picture" } else if s.in_voices() { "Voice" } else { "Sound" }
+    let said = tab.says(index)
+    if s.in_sounds() && !said.is_empty() { "$kind ${index + 1}: $said" } else { "$kind ${index + 1}" }
+}
+
 /// The page's image over the chosen picture's fill, with a clickable box over each picture.
 priv fn sheet(s: State, mut v: ui.View<Msg>) {
     let sheet = s.layout.sheet()
@@ -479,10 +492,15 @@ priv fn sheet(s: State, mut v: ui.View<Msg>) {
             let a = viewer.look.Area { x: sheet.x + c.x, y: sheet.y + c.y, w: c.w, h: c.h }
             // A second click on a room or model opens it.
             let msg = if i == chosen && s.opens() { Msg.Explore } else if i == chosen && s.in_sounds() { Msg.Play } else { Msg.Pick(start + i) }
-            target(mut v, "cell$i", a, "${if s.in_sounds() { "Sound" } else { "Picture" }} ${start + i + 1}", i == chosen, msg)
+            target(mut v, "cell$i", a, s.cell_label(start + i), i == chosen, msg)
             if s.in_sounds() && i < s.labels.len() {
                 let style = v.style(ui.Style { font: ui.Font.sized(13.0, FONT), color: .Some(ui.Color.from_rgb(viewer.look.MENU, 1.0)) })
-                at(mut v, "label$i", a.x + 6, a.y + a.h - 21) { mut v => v.text("text", s.labels[i], style) }
+                if !s.in_voices() {
+                    at(mut v, "label$i", a.x + 6, a.y + a.h - 21) { mut v => v.text("text", s.labels[i], style) }
+                } else {
+                    let top = viewer.wave.WORDS_TOP
+                    at(mut v, "label$i", a.x + 6, a.y + top) { mut v => v.text_box("text", s.labels[i], .Fixed((a.w - 11).to_f32()), .Fixed((a.h - top).to_f32()), style) }
+                }
             }
         }
     }

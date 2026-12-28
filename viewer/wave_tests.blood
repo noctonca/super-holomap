@@ -8,7 +8,7 @@ layer Speaker.Silent: speaker.Speaker {
 }
 
 /// Two sounds of a second, 4 samples each.
-priv fn sounds() -> hqr.gallery.Set fails { hqr.archive.Fault } {
+priv fn sounds(game: u64 = 1) -> hqr.gallery.Set fails { hqr.archive.Fault } {
     let one: Vec<u8> = [
         82, 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0, 4, 0, 0, 0, 4, 0, 0, 0, 1, 0, 8, 0,
         'd', 'a', 't', 'a', 4, 0, 0, 0, 128, 255, 0, 128,
@@ -19,7 +19,7 @@ priv fn sounds() -> hqr.gallery.Set fails { hqr.archive.Fault } {
         data.append_cloned(head)
         data.append_cloned(one)
     }
-    let bank = hqr.bank.sounds(hqr.archive.parse(data.clone())?, 1)
+    let bank = hqr.bank.sounds(hqr.archive.parse(data.clone())?, game)
     hqr.gallery.Set {
         name: "LBA1 sounds", archive: hqr.archive.parse(move data)?, layout: .Brick, first: 0, count: 2,
         palette: [], animations: [], rooms: .None, cast: .None, sounds: .Some(move bank),
@@ -108,4 +108,20 @@ test "what is written as WAV reads back the same" (seed: u64, mut t: std.Tape) {
     let s = hqr.sound.Sound { rate: seed % 48000 + 1, channels: 1, form: .Wav, samples: move samples }
     let back = hqr.sound.decode(wav(s).view_of())?
     assert back.rate == s.rate && back.samples == s.samples
+}
+
+test "a sound with a name shows it, and says it to those who can't see" {
+    let set = sounds()?
+    let at = viewer.look.Area { x: 0, y: 0, w: 94, h: 93 }
+    let out = viewer.look.clear(94, 93)
+    assert cell(mut out, set, 0, 0, at) == "1.00 s" && cell_wave(at, false).0 > cell_wave(at, true).0
+    // LBA2's first sound has a name.
+    let named = sounds(2)?
+    assert cell(mut out, named, 0, 0, at) == "Magic Ball"
+    assert cell(mut out, named, 0, 1, at) == "Magic Ball, fire"
+    let s = state()
+    s.tabs[0].words = ["Magic Ball", ""]
+    assert s.cell_label(0) == "Sound 1: Magic Ball" && s.cell_label(1) == "Sound 2"
+    s.tabs[0].title = "Voices"
+    assert s.cell_label(0) == "Voice 1: Magic Ball"
 }
