@@ -203,12 +203,13 @@ priv fn sheet(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-/// A cell for those who can't see it: a voice by its words, and a sound by its name where it has one.
+/// A cell for those who can't see it: what it is, and its name or a voice's words where it has some.
 fn State.cell_label(s: State, index: u64) -> str {
     let tab = s.tabs[s.tab]
-    let kind = if !s.in_sounds() { "Picture" } else if s.in_voices() { "Voice" } else { "Sound" }
+    let one = tab.one()
+    let kind = "${std.text.ascii_upper_str(one[..1].clone())}${one[1..]}"
     let said = tab.says(index)
-    if s.in_sounds() && !said.is_empty() { "$kind ${index + 1}: $said" } else { "$kind ${index + 1}" }
+    if !said.is_empty() { "$kind ${index + 1}: $said" } else { "$kind ${index + 1}" }
 }
 
 /// Where each group of a legend starts: the chip's left edge, for the scene and for the words.
