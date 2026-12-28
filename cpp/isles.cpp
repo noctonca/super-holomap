@@ -1,5 +1,5 @@
 // Draws LBA2's islands with lba2cc's own code (SOURCES/3DEXT and what it stands on), for comparison
-// with `hqr-blood isles`: reads what that drew from stdin, a header of 13 numbers and the picture's
+// with `hqr-blood isles`: reads what that drew from stdin, a header of 12 numbers and the picture's
 // pixels for each view, and says which differ. The GPL-2.0 sources come from a checkout.
 #include TERRAIN_CPP
 #include VAR_EXT_CPP
@@ -70,8 +70,8 @@ int main(int argc, char **argv) {
     ListTriExt = order.data();
     PtrCLUTFog = PtrCLUTGouraud = look.data() + head[3], PalLevel = head[6], FogCoul = head[8];
 
-    S32 h[13], same = 0, wrong = 0;
-    while (fread(h, 4, 13, stdin) == 13) {
+    S32 h[12], same = 0, wrong = 0;
+    while (fread(h, 4, 12, stdin) == 12) {
         int W = h[0], H = h[1];
         std::vector<U8> mine(W * H);
         if (fread(mine.data(), 1, mine.size(), stdin) != mine.size()) return 1;
@@ -87,9 +87,6 @@ int main(int argc, char **argv) {
         Switch_Fillers(FILL_POLY_FOG_ZBUFFER);
         ClearAniPoly();
         ClsTerrainZBuf();
-        static bool bare;
-        bare = !h[11];
-        if (bare) for (auto &g : ground) if (g.first >= 3 && g.first % 6 == 3) ((S32 *)g.second.data())[INFO_NB_DECORS] = 0;
         LoadCube(CurrentCubeX, CurrentCubeY);
         DrawHorizon2ZBuf();
         AffichageTerrainZBuf();
@@ -97,8 +94,8 @@ int main(int argc, char **argv) {
         int bad = 0, first = -1;
         for (int i = 0; i < W * H; i++) if (canvas[i] != mine[i]) { if (!bad++) first = i; }
         if (!bad) { same++; continue; }
-        if (wrong++ < 6) fprintf(stderr, "%s view %d: %d of %d differ, first at %d,%d: %d not %d\n", argv[2], h[12], bad, W * H, first % W, first / W, mine[first], canvas[first]);
-        if (getenv("SHOW") && atoi(getenv("SHOW")) == h[12]) {
+        if (wrong++ < 6) fprintf(stderr, "%s view %d: %d of %d differ, first at %d,%d: %d not %d\n", argv[2], h[11], bad, W * H, first % W, first / W, mine[first], canvas[first]);
+        if (getenv("SHOW") && atoi(getenv("SHOW")) == h[11]) {
             FILE *f = fopen("theirs.raw", "wb"); fwrite(canvas, 1, W * H, f); fclose(f);
             f = fopen("ours.raw", "wb"); fwrite(mine.data(), 1, W * H, f); fclose(f);
         }

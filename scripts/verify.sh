@@ -73,6 +73,7 @@ isles() {
     for j in $jobs; do wait "$j"; done
     cat "$tmp"/isle.* | awk '{ v += $2; d += $6 } END { print "same: " v " views of " NR " islands, pixel for pixel, as lba2cc draws them"; exit d != 0 || NR != 14 || v != 1380 }'
 }
+hurt() { ./build/hqr-blood hurt-isles 1000 "$ASSETS/lba2-gog-dosbox"; }
 old() {
     [ -d "$LBA1RE" ] || { echo "SKIPPED: LBA1 against its own program, no $LBA1RE"; return 0; }
     uv run -q --with unicorn==2.1.4 --with capstone python scripts/lba1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE"
@@ -89,7 +90,7 @@ damage() {
 }
 
 # The parts don't depend on each other. The models keep every core busy, so they come after.
-parts="tests entries pictures rooms moves isles old damage"
+parts="tests entries pictures rooms moves isles hurt old damage"
 for p in $parts; do (set -e; "$p" "$@") > "$tmp/$p.log" 2>&1 & echo $! > "$tmp/$p.pid"; done
 failed=
 for p in $parts; do

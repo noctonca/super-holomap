@@ -352,7 +352,7 @@ fn not_tiny(w: i64) -> i64 { if w >= -1 && w <= 1 { 2 } else { w } }
 priv fn signed_word(x: i64) -> i64 { ((x & WORD) ^ 0x80000000) - 0x80000000 }
 
 /// A byte of a table that a damaged model may point past.
-priv fn byte(table: Vec<u8>, at: u64) -> u8 { if at < table.len() { table[at] } else { 0 } }
+fn byte(table: Vec<u8>, at: u64) -> u8 { if at < table.len() { table[at] } else { 0 } }
 
 /// Both ends are drawn.
 pub fn line(mut c: Canvas, x0: i64, y0: i64, x1: i64, y1: i64, colour: u8) {

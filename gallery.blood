@@ -300,29 +300,35 @@ pub fn isles_in(dir: str) -> Vec<Place> needs { std.sys.Fs } fails { std.sys.IoE
         Place { file: "CELEBRA2", name: "Celebration Island, with the statue", waves: 16, look: 32 },
     ]
     let found: Vec<Place> = []
-    for p in all { if has(dir, ["${p.file}.ILE", "RESS.HQR"])? { found.push(p.clone()) } }
+    for p in all { if has(dir, ["${p.file}.ILE", "${p.file}.OBL", "RESS.HQR"])? { found.push(p.clone()) } }
     found
+}
+
+/// All slots of an archive, those without anything as nothing.
+priv fn every(path: str) -> Vec<Vec<u8>> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let archive = open_archive(path)?
+    let out: Vec<Vec<u8>> = []
+    for slot in 0..archive.slots.len() { out.push(if archive.slots[slot] is .Entry(_) { read(archive, slot, path)? } else { [] }) }
+    out
+}
+
+/// What an island is put together from: the parts of its two files, the waves and the look.
+fn isle_files(dir: str, place: Place) -> (Vec<Vec<u8>>, Vec<Vec<u8>>, Vec<u8>, Vec<u8>) needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let looks = "$dir/RESS.HQR"
+    let shared = open_archive(looks)?
+    (every("$dir/${place.file}.ILE")?, every("$dir/${place.file}.OBL")?, read(shared, place.waves, looks)?, read(shared, place.look, looks)?)
 }
 
 /// An island, and its palette.
 pub fn open_isle(dir: str, place: Place) -> (hqr.isle.Isle, Vec<u8>) needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
-    let (path, looks) = ("$dir/${place.file}.ILE", "$dir/RESS.HQR")
-    let (archive, shared) = (open_archive(path)?, open_archive(looks)?)
-    let parts: Vec<Vec<u8>> = []
-    for slot in 0..archive.slots.len() {
-        // A square without objects has no list of them.
-        parts.push(if archive.slots[slot] is .Entry(_) { read(archive, slot, path)? } else { [] })
-    }
-    let look = read(shared, place.look, looks)?
-    if look.len() < 8 { fail Fault.Odd(move looks) }
+    let (parts, models, waves, look) = isle_files(dir, place)?
+    if look.len() < 8 { fail Fault.Odd("$dir/RESS.HQR") }
     let at = std.bytes.load_u32_le(look, 4).to_u64()
-    if at > look.len() || look.len() - at < PALETTE_BYTES { fail Fault.Odd(move looks) }
-    let palette = look[at..at + PALETTE_BYTES].to_vec()
-    let waves = read(shared, place.waves, looks)?
-    let isle = hqr.isle.parse(parts, waves, look) catch {
-        fault => fail Fault.Isle { path: move path, fault },
+    if at > look.len() || look.len() - at < PALETTE_BYTES { fail Fault.Odd("$dir/RESS.HQR") }
+    let isle = hqr.isle.parse(parts, models, waves, look) catch {
+        fault => fail Fault.Isle { path: "$dir/${place.file}.ILE", fault },
     }
-    (move isle, move palette)
+    (move isle, look[at..at + PALETTE_BYTES].to_vec())
 }
 
 /// LBA2's 3D models, their animations, and the look they share.

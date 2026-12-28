@@ -12,6 +12,8 @@ const LIGHT_TILT: i64 = 414
 const LIGHT_TURN: i64 = 136
 const LIGHT: i64 = 15360
 const NEAREST: i64 = 16
+/// Kinds of fill that only things on the islands have: `hqr.standing` draws those.
+const OUTDOORS: [u64; 4] = [7, 16, 18, 20]
 /// Divided by the depth for textures that follow it.
 const NEARNESS: i64 = 1 << 30
 
@@ -61,6 +63,8 @@ pub struct Model {
     shapes: Vec<Shape>
     textures: Vec<u32>
     sorted: bool
+    /// Whether some of it is glass, which has to come after what is behind.
+    glassy: bool
     /// The height of the model's middle, by the box in the file, and how far its points go from there
     /// along any axis when it stands still. That box is too small for some models.
     pub middle: i64
@@ -92,6 +96,7 @@ pub fn parse(data: [u8]) -> Model fails { Fault } {
         shapes: [],
         textures: [],
         sorted: word(data, 0)? & 512 == 0,
+        glassy: word(data, 0)? & 1024 != 0,
         middle: 0,
         reach: 1,
     }
@@ -164,7 +169,7 @@ priv fn read_shapes(data: [u8], mut m: Model) fails { Fault } {
         let fill = block & 255
         let four = block & 0x8000 != 0
         let mirror = block & 0x4000 != 0
-        let known = if mirror { fill >= 8 && fill <= 14 } else { fill <= 14 && fill != 7 || fill == 17 || fill == 21 }
+        let known = if mirror { fill >= 8 && fill <= 14 } else { fill <= 21 && fill != 15 && fill != 19 }
         if !known { fail Fault.Unsupported(block) }
         let size: u64 = if mirror { 16 } else if fill <= 7 { 12 } else if four { 32 } else { 24 }
         need(data, at + count * size)?
@@ -381,6 +386,10 @@ pub fn Model.camera(m: Model, side: i64, tilt: i64) -> Lens {
 /// Draws the model turned by `turn`, with its middle in the middle of the view. The picture is just
 /// large enough, and its hotspot says where it goes from that middle.
 pub fn draw(m: Model, pose: Vec<Joint>, turn: i64, lens: Lens, skin: hqr.fill.Skin) -> hqr.sprite.Sprite fails { Fault } {
+    for s in m.shapes {
+        let fill = match s.kind { .Plain { fill } => fill, .Texture { fill, .. } => fill, _ => 0 }
+        for kind in OUTDOORS { if fill == kind { fail Fault.Unsupported(fill) } }
+    }
     let tilt = match lens { .Camera { tilt, .. } => tilt, .Grid => 0 }
     let world = turned(tilt, 0, 0)
     let light = world.rotate(turned(LIGHT_TILT, LIGHT_TURN, 0).unrotate(Point { x: 0, y: 0, z: LIGHT }))
@@ -442,7 +451,7 @@ priv fn radius(s: Shape, seen: Vec<Seen>, lens: Lens) -> i64 {
 }
 
 /// Every point where the pose puts it, and the light on every normal, in 256ths of a shade.
-priv fn pose_points(m: Model, pose: Vec<Joint>, root: Matrix, light: Point) -> Posed {
+fn pose_points(m: Model, pose: Vec<Joint>, root: Matrix, light: Point) -> Posed {
     let placed: Vec<Point> = []
     let lights = Vec.filled<i64>(m.normals.len(), 0)
     let matrices: Vec<Matrix> = []
@@ -486,7 +495,7 @@ priv fn shade(light: Point, normal: Point) -> i64 {
 }
 
 /// Whether the shape faces the view, by its first three corners, and all its points can be seen.
-priv fn visible(s: Shape, seen: Vec<Seen>) -> bool {
+fn visible(s: Shape, seen: Vec<Seen>) -> bool {
     for c in 0..s.corners { if !seen[s.points[c]].ok { return false } }
     if s.corners < 3 { return true }
     let (a, b, d) = (seen[s.points[0]], seen[s.points[1]], seen[s.points[2]])
@@ -560,13 +569,13 @@ priv fn skinned(texture: u32, fill: u64, row: u64) -> hqr.fill.Paint {
 }
 
 /// Where a normal that goes `along` an axis shows in the texture.
-priv fn reflected(along: i64, scale: u64) -> i64 { ((((along + 16384) & 65535) * scale.to_i64()) >> 4) & 65535 }
+fn reflected(along: i64, scale: u64) -> i64 { ((((along + 16384) & 65535) * scale.to_i64()) >> 4) & 65535 }
 
 priv fn on_grid(p: Point) -> Seen {
     inside(((p.x - p.z) * 3) >> 6, 1 + (((p.x + p.z) * 6 - p.y * 15) >> 8))
 }
 
-priv fn through_lens(x: i64, y: i64, away: i64, zoom: i64) -> Seen {
+fn through_lens(x: i64, y: i64, away: i64, zoom: i64) -> Seen {
     if away < NEAREST { return Seen { x: 0, y: 0, ok: false } }
     let scale = zoom.to_f64() / away.to_f64()
     inside(nearest(x.to_f64() * scale), nearest(-(y.to_f64() * scale)))
@@ -577,7 +586,7 @@ priv fn inside(x: i64, y: i64) -> Seen {
 }
 
 /// Turned by `a` about x, `b` about y and `g` about z, in 4096ths of a turn.
-priv fn turned(a: i64, b: i64, g: i64) -> Matrix {
+fn turned(a: i64, b: i64, g: i64) -> Matrix {
     let (sa, ca, sb, cb, sg, cg) = (sine(a), sine(a + 1024), sine(b), sine(b + 1024), sine(g), sine(g + 1024))
     Matrix {
         rows: [
@@ -596,7 +605,7 @@ priv fn sine(angle: i64) -> f32 {
 }
 
 /// `a` after `b`, without either's place.
-priv fn times(a: Matrix, b: Matrix) -> Matrix {
+fn times(a: Matrix, b: Matrix) -> Matrix {
     let out = Matrix { rows: a.rows }
     for r in 0..3 {
         for c in 0..3 { out.rows[r][c] = a.rows[r][0] * b.rows[0][c] + a.rows[r][1] * b.rows[1][c] + a.rows[r][2] * b.rows[2][c] }
@@ -604,12 +613,12 @@ priv fn times(a: Matrix, b: Matrix) -> Matrix {
     out
 }
 
-priv fn Matrix.rotate(m: Matrix, p: Point) -> Point {
+fn Matrix.rotate(m: Matrix, p: Point) -> Point {
     Point { x: nearest(dot(p, m.rows[0])), y: nearest(dot(p, m.rows[1])), z: nearest(dot(p, m.rows[2])) }
 }
 
 /// The other way.
-priv fn Matrix.unrotate(m: Matrix, p: Point) -> Point {
+fn Matrix.unrotate(m: Matrix, p: Point) -> Point {
     let (a, b, c) = (m.rows[0], m.rows[1], m.rows[2])
     Point {
         x: nearest(dot(p, [a[0], b[0], c[0]])),

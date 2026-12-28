@@ -86,10 +86,12 @@ anything is compared.
 Moving or zooming the largest rooms takes about 7.5 ms a frame, taking off a layer about 17 ms. The
 window uses about 10% of one core when idle, for the plasma.
 
-The ground, sea and sky of LBA2's 14 islands match lba2cc's own outdoor code (`cpp/isles.cpp`): 1,380
-views, 20 for each square of land, from many sides, heights and distances. Objects on them aren't drawn
-yet. lba2cc's corrected arithmetic is used, which closes the hairline gaps that the 1997 game had
-between squares.
+LBA2's 14 islands, with their ground, sea, sky and the 2,493 things that stand on them, match lba2cc's
+own outdoor code (`cpp/isles.cpp`): 1,380 views, 20 for each square of land, from many sides, heights
+and distances. Things that the story hides at its start are left out. lba2cc's corrected arithmetic is
+used, which closes the hairline gaps that the 1997 game had between squares. In one place lba2cc itself
+is corrected: its textured fill loses a carry that the game's assembly keeps, which changed 196 pixels
+in 10 of the views. `hurt-isles` draws islands with damaged files, which have to be drawn or refused.
 
 LBA1's 132 models are compared with **the game itself**: `scripts/lba1.py` runs the drawing routine of the
 1994 `RELENT.EXE` in an emulator, each model from 64 sides, distances and heights, half at rest and

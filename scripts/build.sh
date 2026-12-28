@@ -37,8 +37,14 @@ clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-ali
 clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$lib/H" -DLZ_CPP="\"$lz\"" \
     cpp/moves.cpp "$lib"/ANIM/*.CPP "$lib"/3D/*.CPP -Wl,-dead_strip -o build/hqr-cpp-moves
 ext=$room/3DEXT
+# lba2cc's textured fill loses a carry that the game's assembly (POLYTEXT.ASM, adc) keeps, which shows
+# in a few pixels. A corrected copy is compiled.
+sed 's/(decU_intZ > (0xFFFFFFFF - POLYTEXT_DecMapUIntZBuf - carry))/((U64)decU_intZ + POLYTEXT_DecMapUIntZBuf + carry > 0xFFFFFFFF)/' \
+    "$lib/pol_work/POLYTEXT.CPP" > build/POLYTEXT.CPP
+grep -q '(U64)decU_intZ + POLYTEXT' build/POLYTEXT.CPP
 clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$lib/H" -I"$ext" -I"$room" -Ibuild/empty \
     -DLBA_GAME -DLZ_CPP="\"$lz\"" -DTERRAIN_CPP="\"$ext/TERRAIN.CPP\"" -DVAR_EXT_CPP="\"$ext/VAR_EXT.CPP\"" \
     -DLOADISLE_CPP="\"$ext/LOADISLE.CPP\"" -DDECORS_CPP="\"$ext/DECORS.CPP\"" \
-    cpp/isles.cpp "$lib"/OBJECT/AFF_OBJ.CPP "$lib"/3D/*.CPP "$lib"/pol_work/*.CPP "$lib"/SVGA/CLIP.CPP \
+    cpp/isles.cpp "$lib"/OBJECT/AFF_OBJ.CPP "$lib"/3D/*.CPP build/POLYTEXT.CPP \
+    $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) "$lib"/SVGA/CLIP.CPP \
     "$lib"/SVGA/SCREENXY.CPP "$lib"/SYSTEM/UTILS.CPP "$lib"/SYSTEM/QSORT.CPP -Wl,-dead_strip -o build/hqr-cpp-isles

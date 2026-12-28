@@ -1,0 +1,86 @@
+/// LBA2's sort, from its C library. It isn't stable, and things that are equally far away are drawn in
+/// the order it leaves them, so that order has to be the same. Lists of up to 15 are sorted by swapping
+/// over gaps; longer ones are split around a middle value, with those equal to it kept together.
+namespace hqr.sort
+
+/// What to sort by, and what it is.
+@derive(Copy)
+struct Item { key: i64, id: u64 }
+
+const FEW: u64 = 16
+
+/// Smallest first.
+fn sort(mut list: Vec<Item>) {
+    let left: Vec<(u64, u64)> = [(0, list.len())]
+    while !left.is_empty() {
+        let (from, n) = left[left.len() - 1]
+        left.truncate(left.len() - 1)
+        if n < FEW {
+            by_gaps(mut list, from, n)
+            continue
+        }
+        list.swap(from, middle(list, from, n))
+        let pivot = list[from].key
+        // Those equal to the pivot gather at both ends: before `a`, and from `d` on.
+        let (a, b, c, d) = (from, from, from + n, from + n)
+        loop {
+            while b < c && list[b].key <= pivot {
+                if list[b].key == pivot {
+                    list.swap(a, b)
+                    a += 1
+                }
+                b += 1
+            }
+            while b < c && list[c - 1].key >= pivot {
+                if list[c - 1].key == pivot {
+                    list.swap(c - 1, d - 1)
+                    d -= 1
+                }
+                c -= 1
+            }
+            if b >= c { break }
+            list.swap(b, c - 1)
+            b += 1
+            c -= 1
+        }
+        let end = from + n
+        let few = std.num.min(a - from, b - a)
+        for i in 0..few { list.swap(from + i, b - few + i) }
+        few = std.num.min(d - c, end - d)
+        for i in 0..few { list.swap(b + i, end - few + i) }
+        left.push((from, b - a))
+        left.push((end - (d - c), d - c))
+    }
+}
+
+priv fn by_gaps(mut list: Vec<Item>, from: u64, n: u64) {
+    for gap in [3u64, 1] {
+        let i = gap
+        while i < n {
+            let j = i
+            while j >= gap && list[from + j - gap].key > list[from + j].key {
+                list.swap(from + j - gap, from + j)
+                j -= gap
+            }
+            i += gap
+        }
+    }
+}
+
+/// Where to take the value to split around: the middle one, or the median of three, or of three medians.
+priv fn middle(list: Vec<Item>, from: u64, n: u64) -> u64 {
+    let (low, mid, high) = (from, from + n / 2, from + n - 1)
+    if n > 42 {
+        let d = n / 8
+        low = median(list, low, low + d, low + 2 * d)
+        mid = median(list, mid - d, mid, mid + d)
+        high = median(list, high - 2 * d, high - d, high)
+    }
+    if n > 29 { median(list, low, mid, high) } else { mid }
+}
+
+priv fn median(list: Vec<Item>, a: u64, b: u64, c: u64) -> u64 {
+    let (x, y, z) = (list[a].key, list[b].key, list[c].key)
+    if x > y { if x <= z { a } else if y > z { b } else { c } }
+    else if x >= z { a } else if y > z { c } else { b }
+}

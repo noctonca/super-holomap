@@ -1,0 +1,125 @@
+/// LBA2's models outdoors: in their place on an island, behind and before the ground, and in its fog.
+/// Drawn as `LIB386/OBJECT/AFF_OBJ.CPP` in lba2cc draws them there.
+namespace hqr.standing
+
+/// From where models are seen. Unlike the ground they are turned with fractions, as in the game.
+struct Eye {
+    turned: hqr.model.Matrix
+    at: hqr.model.Point
+    light: hqr.model.Point
+    zoom: i64
+    /// Points nearer than this hide their shapes.
+    nearest: i64
+}
+
+fn Eye.new(tilt: i64, turn: i64, at: hqr.model.Point, light: hqr.model.Point, zoom: i64, nearest: i64) -> Eye {
+    let turned = hqr.model.turned(tilt, turn, 0)
+    Eye { turned, at: turned.rotate(at), light: turned.rotate(light), zoom, nearest }
+}
+
+/// How far away a point is, along the line of sight.
+fn Eye.away(e: Eye, p: hqr.model.Point) -> i64 { e.at.z - e.turned.rotate(p).z }
+
+/// Draws a model standing at `at`, turned by `turn`. `row` is the row of the shade table for its fog,
+/// and `level` the row within those for full light.
+fn draw(mut s: hqr.depth.Screen, m: hqr.model.Model, e: Eye, at: hqr.model.Point, turn: i64, fog: hqr.depth.Fog, row: u64, level: u64, skin: hqr.fill.Skin) {
+    let there = e.turned.rotate(at)
+    let (x, y, z) = (there.x - e.at.x, there.y - e.at.y, there.z - e.at.z)
+    let posed = hqr.model.pose_points(m, [], hqr.model.times(e.turned, hqr.model.turned(0, turn, 0)), e.light)
+    let (mid_x, mid_y) = ((s.width / 2).to_i64(), (s.height / 2).to_i64())
+    let seen: Vec<hqr.model.Seen> = []
+    let (x0, y0, x1, y1) = (std.i64.MAX, std.i64.MAX, std.i64.MIN, std.i64.MIN)
+    for p in posed.points {
+        let near = -(p.z + z) < e.nearest
+        let q = hqr.model.through_lens(p.x + x, p.y + y, if near { 0 } else { -(p.z + z) }, e.zoom)
+        q.x += mid_x
+        q.y += mid_y
+        q.z = p.z + z
+        q.ok = q.ok && std.i64.abs(q.x) < 32768 && std.i64.abs(q.y) < 32768
+        if q.ok {
+            x0 = std.num.min(x0, q.x)
+            y0 = std.num.min(y0, q.y)
+            x1 = std.num.max(x1, q.x)
+            y1 = std.num.max(y1, q.y)
+        }
+        seen.push(q)
+    }
+    // By its points alone: a ball that reaches into the picture doesn't count.
+    if x0 >= s.width.to_i64() || y0 >= s.height.to_i64() || x1 < 0 || y1 < 0 { return }
+    let order: Vec<(i64, u64)> = []
+    for i in 0..m.shapes.len() {
+        let shape = m.shapes[i]
+        if !hqr.model.visible(shape, seen) { continue }
+        let furthest = std.i64.MAX
+        for c in 0..shape.corners { furthest = std.num.min(furthest, posed.points[shape.points[c]].z) }
+        order.push((furthest, i))
+    }
+    // The nearest first, which saves painting what gets covered; but glass needs what is behind it.
+    if m.sorted {
+        order.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+        if !m.glassy { order.reverse() }
+    }
+    for o in order { paint(mut s, m, m.shapes[o.1], seen, posed, e, fog, row * 256, level * 256, skin) }
+}
+
+/// `rows` is the byte of the shade table where the 16 shades for this fog start.
+priv fn paint(mut s: hqr.depth.Screen, m: hqr.model.Model, shape: hqr.model.Shape, seen: Vec<hqr.model.Seen>, posed: hqr.model.Posed, e: Eye, fog: hqr.depth.Fog, rows: u64, level: u64, skin: hqr.fill.Skin) {
+    let corners: Vec<hqr.depth.Corner> = []
+    for i in 0..shape.corners {
+        let p = seen[shape.points[i]]
+        corners.push(hqr.depth.Corner { x: p.x, y: p.y, z: fog.depth(-p.z), light: posed.lights[shape.points[i]], w: if p.z == 0 { 0 } else { hqr.model.NEARNESS / p.z } })
+    }
+    let even = rows + level
+    let shade = if shape.normal < posed.lights.len() { (posed.lights[shape.normal] >> 8).to_u64() } else { 0 }
+    let paint = match shape.kind {
+        .Ball { radius, glass } => {
+            hqr.depth.disc(mut s, corners[0], radius * e.zoom / -seen[shape.points[0]].z, fogged(skin, even, shape.colour), glass)
+            return
+        }
+        .Line => {
+            hqr.depth.line(mut s, corners[0], corners[1], fogged(skin, even, shape.colour))
+            return
+        }
+        .Plain { fill } => match fill {
+            1 => hqr.depth.Paint.Even(fogged(skin, even, shape.colour + shade))
+            2 => hqr.depth.Paint.Glass((shape.colour & 0xF0).to_u8())
+            3 => hqr.depth.Paint.Hatch(fogged(skin, even, 0))
+            4 | 5 => hqr.depth.Paint.Ramp { row: rows + level, first: (shape.colour & 255).to_i64(), dither: fill == 5 }
+            6 | 7 => hqr.depth.Paint.Table { at: rows + (shape.colour & 255), dither: fill == 7 }
+            _ => hqr.depth.Paint.Even(fogged(skin, even, shape.colour))
+        }
+        .Texture { fill, texture, u, v } => {
+            for i in 0..shape.corners {
+                corners[i].u = u[i]
+                corners[i].v = v[i]
+            }
+            skinned(m.textures[texture], fill, rows, level, shade)
+        }
+        .Mirror { fill, texture, scale } => {
+            for i in 0..shape.corners {
+                let p = shape.points[i]
+                let n = posed.matrices[m.turns_with[p]].rotate(m.normals[p])
+                corners[i].u = hqr.model.reflected(n.x, scale & 255)
+                corners[i].v = hqr.model.reflected(n.y, scale >> 8)
+            }
+            skinned(m.textures[texture], fill, rows, level, shade)
+        }
+    }
+    let _ = hqr.depth.polygon(mut s, corners, paint, skin, fog)
+}
+
+/// A colour as the shade that starts at byte `row` has it.
+priv fn fogged(skin: hqr.fill.Skin, row: u64, colour: u64) -> u8 { hqr.fill.byte(skin.shades, row + colour % 256) }
+
+/// From 12 to 15 and from 20 on, texel 0 is see-through; from 16 on, the texture follows the depth.
+priv fn skinned(texture: u32, fill: u64, rows: u64, level: u64, shade: u64) -> hqr.depth.Paint {
+    let patch = hqr.depth.Patch { at: texture.to_u64() & 65535, mask: texture.to_u64() >> 16 }
+    let cut = fill & 4 != 0
+    let row = rows + if fill & 3 == 0 { level } else { shade % 256 * 256 }
+    match fill {
+        10 | 11 | 14 => hqr.depth.Paint.Lit { patch, row: rows, cut, dither: fill == 11 }
+        18 => hqr.depth.Paint.DeepLit { patch, row: rows }
+        16 | 17 | 20 | 21 => hqr.depth.Paint.Deep { patch, row, cut }
+        _ => hqr.depth.Paint.Flat { patch, row, cut }
+    }
+}

@@ -8,27 +8,42 @@ namespace hqr.depth
 @derive(Copy)
 struct Corner { x: i64, y: i64, z: i64 = 0, light: i64 = 0, u: i64 = 0, v: i64 = 0, w: i64 = 0 }
 
+/// A texture in the page: the byte it starts at, and what keeps `v` and `u` inside it.
+@derive(Copy)
+struct Patch { at: u64, mask: u64 }
+
+/// `row` is a byte of the shade table: the start of a shade's 256 colours, or of 16 such rows where the
+/// light picks one. If `cut`, texel 0 is see-through.
 @derive(Copy)
 enum Paint {
     Even(u8)
+    /// Coloured glass: the ramp is this one's, the shade stays what it was behind.
+    Glass(u8)
+    /// Every second pixel, like a chessboard.
+    Hatch(u8)
+    /// The light is added to the colour `first`, and the sum looked up.
+    Ramp { row: u64, first: i64, dither: bool }
     /// A column of the shade table: byte `at` is its lightless end.
     Table { at: u64, dither: bool }
-    /// A texture lit by the row of the shade table at byte `row`. If `cut`, texel 0 is see-through.
-    Flat { row: u64, cut: bool }
-    /// Lit by the corners' light, from the row at byte `row` on.
-    Lit { row: u64, cut: bool }
-    /// Right in perspective, the fog by its depth: the sea and the sky.
-    Far { row: u64 }
+    Flat { patch: Patch, row: u64, cut: bool }
+    /// Lit by the corners' light, which is only kept to a ramp's length if `dither`.
+    Lit { patch: Patch, row: u64, cut: bool, dither: bool }
+    /// Right in perspective.
+    Deep { patch: Patch, row: u64, cut: bool }
+    DeepLit { patch: Patch, row: u64 }
+    /// Right in perspective, with fog by its own depth: the sea and the sky.
+    Far { patch: Patch, row: u64 }
 }
 
-/// A texture page 256 texels wide: where in `page` it starts, and what keeps `v` and `u` inside it.
-struct Skin { page: Vec<u8>, at: u64, mask: u64, shades: Vec<u8> }
+priv fn Paint.follows(p: Paint) -> bool { p is .Deep { .. } || p is .DeepLit { .. } || p is .Far { .. } }
+
+priv fn Paint.dithers(p: Paint) -> bool { p is .Table { dither: true, .. } || p is .Ramp { dither: true, .. } || p is .Lit { dither: true, .. } }
 
 /// Where fog starts and where nothing is seen any more, and those as depths.
 @derive(Copy)
 struct Fog { near: i64, far: i64, scale: i64, first: i64, thick: i64 }
 
-pub struct Screen { pub width: u64, pub height: u64, pub pixels: Vec<u8>, depth: Vec<u16> }
+pub struct Screen { pub width: u64, pub height: u64, pub pixels: Vec<u8>, depth: Vec<u16>, hatch: u64 = 0 }
 
 fn Screen.new(width: u64, height: u64, colour: u8) -> Screen {
     Screen { width, height, pixels: Vec.filled<u8>(width * height, colour), depth: Vec.filled<u16>(width * height, 65535) }
@@ -53,6 +68,7 @@ const ONE: i64 = 65536
 const HALF: i64 = 32768
 const WORD: i64 = 0xFFFFFFFF
 const TRIPLE: i64 = 0xFFFFFF
+const FORTY: i64 = 0xFFFFFFFFFF
 /// A `Paint.Far` row is exact every 32 pixels, and even between.
 const STRETCH: i64 = 32
 
@@ -60,10 +76,11 @@ const STRETCH: i64 = 32
 fn faces(a: Corner, b: Corner, c: Corner) -> bool { (b.x - a.x) * (a.y - c.y) - (a.x - c.x) * (b.y - a.y) >= 0 }
 
 /// Fills the shape as a fan, cut off at the picture's sides. Answers whether it was cut.
-fn polygon(mut s: Screen, corners: Vec<Corner>, paint: Paint, skin: Skin, fog: Fog) -> bool {
+fn polygon(mut s: Screen, corners: Vec<Corner>, paint: Paint, skin: hqr.fill.Skin, fog: Fog) -> bool {
     let (right, bottom) = (s.width.to_i64(), s.height.to_i64() - 1)
     let c = corners.clone()
     let cut = false
+    s.hatch = 0
     loop {
         if c.len() < 3 { return true }
         let (x0, y0, x1, y1) = (c[0].x, c[0].y, c[0].x, c[0].y)
@@ -109,7 +126,8 @@ priv fn between(a: Corner, b: Corner, part: i64, all: i64, rows: bool, limit: i6
         p.x = limit
         p.y = hqr.model.short((signed((a.y << 16) + signed(signed((b.y - a.y) << 16) * part / all))) >> 16)
     }
-    if paint is .Far { .. } {
+    if paint.follows() {
+        p.light = (a.light + (b.light - a.light) * part / all) & 65535
         p.w = a.w + signed((b.w - a.w) * part / all)
         if p.w == 0 { return p }
         p.u = over(a.u, b.u, a, b, p.w, part, all)
@@ -138,9 +156,9 @@ priv fn Steps.plus(s: Steps, by: Steps) -> Steps {
     Steps { x: s.x + by.x, z: s.z + by.z, light: s.light + by.light, u: s.u + by.u, v: s.v + by.v, w: s.w + by.w }
 }
 
-priv fn triangle(mut s: Screen, given: [Corner; 3], paint: Paint, skin: Skin, fog: Fog) {
+priv fn triangle(mut s: Screen, given: [Corner; 3], paint: Paint, skin: hqr.fill.Skin, fog: Fog) {
     let corners = given
-    if paint is .Table { dither: true, .. } {
+    if paint.dithers() {
         for i in 0..3 { corners[i].light = roomy(corners[i].light) }
     }
     let top: u64 = 0
@@ -150,8 +168,7 @@ priv fn triangle(mut s: Screen, given: [Corner; 3], paint: Paint, skin: Skin, fo
     let area = (b.y - a.y) * (d.x - a.x) - (d.y - a.y) * (b.x - a.x)
     if area == 0 { return }
     let scale = hqr.chop.div(256.0, area.to_f64())
-    let far = paint is .Far { .. }
-    let across = if far { far_across(a, b, d, scale) } else { even_across(a, b, d, scale) }
+    let across = across(a, b, d, scale, paint)
 
     let (left, right) = (top, top)
     let (read_left, read_right) = (true, true)
@@ -169,7 +186,7 @@ priv fn triangle(mut s: Screen, given: [Corner; 3], paint: Paint, skin: Skin, fo
             if to.y < from.y { return }
             if to.y == from.y { continue }
             let per_row = hqr.chop.div(1.0, (to.y - from.y).to_f64())
-            let (start, step) = if far { far_down(from, to, per_row) } else { even_down(from, to, per_row) }
+            let (start, step) = side_steps(from, to, per_row, paint)
             at = start
             down = step
             read_left = false
@@ -201,12 +218,37 @@ priv fn triangle(mut s: Screen, given: [Corner; 3], paint: Paint, skin: Skin, fo
                 span(mut s, row.to_u64() * s.width + x.to_u64(), (stop - x).to_u64(), at, across, paint, skin, fog)
             }
         }
+        s.hatch ^= 1
         counted = end + 1
     }
 }
 
 /// Room for the fraction to be carried without leaving the ramp.
 fn roomy(light: i64) -> i64 { std.num.clamp(light, 256, 14 * 256 - 1) }
+
+priv fn across(a: Corner, b: Corner, d: Corner, scale: f64, paint: Paint) -> Steps {
+    let even = even_across(a, b, d, scale)
+    if !paint.follows() { return even }
+    let steps = far_across(a, b, d, scale)
+    if paint is .Far { .. } { return steps }
+    steps.z = even.z
+    // By the games' 65536th, which isn't quite one.
+    let part = hqr.chop.mul(scale, hqr.fill.PART.to_f64()) * 65536.0
+    steps.light = hqr.fill.chopped((d.light - a.light) * (b.y - a.y) - (b.light - a.light) * (d.y - a.y), part)
+    steps
+}
+
+priv fn side_steps(from: Corner, to: Corner, per_row: f64, paint: Paint) -> (Steps, Steps) {
+    let (at, by) = even_down(from, to, per_row)
+    if !paint.follows() { return (at, by) }
+    let (far_at, far_by) = far_down(from, to, per_row)
+    if paint is .Far { .. } { return (far_at, far_by) }
+    far_at.z = at.z
+    far_at.light = at.light
+    far_by.z = by.z
+    far_by.light = by.light
+    (far_at, far_by)
+}
 
 priv fn even_across(a: Corner, b: Corner, d: Corner, scale: f64) -> Steps {
     let (high_b, high_d) = (b.y - a.y, d.y - a.y)
@@ -256,7 +298,7 @@ priv fn far_down(from: Corner, to: Corner, per_row: f64) -> (Steps, Steps) {
 }
 
 /// `count` pixels of a row, the first at `offset`.
-priv fn span(mut s: Screen, offset: u64, count: u64, at: Steps, across: Steps, paint: Paint, skin: Skin, fog: Fog) {
+priv fn span(mut s: Screen, offset: u64, count: u64, at: Steps, across: Steps, paint: Paint, skin: hqr.fill.Skin, fog: Fog) {
     let start = at
     // Only wide rows start from the middle of their first pixel.
     if count > (if paint is .Far { .. } { 32 } else { 16 }) {
@@ -274,59 +316,102 @@ priv fn span(mut s: Screen, offset: u64, count: u64, at: Steps, across: Steps, p
                 z += across.z
             }
         }
-        .Table { at: column, dither } => {
-            if dither { dithered(mut s, offset, count, at, across, column, skin) }
+        .Glass(ramp) => {
+            let z = at.z
+            for i in offset..offset + count {
+                let colour = s.pixels[i] & 15 | ramp
+                s.put(i, z >> 8, colour)
+                z += across.z
+            }
+        }
+        .Hatch(colour) => {
+            let n = count / 2
+            if n == 0 { return }
+            s.hatch ^= 1
+            let first = offset + ((offset & 1) ^ s.hatch)
+            // The depth moves on once for two pixels drawn, by as much as four take.
+            for i in 0..n {
+                let z = at.z + across.z * 2 * ((i + 1 - (n & 1)) / 2).to_i64()
+                if first + i * 2 < s.pixels.len() { s.put(first + i * 2, z >> 8, colour) }
+            }
+        }
+        .Ramp { row, first, dither } => {
+            if dither { ramp_dithered(mut s, offset, count, at, across, row, first, skin) }
             else {
-                let (z, light) = (at.z, start.light)
+                let (z, light) = (at.z, start.light + first * ONE)
                 for i in offset..offset + count {
-                    s.put(i, z >> 8, skin.shades[column + ((light >> 8) & 0xFF00).to_u64()])
+                    s.put(i, z >> 8, hqr.fill.byte(skin.shades, row + ((light >> 16) & 255).to_u64()))
                     z += across.z
                     light += across.light
                 }
             }
         }
-        .Flat { row, cut } => {
-            // The game keeps the depth below `u`'s fraction in one number, so it carries into `u`.
-            let both = ((start.u & TRIPLE) << 24) | (at.z & TRIPLE)
-            let step = ((across.u & TRIPLE) << 24) | (across.z & TRIPLE)
-            let v = start.v
-            for i in offset..offset + count {
-                let texel = skin.texel(v >> 16, both >> 40)
-                if !cut || texel != 0 { s.put(i, both >> 8, skin.shades[row + texel.to_u64()]) }
-                both += step
-                v += across.v
+        .Table { at: column, dither } => {
+            if dither { dithered(mut s, offset, count, at, across, column, skin) }
+            else {
+                let (z, light) = (at.z, start.light)
+                for i in offset..offset + count {
+                    s.put(i, z >> 8, hqr.fill.byte(skin.shades, column + ((light >> 8) & 0xFF00).to_u64()))
+                    z += across.z
+                    light += across.light
+                }
             }
         }
-        .Lit { row, cut } => {
+        .Flat { patch, row, cut } => {
+            // The game keeps the depth below `u`'s fraction in one number, so it carries into `u`.
+            let both = ((start.u & 65535) << 24) | (at.z & TRIPLE)
+            let step = ((across.u & 65535) << 24) | (across.z & TRIPLE)
+            let v = start.v & 65535
+            let here = place(patch, start.v >> 16, start.u >> 16)
+            for i in offset..offset + count {
+                let texel = hqr.fill.byte(skin.page, patch.at + here)
+                if !cut || texel != 0 { s.put(i, both >> 8, hqr.fill.byte(skin.shades, row + texel.to_u64())) }
+                both += step
+                v += across.v & 65535
+                here = moved(patch, here, (across.v >> 16) + (v >> 16), (across.u >> 16) + (both >> 40))
+                both &= FORTY
+                v &= 65535
+            }
+        }
+        .Lit { patch, row, cut, .. } => {
             // Here it is below `v`'s fraction, with a step that also changes that fraction, and the
             // light is below the depth's own fraction.
             let low = ((start.light >> 8) & TRIPLE) | ((at.z & 255) << 24)
             let low_step = ((across.light >> 8) & 65535) | ((across.z & 255) << 24)
-            let high = ((start.v & TRIPLE) << 16) | ((at.z >> 8) & 65535)
-            let high_step = ((across.v & TRIPLE) << 16) | ((across.z & WORD) >> 8)
-            let u = start.u
+            let high = ((start.v & 65535) << 16) | ((at.z >> 8) & 65535)
+            let high_step = ((across.v & 65535) << 16) | ((across.z & WORD) >> 8)
+            let u = start.u & 65535
+            let here = place(patch, start.v >> 16, start.u >> 16)
             for i in offset..offset + count {
-                let texel = skin.texel(high >> 32, u >> 16)
-                if !cut || texel != 0 { s.put(i, high, skin.shades[row + (low & 0xFF00).to_u64() + texel.to_u64()]) }
-                u += across.u
+                let texel = hqr.fill.byte(skin.page, patch.at + here)
+                if !cut || texel != 0 { s.put(i, high, hqr.fill.byte(skin.shades, row + (low & 0xFF00).to_u64() + texel.to_u64())) }
+                u += across.u & 65535
                 low += low_step
                 high += high_step + (low >> 32)
+                here = moved(patch, here, (across.v >> 16) + (high >> 32), (across.u >> 16) + (u >> 16))
+                u &= 65535
                 low &= WORD
+                high &= WORD
             }
         }
-        .Far { row } => far(mut s, offset, count.to_i64(), start, across, row, skin, fog),
+        .Deep { patch, row, cut } => deep(mut s, offset, count.to_i64(), start, across, patch, row, cut, false, skin),
+        .DeepLit { patch, row } => {
+            start.light = at.light
+            deep(mut s, offset, count.to_i64(), start, across, patch, row, false, true, skin)
+        }
+        .Far { patch, row } => far(mut s, offset, count.to_i64(), start, across, patch, row, skin, fog),
     }
 }
 
 /// The fraction of each pixel's light goes to the next, and is turned round every two pixels.
-priv fn dithered(mut s: Screen, offset: u64, count: u64, at: Steps, across: Steps, column: u64, skin: Skin) {
+priv fn dithered(mut s: Screen, offset: u64, count: u64, at: Steps, across: Steps, column: u64, skin: hqr.fill.Skin) {
     let (light, by, z) = (at.light >> 8, across.light >> 8, at.z)
     let pairs = (count / 2).to_i64()
     let sum = (light & 255) + light
     let part = sum & 255
     if count & 1 == 1 && pairs > 0 { part = hqr.fill.turned(part, pairs) }
     for i in 0..count {
-        s.put(offset + i, z >> 8, skin.shades[column + (sum & 0xFF00).to_u64()])
+        s.put(offset + i, z >> 8, hqr.fill.byte(skin.shades, column + (sum & 0xFF00).to_u64()))
         light += by
         z += across.z
         sum = part + light
@@ -338,11 +423,74 @@ priv fn dithered(mut s: Screen, offset: u64, count: u64, at: Steps, across: Step
     }
 }
 
-priv fn far(mut s: Screen, offset: u64, count: i64, start: Steps, across: Steps, row: u64, skin: Skin, fog: Fog) {
+/// The same for a ramp, where the light and the depth's fraction are in one number.
+priv fn ramp_dithered(mut s: Screen, offset: u64, count: u64, at: Steps, across: Steps, row: u64, first: i64, skin: hqr.fill.Skin) {
+    let low = (((at.light + first * ONE) >> 8) & 65535) | ((at.z & 255) << 24)
+    let by = ((across.light >> 8) & 65535) | ((across.z & 255) << 24)
+    let z = (at.z >> 8) & 65535
+    let pairs = (count / 2).to_i64()
+    let sum = (low & 255) + low
+    let part = sum & 255
+    if count & 1 == 1 && pairs > 0 { part = hqr.fill.turned(part, pairs) }
+    for i in 0..count {
+        s.put(offset + i, z, hqr.fill.byte(skin.shades, row + ((sum >> 8) & 255).to_u64()))
+        low += by
+        z += ((across.z & WORD) >> 8) + (low >> 32)
+        low &= WORD
+        sum = part + low
+        part = sum & 255
+        if i & 1 == 1 {
+            part = hqr.fill.turned(part, pairs)
+            pairs -= 1
+        }
+    }
+}
+
+/// A `Paint.Deep` row is exact every 16 pixels, and even between.
+const SHORT: i64 = 16
+
+priv fn deep(mut s: Screen, offset: u64, count: i64, start: Steps, across: Steps, patch: Patch, row: u64, cut: bool, lit: bool, skin: hqr.fill.Skin) {
+    let w = hqr.fill.not_tiny(signed(start.w))
+    let near = hqr.chop.div(256.0, w.to_f64())
+    let (over_u, over_v) = (signed(start.u), signed(start.v))
+    let (u, v) = (hqr.fill.chopped(over_u, near), hqr.fill.chopped(over_v, near))
+    w = hqr.fill.not_tiny(signed(w + across.w * SHORT))
+    near = hqr.chop.div(256.0, w.to_f64())
+    let (z, light) = (start.z, start.light)
+    let at: i64 = 0
+    while at < count {
+        over_u = signed(over_u + across.u * SHORT)
+        over_v = signed(over_v + across.v * SHORT)
+        let (next_u, next_v) = (hqr.fill.chopped(over_u, near), hqr.fill.chopped(over_v, near))
+        if count - at > SHORT {
+            w = hqr.fill.not_tiny(signed(w + across.w * SHORT))
+            near = hqr.chop.div(256.0, w.to_f64())
+        }
+        let (by_u, by_v) = (signed(next_u - u) >> 4, signed(next_v - v) >> 4)
+        let (both, step) = (hqr.fill.pair(v, u), hqr.fill.pair(by_v, by_u))
+        let (here_u, here_v) = (u, v)
+        for i in at..std.num.min(at + SHORT, count) {
+            // Lit ones keep `u` and `v` apart; in the others `u` carries into `v`.
+            let texel = if lit { texel(skin, patch, here_v >> 8, here_u >> 8) } else { texel(skin, patch, both >> 24, both >> 8) }
+            let from = if lit { row + ((light >> 8) & 0xFF00).to_u64() } else { row }
+            if !cut || texel != 0 { s.put(offset + i.to_u64(), z >> 8, hqr.fill.byte(skin.shades, from + texel.to_u64())) }
+            both = (both + step) & WORD
+            here_u += by_u
+            here_v += by_v
+            light += across.light
+            z += across.z
+        }
+        u = next_u
+        v = next_v
+        at += SHORT
+    }
+}
+
+priv fn far(mut s: Screen, offset: u64, count: i64, start: Steps, across: Steps, patch: Patch, row: u64, skin: hqr.fill.Skin, fog: Fog) {
     let w = hqr.fill.not_tiny(signed(start.w))
     let near = hqr.chop.div(256.0, w.to_f64())
     let (over_u, over_v, over_z) = (signed(start.u), signed(start.v), signed(start.z))
-    let (u, v, z) = (hqr.fill.chopped(over_u, near), hqr.fill.chopped(over_v, near), deep(over_z, near))
+    let (u, v, z) = (hqr.fill.chopped(over_u, near), hqr.fill.chopped(over_v, near), depth_of(over_z, near))
     w = hqr.fill.not_tiny(signed(w + across.w * STRETCH))
     near = hqr.chop.div(256.0, w.to_f64())
     let at: i64 = 0
@@ -350,7 +498,7 @@ priv fn far(mut s: Screen, offset: u64, count: i64, start: Steps, across: Steps,
         over_u = signed(over_u + across.u * STRETCH)
         over_v = signed(over_v + across.v * STRETCH)
         over_z = signed(over_z + across.z * STRETCH)
-        let (next_u, next_v, next_z) = (hqr.fill.chopped(over_u, near), hqr.fill.chopped(over_v, near), deep(over_z, near))
+        let (next_u, next_v, next_z) = (hqr.fill.chopped(over_u, near), hqr.fill.chopped(over_v, near), depth_of(over_z, near))
         if count - at > STRETCH {
             w = hqr.fill.not_tiny(signed(w + across.w * STRETCH))
             near = hqr.chop.div(256.0, w.to_f64())
@@ -361,7 +509,7 @@ priv fn far(mut s: Screen, offset: u64, count: i64, start: Steps, across: Steps,
         let fogged = row + (if into < 0 { 0 } else { ((into * fog.thick) >> 8) & 0xF000 }).to_u64()
         let here = z
         for i in at..std.num.min(at + STRETCH, count) {
-            s.put(offset + i.to_u64(), here >> 8, skin.shades[fogged + skin.texel(both >> 24, both >> 8).to_u64()])
+            s.put(offset + i.to_u64(), here >> 8, hqr.fill.byte(skin.shades, fogged + texel(skin, patch, both >> 24, both >> 8).to_u64()))
             both = (both + step) & WORD
             here += across.z
         }
@@ -372,7 +520,7 @@ priv fn far(mut s: Screen, offset: u64, count: i64, start: Steps, across: Steps,
     }
 }
 
-priv fn deep(over: i64, near: f64) -> i64 { signed((hqr.chop.mul(over.to_f64(), near) * 256.0).to_i64()) }
+priv fn depth_of(over: i64, near: f64) -> i64 { signed((hqr.chop.mul(over.to_f64(), near) * 256.0).to_i64()) }
 
 priv fn Screen.put(mut s: Screen, at: u64, z: i64, colour: u8) {
     let depth = (z & 65535).to_u16()
@@ -381,8 +529,16 @@ priv fn Screen.put(mut s: Screen, at: u64, z: i64, colour: u8) {
     s.pixels[at] = colour
 }
 
-priv fn Skin.texel(s: Skin, v: i64, u: i64) -> u8 {
-    s.page[s.at + ((((v & 255) << 8) | (u & 255)).to_u64() & s.mask)]
+/// A texel's place in its texture. Some masks have holes, so it matters that a step starts from where
+/// the last one was moved to by the mask.
+priv fn place(patch: Patch, v: i64, u: i64) -> u64 { (((v & 255) << 8) | (u & 255)).to_u64() & patch.mask }
+
+priv fn moved(patch: Patch, here: u64, by_v: i64, by_u: i64) -> u64 {
+    place(patch, (here >> 8).to_i64() + by_v, (here & 255).to_i64() + by_u)
+}
+
+priv fn texel(skin: hqr.fill.Skin, patch: Patch, v: i64, u: i64) -> u8 {
+    hqr.fill.byte(skin.page, patch.at + place(patch, v, u))
 }
 
 fn signed(x: i64) -> i64 { ((x & WORD) ^ 0x80000000) - 0x80000000 }
@@ -412,4 +568,92 @@ fn sliced(corners: Vec<Away>, limit: i64, beyond: bool) -> Vec<Away> {
 
 priv fn along(from: i64, to: i64, part: f64) -> i64 {
     hqr.chop.add(from.to_f64(), hqr.chop.mul((to - from).to_f64(), part)).to_i64()
+}
+
+/// Both ends are drawn. One that goes to the left has its depth change the wrong way, and one of a
+/// single pixel is drawn whatever is there: both are so in the game.
+fn line(mut s: Screen, from: Corner, to: Corner, colour: u8) {
+    let (a, b) = (from, to)
+    a.z = signed(a.z << 16)
+    b.z = signed(b.z << 16)
+    let (right, bottom) = (s.width.to_i64() - 1, s.height.to_i64() - 1)
+    // One end is moved to one side at a time.
+    loop {
+        let (wide, high, deep) = (b.x - a.x, b.y - a.y, signed(b.z - a.z))
+        if wide == 0 && (a.x < 0 || a.x > right) || high == 0 && (a.y < 0 || a.y > bottom) { return }
+        if wide == 0 && high == 0 {
+            s.pixels[a.y.to_u64() * s.width + a.x.to_u64()] = colour
+            return
+        }
+        if wide != 0 && outside(a.x, right) {
+            if a.x < 0 && b.x < 0 || a.x > right && b.x > right { return }
+            a = slid(a, a.x - edge(a.x, right), wide, high, deep, false)
+        } else if wide != 0 && outside(b.x, right) { b = slid(b, b.x - edge(b.x, right), wide, high, deep, false) }
+        else if high != 0 && outside(a.y, bottom) {
+            if a.y < 0 && b.y < 0 || a.y > bottom && b.y > bottom { return }
+            a = slid(a, a.y - edge(a.y, bottom), wide, high, deep, true)
+        } else if high != 0 && outside(b.y, bottom) { b = slid(b, b.y - edge(b.y, bottom), wide, high, deep, true) }
+        else { break }
+    }
+    let (wide, high) = (std.i64.abs(b.x - a.x), std.i64.abs(b.y - a.y))
+    let flat = wide >= high
+    let (long, short) = if flat { (wide, high) } else { (high, wide) }
+    let back = if flat { b.x < a.x } else { b.y < a.y }
+    let deep = signed(b.z - a.z)
+    let by_z = (if back { signed(-deep) } else { deep }) / long
+    let (by_x, by_y): (i64, i64) = (if b.x < a.x { -1 } else { 1 }, if b.y < a.y { -1 } else { 1 })
+    let (x, y, z, sum) = (a.x, a.y, a.z, long / 2)
+    for _ in 0..=long {
+        s.put(y.to_u64() * s.width + x.to_u64(), z >> 16, colour)
+        sum += short
+        let aside = sum >= long
+        if aside { sum -= long }
+        if flat || aside { x += by_x }
+        if !flat || aside { y += by_y }
+        z += by_z
+    }
+}
+
+priv fn outside(x: i64, last: i64) -> bool { x < 0 || x > last }
+
+priv fn edge(x: i64, last: i64) -> i64 { if x < 0 { 0 } else { last } }
+
+/// An end moved back along the line by `part`, counted in rows or in columns.
+priv fn slid(p: Corner, part: i64, wide: i64, high: i64, deep: i64, rows: bool) -> Corner {
+    let all = if rows { high } else { wide }
+    let q = p
+    q.z = signed(p.z - signed(part * deep / all))
+    if rows {
+        q.x = p.x - signed(part * wide) / all
+        q.y = p.y - part
+    } else {
+        q.x = p.x - part
+        q.y = p.y - signed(part * high) / all
+    }
+    q
+}
+
+/// A disc of `radius` pixels, one short on its right side, all as deep as its middle. It never reaches
+/// the picture's last column.
+fn disc(mut s: Screen, at: Corner, radius: i64, colour: u8, glass: bool) {
+    let (wide, high): (i64, i64) = (radius, 0)
+    let sum = -radius
+    while high <= wide {
+        for far in [high, -high] { s.disc_row(at, at.y + far, wide, colour, glass) }
+        sum += high
+        if sum >= 0 {
+            for far in [wide, -wide] { s.disc_row(at, at.y + far, high, colour, glass) }
+            wide -= 1
+            sum -= wide
+        }
+        high += 1
+    }
+}
+
+priv fn Screen.disc_row(mut s: Screen, at: Corner, y: i64, half: i64, colour: u8, glass: bool) {
+    if outside(y, s.height.to_i64() - 1) { return }
+    for x in std.num.max(at.x - half, 0)..std.num.min(at.x + half, s.width.to_i64() - 1) {
+        let i = y.to_u64() * s.width + x.to_u64()
+        if glass { s.pixels[i] = s.pixels[i] & 15 | colour & 0xF0 } else { s.put(i, at.z, colour) }
+    }
 }

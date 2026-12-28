@@ -31,20 +31,20 @@ priv fn above(distance: i64) -> View {
 
 test "ground above the sea hides it, and ground below doesn't" {
     let waves = Vec.filled<u8>(65536, 9)
-    let isle = parse(parts(1, 3), waves, look())?
+    let isle = parse(parts(1, 3), [], waves, look())?
     assert draw(isle, above(10500), 64, 48).pixels[24 * 64 + 32] == 59
     let sunk = parts(1, 3)
     for i in 0..4225 { sunk[7][i * 2 + 1] = 255 }
-    let isle = parse(sunk, waves, look())?
+    let isle = parse(sunk, [], waves, look())?
     // Without any part of the sea marked, one looks through to the ground.
     assert draw(isle, above(10500), 64, 48).pixels[24 * 64 + 32] == 59
     for i in 2..4 { sunk[3][i] = 255 }
-    let isle = parse(sunk, waves, look())?
+    let isle = parse(sunk, [], waves, look())?
     assert draw(isle, above(10500), 64, 48).pixels[24 * 64 + 32] == 9
 }
 
 test "where the map has nothing there is sea" {
-    let isle = parse(parts(1, 3), Vec.filled<u8>(65536, 9), look())?
+    let isle = parse(parts(1, 3), [], Vec.filled<u8>(65536, 9), look())?
     let view = above(10500)
     view.x = 0
     view.z = 0
@@ -57,12 +57,37 @@ test "refuses parts that are too short, and a map that names a square too many" 
     let waves = Vec.filled<u8>(65536, 0)
     let short = parts(1, 3)
     short[5].truncate(32767)
-    assert (try parse(short, waves, look())) is .Err(Fault.Truncated { slot: 5, need: 32768, have: 32767 })
+    assert (try parse(short, [], waves, look())) is .Err(Fault.Truncated { slot: 5, need: 32768, have: 32767 })
     let more = parts(1, 3)
     more[0][3] = 2
-    assert (try parse(more, waves, look())) is .Err(Fault.NoSquare { square: 2 })
-    assert (try parse(parts(1, 3), waves, [1, 2])) is .Err(_)
-    assert (try parse([], waves, look())) is .Err(_)
+    assert (try parse(more, [], waves, look())) is .Err(Fault.NoSquare { square: 2 })
+    assert (try parse(parts(1, 3), [], waves, [1, 2])) is .Err(_)
+    assert (try parse([], [], waves, look())) is .Err(_)
+}
+
+/// The island with one thing in its middle, a square of 200 by 200 that faces the view.
+priv fn with_thing(turn: i64) -> Isle fails { hqr.isle.Fault } {
+    let p = parts(1, 3)
+    put(mut p[3], 8, 1)
+    let list = Vec.filled<u8>(48, 0)
+    for n in [(0u64, 1i64), (4, 16000), (8, 400), (12, 16000), (20, turn), (24, 15900), (28, 256), (32, 15900), (36, 16100), (40, 456), (44, 16100)] { put(mut list, n.0, n.1) }
+    p[4] = move list
+    parse(p, [[], hqr.model.sample()], Vec.filled<u8>(65536, 9), look())?
+}
+
+test "a thing stands on the ground, unless the story hides it" {
+    let view = above(10500)
+    view.y = 400
+    view.tilt = 0
+    view.zoom = 600
+    assert draw(with_thing(0)?, view, 64, 48).pixels[24 * 64 + 32] == 33
+    assert draw(with_thing(-65536)?, view, 64, 48).pixels[24 * 64 + 32] != 33
+    // Turned round, there is only its back.
+    assert draw(with_thing(2048)?, view, 64, 48).pixels[24 * 64 + 32] != 33
+    // Ground that is higher hides it.
+    let isle = with_thing(0)?
+    for i in 0..4225 { if i / 65 > 40 { isle.squares[0].heights[i] = 3000 } }
+    assert draw(isle, view, 64, 48).pixels[24 * 64 + 32] != 33
 }
 
 test "any square is drawn from anywhere" (seed: u64, mut t: std.Tape) {
@@ -74,10 +99,17 @@ test "any square is drawn from anywhere" (seed: u64, mut t: std.Tape) {
             for j in at..std.num.min(at + 90, p[slot].len()) { p[slot][j] = hit ^ (j % 7).to_u8() }
         }
     }
-    let isle = parse(p, Vec.filled<u8>(65536, 9), look())?
+    let isle = match try parse(p, [], Vec.filled<u8>(65536, 9), look()) {
+        .Ok(isle) => isle
+        // It may now have things on it, without their models.
+        .Err(fault) => {
+            assert fault is .NoBody(_) || fault is .Truncated { slot: 4, .. }
+            return
+        }
+    }
     let s = seed.to_i64()
     let e = eye(turning((s * 91) % 4096, (s * 577) % 4096), [(s * 7919) % 40000, (s * 131) % 9000, (s * 104729) % 40000], 20 + s % 90, 16, 12)
     let screen = hqr.depth.Screen.new(16, 12, 0)
-    ground(mut screen, isle, isle.squares[0], e)
+    ground(mut screen, isle, isle.squares[0], e, 12)
     assert screen.pixels.len() == 16 * 12
 }

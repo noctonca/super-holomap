@@ -62,6 +62,9 @@ priv fn skin() -> hqr.fill.Skin { hqr.fill.Skin { page: Vec.filled<u8>(65536, 0)
 /// At this distance a unit is a pixel.
 const FLAT: Lens = Lens.Camera { zoom: 1000, distance: 1000, tilt: 0 }
 
+/// For the tests of what uses models.
+fn sample() -> Vec<u8> { body() }
+
 test "reads a body and draws it where its groups are" {
     let m = parse(body())?
     assert m.groups_len() == 2 && m.points.len() == 5 && m.shapes_len() == 2
@@ -96,8 +99,10 @@ test "refuses groups and shapes that point past the end, and kinds it can't draw
     bad[200] = 9
     assert (try parse(bad)).err() == .Some(Fault.BadShape(0))
     bad = body()
+    bad[192] = 19
+    assert (try parse(bad)).err() == .Some(Fault.Unsupported { kind: 0x8013 })
     bad[192] = 7
-    assert (try parse(bad)).err() == .Some(Fault.Unsupported { kind: 0x8007 })
+    assert (try draw(parse(bad)?, [], 0, FLAT, skin())).err() == .Some(Fault.Unsupported { kind: 7 })
     assert (try parse(body()[..90])).err() == .Some(Fault.Truncated { need: 96, have: 90 })
 }
 

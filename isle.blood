@@ -13,6 +13,12 @@ const PAGE: u64 = 65536
 /// The archive's slots: the map, the ground's and the objects' textures, then six for each square.
 const FIRST: u64 = 3
 const PARTS: u64 = 6
+const THING_BYTES: u64 = 48
+/// The strength of the light on things.
+const LIGHT: i64 = 15360
+const WAVES: hqr.depth.Patch = hqr.depth.Patch { at: 0, mask: 0x7F7F }
+const CLOUDS: hqr.depth.Patch = hqr.depth.Patch { at: 128, mask: 0x7F7F }
+const GROUND: hqr.depth.Patch = hqr.depth.Patch { at: 0, mask: 0xFFFF }
 /// The sea is drawn in 16 parts of a square, each only if some of it can be seen.
 const SEA_PARTS: i64 = 4
 const SEA_LEVEL: i64 = -50
@@ -28,6 +34,8 @@ pub enum Fault {
     Truncated { slot: u64, need: u64, have: u64 }
     /// The map names a square that isn't there.
     NoSquare { square: u64 }
+    /// A thing on the ground whose model isn't there or isn't one.
+    NoBody { body: u64 }
 }
 
 struct Square {
@@ -41,16 +49,26 @@ struct Square {
     halves: Vec<u32>
     /// Six numbers for each textured triangle.
     texels: Vec<u16>
+    /// Where the light comes from.
+    light_tilt: i64
+    light_turn: i64
+    things: Vec<Thing>
 }
+
+/// Something that stands on the ground. `low` and `high` are the corners of the box around it. Whether a
+/// `secret` one is there depends on the story; at its start it isn't.
+struct Thing { body: u64, at: hqr.model.Point, turn: i64, low: hqr.model.Point, high: hqr.model.Point, secret: bool }
 
 pub struct Isle {
     /// For each place on the map the square there, counted from 1, or 0.
     map: Vec<u8>
     squares: Vec<Square>
-    ground: hqr.depth.Skin
-    /// The waves and the clouds share a page.
-    sea: hqr.depth.Skin
-    clouds: hqr.depth.Skin
+    /// The things' models, those that are used.
+    bodies: Vec<Option<hqr.model.Model>>
+    /// All with the same shades. The waves and the clouds share a page.
+    ground: hqr.fill.Skin
+    coats: hqr.fill.Skin
+    waves: hqr.fill.Skin
     /// The row of the shade table for things in full light without fog, and the fog's colour.
     level: u64
     haze: u8
@@ -61,9 +79,9 @@ pub struct Isle {
 @derive(Copy)
 pub struct View { pub x: i64, pub y: i64, pub z: i64, pub turn: i64, pub tilt: i64, pub distance: i64, pub zoom: i64 }
 
-/// Puts an island together from the parts of its `.ILE` file, the page of waves and clouds, and the
-/// file with its palette and shades.
-pub fn parse(parts: Vec<Vec<u8>>, waves: Vec<u8>, look: Vec<u8>) -> Isle fails { Fault } {
+/// Puts an island together from the parts of its `.ILE` file and of its `.OBL` file, the page of waves
+/// and clouds, and the file with its palette and shades.
+pub fn parse(parts: Vec<Vec<u8>>, models: Vec<Vec<u8>>, waves: Vec<u8>, look: Vec<u8>) -> Isle fails { Fault } {
     for i in 0..FIRST { sized(parts, i, if i == 0 { 256 } else { PAGE })? }
     if waves.len() < PAGE { fail Fault.Truncated { slot: 0, need: PAGE, have: waves.len() } }
     let shades_at = number(look, 12).to_u64()
@@ -81,12 +99,22 @@ pub fn parse(parts: Vec<Vec<u8>>, waves: Vec<u8>, look: Vec<u8>) -> Isle fails {
         if n.to_u64() > squares.len() { fail Fault.NoSquare(n.to_u64()) }
         map.push(n)
     }
+    let bodies: Vec<Option<hqr.model.Model>> = []
+    for _ in models { bodies.push(.None) }
+    for s in squares {
+        for t in s.things {
+            if t.body >= bodies.len() { fail Fault.NoBody(t.body) }
+            if bodies[t.body] is .Some(_) { continue }
+            bodies[t.body] = .Some(hqr.model.parse(models[t.body]) catch { _ => fail Fault.NoBody(t.body) })
+        }
+    }
     Isle {
         map: move map,
         squares: move squares,
-        ground: hqr.depth.Skin { page: parts[1][..PAGE].to_vec(), at: 0, mask: 0xFFFF, shades: shades.clone() },
-        sea: hqr.depth.Skin { page: waves[..PAGE].to_vec(), at: 0, mask: 0x7F7F, shades: shades.clone() },
-        clouds: hqr.depth.Skin { page: waves[..PAGE].to_vec(), at: 128, mask: 0x7F7F, shades: move shades },
+        bodies: move bodies,
+        ground: hqr.fill.Skin { page: parts[1][..PAGE].to_vec(), shades: shades.clone() },
+        coats: hqr.fill.Skin { page: parts[2][..PAGE].to_vec(), shades: shades.clone() },
+        waves: hqr.fill.Skin { page: waves[..PAGE].to_vec(), shades: move shades },
         level: (number(look, 24) & 15).to_u64(),
         haze: (number(look, 32) & 255).to_u8(),
     }
@@ -113,7 +141,29 @@ priv fn square(parts: Vec<Vec<u8>>, slot: u64) -> Square fails { Fault } {
         fog: hqr.depth.Fog.new(or_else(number(facts, 16), FOG_NEAR), or_else(number(facts, 20), FOG_FAR)),
         sky: number(facts, 12), sea: (number(facts, 0) >> 16) & 65535,
         heights: move heights, lights: move lights, halves: move halves, texels: move texels,
+        light_tilt: number(facts, 0) & 65535, light_turn: number(facts, 4), things: things(parts, slot)?,
     }
+}
+
+/// Twelve numbers for each: the model, the place, a code for the game, the turn with the number of what
+/// in the story hides or shows it, and the box.
+priv fn things(parts: Vec<Vec<u8>>, slot: u64) -> Vec<Thing> fails { Fault } {
+    let count = std.num.max(number(parts[slot], 8), 0).to_u64()
+    if count > 0 { sized(parts, slot + 1, count * THING_BYTES)? }
+    let out: Vec<Thing> = []
+    for i in 0..count {
+        let at = i * THING_BYTES
+        let (body, turn) = (number(parts[slot + 1], at) & 65535, number(parts[slot + 1], at + 20))
+        out.push(Thing {
+            body: body.to_u64(), at: point(parts[slot + 1], at + 4), turn: turn & 65535,
+            low: point(parts[slot + 1], at + 24), high: point(parts[slot + 1], at + 36), secret: turn < 0,
+        })
+    }
+    out
+}
+
+priv fn point(list: Vec<u8>, at: u64) -> hqr.model.Point {
+    hqr.model.Point { x: number(list, at), y: number(list, at + 4), z: number(list, at + 8) }
 }
 
 priv fn sized(parts: Vec<Vec<u8>>, slot: u64, need: u64) fails { Fault } {
@@ -209,18 +259,26 @@ pub fn draw(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen
     let (rx, ry, rz) = (dot(rows[0], tx, ty, tz), dot(rows[1], tx, ty, tz), dot(rows[2], tx, ty, tz) + view.distance)
     let at: [i64; 3] = [0; 3]
     for i in 0..3 { at[i] = rounded(rows[0][i] * rx + rows[1][i] * ry + rows[2][i] * rz) }
+    // Things have a camera of their own, turned with fractions.
+    let plain = hqr.model.turned(view.tilt, view.turn, 0)
+    let target = plain.rotate(hqr.model.Point { x: tx, y: ty, z: tz })
+    target.z += view.distance
+    let stand = plain.unrotate(target)
     // The fog and the sky are the middle square's, or any square's where that is sea.
     let own = isle.at(mid_x, mid_z)
     if isle.squares.is_empty() { return screen }
     let main = if own > 0 { own - 1 } else { 0 }
     let fog = isle.squares[main].fog
+    let light = hqr.model.turned(isle.squares[main].light_tilt, isle.squares[main].light_turn, 0).unrotate(hqr.model.Point { x: 0, y: 0, z: LIGHT })
     for (dx, dz) in AROUND[((view.turn >> 10) & 3).to_u64()] {
         if dx == 0 && dz == 0 { continue }
         let n = isle.at(mid_x + dx, mid_z + dz)
         let e = eye(rows, [at[0] - dx * SQUARE, at[1], at[2] - dz * SQUARE], view.zoom, width, height)
         if n > 0 {
             fog = isle.squares[n - 1].fog
-            ground(mut screen, isle, isle.squares[n - 1], e)
+            let from = hqr.model.Point { x: stand.x - dx * SQUARE, y: stand.y, z: stand.z - dz * SQUARE }
+            let row = things_on(mut screen, isle, isle.squares[n - 1], hqr.standing.Eye.new(view.tilt, view.turn, from, light, view.zoom, NEAREST))
+            ground(mut screen, isle, isle.squares[n - 1], e, row)
             sea(mut screen, isle, isle.squares[n - 1].sea, e, fog)
         } else {
             sea(mut screen, isle, 65535, e, fog)
@@ -228,16 +286,45 @@ pub fn draw(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen
     }
     fog = isle.squares[main].fog
     let e = eye(rows, at, view.zoom, width, height)
-    if own > 0 { ground(mut screen, isle, isle.squares[own - 1], e) }
+    if own > 0 {
+        let row = things_on(mut screen, isle, isle.squares[own - 1], hqr.standing.Eye.new(view.tilt, view.turn, stand, light, view.zoom, NEAREST))
+        ground(mut screen, isle, isle.squares[own - 1], e, row)
+    }
     sea(mut screen, isle, if own > 0 { isle.squares[own - 1].sea } else { 65535 }, e, fog)
     let part = SQUARE / SEA_PARTS
     for i in 0..SEA_PARTS * 3 {
         for j in 0..SEA_PARTS * 3 {
             let (x, z) = (j * part - SQUARE, i * part - SQUARE)
-            flat(mut screen, isle, isle.clouds, [(x, z), (x + part, z), (x + part, z + part), (x, z + part)], isle.squares[main].sky, e, fog)
+            flat(mut screen, isle, CLOUDS, [(x, z), (x + part, z), (x + part, z + part), (x, z + part)], isle.squares[main].sky, e, fog)
         }
     }
     screen
+}
+
+/// Draws what stands on a square, the furthest first. Answers the row of the shade table used last.
+priv fn things_on(mut screen: hqr.depth.Screen, isle: Isle, s: Square, e: hqr.standing.Eye) -> u64 {
+    let order: Vec<hqr.sort.Item> = []
+    for i in 0..s.things.len() {
+        let t = s.things[i]
+        if t.secret { continue }
+        // Left out if any corner of the box's floor is past the fog.
+        let far = false
+        for (x, z) in [(t.low.x, t.low.z), (t.low.x, t.high.z), (t.high.x, t.low.z), (t.high.x, t.high.z)] {
+            far = far || e.away(hqr.model.Point { x, y: t.low.y, z }) > s.fog.far
+        }
+        let away = e.away(t.at)
+        if !far && away >= NEAREST { order.push(hqr.sort.Item { key: -away, id: i }) }
+    }
+    hqr.sort.sort(mut order)
+    let row = isle.level
+    for o in order {
+        let t = s.things[o.id]
+        let fog = s.fog.step(-o.key).to_u64() * 16
+        row = fog + isle.level
+        let .Some(m) = isle.bodies[t.body] else { continue }
+        hqr.standing.draw(mut screen, m, e, t.at, t.turn, s.fog, fog, isle.level, isle.coats)
+    }
+    row
 }
 
 priv fn sea(mut screen: hqr.depth.Screen, isle: Isle, parts: i64, e: Eye, fog: hqr.depth.Fog) {
@@ -245,14 +332,14 @@ priv fn sea(mut screen: hqr.depth.Screen, isle: Isle, parts: i64, e: Eye, fog: h
     for b in 0..SEA_PARTS * SEA_PARTS {
         if (parts >> b) & 1 == 0 { continue }
         let (x, z) = (b % SEA_PARTS * part, b / SEA_PARTS * part)
-        flat(mut screen, isle, isle.sea, [(x, z), (x, z + part), (x + part, z + part), (x + part, z)], SEA_LEVEL, e, fog)
+        flat(mut screen, isle, WAVES, [(x, z), (x, z + part), (x + part, z + part), (x + part, z)], SEA_LEVEL, e, fog)
     }
 }
 
 /// The corners of a piece of sea or sky in its texture.
 const SPREAD: [(i64, i64); 4] = [(0, 0), (0, 32767), (32767, 32767), (32767, 0)]
 
-priv fn flat(mut screen: hqr.depth.Screen, isle: Isle, skin: hqr.depth.Skin, corners: [(i64, i64); 4], y: i64, e: Eye, fog: hqr.depth.Fog) {
+priv fn flat(mut screen: hqr.depth.Screen, isle: Isle, patch: hqr.depth.Patch, corners: [(i64, i64); 4], y: i64, e: Eye, fog: hqr.depth.Fog) {
     let around: Vec<hqr.depth.Away> = []
     for i in 0..4 {
         let p = e.away(corners[i].0, y, corners[i].1)
@@ -270,7 +357,7 @@ priv fn flat(mut screen: hqr.depth.Screen, isle: Isle, skin: hqr.depth.Skin, cor
         if std.i64.abs(col) > 32767 || std.i64.abs(row) > 32767 { return }
         shape.push(hqr.depth.Corner { x: col, y: row, z: fog.depth(p.z), u: p.u, v: p.v, w: (1 << 31) / p.z })
     }
-    let _ = hqr.depth.polygon(mut screen, shape, hqr.depth.Paint.Far { row: isle.level * 256 }, skin, fog)
+    let _ = hqr.depth.polygon(mut screen, shape, hqr.depth.Paint.Far { patch, row: isle.level * 256 }, isle.waves, fog)
 }
 
 /// A corner of the ground: in the picture, and `past` which of its sides. `near` if too near to draw,
@@ -278,7 +365,7 @@ priv fn flat(mut screen: hqr.depth.Screen, isle: Isle, skin: hqr.depth.Skin, cor
 @derive(Copy)
 struct Spot { x: i64 = 0, y: i64 = 0, away: i64 = 0, past: u8 = 0, near: bool = false, ok: bool = false }
 
-priv fn ground(mut screen: hqr.depth.Screen, isle: Isle, s: Square, e: Eye) {
+priv fn ground(mut screen: hqr.depth.Screen, isle: Isle, s: Square, e: Eye, first_row: u64) {
     let spots: Vec<Spot> = []
     for i in 0..CORNERS * CORNERS {
         let p = e.away((i % CORNERS).to_i64() * TILE, s.heights[i], (i / CORNERS).to_i64() * TILE)
@@ -295,7 +382,7 @@ priv fn ground(mut screen: hqr.depth.Screen, isle: Isle, s: Square, e: Eye) {
         }
     }
     // The row of the shade table for the tile, by its fog.
-    let row = isle.level
+    let row = first_row
     for tile in 0..TILES * TILES {
         let i = tile / TILES * CORNERS + tile % TILES
         // Round the tile: the corner, the next row's, the one across, the same row's.
@@ -367,9 +454,9 @@ priv fn tiled(mut screen: hqr.depth.Screen, isle: Isle, s: Square, tile: u64, ar
             }
             let cut = plain > 0
             let paint = match textured {
-                1 => hqr.depth.Paint.Flat { row: rows + isle.level * 256, cut }
-                2 => hqr.depth.Paint.Flat { row: rows + shade * 256, cut }
-                _ => hqr.depth.Paint.Lit { row: rows, cut }
+                1 => hqr.depth.Paint.Flat { patch: GROUND, row: rows + isle.level * 256, cut }
+                2 => hqr.depth.Paint.Flat { patch: GROUND, row: rows + shade * 256, cut }
+                _ => hqr.depth.Paint.Lit { patch: GROUND, row: rows, cut, dither: false }
             }
             hqr.depth.polygon(mut screen, shape, paint, isle.ground, s.fog)
         }
