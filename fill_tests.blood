@@ -12,7 +12,7 @@ priv fn plain() -> Skin {
 priv fn row(c: Canvas, y: u64) -> Vec<u8> { c.pixels[y * c.width..(y + 1) * c.width].to_vec() }
 
 test "two triangles make a square, with its bottom row and without its right column" {
-    let c = Canvas.new(6, 6)
+    let c = Canvas.new(6, 6, 0)
     let corners: [Corner; 4] = [Corner { x: 1, y: 1 }, Corner { x: 1, y: 4 }, Corner { x: 4, y: 4 }, Corner { x: 4, y: 1 }]
     triangle(mut c, [corners[0], corners[1], corners[2]], .Even(7), plain())
     triangle(mut c, [corners[0], corners[2], corners[3]], .Even(7), plain())
@@ -22,28 +22,110 @@ test "two triangles make a square, with its bottom row and without its right col
 }
 
 test "a triangle with no height, or seen from behind, is nothing" {
-    let c = Canvas.new(6, 6)
+    let c = Canvas.new(6, 6, 0)
     triangle(mut c, [Corner { x: 0, y: 2 }, Corner { x: 5, y: 2 }, Corner { x: 3, y: 2 }], .Even(7), plain())
     triangle(mut c, [Corner { x: 1, y: 1 }, Corner { x: 4, y: 4 }, Corner { x: 1, y: 4 }], .Even(7), plain())
     assert c.solid == Vec.filled<u8>(36, 0)
 }
 
 test "a texture is wrapped by its mask and shaded by the light" {
-    let c = Canvas.new(8, 8)
+    let c = Canvas.new(8, 8, 0)
     let light: i64 = 256
     let corners: [Corner; 3] = [
         Corner { x: 0, y: 0, light },
         Corner { x: 0, y: 8, light, v: 8 * 256 },
         Corner { x: 8, y: 8, light, u: 8 * 256, v: 8 * 256 },
     ]
-    triangle(mut c, corners, .Lit { at: 0, mask: 0x0303 }, plain())
+    triangle(mut c, corners, .Texture { at: 0, mask: 0x0303, shade: .Smooth, cut: false }, plain())
     // Row 7 has v 7, which wraps to 3, and u from 0 up.
     assert row(c, 7)[..7] == [148, 149, 150, 151, 148, 149, 150]
 }
 
 test "a disc is one pixel short on its right" {
-    let c = Canvas.new(5, 5)
-    disc(mut c, 2, 2, 1, 9)
+    let c = Canvas.new(5, 5, 0)
+    disc(mut c, 2, 2, 1, 9, false)
     assert row(c, 2) == [0, 9, 9, 0, 0]
     assert row(c, 0) == [0, 0, 0, 0, 0]
+}
+
+priv fn square(to: i64, light: i64) -> [Corner; 4] {
+    [Corner { x: 0, y: 0, light }, Corner { x: 0, y: to, light }, Corner { x: to, y: to, light }, Corner { x: to, y: 0, light }]
+}
+
+priv fn fill(mut c: Canvas, corners: [Corner; 4], paint: Paint) {
+    c.start()
+    triangle(mut c, [corners[0], corners[1], corners[2]], paint, plain())
+    triangle(mut c, [corners[0], corners[2], corners[3]], paint, plain())
+}
+
+test "glass keeps the shade behind it, and is marked where nothing is" {
+    let c = Canvas.new(4, 4, 0)
+    line(mut c, 1, 1, 1, 1, 0x35)
+    fill(mut c, square(4, 0), .Glass(0x60))
+    assert row(c, 1) == [0x60, 0x65, 0x60, 0x60]
+    assert c.solid[4..8].to_vec() == [2, 1, 2, 2]
+    line(mut c, 0, 1, 0, 1, 9)
+    assert c.solid[4] == 1
+}
+
+test "hatching goes by the view's columns, not the canvas's" {
+    let (a, b) = (Canvas.new(8, 8, 0), Canvas.new(8, 8, 1))
+    let corners: [Corner; 3] = [Corner { x: 0, y: 0 }, Corner { x: 0, y: 7 }, Corner { x: 7, y: 7 }]
+    triangle(mut a, corners, .Hatch(5), plain())
+    triangle(mut b, corners, .Hatch(5), plain())
+    let (first, second) = (row(a, 6), row(b, 6))
+    for x in 1..6 {
+        assert (first[x] == 5) != (first[x - 1] == 5)
+        assert (first[x] == 5) != (second[x] == 5)
+    }
+}
+
+test "carried light is even where it has no fraction, and mixes two shades where it has" {
+    let c = Canvas.new(16, 16, 0)
+    fill(mut c, square(16, 3 * 256), .Dither(0x40))
+    let (low, high): (u64, u64) = (0, 0)
+    for x in 0..16 {
+        let p = row(c, 8)[x]
+        if p == 0x43 { low += 1 }
+        if p == 0x44 { high += 1 }
+    }
+    // Light starts half a shade up, so half of the pixels are a shade higher.
+    assert low + high == 16 && low >= 4 && high >= 4
+}
+
+test "texel 0 is see-through only in a cut texture" {
+    for cut in [false, true] {
+        let c = Canvas.new(4, 4, 0)
+        let corners: [Corner; 3] = [Corner { x: 0, y: 0 }, Corner { x: 0, y: 4 }, Corner { x: 4, y: 4, u: 4 * 256 }]
+        triangle(mut c, corners, .Texture { at: 0, mask: 0x0303, shade: .None, cut }, plain())
+        assert row(c, 3)[..3] == [0, 1, 2]
+        assert c.solid[12] == (if cut { 0 } else { 1 }) && c.solid[13] == 1
+    }
+}
+
+test "a deep texture is squeezed where it is far" {
+    let c = Canvas.new(64, 64, 0)
+    let page = Vec.filled<u8>(65536, 0)
+    for u in 0..256 { page[u] = u.to_u8() }
+    let shades: Vec<u8> = []
+    for i in 0..256 { shades.push(i.to_u8()) }
+    let skin = Skin { page, shades }
+    // Twice as far on the right.
+    let near: i64 = -(1 << 20)
+    let right: i64 = near / 2
+    let end: i64 = 200 * 256
+    triangle(mut c, [Corner { x: 0, y: 0, w: near }, Corner { x: 0, y: 64, w: near }, Corner { x: 64, y: 64, u: end, w: right }], .Deep { at: 0, mask: 255, row: 0, cut: false }, skin)
+    let middle = row(c, 63)[32]
+    // Halfway along the screen is a third of the way along the texture.
+    assert middle > 60 && middle < 72
+}
+
+test "a line has both its ends, either way round" {
+    for turned in [false, true] {
+        let c = Canvas.new(6, 6, 0)
+        if turned { line(mut c, 5, 2, 0, 0, 8) } else { line(mut c, 0, 0, 5, 2, 8) }
+        let count: u64 = 0
+        for p in c.pixels { if p == 8 { count += 1 } }
+        assert count == 6 && c.pixels[0] == 8 && c.pixels[2 * 6 + 5] == 8
+    }
 }

@@ -72,7 +72,7 @@ pub fn View.render(v: View, room: hqr.sprite.Sprite, palette: [u8]) -> viewer.re
         let row = ((top + y.to_i64()) / scale).to_u64() * room.width
         for x in x0..x1 {
             let from = row + ((left + x.to_i64()) / scale).to_u64()
-            if room.solid[from] == 1 && !cut(x, y, out.width, out.height) {
+            if room.solid[from] != 0 && !cut(x, y, out.width, out.height) {
                 viewer.render.colour(mut out, (y * out.width + x) * 4, palette, room.pixels[from], 255)
             }
         }

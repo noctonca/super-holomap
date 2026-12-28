@@ -25,7 +25,7 @@ pub fn blit(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, top: 
         let row = (y - top) / scale * s.width
         for x in left..right {
             let from = row + (x - left) / scale
-            if s.solid[from] == 1 {
+            if s.solid[from] != 0 {
                 colour(mut to, (y * to.width + x) * 4, palette, s.pixels[from], 255)
             }
         }
@@ -60,7 +60,7 @@ priv fn shrink(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, to
             let (red, green, blue, solid): (u64, u64, u64, u64) = (0, 0, 0, 0)
             for sy in y0..y1 {
                 for from in sy * s.width + x0..sy * s.width + x1 {
-                    if s.solid[from] == 1 {
+                    if s.solid[from] != 0 {
                         let c = s.pixels[from].to_u64() * 3
                         red += palette[c].to_u64()
                         green += palette[c + 1].to_u64()

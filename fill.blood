@@ -3,35 +3,58 @@
 /// their steps, and shapes would no longer meet the same way.
 namespace hqr.fill
 
-/// A corner on the canvas. Light is in 256ths of a shade; `u` and `v` are in 256ths of a texel.
+/// A corner on the canvas. Light is in 256ths of a shade; `u` and `v` are in 256ths of a texel. `w` is
+/// a large number divided by the depth, for textures that follow it.
 @derive(Copy)
-pub struct Corner { pub x: i64, pub y: i64, pub light: i64 = 0, pub u: i64 = 0, pub v: i64 = 0 }
+pub struct Corner { pub x: i64, pub y: i64, pub light: i64 = 0, pub u: i64 = 0, pub v: i64 = 0, pub w: i64 = 0 }
+
+/// How a texture is lit: not at all, by one row of the shade table, by the corners' light, or by that
+/// light with its fraction carried from pixel to pixel, which hides the steps.
+@derive(Copy)
+pub enum Shade { None, Row(u64), Smooth, Dither }
 
 @derive(Copy)
 pub enum Paint {
     /// One palette index.
     Even(u8)
+    /// Coloured glass: the ramp is this one's, the shade stays what it was behind.
+    Glass(u8)
+    /// Every second pixel, like a chessboard.
+    Hatch(u8)
     /// The first index of a ramp, to which the light is added.
     Ramp(u8)
+    /// The same, with the light's fraction carried from pixel to pixel.
+    Dither(u8)
+    /// A column of the shade table, where the light picks the row.
+    Table(u64)
     /// A texture that starts at byte `at` of the page. `mask` keeps `v` (high byte) and `u` (low
-    /// byte) inside it. The light picks a row of the shade table.
-    Lit { at: u64, mask: u64 }
+    /// byte) inside it. If `cut`, texel 0 is see-through.
+    Texture { at: u64, mask: u64, shade: Shade, cut: bool }
+    /// A texture that is right in perspective, lit by one row of the shade table.
+    Deep { at: u64, mask: u64, row: u64, cut: bool }
 }
 
 pub struct Canvas {
     pub width: u64
     pub height: u64
+    /// Where column 0 is in the whole view: hatching goes by its columns.
+    left: i64
     pub pixels: Vec<u8>
     pub solid: Vec<u8>
+    /// Which of two columns the next hatched row starts on.
+    hatch: i64 = 0
 }
 
 /// What all models share: a page of textures 256 texels wide, and for each shade a row of 256
 /// palette indices.
 pub struct Skin { pub page: Vec<u8>, pub shades: Vec<u8> }
 
-pub fn Canvas.new(width: u64, height: u64) -> Canvas {
-    Canvas { width, height, pixels: Vec.filled<u8>(width * height, 0), solid: Vec.filled<u8>(width * height, 0) }
+pub fn Canvas.new(width: u64, height: u64, left: i64) -> Canvas {
+    Canvas { width, height, left, pixels: Vec.filled<u8>(width * height, 0), solid: Vec.filled<u8>(width * height, 0) }
 }
+
+/// Before each shape: its hatching starts afresh.
+pub fn Canvas.start(mut c: Canvas) { c.hatch = 0 }
 
 priv fn Canvas.put(mut c: Canvas, x: i64, y: i64, colour: u8) {
     if x < 0 || y < 0 || x >= c.width.to_i64() || y >= c.height.to_i64() { return }
@@ -40,13 +63,30 @@ priv fn Canvas.put(mut c: Canvas, x: i64, y: i64, colour: u8) {
     c.solid[at] = 1
 }
 
+/// Where nothing solid is behind, only the ramp is known: `solid` is `GLASS` there.
+priv fn Canvas.tint(mut c: Canvas, x: i64, y: i64, ramp: u8) {
+    if x < 0 || y < 0 || x >= c.width.to_i64() || y >= c.height.to_i64() { return }
+    let at = y.to_u64() * c.width + x.to_u64()
+    c.pixels[at] = (c.pixels[at] & 15) | ramp
+    if c.solid[at] == 0 { c.solid[at] = hqr.sprite.GLASS }
+}
+
 /// How x and the paint's values change: by one row down the left side, or by one pixel along a row.
-/// All are in 65536ths but `light`, which is in 65536ths of a shade.
+/// All are in 65536ths but `w`; for `Paint.Deep`, `u` and `v` are multiplied by it.
 @derive(Copy)
-struct Steps { x: i64 = 0, light: i64 = 0, u: i64 = 0, v: i64 = 0 }
+struct Steps { x: i64 = 0, light: i64 = 0, u: i64 = 0, v: i64 = 0, w: i64 = 0 }
+
+priv fn Steps.plus(s: Steps, by: Steps) -> Steps {
+    Steps { x: s.x + by.x, light: s.light + by.light, u: s.u + by.u, v: s.v + by.v, w: s.w + by.w }
+}
 
 const ONE: i64 = 65536
 const HALF: i64 = 32768
+const WORD: i64 = 0xFFFFFFFF
+/// The games' 65536th, which isn't quite one.
+const PART: f32 = 0.0000152588
+/// A `Paint.Deep` row is exact every 16 pixels, and even between.
+const STRETCH: i64 = 16
 
 /// The corners go round so that those of a visible triangle pass `hqr.model`'s test.
 pub fn triangle(mut c: Canvas, corners: [Corner; 3], paint: Paint, skin: Skin) {
@@ -58,12 +98,7 @@ pub fn triangle(mut c: Canvas, corners: [Corner; 3], paint: Paint, skin: Skin) {
     let area = (b.y - a.y) * (d.x - a.x) - (d.y - a.y) * (b.x - a.x)
     if area == 0 { return }
     let scale = hqr.chop.div(256.0, area.to_f64())
-    let (high_b, high_d) = (b.y - a.y, d.y - a.y)
-    let across = Steps {
-        light: chopped((d.light - a.light) * high_b - (b.light - a.light) * high_d, scale),
-        u: chopped((d.u - a.u) * high_b - (b.u - a.u) * high_d, scale),
-        v: chopped((d.v - a.v) * high_b - (b.v - a.v) * high_d, scale),
-    }
+    let across = if paint is .Deep { .. } { deep_across(a, b, d, scale) } else { even_across(a, b, d, scale) }
 
     let (left, right) = (top, top)
     let (read_left, read_right) = (true, true)
@@ -82,13 +117,9 @@ pub fn triangle(mut c: Canvas, corners: [Corner; 3], paint: Paint, skin: Skin) {
             if to.y < from.y { return }
             if to.y == from.y { continue }
             let per_row = hqr.chop.div(1.0, (to.y - from.y).to_f64())
-            at = Steps { x: from.x * ONE + HALF, light: from.light * 256 + HALF, u: from.u * 256, v: from.v * 256 }
-            down = Steps {
-                x: side(to.x - from.x, per_row),
-                light: chopped((to.light - from.light) * 256, per_row),
-                u: chopped((to.u - from.u) * 256, per_row),
-                v: chopped((to.v - from.v) * 256, per_row),
-            }
+            let (first, step) = if paint is .Deep { .. } { deep_down(from, to, per_row) } else { even_down(from, to, per_row) }
+            at = first
+            down = step
             read_left = false
         }
         if read_right {
@@ -109,13 +140,64 @@ pub fn triangle(mut c: Canvas, corners: [Corner; 3], paint: Paint, skin: Skin) {
             if !first {
                 row += 1
                 right_x += right_down
-                at = Steps { x: at.x + down.x, light: at.light + down.light, u: at.u + down.u, v: at.v + down.v }
+                at = at.plus(down)
             }
             first = false
-            span(mut c, row, at, right_x >> 16, across, paint, skin)
+            at.light = span(mut c, row, at, right_x >> 16, across, paint, skin)
         }
+        c.hatch ^= 1
         counted = end + 1
     }
+}
+
+priv fn even_across(a: Corner, b: Corner, d: Corner, scale: f64) -> Steps {
+    let (high_b, high_d) = (b.y - a.y, d.y - a.y)
+    Steps {
+        light: chopped((d.light - a.light) * high_b - (b.light - a.light) * high_d, scale),
+        u: chopped((d.u - a.u) * high_b - (b.u - a.u) * high_d, scale),
+        v: chopped((d.v - a.v) * high_b - (b.v - a.v) * high_d, scale),
+    }
+}
+
+priv fn even_down(from: Corner, to: Corner, per_row: f64) -> (Steps, Steps) {
+    let at = Steps { x: from.x * ONE + HALF, light: from.light * 256 + HALF, u: from.u * 256, v: from.v * 256 }
+    let down = Steps {
+        x: side(to.x - from.x, per_row),
+        light: chopped((to.light - from.light) * 256, per_row),
+        u: chopped((to.u - from.u) * 256, per_row),
+        v: chopped((to.v - from.v) * 256, per_row),
+    }
+    (at, down)
+}
+
+priv fn deep_across(a: Corner, b: Corner, d: Corner, scale: f64) -> Steps {
+    let part = hqr.chop.mul(scale, PART.to_f64())
+    let (high_b, high_d) = ((b.y - a.y).to_f64(), (d.y - a.y).to_f64())
+    Steps {
+        u: whole(slope(b.u * b.w - a.u * a.w, d.u * d.w - a.u * a.w, high_b, high_d, part)),
+        v: whole(slope(b.v * b.w - a.v * a.w, d.v * d.w - a.v * a.w, high_b, high_d, part)),
+        w: whole(slope(b.w - a.w, d.w - a.w, high_b, high_d, part) * 256.0),
+    }
+}
+
+/// Cut, and kept to 32 bits as the games do.
+priv fn whole(x: f64) -> i64 { signed_word(x.to_i64()) }
+
+priv fn slope(to_b: i64, to_d: i64, high_b: f64, high_d: f64, part: f64) -> f64 {
+    let (d, b) = (hqr.chop.mul(to_d.to_f64(), high_b), hqr.chop.mul(to_b.to_f64(), high_d))
+    hqr.chop.mul(hqr.chop.add(d, -b), part)
+}
+
+priv fn deep_down(from: Corner, to: Corner, per_row: f64) -> (Steps, Steps) {
+    let part = per_row / 256.0
+    let at = Steps { x: from.x * ONE + HALF, u: from.u * from.w / 256, v: from.v * from.w / 256, w: from.w }
+    let down = Steps {
+        x: side(to.x - from.x, per_row),
+        u: chopped(to.u * to.w - from.u * from.w, part),
+        v: chopped(to.v * to.w - from.v * from.w, part),
+        w: chopped(to.w - from.w, per_row),
+    }
+    (at, down)
 }
 
 priv fn chopped(a: i64, b: f64) -> i64 { hqr.chop.mul(a.to_f64(), b).to_i64() }
@@ -125,67 +207,196 @@ priv fn side(change: i64, per_row: f64) -> i64 {
     hqr.chop.add(hqr.chop.mul((change * ONE).to_f64(), per_row), 1.0).to_i64()
 }
 
-/// One row, up to but not including pixel `end`.
-priv fn span(mut c: Canvas, y: i64, at: Steps, end: i64, across: Steps, paint: Paint, skin: Skin) {
+/// One row, up to but not including pixel `end`. Answers the light at its left side, which `Table`
+/// changes for the rows below too.
+priv fn span(mut c: Canvas, y: i64, at: Steps, end: i64, across: Steps, paint: Paint, skin: Skin) -> i64 {
     let x = at.x >> 16
+    if end <= x { return at.light }
     let start = at
-    if end - x > 16 {
-        // Only wide rows start from the middle of their first pixel.
-        let part = (at.x & 65535) ^ 65535
-        start.light += (part * across.light) >> 16
-        start.u += (part * across.u) >> 16
-        start.v += (part * across.v) >> 16
-    }
+    // Only wide rows start from the middle of their first pixel.
+    let part = if end - x > 16 { (at.x & 65535) ^ 65535 } else { 0 }
+    start.u += (part * across.u) >> 16
+    start.v += (part * across.v) >> 16
+    start.w += (part * across.w) >> 16
     match paint {
         .Even(colour) => { for i in x..end { c.put(i, y, colour) } }
+        .Glass(ramp) => { for i in x..end { c.tint(i, y, ramp) } }
+        .Hatch(colour) => {
+            let count = (end - x) / 2
+            if count > 0 {
+                c.hatch ^= 1
+                let first = x + (((x + c.left) & 1) ^ c.hatch)
+                for i in 0..count { c.put(first + i * 2, y, colour) }
+            }
+        }
         .Ramp(first) => {
+            let light = start.light + ((part * across.light) >> 16)
             for i in x..end {
-                c.put(i, y, (((start.light >> 16) + first.to_i64()) & 255).to_u8())
-                start.light += across.light
+                c.put(i, y, (((light >> 16) + first.to_i64()) & 255).to_u8())
+                light += across.light
             }
         }
-        .Lit { at: base, mask } => {
-            // The games keep `v`'s fraction and the light in one 32-bit number, so that a carry out
-            // of the light goes into `v`.
-            let u = start.u & 0xFFFFFF
-            let v = (start.v >> 16) & 255
-            let both = ((start.v & 65535) << 16) | ((start.light >> 8) & 65535)
-            let both_step = ((across.v & 65535) << 16) | ((across.light >> 8) & 65535)
-            let texel = ((v << 8) | (u >> 16)).to_u64() & mask
+        .Dither(first) => dither(mut c, y, x, end, start.light + first.to_i64() * ONE, across.light),
+        .Table(colour) => {
+            // The product keeps only 32 bits here.
+            start.light += signed_word(part * across.light) >> 16
+            let light = start.light
             for i in x..end {
-                let index = (both & 0xFF00).to_u64() | byte(skin.page, base + texel).to_u64()
-                c.put(i, y, byte(skin.shades, index))
-                u = ((texel & 255).to_i64() << 16 | (u & 65535)) + (across.u & 0xFFFFFF)
-                both += both_step
-                v = (texel >> 8).to_i64() + ((across.v >> 16) & 255) + (both >> 32)
-                both &= 0xFFFFFFFF
-                texel = (((v & 255) << 8) | ((u >> 16) & 255)).to_u64() & mask
+                c.put(i, y, byte(skin.shades, colour + ((light >> 8) & 0xFF00).to_u64()))
+                light += across.light
             }
+            return start.light
         }
+        .Texture { at: base, mask, shade, cut } => {
+            if shade is .Smooth { start.light += (part * across.light) >> 16 }
+            texture(mut c, y, x, end, start, across, base, mask, shade, cut, skin)
+        }
+        .Deep { at: base, mask, row, cut } => deep(mut c, y, x, end, start, across, base, mask, row, cut, skin),
+    }
+    at.light
+}
+
+/// The fraction of each pixel's light goes to the next, and is turned round every two pixels.
+priv fn dither(mut c: Canvas, y: i64, x: i64, end: i64, start: i64, across: i64) {
+    let light = (start & WORD) >> 8
+    let by = across >> 8
+    let sum = light
+    let pairs = (end - x) / 2
+    let odd = (end - x) & 1 == 1
+    if odd && pairs > 0 { sum = turned(sum, pairs) }
+    let at = x
+    while pairs > 0 {
+        for _ in 0..2 {
+            sum = (sum & 255) + light
+            light += by
+            c.put(at, y, ((sum >> 8) & 255).to_u8())
+            at += 1
+        }
+        sum = turned(sum, pairs)
+        pairs -= 1
+    }
+    if odd { c.put(at, y, ((((sum & 255) + light) >> 8) & 255).to_u8()) }
+}
+
+/// The low byte turned left by `by` bits, wrapping round.
+priv fn turned(x: i64, by: i64) -> i64 {
+    let (low, n) = (x & 255, by & 7)
+    ((low << n) | (low >> (8 - n))) & 255
+}
+
+priv fn texture(mut c: Canvas, y: i64, x: i64, end: i64, start: Steps, across: Steps, base: u64, mask: u64, shade: Shade, cut: bool, skin: Skin) {
+    let lit = shade is .Smooth || shade is .Dither
+    // The games keep `v`'s fraction and the light in one 32-bit number, so that a carry out of the
+    // light goes into `v`.
+    let u = start.u & 0xFFFFFF
+    let v = (start.v >> 16) & 255
+    let light = if lit { (start.light >> 8) & 65535 } else { 0 }
+    let both = ((start.v & 65535) << 16) | light
+    let both_step = ((across.v & 65535) << 16) | (if lit { (across.light >> 8) & 65535 } else { 0 })
+    let texel = ((v << 8) | (u >> 16)).to_u64() & mask
+    for i in x..end {
+        let colour = byte(skin.page, base + texel)
+        if !cut || colour != 0 {
+            c.put(i, y, match shade {
+                .None => colour,
+                .Row(row) => byte(skin.shades, (row << 8) | colour.to_u64()),
+                _ => byte(skin.shades, (light & 0xFF00).to_u64() | colour.to_u64()),
+            })
+        }
+        u = ((texel & 255).to_i64() << 16 | (u & 65535)) + (across.u & 0xFFFFFF)
+        both += both_step
+        v = (texel >> 8).to_i64() + ((across.v >> 16) & 255) + (both >> 32)
+        both &= WORD
+        light = if shade is .Dither { (light & 255) + (both & 65535) } else { both & 65535 }
+        texel = (((v & 255) << 8) | ((u >> 16) & 255)).to_u64() & mask
     }
 }
+
+priv fn deep(mut c: Canvas, y: i64, x: i64, end: i64, start: Steps, across: Steps, base: u64, mask: u64, row: u64, cut: bool, skin: Skin) {
+    let w = not_tiny(signed_word(start.w))
+    let near = hqr.chop.div(256.0, w.to_f64())
+    let (over_u, over_v) = (signed_word(start.u), signed_word(start.v))
+    let (u, v) = (chopped(over_u, near), chopped(over_v, near))
+    w = not_tiny(signed_word(w + across.w * STRETCH))
+    near = hqr.chop.div(256.0, w.to_f64())
+    let at = x
+    while at < end {
+        over_u = signed_word(over_u + across.u * STRETCH)
+        over_v = signed_word(over_v + across.v * STRETCH)
+        let (next_u, next_v) = (chopped(over_u, near), chopped(over_v, near))
+        if end - at > STRETCH {
+            w = not_tiny(signed_word(w + across.w * STRETCH))
+            near = hqr.chop.div(256.0, w.to_f64())
+        }
+        // `v` and `u` step as one number, so `u` carries into `v`.
+        let both = pair(v, u)
+        let step = pair(signed_word(next_v - v) >> 4, signed_word(next_u - u) >> 4)
+        for i in at..std.num.min(at + STRETCH, end) {
+            let texel = (((both >> 16) & 0xFF00) | ((both >> 8) & 255)).to_u64() & mask
+            let colour = byte(skin.page, base + texel)
+            if !cut || colour != 0 { c.put(i, y, byte(skin.shades, (row << 8) | colour.to_u64())) }
+            both = (both + step) & WORD
+        }
+        u = next_u
+        v = next_v
+        at += STRETCH
+    }
+}
+
+priv fn pair(high: i64, low: i64) -> i64 { ((high & 65535) << 16) | (low & 65535) }
+
+/// A depth to divide by.
+priv fn not_tiny(w: i64) -> i64 { if w >= -1 && w <= 1 { 2 } else { w } }
+
+/// The number's low 32 bits, with a sign.
+priv fn signed_word(x: i64) -> i64 { ((x & WORD) ^ 0x80000000) - 0x80000000 }
 
 /// A byte of a table that a damaged model may point past.
 priv fn byte(table: Vec<u8>, at: u64) -> u8 { if at < table.len() { table[at] } else { 0 } }
 
+/// Both ends are drawn.
+pub fn line(mut c: Canvas, x0: i64, y0: i64, x1: i64, y1: i64, colour: u8) {
+    let (wide, high) = (std.i64.abs(x1 - x0), std.i64.abs(y1 - y0))
+    let (by_x, by_y): (i64, i64) = (if x1 < x0 { -1 } else { 1 }, if y1 < y0 { -1 } else { 1 })
+    let flat = wide > high
+    let (long, short) = if flat { (wide, high) } else { (high, wide) }
+    let (x, y) = (x0, y0)
+    let sum = long / 2
+    for _ in 0..=long {
+        c.put(x, y, colour)
+        sum += short
+        let aside = sum >= long
+        if aside { sum -= long }
+        if flat || aside { x += by_x }
+        if !flat || aside { y += by_y }
+    }
+}
+
 /// A disc of `radius` pixels, one short on its right side.
-pub fn disc(mut c: Canvas, x: i64, y: i64, radius: i64, colour: u8) {
+pub fn disc(mut c: Canvas, x: i64, y: i64, radius: i64, colour: u8, glass: bool) {
     let (wide, high): (i64, i64) = (radius, 0)
     let sum = -radius
     while high <= wide {
-        for i in x - wide..x + wide {
-            c.put(i, y + high, colour)
-            c.put(i, y - high, colour)
-        }
+        c.disc_rows(x, y, wide, high, colour, glass)
         sum += high
         if sum >= 0 {
-            for i in x - high..x + high {
-                c.put(i, y + wide, colour)
-                c.put(i, y - wide, colour)
-            }
+            c.disc_rows(x, y, high, wide, colour, glass)
             wide -= 1
             sum -= wide
         }
         high += 1
+    }
+}
+
+/// The two rows `far` above and below the middle, `half` wide to each side.
+priv fn Canvas.disc_rows(mut c: Canvas, x: i64, y: i64, half: i64, far: i64, colour: u8, glass: bool) {
+    for i in x - half..x + half {
+        if glass {
+            c.tint(i, y + far, colour & 0xF0)
+            c.tint(i, y - far, colour & 0xF0)
+        } else {
+            c.put(i, y + far, colour)
+            c.put(i, y - far, colour)
+        }
     }
 }

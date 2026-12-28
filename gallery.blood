@@ -15,8 +15,9 @@ const LBA2_MAP_HEADER: u64 = 34
 const INSIDE: u8 = 1
 const ROOM_LOOK_SLOT: u64 = 42
 const TEXTURE_SLOT: u64 = 6
-/// 16 shades of each of 256 colours.
-const SHADE_BYTES: u64 = 4096
+/// 16 shades of each of 256 colours, for each of 16 depths of fog. The brightest light can reach the
+/// second depth.
+const SHADE_BYTES: u64 = 65536
 /// How a model is first seen: from a little to one side and above, in 4096ths of a turn, and this
 /// large.
 pub const TURN: i64 = 300
@@ -243,13 +244,10 @@ pub struct Cast {
     bodies: hqr.archive.Archive
     moves: hqr.archive.Archive
     pub skin: hqr.fill.Skin
-    /// The slots of the models that can be drawn.
     pub slots: Vec<u64>
-    /// How many more there are, with kinds of shapes that aren't drawn yet.
-    pub waiting: u64
 }
 
-/// The models that can be drawn. Any other fault than a kind of shape is still a picture, a red one.
+/// Every model. One that can't be read is a red picture.
 priv fn open_lba2_models(dir: str) -> Set needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     let s = whole("LBA2 models", "$dir/BODY.HQR", .Brick, read_room_palette(dir)?)?
     let cast = open_models(dir)?
@@ -266,17 +264,13 @@ pub fn open_models(dir: str) -> Cast needs { std.sys.Fs } fails { Fault, std.sys
     if shades + SHADE_BYTES > look.len() { fail Fault.Odd(move path) }
     let c = Cast {
         slots: [],
-        waiting: 0,
         bodies: open_archive("$dir/BODY.HQR")?,
         moves: open_archive("$dir/ANIM.HQR")?,
         skin: hqr.fill.Skin { page: read(open_archive(path)?, TEXTURE_SLOT, path)?, shades: look[shades..shades + SHADE_BYTES].to_vec() },
     }
     for i in 0..c.bodies.slots.len() {
         if c.bodies.slots[i] == hqr.archive.Slot.End { continue }
-        match try c.model(i) {
-            .Err(.Model { fault: .Unsupported(_), .. }) => { c.waiting += 1 }
-            _ => c.slots.push(i),
-        }
+        c.slots.push(i)
     }
     c
 }

@@ -4,6 +4,10 @@ namespace hqr.sprite
 
 const HEADER_BYTES: u64 = 4
 
+/// In `Sprite.solid`: coloured glass. The pixel is the first of its ramp of 16, and the shade is that of
+/// whatever is behind.
+pub const GLASS: u8 = 2
+
 @derive(Copy, Eq, Show)
 pub enum Layout {
     /// A `u32` offset table comes first, then runs.
@@ -29,7 +33,8 @@ pub struct Sprite {
     pub hot_y: i64
     /// Palette indices, row by row. A see-through pixel is 0 here and in `solid`.
     pub pixels: Vec<u8>
-    /// 1 where the picture covers what is behind it. Runs can hold a solid 0, which is black.
+    /// 1 where the picture covers what is behind it. Runs can hold a solid 0, which is black. A model
+    /// can also have `GLASS`.
     pub solid: Vec<u8>
 }
 

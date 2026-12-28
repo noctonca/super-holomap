@@ -31,6 +31,32 @@ priv fn body() -> Vec<u8> {
     out
 }
 
+/// The same square as another kind of shape, with a line across it. Every record is as long as the
+/// longest kind's, and a texture's corners are all at texel 0.
+priv fn body_with(block: i64) -> Vec<u8> {
+    let out = body()[..192].to_vec()
+    let fill = block & 255
+    let mirror = block & 0x4000 != 0
+    let four = block & 0x8000 != 0
+    let size: i64 = if mirror { 16 } else if fill <= 7 { 12 } else if four { 32 } else { 24 }
+    let record: Vec<i64> = [0, 1, 2, if four { 3 } else { 0 }, 32, 0]
+    while record.len().to_i64() * 2 < size { record.push(0) }
+    put16(mut out, [block, 1])
+    put32(mut out, [8 + size])
+    put16(mut out, record)
+    let lines = 200 + size
+    put16(mut out, [0, 55, 0, 2])
+    // The whole texture page.
+    put32(mut out, [0xFFFF0000])
+    let head: Vec<u8> = []
+    put32(mut head, [1, 192, 1, lines, 0, lines, 1, lines + 8])
+    for i in 0..head.len() { out[64 + i] = head[i] }
+    out
+}
+
+/// Every kind the game's models use, and some they don't.
+const BLOCKS: [i64; 14] = [0, 1, 2, 3, 4, 5, 6, 8, 9, 11, 12, 13, 17, 21]
+
 priv fn skin() -> hqr.fill.Skin { hqr.fill.Skin { page: Vec.filled<u8>(65536, 0), shades: Vec.filled<u8>(4096, 0) } }
 
 /// At this distance a unit is a pixel.
@@ -70,13 +96,33 @@ test "refuses groups and shapes that point past the end, and kinds it can't draw
     bad[200] = 9
     assert (try parse(bad)).err() == .Some(Fault.BadShape(0))
     bad = body()
-    bad[192] = 3
-    assert (try parse(bad)).err() == .Some(Fault.Unsupported { kind: 0x8003 })
+    bad[192] = 7
+    assert (try parse(bad)).err() == .Some(Fault.Unsupported { kind: 0x8007 })
     assert (try parse(body()[..90])).err() == .Some(Fault.Truncated { need: 96, have: 90 })
 }
 
+test "every kind of shape is drawn, with the line on top" {
+    let skin = hqr.fill.Skin { page: Vec.filled<u8>(65536, 7), shades: Vec.filled<u8>(65536, 9) }
+    for b in BLOCKS {
+        let m = parse(body_with(b | 0x8000))?
+        let s = draw(m, [], 0, FLAT, skin)?
+        // Row 100 crosses the line, from corner (-100, 100) to (100, -100) or its mirror, once.
+        let row = s.pixels[100 * s.width..101 * s.width]
+        let on_line: u64 = 0
+        for p in row { if p == 55 { on_line += 1 } }
+        assert on_line == 1
+        // A lit shape can be any shade of its ramp.
+        let (low, high): (u8, u8) = match b { 0 | 2 | 3 => (32, 32), 1 | 4 | 5 => (32, 47), 8 | 12 => (7, 7), _ => (9, 9) }
+        for p in row[41..43] { assert p >= low && p <= high || b == 3 && p == 0 }
+        assert row[41] != 0 || row[42] != 0
+    }
+}
+
 test "any damage is drawn or refused" (seed: u64, mut t: std.Tape) {
-    let data = body()
+    let blocks: u64 = 14
+    let bits: i64 = if seed & 16 == 0 { 0 } else { 0x8000 }
+    let mirror: i64 = if seed & 32 == 0 { 0 } else { 0x4000 }
+    let data = if seed & 7 == 0 { body() } else { body_with(BLOCKS[seed / 64 % blocks] | bits | mirror) }
     let hits = t.bytes(12)
     for i in 0..hits.len() / 2 { data[hits[i * 2].to_u64() % data.len()] = hits[i * 2 + 1] }
     let turn = (seed % 4096).to_i64()

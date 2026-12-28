@@ -726,8 +726,7 @@ pub fn describe(mut s: State, set: hqr.gallery.Set) {
         }
         return
     }
-    if set.cast is .Some(c) {
-        s.voice = "${s.called()} ${c.waiting} more can't be drawn yet."
+    if set.cast is .Some(_) {
         match try set.model(s.picked) {
             .Ok(m) => {
                 s.facts.push(("Points", "${m.points_len()}"))

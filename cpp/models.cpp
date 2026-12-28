@@ -16,7 +16,10 @@
 #include <algorithm>
 
 const int W = 2048, H = ADELINE_MAX_Y_RES;
-static U8 canvas[W * H];
+alignas(16) static U8 canvas[W * H];
+// What a pixel is, by how it came out over 0s and over 255s: 0 see-through, 1 solid, 2 glass, which
+// keeps the low half of what is behind it.
+static U8 kind(U8 over0, U8 over255) { return over0 == over255 ? 1 : (over0 ^ over255) == 15 ? 2 : 0; }
 
 // What the game's other files would supply.
 void *Log = canvas, *Screen = canvas;
@@ -64,14 +67,14 @@ static void draw(U32 slot, S32 reach, std::vector<U8> body, const std::vector<U8
         }
         int x0 = W, y0 = H, x1 = 0, y1 = 0;
         for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
-            if (seen[0][y * W + x] == seen[1][y * W + x])
+            if (kind(seen[0][y * W + x], seen[1][y * W + x]))
                 x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x + 1), y1 = std::max(y1, y + 1);
         if (x1 == 0) x0 = y0 = 0;
         // Counted from the canvas's corner, W / 2 left of the middle and H / 2 above it.
         U32 box[5] = {slot * 64 + k, (U32)x0, (U32)y0, (U32)x1, (U32)y1};
         fwrite(box, 4, 5, stdout);
         for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
-            bool solid = seen[0][y * W + x] == seen[1][y * W + x];
+            U8 solid = kind(seen[0][y * W + x], seen[1][y * W + x]);
             putchar_unlocked(solid ? seen[0][y * W + x] : 0);
             putchar_unlocked(solid);
         }

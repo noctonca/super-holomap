@@ -273,14 +273,14 @@ fn models(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys
         }
         std.sys.Stdio.write_out(out)?
     }
-    std.sys.Stdio.eprintln("LBA2 models: ${cast.slots.len()} of ${cast.slots.len() + cast.waiting}:$names")
+    std.sys.Stdio.eprintln("LBA2 models: ${cast.slots.len()}:$names")
 }
 
 fn write_box(p: hqr.sprite.Sprite, number: u64, from_x: i64, from_y: i64, mut out: std.bytes.Bytes) {
     let (x0, y0, x1, y1): (u64, u64, u64, u64) = (p.width, p.height, 0, 0)
     for y in 0..p.height {
         for x in 0..p.width {
-            if p.solid[y * p.width + x] == 1 {
+            if p.solid[y * p.width + x] != 0 {
                 x0 = std.num.min(x0, x)
                 y0 = std.num.min(y0, y)
                 x1 = std.num.max(x1, x + 1)
@@ -288,9 +288,13 @@ fn write_box(p: hqr.sprite.Sprite, number: u64, from_x: i64, from_y: i64, mut ou
             }
         }
     }
+    out.push_u32_le(number.to_u32())
+    if x1 == 0 {
+        for _ in 0..4 { out.push_u32_le(0) }
+        return
+    }
     let left = (p.hot_x - from_x).to_u64()
     let top = (p.hot_y - from_y).to_u64()
-    out.push_u32_le(number.to_u32())
     for edge in [left + x0, top + y0, left + x1, top + y1] { out.push_u32_le(edge.to_u32()) }
     for y in y0..y1 {
         for x in x0..x1 {
