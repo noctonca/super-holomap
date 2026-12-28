@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds every version into build/. LBA2CC is a checkout of lba2-classic-community.
+# Builds every version into build/. LBA2CC is a checkout of lba2-classic-community, FLADE one of flade.
 set -eu
 cd "$(dirname "$0")/.."
 LBA2CC=${LBA2CC:-../lba2-classic-community}
@@ -36,3 +36,12 @@ clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-ali
     "$lib"/SVGA/SCREENXY.CPP "$lib"/SYSTEM/UTILS.CPP -Wl,-dead_strip -o build/hqr-cpp-models
 clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$lib/H" -DLZ_CPP="\"$lz\"" \
     cpp/moves.cpp "$lib"/ANIM/*.CPP "$lib"/3D/*.CPP -Wl,-dead_strip -o build/hqr-cpp-moves
+# lba2cc's WAV reader and ADPCM decoder are part of its mixer, which needs SDL. The two parts are cut
+# out by their headings.
+FLADE=$(cd "${FLADE:-../flade}/src" && pwd)
+awk '/^\/\* ── / { on = /IMA ADPCM|WAV parser/ } on' "$lib/AIL/SDL/SAMPLE.CPP" > build/lba2cc-sample.inc
+grep -q DecodeImaAdpcm build/lba2cc-sample.inc && grep -q SkipWavHeaderIfPresent build/lba2cc-sample.inc
+clang -std=c11 -O2 -w -c "$FLADE/voc.c" -o build/flade-voc.o
+clang++ -std=c++17 -O2 -w -DSAMPLE_RATE=44100 -I"$lib/H" -I"$lib/AIL/SDL" -DLZ_CPP="\"$lz\"" \
+    -DVOC_CPP="\"$lib/AIL/SDL/VOC_HEADER.CPP\"" -DSAMPLE_INC="\"$PWD/build/lba2cc-sample.inc\"" \
+    -DVOC_H="\"$FLADE/voc.h\"" cpp/sounds.cpp build/flade-voc.o -o build/hqr-cpp-sounds

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tests, lint, then every entry of both games against lba2cc's decoder, every picture, room and
-# LBA2 model against its drawing code, every LBA2 animation against its moving code, and damaged archives against the Rust version. Run scripts/build.sh
+# LBA2 model against its drawing code, every LBA2 animation against its moving code, every sound against flade and lba2cc, and damaged archives against the Rust version. Run scripts/build.sh
 # first. CASES is the damaged copies per archive.
 set -eu
 . "$(dirname "$0")/common.sh"
@@ -66,6 +66,19 @@ old() {
     [ -d "$LBA1RE" ] || { echo "SKIPPED: LBA1 against its own program, no $LBA1RE"; return 0; }
     uv run -q --with unicorn==2.1.4 --with capstone python scripts/lba1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE"
 }
+sounds() {
+    # Any copy of LBA2 with its voices will do; the older GOG one has them inside its disc image.
+    voices=
+    for d in "$ASSETS/lba1-gog-dosbox/VOX" "${VOICES:-$ASSETS/lba2-gog-classic/Common/VOX}"; do
+        if [ -f "$d/EN_GAM.VOX" ]; then voices="$voices $d/*.VOX"; else echo "SKIPPED: voices, none in $d"; fi
+    done
+    set -- "$ASSETS/lba1-gog-dosbox/SAMPLES.HQR" "$ASSETS/lba2-gog-dosbox/SAMPLES.HQR" $voices
+    (./build/hqr-blood sounds "$@" 2> "$tmp/snames.blood" || echo failed) | shasum -a 256 > "$tmp/s.blood" &
+    (./build/hqr-cpp-sounds "$@" || echo stopped) | shasum -a 256 > "$tmp/s.cpp" & wait
+    cmp "$tmp/s.cpp" "$tmp/s.blood"
+    awk '{ n += $2; s += $4 } END { printf "same: %d sounds and voices, %d seconds, sample for sample, as flade and lba2cc decode them\n", n, s }' "$tmp/snames.blood"
+    [ "$(grep -c ' sounds, ' "$tmp/snames.blood")" = $# ]
+}
 damage() {
     # Small archives, so that many damaged copies fit in a few seconds.
     for f in lba1-gog-dosbox/INVOBJ lba1-gog-dosbox/MIDI_MI lba1-gog-dosbox/TEXT lba2-gog-dosbox/OBJFIX; do
@@ -78,7 +91,7 @@ damage() {
 }
 
 # The parts don't depend on each other. The models keep every core busy, so they come after.
-parts="tests entries pictures rooms moves old damage"
+parts="tests entries pictures rooms moves old sounds damage"
 for p in $parts; do (set -e; "$p" "$@") > "$tmp/$p.log" 2>&1 & echo $! > "$tmp/$p.pid"; done
 failed=
 for p in $parts; do

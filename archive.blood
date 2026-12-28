@@ -108,6 +108,24 @@ pub fn Archive.get(a: Archive, slot: u64) -> Vec<u8> fails { Fault } {
         .Entry(entry) => entry,
         _ => fail Fault.NoEntry(slot),
     }
+    a.unpack(slot, e)?
+}
+
+/// The entry that lies right after `e`. A voice too long for one goes on there, and no slot says so.
+pub fn Archive.after(a: Archive, e: Entry) -> Option<Entry> {
+    let offset = e.offset + HEADER_BYTES + e.body_size()
+    if offset + HEADER_BYTES > a.data.len() { return .None }
+    let next = Entry {
+        offset,
+        unpacked_size: u32_at(a.data, offset),
+        stored_size: u32_at(a.data, offset + 4),
+        method: std.bytes.load_u16_le(a.data, offset + 8).to_u64(),
+    }
+    if offset + HEADER_BYTES + next.body_size() > a.data.len() { .None } else { .Some(next) }
+}
+
+/// `e`, unpacked. `slot` is only for saying what went wrong.
+pub fn Archive.unpack(a: Archive, slot: u64, e: Entry) -> Vec<u8> fails { Fault } {
     if e.method > 2 { fail Fault.Method { slot, method: e.method } }
     if e.unpacked_size > hqr.lz.SIZE_MAX {
         fail Fault.Unpack { slot, fault: hqr.lz.Fault.TooLarge(e.unpacked_size) }

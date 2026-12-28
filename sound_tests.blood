@@ -1,0 +1,100 @@
+namespace hqr.sound
+
+/// A Creative Voice file of these blocks, each a kind and its bytes.
+priv fn voc_of(blocks: [(u8, Vec<u8>)]) -> Vec<u8> {
+    let out = std.bytes.of_str("Creative Voice File\x1A")
+    let head: Vec<u8> = [26, 0, 10, 1, 41, 17]
+    out.append_cloned(head)
+    for b in blocks {
+        out.push(b.0)
+        out.push((b.1.len() % 256).to_u8())
+        out.push((b.1.len() / 256).to_u8())
+        out.push(0)
+        out.append_cloned(b.1)
+    }
+    out.push(0)
+    out
+}
+
+/// A WAV file with an odd chunk before the samples.
+priv fn wav_of(codec: u8, bits: u8, block: u8, data: [u8]) -> Vec<u8> {
+    let out = std.bytes.of_str("RIFF....WAVEodd ")
+    let head: Vec<u8> = [1, 0, 0, 0, 9, 0]
+    out.append_cloned(head)
+    out.append_cloned(std.bytes.of_str("fmt "))
+    let fmt: Vec<u8> = [16, 0, 0, 0, codec, 0, 1, 0, 0x11, 0x2B, 0, 0, 0, 0, 0, 0, block, 0, bits, 0]
+    out.append_cloned(fmt)
+    out.append_cloned(std.bytes.of_str("data"))
+    let size: Vec<u8> = [data.len().to_u8(), 0, 0, 0]
+    out.append_cloned(size)
+    out.append_cloned(data.to_vec())
+    out
+}
+
+test "a Creative Voice file, with a block that goes on" {
+    let s = decode(voc_of([(1, [166, 0, 128, 0, 255]), (2, [129])]))?
+    assert s.rate == 11111 && s.channels == 1 && s.form == Form.Voc
+    assert s.samples == [0, -32768, 32512, 256]
+    assert s.ms() == 0
+}
+
+test "what no sound has is refused, by name" {
+    assert (try decode(voc_of([(3, [0, 0, 166])]))).err() == .Some(Fault.Block(3))
+    assert (try decode(voc_of([(2, [1])]))).err() == .Some(Fault.Block(2))
+    assert (try decode(voc_of([(1, [166, 4, 1])]))).err() == .Some(Fault.Codec { codec: 4, bits: 8 })
+    assert (try decode(voc_of([]))).err() == .Some(Fault.NoSamples)
+    assert (try decode(wav_of(2, 4, 8, [1, 2]))).err() == .Some(Fault.Codec { codec: 2, bits: 4 })
+    assert (try decode(wav_of(17, 4, 4, [1, 2]))).err() == .Some(Fault.BlockSize(4))
+    assert (try decode(std.bytes.of_str("BM"))).err() == .Some(Fault.NotSound)
+}
+
+test "WAV files of 8 and 16 bits, whatever their first byte" {
+    let data = wav_of(1, 8, 1, [128, 255])
+    data[0] = 1
+    let s = decode(data)?
+    assert s.rate == 11025 && s.samples == [0, 32512] && s.form == Form.Wav
+    assert decode(wav_of(1, 16, 2, [1, 0, 255, 255, 7]))?.samples == [1, -1]
+}
+
+test "ADPCM steps up and down, low half first, and each block starts anew" {
+    // From 100 with step 7: code 4 adds 7 + 0; code 12 then takes away a step of 9 + 1.
+    let s = decode(wav_of(17, 4, 5, [100, 0, 0, 0, 0xC4, 0, 1, 200, 0, 0x07, 9, 9, 9]))?
+    assert s.form == Form.Adpcm
+    assert s.samples.len() == 6 && s.samples[..3] == [100, 107, 97]
+    // Step 200 is past the table's end, 88; code 7 is nearly two steps, and stops at the top.
+    assert s.samples[3..] == [256, 32767, 32767]
+}
+
+test "a voice goes on in the entry after, which has no slot" {
+    let first = voc_of([(1, [166, 0, 129])])
+    let second = voc_of([(1, [166, 0, 130])])
+    first[0] = 1
+    second[0] = 0
+    let data: Vec<u8> = [8, 0, 0, 0, 0, 0, 0, 0]
+    for piece in [first, second] {
+        let size = piece.len().to_u8()
+        let head: Vec<u8> = [size, 0, 0, 0, size, 0, 0, 0, 0, 0]
+        data.append_cloned(head)
+        data.append_cloned(piece)
+    }
+    data[4] = data.len().to_u8()
+    let cut = data[..data.len() - 1].to_vec()
+    cut[4] = cut.len().to_u8()
+    let a = hqr.archive.parse(move data)?
+    assert voice(a, 0)?.samples == [256, 512]
+    assert (try voice(hqr.archive.parse(move cut)?, 0)).err() == .Some(Fault.Pieces)
+}
+
+test "damaged sounds are read or refused, and never larger than they could be" (seed: u64, mut t: std.Tape) {
+    let body = t.bytes(120)
+    let data = match seed % 3 {
+        0 => voc_of([(1, [166, 0, 1]), (2, body.clone())]),
+        1 => wav_of(1, 8, 1, body),
+        _ => wav_of(17, 4, 16, body),
+    }
+    let flips = t.bytes(6)
+    for i in 0..flips.len() / 2 { data[flips[i * 2].to_u64() % data.len()] = flips[i * 2 + 1] }
+    let kept = data[..data.len() - seed / 3 % 4 * 5].to_vec()
+    let count = match try decode(kept) { .Ok(s) => s.samples.len(), .Err(_) => 1 }
+    assert count >= 1 && count <= kept.len() * 2
+}
