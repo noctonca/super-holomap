@@ -73,6 +73,22 @@ decoder; LBA2's are WAV files, plain or IMA ADPCM, checked against lba2cc's. ffm
 tried by hand, all 17 ADPCM ones among them. A long voice is in up to five pieces, joined here. The words
 beside the voices follow the games' source and were only read through in places.
 
+LBA1's 23 films are read out of the disc image and compared frame by frame (`cpp/films.cpp`): all 4,708 pictures
+and their colours are those of flade's decoder, and of the drawing routines in LBA1's own C, which are compiled in.
+The sounds that start and stop, the music and the fades are flade's too. What the game does and flade leaves
+out, a fade in from the dark and a sound's new volume, is compared with a walk over the blocks that was
+retyped from the game's `PLAYFLA.C`, which is weaker. The 66 sounds of `FLASAMP.HQR` match flade sample for
+sample, and the list of the disc's files is flade's. How long a frame stays, 80 ms, follows the game's
+source and isn't compared: flade shows them a little faster, 13 a second.
+
+LBA2's 34 films are read by a C library, libsmacker, in the version lba2cc has. All 12,582 frames, with their
+colours and each track's sound, are those of the older copy that flade has (`cpp/smacker.cpp`). Both come from
+the same library, so a mistake they share wouldn't show. **That library is not safe on damaged files by itself**:
+of 2,000 damaged copies of one film, given to it directly, 416 crashed it. `smacker/guard.blood` therefore checks a whole film
+before the library sees it, and nothing it let through crashed: 1,000 copies in `verify.sh`, and 14,500 by hand with
+an address sanitizer in the C too. Evidence, not proof. A film whose pictures alone are damaged is let through and shows what it can.
+One film is also read in WebAssembly, and four of its frames are the same.
+
 Every scene of both games, 120 and 222 of them, is read as the games' own loaders read it (`cpp/scenes.cpp`,
 `cpp/scenes1.c`): `LoadScene` of lba2cc and of lba1-classic runs on the same files, and every light, sound, actor,
 zone, point and patch is compared as text, with where each script starts and where the scene ends. The bytes

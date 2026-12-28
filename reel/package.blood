@@ -1,0 +1,12 @@
+/// A program that checks how `smacker` reads LBA2's films. It is apart from `hqr`, so that only what plays
+/// films has the C library in it.
+Package {
+    name: "reel"
+    version: "0.1.0"
+    entry: "reel.main"
+    caps: [.Fs, .Env, .Stdio]
+    deps: [
+        Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
+        Dep { name: "smacker", allow_ffi: true }
+    ]
+}

@@ -1,0 +1,141 @@
+/// The image of a CD: LBA1's `LBA.DOT` and LBA2's `LBA2.GOG`. The files on it are in sectors of 2048 bytes,
+/// as ISO 9660 lays them out, and each sector can lie between bytes that only a drive needs. Only what
+/// is asked for is read.
+namespace hqr.disc
+
+const SECTOR: u64 = 2048
+/// The sector that says where the first folder is.
+const VOLUME: u64 = 16
+/// The two ways a sector is stored: its whole size, and where the 2048 bytes start in it.
+const LAYOUTS: [(u64, u64); 2] = [(2352, 16), (2048, 0)]
+/// A file's entry in a folder up to its name.
+const ENTRY_BYTES: u64 = 33
+/// All folders of an image together. The most in the games is far below; it ends a folder that holds itself.
+const FOLDERS_MAX: u64 = 4_194_304
+/// How many sectors are read at once.
+const READ_SECTORS: u64 = 512
+
+@derive(Eq, Show)
+pub struct File {
+    /// From the first folder, "/LBA/FLA/INTROD.FLA".
+    pub path: str
+    pub sector: u64
+    pub size: u64
+}
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    NotDisc
+    /// A file or folder goes on past the end of the image.
+    PastEnd { sector: u64, size: u64 }
+    /// An entry of a folder makes no sense.
+    Folder { at: u64 }
+    TooManyFolders
+    NoFile
+}
+
+pub struct Disc {
+    pub path: str
+    pub files: Vec<File>
+    priv layout: (u64, u64)
+    /// How many whole sectors the image has.
+    priv sectors: u64
+}
+
+struct Folder {
+    path: str
+    sector: u64
+    size: u64
+}
+
+/// Opens the image at `path` and lists every file on it.
+pub fn open(path: str) -> Disc needs { std.sys.Fs } fails { std.sys.IoError, Fault } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let len = std.sys.Fs.size(fd)?
+    for layout in LAYOUTS {
+        let d = Disc { path: path.clone(), files: [], layout, sectors: len / layout.0 }
+        if d.sectors <= VOLUME { continue }
+        let volume = d.bytes(fd, VOLUME, SECTOR)?
+        if volume[1..6] != std.bytes.of_str("CD001") { continue }
+        let files = d.walk(fd, Folder { path: "", sector: u32_at(volume, 158), size: u32_at(volume, 166) })?
+        return Disc { path: path.clone(), files: move files, layout, sectors: d.sectors }
+    }
+    fail .NotDisc
+}
+
+priv fn u32_at(data: [u8], at: u64) -> u64 { std.bytes.load_u32_le(data, at).to_u64() }
+
+/// `size` bytes from the start of `sector` on.
+priv fn Disc.bytes(d: Disc, fd: std.os.Fd, sector: u64, size: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, Fault } {
+    let count = (size + SECTOR - 1) / SECTOR
+    if sector + count > d.sectors { fail Fault.PastEnd { sector, size } }
+    let (whole, skip) = d.layout
+    let out = std.bytes.Bytes.with_capacity(size)
+    let at = sector
+    while at < sector + count {
+        let some = std.num.min(READ_SECTORS, sector + count - at)
+        let raw = std.sys.Fs.read_exact_at(fd, at * whole, some * whole)?
+        for i in 0..some {
+            let take = std.num.min(SECTOR, size - out.len())
+            out.push_bytes(raw[i * whole + skip..i * whole + skip + take])
+        }
+        at += some
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Every file in `first` and the folders in it, each folder's own files before those of the folders in it.
+priv fn Disc.walk(d: Disc, fd: std.os.Fd, move first: Folder) -> Vec<File> needs { std.sys.Fs } fails { std.sys.IoError, Fault } {
+    let files: Vec<File> = []
+    let folders: Vec<Folder> = [move first]
+    let total: u64 = 0
+    let next: u64 = 0
+    while next < folders.len() {
+        let (path, sector, size) = (folders[next].path.clone(), folders[next].sector, folders[next].size)
+        next += 1
+        total += std.num.max(size, SECTOR)
+        if total > FOLDERS_MAX { fail .TooManyFolders }
+        let data = d.bytes(fd, sector, size)?
+        let at: u64 = 0
+        while at < size {
+            let len = data[at].to_u64()
+            if len == 0 {
+                // An entry never lies across two sectors: the rest of this one is empty.
+                at = (at / SECTOR + 1) * SECTOR
+                continue
+            }
+            if len < ENTRY_BYTES || at + len > size { fail Fault.Folder(at) }
+            let name_len = data[at + 32].to_u64()
+            if ENTRY_BYTES + name_len > len { fail Fault.Folder(at) }
+            // A folder's first two entries, with a name of one byte, are itself and the one it is in.
+            if name_len > 1 {
+                let name = std.text.from_utf8_lossy(data[at + ENTRY_BYTES..at + ENTRY_BYTES + name_len])
+                let plain = name.split(";")[0].clone()
+                let (sector, size) = (u32_at(data, at + 2), u32_at(data, at + 10))
+                if data[at + 25] & 2 != 0 {
+                    folders.push(Folder { path: "$path/$plain", sector, size })
+                } else {
+                    if sector + (size + SECTOR - 1) / SECTOR > d.sectors { fail Fault.PastEnd { sector, size } }
+                    files.push(File { path: "$path/$plain", sector, size })
+                }
+            }
+            at += len
+        }
+    }
+    files
+}
+
+/// The file at `path`, or anywhere under that name when `path` has no "/".
+pub fn Disc.find(d: Disc, path: str) -> Option<u64> {
+    let end = if path.contains("/") { path.clone() } else { "/$path" }
+    d.files.find_index { f => if path.contains("/") { f.path == end } else { f.path.ends_with(end) } }
+}
+
+/// The bytes of a file on the disc.
+pub fn Disc.read(d: Disc, path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, Fault } {
+    let .Some(i) = d.find(path) else { fail .NoFile }
+    let fd = std.sys.Fs.open(d.path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    d.bytes(fd, d.files[i].sector, d.files[i].size)?
+}

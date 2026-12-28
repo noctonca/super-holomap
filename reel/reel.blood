@@ -1,0 +1,150 @@
+/// The command line of the checks on LBA2's films. FILE is `VIDEO.HQR`, and a film goes by its slot in it.
+namespace reel
+
+const USAGE: str = "usage: reel names RESS.HQR | frames FILE SLOT... | bench FILE SLOT | hurt FROM TO FILE SLOT"
+
+pub struct Refused { pub text: str }
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    try {
+        provide { smacker.Library, smacker.Smacker.Live } { run(std.os.args())? }
+        0
+    } catch {
+        Refused { text } => complain(text),
+        std.sys.IoError { path, .. } => complain("$path: could not be read or written"),
+    }
+}
+
+priv fn complain(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("reel: $text")
+    1
+}
+
+fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, smacker.Smacker } fails { Refused, std.sys.IoError } {
+    let n = args.len()
+    if n == 2 && args[0] == "names" {
+        let ress = archive(args[1])?
+        let list = ress.get(hqr.film.LBA2_NAMES) catch { f => fail Refused { text: "${args[1]}: $f" } }
+        return std.sys.Stdio.write_out("${std.text.join(hqr.film.lba2_names(list), "\n")}\n")?
+    }
+    if n >= 3 && args[0] == "frames" { return frames(args[1], args[2..])? }
+    if n == 3 && args[0] == "bench" { return bench(args[1], args[2])? }
+    if n == 5 && args[0] == "hurt" { return hurt(number(args[1])?, number(args[2])?, args[3], args[4])? }
+    fail Refused { text: USAGE }
+}
+
+priv fn number(text: str) -> u64 fails { Refused } {
+    std.num.parse_u64(text) catch { _ => fail Refused { text: "not a number: $text" } }
+}
+
+priv fn archive(path: str) -> hqr.archive.Archive needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    hqr.archive.open(path) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        f => fail Refused { text: "$path: $f" },
+    }
+}
+
+/// The films are in the archive as they are, not packed.
+priv fn film(a: hqr.archive.Archive, slot: str) -> [u8] from { a } fails { Refused } {
+    let i = number(slot)?
+    if i < a.slots.len() && a.slots[i] is .Entry(e) && e.method == 0 { return a.body(e) }
+    fail Refused { text: "no film in slot $slot" }
+}
+
+priv fn refused(slot: str, f: smacker.guard.Fault) -> Refused { Refused { text: "film $slot: $f" } }
+
+/// For each film its slot, frames, size, time and tracks, and then for each frame the FNV-1a of its picture,
+/// of its colours and of each track's sound. `cpp/smacker.cpp` writes the same with flade's copy of the
+/// library, which is older.
+fn frames(path: str, slots: [str]) needs { std.sys.Fs, std.sys.Stdio, smacker.Smacker } fails { Refused, std.sys.IoError } {
+    let a = archive(path)?
+    for slot in slots {
+        let data = film(a, slot)?
+        let f = smacker.Smacker.open(data) catch { e => fail refused(slot, e) }
+        defer smacker.Smacker.close(move f)
+        let out = "film $slot ${f.frames} ${f.width} ${f.height} ${f.us}"
+        for t in f.tracks { out.push(" ${t.number},${t.channels},${t.bits},${t.rate}") }
+        while smacker.Smacker.step(mut f) catch { e => fail refused(slot, e) } {
+            out.push("\n${f.at - 1} ${std.hash.fnv1a(f.pixels)} ${std.hash.fnv1a(f.palette)}")
+            for t in 0..f.tracks.len() {
+                let raw = std.bytes.Bytes.new()
+                for v in smacker.Smacker.heard(f, t) { raw.push_u16_le((v.to_i64() & 65535).to_u16()) }
+                out.push(" ${std.hash.fnv1a(raw)}")
+            }
+        }
+        out.push("\n")
+        std.sys.Stdio.write_out(out)?
+    }
+}
+
+/// How long each part of playing a film takes.
+fn bench(path: str, slot: str) needs { std.sys.Fs, std.sys.Stdio, smacker.Smacker } fails { Refused, std.sys.IoError } {
+    let a = archive(path)?
+    let data = film(a, slot)?
+    let t0 = std.perf.now_ns()
+    let _ = smacker.guard.check(data) catch { e => fail refused(slot, e) }
+    let t1 = std.perf.now_ns()
+    let f = smacker.Smacker.open(data) catch { e => fail refused(slot, e) }
+    defer smacker.Smacker.close(move f)
+    let t2 = std.perf.now_ns()
+    let samples = smacker.Smacker.sound(mut f, 0) catch { e => fail refused(slot, e) }
+    let t3 = std.perf.now_ns()
+    let slowest: u64 = 0
+    let from = t3
+    while smacker.Smacker.step(mut f) catch { e => fail refused(slot, e) } {
+        let now = std.perf.now_ns()
+        slowest = std.num.max(slowest, now - from)
+        from = now
+    }
+    let each = (from - t3) / f.frames
+    std.sys.Stdio.write_out("film $slot: ${f.frames} frames, check ${(t1 - t0) / 1000} us, open with check ${(t2 - t1) / 1000} us, sound of track 0 ${(t3 - t2) / 1000} us for ${samples.len()} samples, a frame ${each / 1000} us, the slowest ${slowest / 1000} us\n")?
+}
+
+/// SplitMix64.
+@overflow(wrap)
+priv fn next(mut state: u64) -> u64 {
+    state += 0x9E37_79B9_7F4A_7C15
+    let z = state
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
+    z ^ (z >> 31)
+}
+
+/// Opens the damaged copies of a film with the numbers from `from` up to `to`, and reads those that the guard
+/// lets through to their end. One in four is cut short; in the rest up to eight bytes are changed, half
+/// of them among the lengths at the start.
+fn hurt(from: u64, to: u64, path: str, slot: str) needs { std.sys.Fs, std.sys.Stdio, smacker.Smacker } fails { Refused, std.sys.IoError } {
+    let a = archive(path)?
+    let whole = film(a, slot)?
+    let (refused, read, stopped): (u64, u64, u64) = (0, 0, 0)
+    for case in from..to {
+        let state = case
+        let data = if next(mut state) % 4 == 0 { whole[..next(mut state) % whole.len()].to_vec() } else { whole.to_vec() }
+        if data.len() == whole.len() {
+            for _ in 0..next(mut state) % 8 + 1 {
+                let span = if next(mut state) % 2 == 0 { std.num.min(data.len(), 1024) } else { data.len() }
+                data[next(mut state) % span] = (next(mut state) & 255).to_u8()
+            }
+        }
+        match move (try smacker.Smacker.open(data)) {
+            .Err(_) => refused += 1,
+            .Ok(f) => {
+                defer smacker.Smacker.close(move f)
+                while true {
+                    match try smacker.Smacker.step(mut f) {
+                        .Ok(true) => for t in 0..f.tracks.len() { let _ = smacker.Smacker.heard(f, t) },
+                        .Ok(false) => {
+                            read += 1
+                            break
+                        }
+                        .Err(_) => {
+                            stopped += 1
+                            break
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std.sys.Stdio.write_out("film $slot, ${to - from} damaged copies: $refused refused, $read read, $stopped stopped by the library\n")?
+}

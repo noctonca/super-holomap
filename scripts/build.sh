@@ -14,6 +14,7 @@ also() { "$@" & jobs="$jobs $!"; }
 blood() {
     "${BLOOD:-$HOME/.blood/bin/blood}" build hqr.main -o build/hqr-blood
     "${BLOOD:-$HOME/.blood/bin/blood}" build viewer.main -o build/viewer
+    "${BLOOD:-$HOME/.blood/bin/blood}" build reel.main -o build/reel
     scripts/page.sh
 }
 rust() {
@@ -27,6 +28,15 @@ sounds() {
     clang++ -std=c++17 -O2 -w -DSAMPLE_RATE=44100 -I"$lib/H" -I"$lib/AIL/SDL" -DLZ_CPP="\"$lz\"" \
         -DVOC_CPP="\"$lib/AIL/SDL/VOC_HEADER.CPP\"" -DSAMPLE_INC="\"$PWD/build/lba2cc-sample.inc\"" \
         -DVOC_H="\"$FLADE/voc.h\"" cpp/sounds.cpp build/flade-voc.o -o build/hqr-cpp-sounds
+}
+films() {
+    # LBA1's own C for drawing a film's pictures, but for the header that wants all of the game.
+    sed 1d "$one/ADFLI_A.C" > build/lba1-adfli.inc
+    for f in fla iso9660 hqr voc; do clang -std=c11 -O2 -w -c "$FLADE/$f.c" -o "build/film-$f.o"; done
+    clang++ -std=c++17 -O2 -w -I"$FLADE" -DADFLI_INC="\"$PWD/build/lba1-adfli.inc\"" cpp/films.cpp build/film-*.o -o build/hqr-cpp-films
+    # flade's copy of libsmacker, not the one in smacker/.
+    for f in smacker smk_bitstream smk_hufftree; do clang -O2 -w -c "$FLADE/libsmacker/$f.c" -o "build/flade-$f.o"; done
+    clang++ -std=c++17 -O2 -w -I"$FLADE/libsmacker" cpp/smacker.cpp build/flade-smacker.o build/flade-smk_*.o -o build/hqr-cpp-smacker
 }
 also blood
 mkdir -p build/fonts
@@ -117,4 +127,5 @@ also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -I"$lib/H" -I"$room" -I"$ext
     -DGRILLE_CPP="\"$room/GRILLE.CPP\"" -DSCENES_INC="\"$PWD/build/lba2cc-scenes.inc\"" cpp/scenes.cpp "$room"/DISKFUNC.CPP \
     "$room"/OBJECT.CPP "$room"/GLOBAL.CPP "$room"/GRILLE_A.CPP "$lib"/3D/*.CPP "$lib"/ANIM/CLEAR.CPP "$lib"/ANIM/BODY.CPP \
     -Wl,-dead_strip -o build/hqr-cpp-scenes
+also films
 for j in $jobs; do wait "$j"; done
