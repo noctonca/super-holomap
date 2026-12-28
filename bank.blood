@@ -1,0 +1,139 @@
+/// A game's sounds, or its voices in one language: which archives they are in, which slots have one, and
+/// what is known of each. A voice is a line of the game's text, spoken: slot 7 of `EN_003.VOX` is text 7
+/// of the third place's texts in `TEXT.HQR`.
+namespace hqr.bank
+
+pub struct File {
+    /// Without its ending: "EN_003".
+    pub name: str
+    archive: hqr.archive.Archive
+    /// What each slot says. Empty for sounds, and when the texts aren't there.
+    texts: Vec<str>
+}
+
+pub struct Bank {
+    files: Vec<File>
+    /// The file and the slot of each sound.
+    items: Vec<(u64, u64)>
+    /// They are voices.
+    pub spoken: bool
+    names: Vec<(u64, str)>
+}
+
+/// The languages in the order their texts are in. English comes first, as the viewer speaks it.
+const LANGUAGES: [str; 6] = ["EN", "FR", "DE", "SP", "IT", "PO"]
+/// The files of a language, in the order the viewer shows them, with the place of their texts among
+/// the language's.
+const PLACES: [(str, u64); 13] = [
+    ("000", 3), ("001", 4), ("002", 5), ("003", 6), ("004", 7), ("005", 8), ("006", 9), ("007", 10), ("008", 11), ("009", 12),
+    ("010", 13), ("011", 14), ("GAM", 2),
+]
+
+/// What LBA2's program calls the sounds it plays by itself. The rest are played by the characters and
+/// scenes, which give them no name, and LBA1's program names none.
+const LBA2_NAMES: [(u64, str); 22] = [
+    (0, "Magic Ball"), (1, "Magic Ball, fire"), (2, "Bonus found"), (3, "Bonus"), (4, "Escalator"), (5, "Protopack"),
+    (6, "Object found"), (7, "Magic Ball hits"), (8, "Magic Ball bursts"), (10, "Empty conch"), (11, "Error"),
+    (12, "Meca-Penguin bursts"), (13, "Rain"), (14, "Death"), (15, "Game over"), (90, "Protection"),
+    (91, "Protection, alarm"), (99, "Character flashes"), (100, "Lightning, step 3"), (102, "Lightning, step 2"), (109, "Buggy"),
+    (110, "Voice, for the menu"),
+]
+
+/// The sounds of `SAMPLES.HQR`.
+pub fn sounds(move archive: hqr.archive.Archive, game: u64) -> Bank {
+    let b = Bank { files: [], items: [], spoken: false, names: if game == 2 { LBA2_NAMES[..].to_vec() } else { [] } }
+    b.add(File { name: "SAMPLES", archive: move archive, texts: [] })
+    b
+}
+
+/// The voices in `dir`, in the first language that has any.
+pub fn voices(dir: str, game: u64) -> Option<Bank> needs { std.sys.Fs } fails { std.sys.IoError, hqr.archive.Fault } {
+    // Each language has as many pairs of slots as there could be files, voiced or not.
+    let stride: u64 = if game == 1 { 14 } else { 15 }
+    for language in 0..LANGUAGES.len() {
+        let b = Bank { files: [], items: [], spoken: true, names: [] }
+        for place in PLACES {
+            let name = "${LANGUAGES[language]}_${place.0}"
+            let path = "$dir/VOX/$name.VOX"
+            if !std.sys.Fs.exists(path)? { continue }
+            b.add(File { name, archive: hqr.archive.open(path)?, texts: [] })
+        }
+        if b.files.is_empty() { continue }
+        if std.sys.Fs.exists("$dir/TEXT.HQR")? {
+            let all = hqr.archive.open("$dir/TEXT.HQR")?
+            for i in 0..b.files.len() {
+                for place in PLACES {
+                    if b.files[i].name.ends_with(place.0) { b.files[i].texts = texts(all, (language * stride + place.1) * 2 + 1, game) }
+                }
+            }
+        }
+        return .Some(move b)
+    }
+    .None
+}
+
+priv fn Bank.add(mut b: Bank, move file: File) {
+    for slot in 0..file.archive.slots.len() {
+        if file.archive.slots[slot] is .Entry(_) { b.items.push((b.files.len(), slot)) }
+    }
+    b.files.push(move file)
+}
+
+/// Offsets of two bytes, one more than there are texts, then the texts. Without the slot there are none.
+priv fn texts(all: hqr.archive.Archive, slot: u64, game: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let data = all.get(slot) ?? []
+    if data.len() < 2 { return out }
+    for i in 1..std.bytes.load_u16_le(data, 0).to_u64() / 2 {
+        if i * 2 + 2 > data.len() { break }
+        // In LBA2 a text starts with a byte that says how it is shown.
+        let from = std.bytes.load_u16_le(data, i * 2 - 2).to_u64() + (if game == 1 { 0 } else { 1 })
+        let to = std.num.min(std.bytes.load_u16_le(data, i * 2).to_u64(), data.len())
+        out.push(if from < to { plain(data[from..to]) } else { "" })
+    }
+    out
+}
+
+/// The upper half of code page 850, which the texts are in.
+const UPPER: str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´­±‗¾¶§÷¸°¨·¹³²■ "
+
+/// A text up to its closing 0. `@` starts a new line and 1 a new page; both become one space here.
+priv fn plain(data: [u8]) -> str {
+    let upper: Vec<std.text.Char> = []
+    for c in std.text.chars(UPPER) { upper.push(c) }
+    let out = ""
+    let gap = false
+    for b in data {
+        if b == 0 { break }
+        if b <= 32 || b == '@' {
+            gap = !out.is_empty()
+            continue
+        }
+        if gap { out.push(" ") }
+        gap = false
+        if b < 128 { out.push(std.text.from_scalar(b.to_u32())) } else { std.text.push_char(mut out, upper[b.to_u64() - 128]) }
+    }
+    out
+}
+
+pub fn Bank.count(b: Bank) -> u64 { b.items.len() }
+
+pub fn Bank.slot(b: Bank, index: u64) -> u64 { b.items[index].1 }
+
+pub fn Bank.file(b: Bank, index: u64) -> str { b.files[b.items[index].0].name.clone() }
+
+pub fn Bank.sound(b: Bank, index: u64) -> hqr.sound.Sound fails { hqr.sound.Fault } {
+    let (file, slot) = b.items[index]
+    let a = b.files[file].archive
+    if b.spoken { return hqr.sound.voice(a, slot)? }
+    let data = a.get(slot) catch { fault => fail hqr.sound.Fault.Archive(fault) }
+    hqr.sound.decode(data)?
+}
+
+/// What a voice says, or what a sound is where that is known.
+pub fn Bank.says(b: Bank, index: u64) -> str {
+    let (file, slot) = b.items[index]
+    if b.spoken && slot < b.files[file].texts.len() { return b.files[file].texts[slot].clone() }
+    for n in b.names { if n.0 == slot { return n.1.clone() } }
+    ""
+}

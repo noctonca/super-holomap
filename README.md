@@ -2,7 +2,8 @@
 
 An unpacker for HQR, the resource archives of Little Big Adventure 1 and 2, written in
 [Blood](https://github.com/anomalyco/blood) 0.0.25 to test the language's claims on a real job, and a
-window for looking through the games' sprites, bricks and rooms, and their 3D models as they move.
+window for looking through the games' sprites, bricks and rooms, and their 3D models as they move, and
+for listening to their sounds and voices.
 
 ```sh
 scripts/build.sh          # needs Blood, Rust, Clang and a checkout of lba2-classic-community
@@ -14,7 +15,7 @@ scripts/bench.sh          # speed
 ```
 
 The scripts look for the games' archives in `../assets` (`ASSETS`) and for lba2cc in
-`../lba2-classic-community` (`LBA2CC`). No game data belongs in this repository.
+`../lba2-classic-community` (`LBA2CC`), and flade in `../flade` (`FLADE`). No game data belongs in this repository.
 
 ## The viewer
 
@@ -48,6 +49,16 @@ drawn as over a black screen, so it comes out nearly black. LBA1's 132 have
 another format, older drawing code (`old.blood`, `oldfill.blood`) and no textures. They are lit as
 in the game's menus.
 
+Sounds and voices show their shape, from first sample to last, so a short one looks as wide as a long
+one; the length is under it. Enter, P or a click on the chosen one plays it, and again stops it. Under a
+voice are the first words it says, and beside it the rest, as far as they fit: voice 7 of a file is text 7
+of the same place in `TEXT.HQR`. The voices are those of the first language there is, English before
+French, German, Spanish, Italian and Portuguese. LBA2's older GOG release has its voices inside a disc
+image, which the viewer doesn't open; its newer one has them in `VOX`.
+
+Only 22 of LBA2's 607 sounds have a name here, after what lba2cc's source calls the ones that the program
+plays by itself. The rest, and all 230 of LBA1's, have only a number, and the viewer says so. Music isn't here.
+
 LBA2's rooms have names when `scripts/build.sh` finds lba2cc's `docs/SCENES.md`; it writes them to
 `build/names`, not into this repository, as the list they come from has no licence. LBA1's have only
 numbers.
@@ -57,7 +68,8 @@ colours from LBA2's menu palette, one bevelled frame, plasma on the chosen row a
 slider. The sea behind is LBA2's menu picture, read from your `SCREEN.HQR`; with LBA1 alone it is
 dark blue. The plasma and the letters on the keys were made for this, not taken from lba2cc.
 
-It uses `ui`, Blood's own GPU toolkit, and needs Xcode to build. It has only been run on macOS.
+It uses `ui`, Blood's own GPU toolkit, and needs Xcode to build. Sounds play from memory through macOS's
+`NSSound`, called from Blood in `speaker/`: Blood's `audio` package makes and reads sound files but has no way to play them. It has only been run on macOS.
 
 ## Results, 2026-12-28
 
@@ -93,6 +105,12 @@ don't fit). So are 21,264 poses, from each of its 516 animations run through twi
 two tools that load the program, from a folder outside this repository (`LBA1RE`); without that folder
 `verify.sh` says it skipped this. One animation goes back to a frame past its end, where the game reads
 whatever follows; here it stays at its last frame.
+
+Every sound and voice is decoded as by others, sample for sample (`cpp/sounds.cpp`): 837 sounds and 4,585
+voices, LBA2's in three languages, 8 hours in all. LBA1's are Creative Voice files, checked against flade's
+decoder; LBA2's are WAV files, plain or IMA ADPCM, checked against lba2cc's. ffmpeg agreed on the 171 sounds
+tried by hand, all 17 ADPCM ones among them. A long voice is in up to five pieces, joined here. The words
+beside the voices follow the games' source and were only read through in places.
 
 **Fast.** 66.9 MB of packed entries unpacked from memory, one thread, 8 turns of 5 rounds:
 
@@ -130,7 +148,7 @@ The two programs and their tests differ, so read the columns separately. After a
 
 `rust/src/lz.rs` is copied unchanged from opar at 89e4cc3 (MIT OR Apache-2.0, texts in `rust/`).
 `lz.blood` follows it. The programs in `cpp/` include lba2cc's GPL-2.0 `LZ.CPP`, `GRAPH.CPP`,
-`SCALESPI.CPP`, `GRILLE.CPP` and `GRILLE_A.CPP` from a checkout at build time; they are not copied here. `viewer/fonts/`
+`SCALESPI.CPP`, `GRILLE.CPP`, `GRILLE_A.CPP`, `VOC_HEADER.CPP` and parts of `SAMPLE.CPP`, and flade's GPL-2.0 `voc.c`, from checkouts at build time; they are not copied here. `viewer/fonts/`
 holds Zilla Slab Bold (SIL Open Font License, `OFL.txt` there). No licence has been chosen for the rest.
 
 `model.blood`, `fill.blood`, `chop.blood`, `old.blood` and `oldfill.blood` are different: to be exact to the pixel they follow the

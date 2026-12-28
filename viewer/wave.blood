@@ -1,0 +1,194 @@
+/// Sounds in the viewer: how they are drawn, and playing them. A cell shows the sound's own shape, from
+/// its first sample to its last, however long it is, with its length under it, or a voice's first words.
+namespace viewer.wave
+
+/// A bar of this many image pixels, so that it is as sharp on a 1x display.
+const BAR: u64 = 2
+const CELL_W: u64 = 86
+const DETAIL_W: u64 = 270
+/// Points from the top of the box to the line of silence, and from there to the loudest there can be.
+const CELL_MIDDLE: u64 = 40
+const CELL_REACH: u64 = 32
+const SOUND_MIDDLE: u64 = 144
+const VOICE_MIDDLE: u64 = 70
+const DETAIL_REACH: u64 = 62
+/// The words that fit under a cell's wave and beside a voice's large one, in letters.
+const LABEL_MAX: u64 = 13
+const SPOKEN_MAX: u64 = 190
+/// How long after a sound's end it is taken as over, whatever the system says.
+const LATE_NS: u64 = 500_000_000
+
+/// The chosen sound, as it is drawn large: read once, then drawn again as it plays.
+pub struct Shown { peaks: Vec<(i64, i64)>, middle: u64, ns: u64 }
+
+/// What is being played: which run of the state's, and since when.
+@derive(Copy)
+pub struct Heard { playing: speaker.Playing, run: u64, since: u64, ns: u64 }
+
+/// The lowest and highest sample in each of `columns` equal parts.
+fn peaks(s: hqr.sound.Sound, columns: u64) -> Vec<(i64, i64)> {
+    let out: Vec<(i64, i64)> = []
+    let count = s.samples.len()
+    for c in 0..columns {
+        let from = c * count / columns
+        let to = std.num.max((c + 1) * count / columns, from + 1)
+        let (low, high): (i64, i64) = (32767, -32768)
+        for i in from..std.num.min(to, count) {
+            low = std.num.min(low, s.samples[i].to_i64())
+            high = std.num.max(high, s.samples[i].to_i64())
+        }
+        out.push(if low > high { (0, 0) } else { (low, high) })
+    }
+    out
+}
+
+/// A WAV file of 16-bit samples, which anything plays.
+fn wav(s: hqr.sound.Sound) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let size = s.samples.len() * 2
+    out.push_str("RIFF")
+    out.push_u32_le((36 + size).to_u32())
+    out.push_str("WAVEfmt ")
+    out.push_u32_le(16)
+    out.push_u16_le(1)
+    out.push_u16_le(s.channels.to_u16())
+    out.push_u32_le(s.rate.to_u32())
+    out.push_u32_le((s.rate * s.channels * 2).to_u32())
+    out.push_u16_le((s.channels * 2).to_u16())
+    out.push_u16_le(16)
+    out.push_str("data")
+    out.push_u32_le(size.to_u32())
+    for v in s.samples { out.push_u16_le((v.to_i64() & 65535).to_u16()) }
+    out
+}
+
+/// Draws `bars` around the line `middle` points down, `left` points in. The first `played` have another
+/// colour. Silence is a thin line.
+fn draw(mut to: viewer.render.Image, bars: [(i64, i64)], left: u64, middle: u64, reach: u64, played: u64) {
+    let d = viewer.look.DENSITY
+    let (zero, high) = ((middle * d).to_i64(), (reach * d).to_i64())
+    for i in 0..bars.len() {
+        let colour = if i < played { viewer.look.MENU } else { viewer.look.VOICE }
+        let top = (zero - bars[i].1 * high / 32768).to_u64()
+        let bottom = (zero - bars[i].0 * high / 32768).to_u64() + BAR
+        for y in top..bottom {
+            for x in 0..BAR { viewer.look.put(mut to, left * d + i * BAR + x, y, colour, 255) }
+        }
+    }
+}
+
+/// Draws sound `start + i` in cell `i` of a sheet, and gives the words under it. One that can't be read is
+/// a red square, as a picture is.
+pub fn cell(mut out: viewer.render.Image, set: hqr.gallery.Set, start: u64, i: u64) -> str {
+    if start + i >= set.count { return "" }
+    match try set.sound(start + i) {
+        .Ok(s) => {
+            let x = i % viewer.render.COLUMNS * viewer.render.CELL_PT + (viewer.render.CELL_PT - CELL_W) / 2
+            draw(mut out, peaks(s, CELL_W * viewer.look.DENSITY / BAR), x, i / viewer.render.COLUMNS * viewer.render.CELL_PT + CELL_MIDDLE, CELL_REACH, 0)
+            if set.sounds is .Some(b) && b.spoken { cut(b.says(start + i), LABEL_MAX) } else { seconds(s.ms()) }
+        }
+        .Err(_) => {
+            viewer.render.cell(mut out, set, start, i)
+            ""
+        }
+    }
+}
+
+/// At most `most` letters of `text`, up to the end of a word if there is one, and a sign that it goes on.
+fn cut(text: str, most: u64) -> str {
+    let (letters, at, space): (u64, u64, u64) = (0, 0, 0)
+    for c in std.text.chars(text) {
+        if letters == most {
+            let end = if space > most / 2 { space } else { at }
+            while end > 0 && (text.byte(end - 1) == ' ' || text.byte(end - 1) == ',' || text.byte(end - 1) == '.') { end -= 1 }
+            return "${text[..end]}..."
+        }
+        let one = ""
+        std.text.push_char(mut one, c)
+        if one == " " { space = at }
+        letters += 1
+        at += one.len()
+    }
+    text.clone()
+}
+
+/// "1.25 s", or "2 min 05 s".
+fn seconds(ms: u64) -> str {
+    let part = ms / 10 % 100
+    if ms < 60_000 { return "${ms / 1000}.${part / 10}${part % 10} s" }
+    let s = ms / 1000 % 60
+    "${ms / 60_000} min ${s / 10}${s % 10} s"
+}
+
+/// Reads the chosen sound for drawing it large, and says what there is to say about it. A voice leaves
+/// room for its words.
+pub fn show(mut s: viewer.State, set: hqr.gallery.Set) -> Shown fails { hqr.gallery.Fault } {
+    let sound = set.sound(s.picked)?
+    let spoken = false
+    s.spoken = ""
+    if set.sounds is .Some(b) {
+        spoken = b.spoken
+        if spoken {
+            s.spoken = cut(b.says(s.picked), SPOKEN_MAX)
+            s.facts = [("Slot", "${b.file(s.picked)}, ${b.slot(s.picked)}")]
+        } else if b.says(s.picked).is_empty() {
+            s.voice = "${s.voice} It has no known name."
+        } else { s.voice = "${b.says(s.picked)}." }
+    }
+    s.facts.push(("Length", seconds(sound.ms())))
+    s.facts.push(("Samples", "${sound.rate} a second${if sound.channels > 1 { ", stereo" } else { "" }}"))
+    s.facts.push(("Stored as", sound.form.name()))
+    Shown {
+        peaks: peaks(sound, DETAIL_W * viewer.look.DENSITY / BAR),
+        middle: if spoken { VOICE_MIDDLE } else { SOUND_MIDDLE },
+        ns: sound.ms() * 1_000_000,
+    }
+}
+
+/// How many of the bars have been played.
+pub fn Shown.played(w: Shown, s: viewer.State) -> u64 {
+    if s.playing { std.num.min(w.peaks.len() * s.moved_ns / std.num.max(w.ns, 1), w.peaks.len()) } else { 0 }
+}
+
+pub fn Shown.image(w: Shown, played: u64) -> viewer.render.Image {
+    let side = viewer.render.DETAIL_PT
+    let out = viewer.look.clear(side, side)
+    draw(mut out, w.peaks, (side - DETAIL_W) / 2, w.middle, DETAIL_REACH, played)
+    out
+}
+
+/// Starts and stops the speaker as the state asks, and moves the state on as it plays. It stops when
+/// something else is chosen.
+pub fn follow(mut s: viewer.State, set: hqr.gallery.Set, mut heard: Option<Heard>) needs { speaker.Speaker, std.sys.Clock } {
+    let wanted = s.in_sounds() && s.playing
+    if heard is .Some(h) {
+        if !wanted || h.run != s.run {
+            hush(mut heard)
+        } else {
+            let at = speaker.Speaker.at(h.playing) ?? -1.0
+            let ns = (std.num.max(at, 0.0) * 1e9).to_u64()
+            // At its end a sound says it is over, or goes back to its start.
+            if at < 0.0 || ns < s.moved_ns || std.sys.Clock.now() > h.since + h.ns + LATE_NS {
+                hush(mut heard)
+                s.playing = false
+            } else { s.moved_ns = ns }
+            return
+        }
+    }
+    if !wanted { return }
+    s.moved_ns = 0
+    if (try set.sound(s.picked)).ok() is .Some(sound) {
+        if speaker.Speaker.start(wav(sound).view_of()) is .Some(playing) {
+            heard = .Some(Heard { playing, run: s.run, since: std.sys.Clock.now(), ns: sound.ms() * 1_000_000 })
+            return
+        }
+    }
+    s.playing = false
+    s.alert = true
+    s.voice = "The sound couldn't be played."
+}
+
+pub fn hush(mut heard: Option<Heard>) needs { speaker.Speaker } {
+    if heard is .Some(h) { speaker.Speaker.stop(h.playing) }
+    heard = .None
+}

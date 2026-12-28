@@ -136,7 +136,7 @@ priv fn plasma(w: u64, h: u64, time: f64) -> Vec<u64> {
     out
 }
 
-priv fn put(mut to: viewer.render.Image, x: u64, y: u64, colour: u32, alpha: u8) {
+fn put(mut to: viewer.render.Image, x: u64, y: u64, colour: u32, alpha: u8) {
     let at = (y * to.width + x) * 4
     let a = alpha.to_u32()
     if to.rgba[at + 3] == 255 && a < 255 {

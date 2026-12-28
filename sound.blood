@@ -17,7 +17,7 @@ const PIECES_MAX: u64 = 64
 pub enum Form { Voc, Wav, Adpcm }
 
 pub fn Form.name(f: Form) -> str {
-    match f { .Voc => "VOC, 8-bit", .Wav => "WAV", .Adpcm => "WAV, 4-bit ADPCM" }
+    match f { .Voc => "VOC, plain", .Wav => "WAV, plain", .Adpcm => "WAV, ADPCM" }
 }
 
 pub struct Sound {

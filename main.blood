@@ -197,7 +197,7 @@ fn pictures(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, st
             f => fail Refused { text: f.text() },
         }
         for s in sets {
-            if s.rooms is .Some(_) || s.cast is .Some(_) { continue }
+            if s.rooms is .Some(_) || s.cast is .Some(_) || s.sounds is .Some(_) { continue }
             let out = std.bytes.Bytes.new()
             for i in 0..s.count {
                 let p = s.picture(i) catch { f => fail Refused { text: "${s.name}: ${f.text()}" } }
