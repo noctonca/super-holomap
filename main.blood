@@ -201,8 +201,9 @@ fn pictures(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, st
         for s in sets {
             if s.rooms is .Some(_) || s.cast is .Some(_) || s.sounds is .Some(_) || !s.lands.is_empty() { continue }
             let out = std.bytes.Bytes.new()
-            for i in 0..s.count {
-                let p = s.picture(i) catch { f => fail Refused { text: "${s.name}: ${f.text()}" } }
+            let count = std.num.max(s.count, s.frames)
+            for i in 0..count {
+                let p = s.frame(i) catch { f => fail Refused { text: "${s.name}: ${f.text()}" } }
                 out.push_u32_le(i.to_u32())
                 out.push_bytes([p.width.to_u8(), p.height.to_u8(), p.hot_x.to_u8(), p.hot_y.to_u8()])
                 for j in 0..p.pixels.len() {
@@ -211,7 +212,7 @@ fn pictures(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, st
                 }
             }
             std.sys.Stdio.write_out(out)?
-            std.sys.Stdio.eprintln("${s.name}: ${s.count} pictures, ${s.animations.len()} animations")
+            std.sys.Stdio.eprintln("${s.name}: $count pictures, ${s.animations.len()} animations")
         }
     }
 }

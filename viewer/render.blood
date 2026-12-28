@@ -6,6 +6,12 @@ namespace viewer.render
 
 const MARGIN: u64 = 3
 const SHEET_SCALE_MAX: u64 = 4
+/// Every brick is within this many pixels squared.
+const BRICK: u64 = 48
+/// In a sheet, sprites up to the first are drawn at 4 times their size, like coins, up to the second at twice, like
+/// pots, and larger ones, like doors and fences, as they are.
+const SMALL: u64 = 22
+const MIDDLE: u64 = 64
 const DETAIL_SCALE_MAX: u64 = 12
 
 pub struct Image { pub width: u64, pub height: u64, pub rgba: Vec<u8> }
@@ -29,6 +35,14 @@ pub fn blit(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, top: 
 pub fn fit(width: u64, height: u64, room: u64, most: u64) -> u64 {
     let longest = std.num.max(std.num.max(width, height), 1)
     std.num.max(std.num.min(room / longest, most) / 2 * 2, 1)
+}
+
+/// The scale of a picture in a sheet. Bricks all have the same one, so that half a brick looks like half of one.
+/// Sprites have one of three by their own size, so that two that are nearly as large look it.
+fn sheet_scale(s: hqr.sprite.Sprite, bricks: bool, room: u64) -> u64 {
+    let longest = std.num.max(s.width, s.height)
+    if bricks { return fit(std.num.max(longest, BRICK), 1, room, SHEET_SCALE_MAX) }
+    fit(longest, 1, room, if longest <= SMALL { SHEET_SCALE_MAX } else if longest <= MIDDLE { 2 } else { 1 })
 }
 
 /// Sets the four bytes at `at` to a palette's colour.
@@ -87,7 +101,7 @@ pub fn cell(mut out: Image, set: hqr.gallery.Set, start: u64, i: u64, at: viewer
                 shrink(mut out, s, set.colours(start + i), left + MARGIN, top + MARGIN, room)
                 return
             }
-            let scale = fit(s.width, s.height, room, SHEET_SCALE_MAX)
+            let scale = sheet_scale(s, set.is_bricks(), room)
             let in_x = (cell - s.width * scale) / 2
             let in_y = (cell - s.height * scale) / 2
             blit(mut out, s, set.palette, left + in_x, top + in_y, scale)
@@ -111,33 +125,26 @@ pub fn boxed(s: hqr.sprite.Sprite, palette: [u8], points: u64) -> Image {
     out
 }
 
-/// Picture `index`, as large as fits in a box of `points` squared. A frame of an animation is placed by its hotspot, at a
-/// scale that suits all the frames, so the animation holds still while it plays.
-pub fn detail(set: hqr.gallery.Set, index: u64, points: u64) -> Image fails { hqr.gallery.Fault } {
-    let side = points * viewer.look.DENSITY
-    let out = viewer.look.clear(points, points)
-    let s = set.picture(index)?
-    if std.num.max(s.width, s.height) > side - 2 * MARGIN {
-        shrink(mut out, s, set.colours(index), MARGIN, MARGIN, side - 2 * MARGIN)
-        return out
-    }
-    let (first, last) = match set.animation_at(index) {
-        .Some(a) => (set.animations[a].first, set.animations[a].last),
-        .None => (index, index),
-    }
+/// Picture `index`, as large as fits in a box of `points` squared.
+pub fn detail(set: hqr.gallery.Set, index: u64, points: u64) -> Image fails { hqr.gallery.Fault } { boxed(set.picture(index)?, set.colours(index), points) }
+
+/// Frame `at` of an animation, placed by its hotspot, at a scale that suits all the frames, so the animation holds
+/// still while it plays.
+pub fn frame(frames: Vec<hqr.sprite.Sprite>, at: u64, palette: [u8], points: u64) -> Image {
+    let s = frames[at]
     let (x0, y0, x1, y1) = (s.hot_x, s.hot_y, s.hot_x, s.hot_y)
-    for i in first..=last {
-        let f = set.picture(i)?
+    for f in frames {
         x0 = std.num.min(x0, f.hot_x)
         y0 = std.num.min(y0, f.hot_y)
         x1 = std.num.max(x1, f.hot_x + f.width.to_i64())
         y1 = std.num.max(y1, f.hot_y + f.height.to_i64())
     }
-    let width = (x1 - x0).to_u64()
-    let height = (y1 - y0).to_u64()
-    let scale = fit(width, height, side - 2 * MARGIN, DETAIL_SCALE_MAX)
-    let left = side.saturating_sub(width * scale) / 2 + (s.hot_x - x0).to_u64() * scale
-    let top = side.saturating_sub(height * scale) / 2 + (s.hot_y - y0).to_u64() * scale
-    blit(mut out, s, set.palette, left, top, scale)
+    let (width, height) = ((x1 - x0).to_u64(), (y1 - y0).to_u64())
+    let out = viewer.look.clear(points, points)
+    if std.num.max(width, height) > out.width - 2 * MARGIN { return boxed(s, palette, points) }
+    let scale = fit(width, height, out.width - 2 * MARGIN, DETAIL_SCALE_MAX)
+    let left = (out.width - width * scale) / 2 + (s.hot_x - x0).to_u64() * scale
+    let top = (out.height - height * scale) / 2 + (s.hot_y - y0).to_u64() * scale
+    blit(mut out, s, palette, left, top, scale)
     out
 }
