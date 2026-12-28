@@ -1,0 +1,21 @@
+namespace viewer.render
+
+priv fn sized(width: u64, height: u64) -> hqr.sprite.Sprite { hqr.sprite.Sprite { width, height, hot_x: 0, hot_y: 0, pixels: [], solid: [] } }
+
+test "bricks have one scale, whole or half, and it grows with the cells" {
+    for wider in 0..80u64 {
+        let room = 180 + wider
+        assert sheet_scale(sized(24, 26), true, room) == sheet_scale(sized(48, 38), true, room)
+    }
+    assert sheet_scale(sized(24, 26), true, 180) == 2 && sheet_scale(sized(24, 26), true, 200) == 4
+}
+
+test "sprites of about a size have the same scale, and coins are larger" {
+    for wider in 0..80u64 {
+        let room = 180 + wider
+        assert sheet_scale(sized(45, 40), false, room) == 2 && sheet_scale(sized(48, 40), false, room) == 2
+        assert sheet_scale(sized(15, 15), false, room) == 4
+    }
+    // Fences.
+    assert sheet_scale(sized(84, 60), false, 180) == 1 && sheet_scale(sized(106, 70), false, 180) == 1
+}

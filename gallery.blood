@@ -88,6 +88,9 @@ pub struct Set {
     pub lands: Vec<Land> = []
 }
 
+/// Its pictures are the bricks that rooms are built of.
+pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() }
+
 pub struct Land { pub place: Place, opened: Opened }
 
 priv enum Opened { Ready { isle: hqr.isle.Isle, palette: Vec<u8> }, Broken { fault: Fault } }

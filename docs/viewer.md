@@ -11,7 +11,8 @@ The large picture moves once you stay on something: a model turns, an island is 
 and together again, and an animation plays.
 
 Click a picture or use the arrow keys, Page Up and Page Down, Home and End; drag the slider to leaf
-through. P plays LBA2's animated sprites, at 80 ms a frame, which is a guess and not the game's own
+through. All bricks of a page are drawn at one scale. Sprites have three, by their own size: small ones like coins are
+drawn larger than doors, but two that are about as large look it. P plays LBA2's animated sprites, at 80 ms a frame, which is a guess and not the game's own
 timing. A picture that can't be read is a red square, with the reason in the band below.
 `build/viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window, and `--explore` does
 the same for an open room, model or island. SET counts from 0 in the order of the rows, LBA1's first.
