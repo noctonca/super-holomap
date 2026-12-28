@@ -8,7 +8,7 @@ const VOC_HEADER: u64 = 26
 const PCM: u64 = 1
 const IMA: u64 = 17
 /// An ADPCM block starts with one sample, a place in the table of steps, and a zero.
-const BLOCK_HEAD: u64 = 4
+pub const BLOCK_HEAD: u64 = 4
 const RATE_MAX: u64 = 192_000
 /// The most entries one voice is followed over. The longest in the games has 5.
 const PIECES_MAX: u64 = 64
@@ -142,7 +142,7 @@ priv fn samples(format: [u8], data: [u8]) -> Sound fails { Fault } {
         // The last block can be cut short. What is too short to hold a sample past its first is left.
         while at + 2 * BLOCK_HEAD <= data.len() {
             let to = std.num.min(at + block, data.len())
-            adpcm(data[at..to], mut out.samples)
+            adpcm(data[at..to], 1, mut out.samples)
             at = to
         }
     } else { fail Fault.Codec { codec, bits } }
@@ -155,7 +155,7 @@ priv fn bytes(data: [u8], mut out: Vec<i16>) {
 }
 
 /// The same 16 bits, read as a number that can be below 0.
-priv fn wrap(n: u16) -> i16 {
+pub fn wrap(n: u16) -> i16 {
     let wide = n.to_i64()
     (if wide >= 32768 { wide - 65536 } else { wide }).to_i16()
 }
@@ -170,21 +170,29 @@ const STEPS: [i64; 89] = [
 const MOVES: [i64; 8] = [-1, -1, -1, -1, 2, 4, 6, 8]
 
 /// One block: each code of 4 bits, the low half of a byte first, is a step up or down from the sample
-/// before.
-priv fn adpcm(block: [u8], mut out: Vec<i16>) {
-    let value = wrap(std.bytes.load_u16_le(block, 0)).to_i64()
-    let step = std.num.min(block[2].to_u64(), STEPS.len() - 1).to_i64()
-    out.push(value.to_i16())
-    for i in BLOCK_HEAD..block.len() {
-        for code in [block[i] & 15, block[i] >> 4] {
-            let size = STEPS[step.to_u64()]
-            let by = size >> 3
-            if code & 1 != 0 { by += size >> 2 }
-            if code & 2 != 0 { by += size >> 1 }
-            if code & 4 != 0 { by += size }
-            value = std.num.clamp(if code & 8 != 0 { value - by } else { value + by }, -32768, 32767)
-            step = std.num.clamp(step + MOVES[(code & 7).to_u64()], 0, STEPS.len().to_i64() - 1)
-            out.push(value.to_i16())
+/// before. With two channels, 4 bytes of the one and 4 of the other take turns, from the block's head on.
+pub fn adpcm(block: [u8], channels: u64, mut out: Vec<i16>) {
+    let (first, head) = (out.len(), BLOCK_HEAD * channels)
+    let moments = (block.len() - head) * 2 / channels + 1
+    for _ in 0..moments * channels { out.push(0) }
+    for c in 0..channels {
+        let value = wrap(std.bytes.load_u16_le(block, c * BLOCK_HEAD)).to_i64()
+        let step = std.num.min(block[c * BLOCK_HEAD + 2].to_u64(), STEPS.len() - 1).to_i64()
+        let to = first + c
+        out[to] = value.to_i16()
+        for i in 0..(block.len() - head) / channels {
+            let byte = block[head + if channels == 1 { i } else { (i / BLOCK_HEAD * channels + c) * BLOCK_HEAD + i % BLOCK_HEAD }]
+            for code in [byte & 15, byte >> 4] {
+                let size = STEPS[step.to_u64()]
+                let by = size >> 3
+                if code & 1 != 0 { by += size >> 2 }
+                if code & 2 != 0 { by += size >> 1 }
+                if code & 4 != 0 { by += size }
+                value = std.num.clamp(if code & 8 != 0 { value - by } else { value + by }, -32768, 32767)
+                step = std.num.clamp(step + MOVES[(code & 7).to_u64()], 0, STEPS.len().to_i64() - 1)
+                to += channels
+                out[to] = value.to_i16()
+            }
         }
     }
 }

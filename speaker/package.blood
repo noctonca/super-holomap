@@ -1,9 +1,13 @@
-/// Plays a sound that is in memory, through macOS's own NSSound.
+/// Plays a sound that is in memory, through macOS's own NSSound, or one that comes bit by bit, through its AVAudioEngine.
 Package {
     name: "speaker"
     version: "0.1.0"
     ffi: Ffi {
-        symbols: ["NSSound", "NSData", "alloc", "initWithBytes:length:", "initWithData:", "play", "stop", "isPlaying", "currentTime", "setCurrentTime:", "pause", "resume", "release"]
-        macos: Link { frameworks: ["AppKit"] }
+        symbols: ["NSSound", "NSData", "alloc", "initWithBytes:length:", "initWithData:", "play", "stop", "isPlaying", "currentTime", "setCurrentTime:", "pause", "resume", "release",
+            "AVAudioEngine", "AVAudioPlayerNode", "AVAudioFormat", "AVAudioPCMBuffer", "init", "initStandardFormatWithSampleRate:channels:", "initWithPCMFormat:frameCapacity:",
+            "floatChannelData", "setFrameLength:", "attachNode:", "mainMixerNode", "connect:to:format:", "startAndReturnError:", "isRunning", "scheduleBuffer:completionHandler:",
+            "lastRenderTime", "playerTimeForNodeTime:", "sampleTime", "enableManualRenderingMode:format:maximumFrameCount:error:", "renderOffline:toBuffer:error:",
+            "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "memcpy"]
+        macos: Link { frameworks: ["AppKit", "AVFAudio"] }
     }
 }

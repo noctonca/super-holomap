@@ -1,0 +1,139 @@
+/// Ogg, the wrapping of LBA2's music in its later releases: pages of up to 64 KB, each with a sum over its bytes, that
+/// hold packets. A packet can go on from one page to the next. Only a file with one stream in it is read.
+namespace hqr.ogg
+
+const HEAD: u64 = 27
+/// Where a page has its sum, which is made with zeros there.
+const SUM_AT: u64 = 22
+const GOES_ON: u8 = 1
+/// A page that no packet ends on says so in place of a time.
+const NO_TIME: u64 = std.u64.MAX
+/// A piece of a packet that is as long as this goes on in the next.
+const FULL: u64 = 255
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    NotOgg
+    /// A page that goes on past the end of the file.
+    Short { at: u64 }
+    /// A page whose bytes aren't those that its sum was made of.
+    Damaged { at: u64 }
+    /// A page is missing, or is of another stream.
+    Order { at: u64 }
+}
+
+/// Bytes `at` to `at + len` of the file. A packet is one or more of these, the last of which says so.
+@derive(Copy)
+struct Piece { at: u64, len: u64, last: bool }
+
+pub struct Pages {
+    data: Vec<u8>
+    pieces: Vec<Piece>
+    /// The first piece of each packet.
+    packets: Vec<u64>
+    /// The time on the last page, in samples.
+    pub end: u64
+}
+
+pub fn Pages.count(p: Pages) -> u64 { p.packets.len() }
+
+/// Checks every page, and finds the packets on them.
+pub fn read(move data: Vec<u8>) -> Pages fails { Fault } {
+    let out = Pages { data: [], pieces: [], packets: [], end: 0 }
+    let sums = table()
+    let (at, number): (u64, u64) = (0, 0)
+    let stream: u32 = 0
+    let open = false
+    while at < data.len() {
+        if data.len() - at < HEAD { fail Fault.Short(at) }
+        if data[at..at + 4] != std.bytes.of_str("OggS") { fail if at == 0 { Fault.NotOgg } else { Fault.Damaged(at) } }
+        let lens = data[at + 26].to_u64()
+        let from = at + HEAD + lens
+        if from > data.len() { fail Fault.Short(at) }
+        let to = from
+        for i in 0..lens { to += data[at + HEAD + i].to_u64() }
+        if to > data.len() { fail Fault.Short(at) }
+        if sum(sums, data[at..to]) != std.bytes.load_u32_le(data, at + SUM_AT) { fail Fault.Damaged(at) }
+        if number == 0 { stream = std.bytes.load_u32_le(data, at + 14) }
+        let goes_on = data[at + 5] & GOES_ON != 0
+        if std.bytes.load_u32_le(data, at + 14) != stream || std.bytes.load_u32_le(data, at + 18).to_u64() != number || goes_on != open { fail Fault.Order(at) }
+        let (piece, len): (u64, u64) = (from, 0)
+        for i in 0..lens {
+            let size = data[at + HEAD + i].to_u64()
+            len += size
+            if size < FULL {
+                out.add(Piece { at: piece, len, last: true }, mut open)
+                piece += len
+                len = 0
+            }
+        }
+        if len > 0 { out.add(Piece { at: piece, len, last: false }, mut open) }
+        let time = std.bytes.load_u64_le(data, at + 6)
+        if time != NO_TIME { out.end = time }
+        number += 1
+        at = to
+    }
+    // One that never ends isn't one.
+    if open { out.packets.truncate(out.packets.len() - 1) }
+    if out.packets.is_empty() { fail .NotOgg }
+    out.data = move data
+    out
+}
+
+priv fn Pages.add(mut p: Pages, piece: Piece, mut open: bool) {
+    if !open { p.packets.push(p.pieces.len()) }
+    p.pieces.push(piece)
+    open = !piece.last
+}
+
+/// The first byte of a packet, or 0 for an empty one.
+pub fn Pages.first(p: Pages, packet: u64) -> u8 {
+    let piece = p.pieces[p.packets[packet]]
+    if piece.len == 0 { 0 } else { p.data[piece.at] }
+}
+
+/// Puts packet `packet` in `out`, in place of what is there.
+pub fn Pages.packet(p: Pages, packet: u64, mut out: Vec<u8>) {
+    out.clear()
+    for i in p.packets[packet]..p.pieces.len() {
+        let piece = p.pieces[i]
+        out.push_bytes(p.data[piece.at..piece.at + piece.len])
+        if piece.last { return }
+    }
+}
+
+/// Makes the sum of every page again, for tests: a damaged file whose pages say that they aren't.
+pub fn sign(mut data: Vec<u8>) {
+    let sums = table()
+    let at: u64 = 0
+    while at + HEAD <= data.len() {
+        let from = at + HEAD + data[at + 26].to_u64()
+        if from > data.len() { return }
+        let to = from
+        for i in at + HEAD..from { to += data[i].to_u64() }
+        if to > data.len() { return }
+        let new = sum(sums, data[at..to])
+        for i in 0..4u64 { data[at + SUM_AT + i] = (new >> (i * 8).to_u32()).to_u8() }
+        at = to
+    }
+}
+
+priv fn table() -> Vec<u32> {
+    let out = Vec.with_capacity<u32>(256)
+    for i in 0..256u32 {
+        let r = i << 24
+        for _ in 0..8 { r = if r >> 31 != 0 { (r << 1) ^ 0x04c11db7 } else { r << 1 } }
+        out.push(r)
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn sum(sums: [u32], page: [u8]) -> u32 {
+    let r: u32 = 0
+    for i in 0..page.len() {
+        let b: u8 = if i >= SUM_AT && i < SUM_AT + 4 { 0 } else { page[i] }
+        r = (r << 8) ^ sums[((r >> 24) ^ b.to_u32()).to_u64()]
+    }
+    r
+}

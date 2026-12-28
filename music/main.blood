@@ -1,0 +1,92 @@
+/// The music alone, for comparing it with other programs. No sound is played.
+namespace music
+
+const USAGE: str = "usage: music vorbis FILE... | list GAME DIR | samples GAME DIR | jumps GAME DIR"
+
+const JUMPS: u64 = 60
+
+pub struct Refused { pub text: str }
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    try {
+        let args = std.os.args()
+        if args.len() >= 2 && args[0] == "vorbis" {
+            for path in args[1..] { vorbis(path)? }
+        } else if args.len() == 3 && args[0] == "list" {
+            for p in found(args[1], args[2])? { std.sys.Stdio.write_out("${p.number} ${p.name} ${p.way} ${p.span.size} ${p.span.path} ${p.called}\n")? }
+        } else if args.len() == 3 && args[0] == "samples" {
+            for p in found(args[1], args[2])? { samples(p)? }
+        } else if args.len() == 3 && args[0] == "jumps" {
+            for p in found(args[1], args[2])? { jumps(p)? }
+        } else { fail Refused { text: USAGE } }
+        0
+    } catch {
+        Refused { text } => {
+            std.sys.Stdio.eprintln("music: $text")
+            1
+        }
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("music: $path: could not be read or written")
+            1
+        }
+    }
+}
+
+/// All samples of a file, as they are.
+fn vorbis(path: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Refused, std.sys.IoError } {
+    let data = std.sys.Fs.read(path)?
+    let from = std.sys.Clock.now()
+    let s = hqr.vorbis.open(move data) catch { f => fail Refused { text: "$path: $f" } }
+    let opened = std.sys.Clock.now()
+    let all: Vec<i16> = []
+    while s.more(mut all) {}
+    let done = std.sys.Clock.now()
+    std.sys.Stdio.eprintln("$path: ${s.len} samples, opened in ${(opened - from) / 1000} us, read in ${(done - opened) / 1000} us")
+    write(all)?
+}
+
+priv fn write(samples: [i16]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.with_capacity(samples.len() * 2)
+    for v in samples { out.push_u16_le((v.to_i64() & 65535).to_u16()) }
+    std.sys.Stdio.write_out(out)?
+}
+
+priv fn found(game: str, dir: str) -> Vec<hqr.pieces.Piece> needs { std.sys.Fs } fails { Refused } {
+    let all = hqr.pieces.find(dir, if game == "1" { 1 } else { 2 })
+    if all.is_empty() { fail Refused { text: "$dir: no music" } }
+    all
+}
+
+priv fn opened(p: hqr.pieces.Piece) -> (Source, Size) needs { std.sys.Fs } fails { Refused } { read(p) catch { f => fail Refused { text: "${p.name}: ${f.reason()}" } } }
+
+/// A piece's number, rate, channels and how many samples it says it has, and then all of them.
+fn samples(p: hqr.pieces.Piece) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let (source, size) = opened(p)?
+    let all: Vec<i16> = []
+    while source.more(mut all) {}
+    let head = std.bytes.Bytes.new()
+    for n in [p.number, size.rate, size.channels, size.len * size.channels] { head.push_u32_le(n.to_u32()) }
+    std.sys.Stdio.write_out(head)?
+    write(all)?
+}
+
+/// Goes to many places in a piece, the last first: what comes there must be what is there when all is read in order.
+fn jumps(p: hqr.pieces.Piece) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Refused, std.sys.IoError } {
+    let (source, size) = opened(p)?
+    let all: Vec<i16> = []
+    while source.more(mut all) {}
+    let longest: u64 = 0
+    for i in 0..JUMPS {
+        // Uneven steps, so that it isn't always the same place of a block.
+        let at = size.len - size.len * i / JUMPS - std.num.min(i * i * 7 % 3001, size.len - size.len * i / JUMPS)
+        let from = std.sys.Clock.now()
+        source.go(at)
+        let some: Vec<i16> = []
+        while some.len() < 8192 && source.more(mut some) {}
+        longest = std.num.max(longest, std.sys.Clock.now() - from)
+        let start = at * size.channels
+        if start + some.len() > all.len() || some[..] != all[start..start + some.len()] { fail Refused { text: "${p.name}: another sound at $at" } }
+        if some.len() < std.num.min(8192, all.len() - start) { fail Refused { text: "${p.name}: too little at $at" } }
+    }
+    std.sys.Stdio.write_out("${p.name} $JUMPS jumps, the longest ${longest / 1000} us\n")?
+}

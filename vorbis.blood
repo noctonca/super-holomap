@@ -1,0 +1,797 @@
+/// Vorbis, which LBA2's music is kept in since its releases for today's computers, read after its specification,
+/// "Vorbis I". A packet is a block of sound: a rough curve of how loud each pitch is, and what is left of the sound when
+/// that is taken out, as sums of cosines. Blocks lie half over each other. How the curve is kept in files from
+/// before 2000 (floor 0) isn't read.
+namespace hqr.vorbis
+
+const RATE_MAX: u64 = 192_000
+/// What a book's codes can stand for, and how many numbers belong to all of a book's codes.
+const ENTRIES_MAX: u64 = 1 << 16
+const NUMBERS_MAX: u64 = 1 << 20
+/// Codes up to this long are looked up in one step.
+const SHORT: u64 = 10
+/// The most channels read. The games' have 2.
+const CHANNELS_MAX: u64 = 2
+const PASSES: u64 = 8
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    Ogg { fault: hqr.ogg.Fault }
+    NotVorbis
+    /// Something that the format has, but no file of the games.
+    Kind { what: Kind, number: u64 }
+    /// The header with this number, of 3, makes no sense.
+    Header { number: u64 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Version, Channels, Rate, Floor, Entries }
+
+// The bits of a packet.
+
+/// Bits come from the low end of each byte. After the packet's end they are all 0, and `over` is set.
+struct Bits {
+    /// The packet, and 8 bytes more.
+    data: Vec<u8> = []
+    at: u64 = 0
+    end: u64 = 0
+    over: bool = false
+}
+
+priv fn Bits.start(mut b: Bits) {
+    b.end = b.data.len() * 8
+    b.data.push_u64_le(0)
+    b.at = 0
+    b.over = false
+}
+
+/// The next 32 bits and more, without taking them.
+@inline
+priv fn Bits.peek(b: Bits) -> u64 { std.bytes.load_u64_le(b.data, b.at >> 3) >> (b.at & 7) }
+
+/// Goes on by `count` bits. False past the end.
+@inline
+priv fn Bits.skip(mut b: Bits, count: u64) -> bool {
+    b.at += count
+    if b.at > b.end {
+        b.at = b.end
+        b.over = true
+    }
+    !b.over
+}
+
+/// The next `count` bits, at most 32.
+@inline
+priv fn Bits.take(mut b: Bits, count: u64) -> u64 {
+    let v = b.peek() & ((1 << count) - 1)
+    if b.skip(count) { v } else { 0 }
+}
+
+/// How many bits a number has, up to its highest that isn't 0.
+priv fn width(n: u64) -> u64 { 64 - n.leading_zeros() }
+
+// Books: codes of different lengths, and the numbers each stands for.
+
+struct Book {
+    /// How many numbers belong to a code.
+    size: u64
+    entries: u64
+    /// By the next `SHORT` bits: how long the code is that they start with, times 65536, and its entry. 0 for a longer one.
+    short: Vec<u32>
+    /// The longer codes, with their first bit highest, in order, with their length and entry.
+    long: Vec<(u32, u32, u32)>
+    /// `size` numbers for each entry, or none.
+    numbers: Vec<f32>
+}
+
+priv fn read_book(mut b: Bits) -> Book fails { Fault } {
+    let bad = Fault.Header(3)
+    if b.take(24) != 0x564342 { fail bad }
+    let size = b.take(16)
+    let entries = b.take(24)
+    if entries > ENTRIES_MAX { fail Fault.Kind { what: .Entries, number: entries } }
+    if size == 0 || entries == 0 { fail bad }
+    let lens = Vec.filled<u8>(entries, 0)
+    if b.take(1) == 0 {
+        let some = b.take(1) == 1
+        for i in 0..entries { if !some || b.take(1) == 1 { lens[i] = (b.take(5) + 1).to_u8() } }
+    } else {
+        let len = b.take(5) + 1
+        let i: u64 = 0
+        while i < entries {
+            let count = b.take(width(entries - i))
+            if b.over || len > 32 || count > entries - i { fail bad }
+            for j in i..i + count { lens[j] = len.to_u8() }
+            i += count
+            len += 1
+        }
+    }
+    let k = Book { size, entries, short: Vec.filled<u32>(1 << SHORT, 0), long: [], numbers: [] }
+    if !k.codes(lens) { fail bad }
+    let kind = b.take(4)
+    if kind > 2 { fail bad }
+    if kind != 0 { k.read_numbers(mut b, kind)? }
+    if b.over { fail bad }
+    k
+}
+
+/// Gives the entries their codes: each the first that is free of its length. False if they don't fit, or leave some free.
+priv fn Book.codes(mut k: Book, lens: [u8]) -> bool {
+    // The next free code of each length.
+    let free = Vec.filled<u64>(34, 0)
+    let used: u64 = 0
+    for i in 0..lens.len() {
+        let len = lens[i].to_u64()
+        if len == 0 { continue }
+        used += 1
+        let code = free[len]
+        if code >> len != 0 { return false }
+        let j = len
+        while j > 0 {
+            if free[j] & 1 != 0 {
+                if j == 1 { free[1] += 1 } else { free[j] = free[j - 1] << 1 }
+                break
+            }
+            free[j] += 1
+            j -= 1
+        }
+        let was = code
+        for j in len + 1..33 {
+            if free[j] >> 1 != was { break }
+            was = free[j]
+            free[j] = free[j - 1] << 1
+        }
+        let high = (code << (32 - len)).to_u32()
+        if len <= SHORT {
+            let at = high.reverse_bits().to_u64()
+            while at < k.short.len() {
+                k.short[at] = (len.to_u32() << 16) | i.to_u32()
+                at += 1 << len
+            }
+        } else { k.long.push((high, len.to_u32(), i.to_u32())) }
+    }
+    if used == 0 { return false }
+    // A book of one code is a bit long, and either bit is it.
+    if used == 1 {
+        for i in 0..k.short.len() { if k.short[i] == 0 && k.long.is_empty() { k.short[i] = k.short[0] } }
+        return k.long.is_empty() && k.short[0] >> 16 == 1
+    }
+    k.long.sort_by { a, b => a.0.cmp(b.0) }
+    for len in 1..33u64 { if free[len] & ((1 << len) - 1) != 0 { return false } }
+    true
+}
+
+priv fn Book.read_numbers(mut k: Book, mut b: Bits, kind: u64) fails { Fault } {
+    let least = float(b.take(32))
+    let step = float(b.take(32))
+    let bits = b.take(4) + 1
+    let adds = b.take(1) == 1
+    let count = if kind == 1 { root(k.entries, k.size) } else { k.entries * k.size }
+    if k.entries * k.size > NUMBERS_MAX { fail Fault.Kind { what: .Entries, number: k.entries * k.size } }
+    let made: Vec<f64> = []
+    for _ in 0..count { made.push(b.take(bits).to_f64()) }
+    if b.over { fail Fault.Header(3) }
+    k.numbers.reserve(k.entries * k.size)
+    for e in 0..k.entries {
+        let last = 0.0
+        let by: u64 = 1
+        for d in 0..k.size {
+            let i = if kind == 1 { e / by % count } else { e * k.size + d }
+            let v = made[i] * step + least + last
+            if adds { last = v }
+            k.numbers.push(v.to_f32())
+            if kind == 1 && by <= k.entries { by *= count }
+        }
+    }
+}
+
+/// The largest number that, `power` times by itself, is at most `n`.
+priv fn root(n: u64, power: u64) -> u64 {
+    let r: u64 = 1
+    while true {
+        let all: u64 = 1
+        for _ in 0..power {
+            all *= r + 1
+            if all > n { return r }
+        }
+        r += 1
+    }
+    r
+}
+
+/// Vorbis's own way to write a number: 21 bits, and a power of two.
+priv fn float(bits: u64) -> f64 {
+    let v = (bits & 0x1fffff).to_f64() * std.f64.exp2(((bits >> 21) & 1023).to_f64() - 788.0)
+    if bits >> 31 != 0 { -v } else { v }
+}
+
+/// The entry of the next code. `.None` at the packet's end.
+@inline
+priv fn Book.next(k: Book, mut b: Bits) -> Option<u64> {
+    let s = k.short[b.peek() & ((1 << SHORT) - 1)]
+    if s != 0 { return if b.skip((s >> 16).to_u64()) { .Some((s & 65535).to_u64()) } else { .None } }
+    k.next_long(mut b)
+}
+
+priv fn Book.next_long(k: Book, mut b: Bits) -> Option<u64> {
+    let code = (b.peek() & 0xffffffff).to_u32().reverse_bits()
+    // The last that isn't above it.
+    let (low, high): (u64, u64) = (0, k.long.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if k.long[middle].0 <= code { low = middle + 1 } else { high = middle }
+    }
+    if low == 0 { return .None }
+    let c = k.long[low - 1]
+    if b.skip(c.1.to_u64()) { .Some(c.2.to_u64()) } else { .None }
+}
+
+// The rough curve.
+
+struct Class { size: u64, bits: u64, main: u64, books: Vec<Option<u64>> }
+
+struct Floor {
+    /// The class of each group of points.
+    groups: Vec<u64>
+    classes: Vec<Class>
+    /// How much each step up or down is.
+    step: u64
+    /// Where the points are, as they come; the order from low to high; and of each, its nearest among those before.
+    at: Vec<u64>
+    order: Vec<u64>
+    below: Vec<u64>
+    above: Vec<u64>
+}
+
+priv fn read_floor(mut b: Bits, books: Vec<Book>) -> Floor fails { Fault } {
+    let bad = Fault.Header(3)
+    let f = Floor { groups: [], classes: [], step: 1, at: [], order: [], below: [], above: [] }
+    let most: u64 = 0
+    for _ in 0..b.take(5) {
+        let c = b.take(4)
+        most = std.num.max(most, c + 1)
+        f.groups.push(c)
+    }
+    for _ in 0..most {
+        let c = Class { size: b.take(3) + 1, bits: b.take(2), main: 0, books: [] }
+        if c.bits > 0 {
+            c.main = b.take(8)
+            if c.main >= books.len() { fail bad }
+        }
+        for _ in 0..1u64 << c.bits {
+            let n = b.take(8)
+            if n > books.len() { fail bad }
+            c.books.push(if n == 0 { .None } else { .Some(n - 1) })
+        }
+        f.classes.push(move c)
+    }
+    f.step = b.take(2) + 1
+    let bits = b.take(4)
+    f.at = [0, 1 << bits]
+    for g in f.groups { for _ in 0..f.classes[g].size { f.at.push(b.take(bits)) } }
+    if b.over { fail bad }
+    let count = f.at.len()
+    let order: Vec<u64> = []
+    for i in 0..count { order.push(i) }
+    order.sort_by { x, y => f.at[x].cmp(f.at[y]) }
+    f.order = move order
+    for i in 1..count { if f.at[f.order[i]] == f.at[f.order[i - 1]] { fail bad } }
+    for i in 0..count {
+        let (low, high): (u64, u64) = (0, 1)
+        for j in 0..i {
+            if f.at[j] < f.at[i] && f.at[j] > f.at[low] { low = j }
+            if f.at[j] > f.at[i] && f.at[j] < f.at[high] { high = j }
+        }
+        f.below.push(low)
+        f.above.push(high)
+    }
+    f
+}
+
+const RANGES: [u64; 4] = [256, 128, 86, 64]
+
+/// Reads how high each point is, or false for a channel that is silent.
+priv fn Floor.read(f: Floor, mut b: Bits, books: Vec<Book>, mut high: Vec<u64>) -> bool {
+    high.clear()
+    if b.take(1) == 0 { return false }
+    let bits = width(RANGES[f.step - 1] - 1)
+    high.push(b.take(bits))
+    high.push(b.take(bits))
+    for g in f.groups {
+        let c = f.classes[g]
+        let which: u64 = 0
+        if c.bits > 0 {
+            let .Some(w) = books[c.main].next(mut b) else { return false }
+            which = w
+        }
+        for _ in 0..c.size {
+            let book = c.books[which & ((1 << c.bits) - 1)]
+            which >>= c.bits.to_u32()
+            if book is .Some(k) {
+                let .Some(v) = books[k].next(mut b) else { return false }
+                high.push(v)
+            } else { high.push(0) }
+        }
+    }
+    !b.over
+}
+
+/// Where a line from one point to another is at `x`.
+priv fn on_line(x0: u64, y0: u64, x1: u64, y1: u64, x: u64) -> u64 {
+    let (down, by) = (y1 < y0, (std.num.max(y0, y1) - std.num.min(y0, y1)) * (x - x0) / (x1 - x0))
+    if down { y0 - by } else { y0 + by }
+}
+
+/// Makes each of `data` as loud as the curve through the points in `high` says.
+priv fn Floor.apply(f: Floor, high: Vec<u64>, loud: [f32], mut data: [f32]) {
+    let range = RANGES[f.step - 1]
+    let count = f.at.len()
+    let real = Vec.with_capacity<u64>(count)
+    let used = Vec.filled<bool>(count, false)
+    for i in 0..count {
+        if i < 2 {
+            real.push(std.num.min(high[i], range - 1))
+            used[i] = true
+            continue
+        }
+        let (l, h) = (f.below[i], f.above[i])
+        let guess = on_line(f.at[l], real[l], f.at[h], real[h], f.at[i])
+        let v = high[i]
+        if v == 0 {
+            real.push(guess)
+            continue
+        }
+        used[l] = true
+        used[h] = true
+        used[i] = true
+        let (over, under) = (range - guess, guess)
+        let room = std.num.min(over, under) * 2
+        let at: i64 = if v >= room {
+            if over > under { v.to_i64() } else { range.to_i64() - 1 - v.to_i64() }
+        } else if v % 2 == 1 { guess.to_i64() - (v.to_i64() + 1) / 2 } else { guess.to_i64() + v.to_i64() / 2 }
+        real.push(std.num.clamp(at, 0, range.to_i64() - 1).to_u64())
+    }
+    let (x, y): (u64, u64) = (0, real[0] * f.step)
+    for i in 1..count {
+        let p = f.order[i]
+        if !used[p] { continue }
+        let (x1, y1) = (f.at[p], real[p] * f.step)
+        line(loud, x, y, x1, y1, mut data)
+        x = x1
+        y = y1
+    }
+    for i in std.num.min(x, data.len())..data.len() { data[i] *= loud[y] }
+}
+
+/// A line in whole steps, from `x0` up to before `x1`.
+priv fn line(loud: [f32], x0: u64, y0: u64, x1: u64, y1: u64, mut data: [f32]) {
+    let wide = x1 - x0
+    let tall = std.num.max(y0, y1) - std.num.min(y0, y1)
+    let (each, more) = (tall / wide, tall % wide)
+    let (y, rest): (u64, u64) = (y0, 0)
+    for x in x0..std.num.min(x1, data.len()) {
+        data[x] *= loud[y]
+        rest += more
+        let by = if rest >= wide {
+            rest -= wide
+            each + 1
+        } else { each }
+        // It can't go past `y1`.
+        y = if y1 < y0 { y - std.num.min(by, y) } else { std.num.min(y + by, loud.len() - 1) }
+    }
+}
+
+/// How loud each step of the curve is: 140 decibels in 256 steps.
+priv fn loudness() -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(256)
+    for i in 0..256u64 { out.push(std.f64.pow(10.0, ((i + 1).to_f64() * 140.0 / 256.0 - 140.0) / 20.0).to_f32()) }
+    out
+}
+
+// What is left.
+
+struct Rest {
+    kind: u64
+    from: u64
+    to: u64
+    /// It is read in parts of this many, each of some class. One code of `book` gives the classes of several parts.
+    part: u64
+    classes: u64
+    book: u64
+    /// The book of each class for each pass.
+    books: Vec<Option<u64>>
+}
+
+priv fn read_rest(mut b: Bits, books: Vec<Book>) -> Rest fails { Fault } {
+    let bad = Fault.Header(3)
+    let kind = b.take(16)
+    if kind > 2 { fail bad }
+    let r = Rest { kind, from: b.take(24), to: b.take(24), part: b.take(24) + 1, classes: b.take(6) + 1, book: b.take(8), books: [] }
+    let used: Vec<u64> = []
+    for _ in 0..r.classes {
+        let low = b.take(3)
+        used.push(if b.take(1) == 1 { low + b.take(5) * 8 } else { low })
+    }
+    for u in used {
+        for pass in 0..PASSES {
+            if u >> pass & 1 == 0 {
+                r.books.push(.None)
+                continue
+            }
+            let k = b.take(8)
+            if k >= books.len() || books[k].numbers.is_empty() { fail bad }
+            // A part is made of whole codes.
+            if r.part % books[k].size != 0 { fail bad }
+            r.books.push(.Some(k))
+        }
+    }
+    if b.over || r.book >= books.len() || r.to < r.from { fail bad }
+    r
+}
+
+/// Adds what is left to each of `data`, but not to those where `silent` says so. What is missing at the packet's end stays 0.
+priv fn Rest.read(r: Rest, mut b: Bits, books: Vec<Book>, silent: [bool], mut data: Vec<Vec<f32>>) {
+    let len = data[0].len()
+    let to = std.num.min(r.to, len)
+    if r.from >= to { return }
+    let parts = (to - r.from) / r.part
+    let main = books[r.book]
+    let classes = Vec.with_capacity<u64>(parts * data.len())
+    for pass in 0..PASSES {
+        let part: u64 = 0
+        while part < parts {
+            if pass == 0 {
+                for c in 0..data.len() {
+                    if silent[c] {
+                        for _ in 0..main.size { classes.push(0) }
+                        continue
+                    }
+                    let .Some(code) = main.next(mut b) else { return }
+                    // Of its digits, the first part's class is the highest.
+                    let first = classes.len()
+                    for _ in 0..main.size { classes.push(0) }
+                    let i = main.size
+                    while i > 0 {
+                        i -= 1
+                        classes[first + i] = code % r.classes
+                        code /= r.classes
+                    }
+                }
+            }
+            for i in 0..main.size {
+                if part + i >= parts { break }
+                for c in 0..data.len() {
+                    if silent[c] { continue }
+                    let class = classes[(part * data.len()) + c * main.size + i]
+                    if r.books[class * PASSES + pass] is .Some(k) {
+                        let at = r.from + (part + i) * r.part
+                        if !add(books[k], mut b, r.kind == 0, mut data[c], at, r.part) { return }
+                    }
+                }
+            }
+            part += main.size
+        }
+    }
+}
+
+/// Adds the numbers of as many codes as fill `len` from `at` on. False at the packet's end.
+priv fn add(k: Book, mut b: Bits, apart: bool, mut data: Vec<f32>, at: u64, len: u64) -> bool {
+    let codes = len / k.size
+    for i in 0..codes {
+        let .Some(e) = k.next(mut b) else { return false }
+        let from = e * k.size
+        if apart {
+            for d in 0..k.size { data[at + i + d * codes] += k.numbers[from + d] }
+        } else {
+            let to = at + i * k.size
+            for d in 0..k.size { data[to + d] += k.numbers[from + d] }
+        }
+    }
+    true
+}
+
+// The whole.
+
+/// Which channels are kept as one and what it is short of, and the curve and rest of each channel.
+struct Mapping { pairs: Vec<(u64, u64)>, which: Vec<u64>, floors: Vec<u64>, rests: Vec<u64> }
+
+/// The largest block, as a power of two.
+const BLOCK_MAX: u64 = 13
+const BLOCK_MIN: u64 = 6
+
+/// A file that is open, at some place in it.
+pub struct Stream {
+    pub rate: u64
+    pub channels: u64
+    /// How long it is, in samples of each channel.
+    pub len: u64
+    pages: hqr.ogg.Pages
+    /// Half of a block's size, short and long.
+    halves: [u64; 2]
+    books: Vec<Book>
+    floors: Vec<Floor>
+    rests: Vec<Rest>
+    mappings: Vec<Mapping>
+    /// Whether a mode's blocks are long, and its mapping.
+    modes: Vec<(bool, u64)>
+    /// Where the sound of each packet starts, and at last where that of the last ends.
+    starts: Vec<u64>
+    loud: Vec<f32>
+    plans: Vec<hqr.cosine.Plan>
+    windows: Vec<Vec<f32>>
+    bits: Bits
+    /// The packet to read next.
+    packet: u64
+    /// The second half of the block before, for each channel, and half that block's size. None before the first.
+    before: Vec<Vec<f32>>
+    half: u64
+    data: Vec<Vec<f32>>
+    points: Vec<Vec<u64>>
+    /// How many samples of the next packet aren't wanted.
+    skip: u64
+}
+
+/// The first packet with sound.
+const FIRST: u64 = 3
+
+/// Opens a file and reads what it says about itself.
+pub fn open(move data: Vec<u8>) -> Stream fails { Fault } {
+    let pages = hqr.ogg.read(move data) catch { fault => fail Fault.Ogg(fault) }
+    if pages.count() < FIRST { fail .NotVorbis }
+    let b = Bits {}
+    if !header(pages, 0, 1, mut b) { fail .NotVorbis }
+    let version = b.take(32)
+    if version != 0 { fail Fault.Kind { what: .Version, number: version } }
+    let channels = b.take(8)
+    if channels == 0 || channels > CHANNELS_MAX { fail Fault.Kind { what: .Channels, number: channels } }
+    let rate = b.take(32)
+    if rate == 0 || rate > RATE_MAX { fail Fault.Kind { what: .Rate, number: rate } }
+    for _ in 0..3 { let _ = b.take(32) }
+    let (short, long) = (b.take(4), b.take(4))
+    if b.over || b.take(1) != 1 || short > long || short < BLOCK_MIN || long > BLOCK_MAX { fail Fault.Header(1) }
+    if !header(pages, 1, 3, mut b) { fail Fault.Header(2) }
+    if !header(pages, 2, 5, mut b) { fail Fault.Header(3) }
+    let s = Stream {
+        rate, channels, len: pages.end, pages: move pages, halves: [1 << (short - 1), 1 << (long - 1)],
+        books: [], floors: [], rests: [], mappings: [], modes: [], starts: [], loud: loudness(), plans: [], windows: [],
+        bits: move b, packet: FIRST, before: [], half: 0, data: [], points: [], skip: 0,
+    }
+    s.setup()?
+    for half in s.halves {
+        s.plans.push(hqr.cosine.plan(half))
+        s.windows.push(window(half))
+    }
+    for _ in 0..channels {
+        s.before.push([])
+        s.data.push([])
+        s.points.push([])
+    }
+    s.count()
+    s
+}
+
+/// Puts a header packet's bits in `b`, past what it starts with.
+priv fn header(pages: hqr.ogg.Pages, packet: u64, kind: u8, mut b: Bits) -> bool {
+    pages.packet(packet, mut b.data)
+    if b.data.len() < 7 || b.data[0] != kind || b.data[1..7] != std.bytes.of_str("vorbis") { return false }
+    b.start()
+    b.skip(56)
+}
+
+/// The third header: how everything is kept.
+priv fn Stream.setup(mut s: Stream) fails { Fault } {
+    let bad = Fault.Header(3)
+    for _ in 0..s.bits.take(8) + 1 { s.books.push(read_book(mut s.bits)?) }
+    for _ in 0..s.bits.take(6) + 1 { if s.bits.take(16) != 0 { fail bad } }
+    for _ in 0..s.bits.take(6) + 1 {
+        let kind = s.bits.take(16)
+        if kind != 1 { fail Fault.Kind { what: .Floor, number: kind } }
+        s.floors.push(read_floor(mut s.bits, s.books)?)
+    }
+    for _ in 0..s.bits.take(6) + 1 { s.rests.push(read_rest(mut s.bits, s.books)?) }
+    for _ in 0..s.bits.take(6) + 1 {
+        if s.bits.take(16) != 0 { fail bad }
+        let m = Mapping { pairs: [], which: Vec.filled(s.channels, 0), floors: [], rests: [] }
+        let count = if s.bits.take(1) == 1 { s.bits.take(4) + 1 } else { 1 }
+        if s.bits.take(1) == 1 {
+            let bits = width(s.channels - 1)
+            for _ in 0..s.bits.take(8) + 1 {
+                let (x, y) = (s.bits.take(bits), s.bits.take(bits))
+                if x == y || x >= s.channels || y >= s.channels { fail bad }
+                m.pairs.push((x, y))
+            }
+        }
+        if s.bits.take(2) != 0 { fail bad }
+        if count > 1 { for c in 0..s.channels { m.which[c] = s.bits.take(4) } }
+        for w in m.which { if w >= count { fail bad } }
+        for _ in 0..count {
+            let _ = s.bits.take(8)
+            let (f, r) = (s.bits.take(8), s.bits.take(8))
+            if f >= s.floors.len() || r >= s.rests.len() { fail bad }
+            m.floors.push(f)
+            m.rests.push(r)
+        }
+        s.mappings.push(move m)
+    }
+    for _ in 0..s.bits.take(6) + 1 {
+        let long = s.bits.take(1) == 1
+        if s.bits.take(32) != 0 { fail bad }
+        let m = s.bits.take(8)
+        if m >= s.mappings.len() { fail bad }
+        s.modes.push((long, m))
+    }
+    if s.bits.take(1) != 1 || s.bits.over { fail bad }
+}
+
+/// How a block comes up over the one before.
+priv fn window(half: u64) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(half)
+    for i in 0..half {
+        let v = std.f64.sin(std.f64.PI * (i.to_f64() + 0.5) / (2 * half).to_f64())
+        out.push(std.f64.sin(std.f64.HALF_PI * v * v).to_f32())
+    }
+    out
+}
+
+/// Which mode a packet's first byte says, or `.None` for one that isn't sound.
+priv fn Stream.mode(s: Stream, first: u8) -> Option<u64> {
+    let m = (first >> 1).to_u64() & ((1 << width(s.modes.len() - 1)) - 1)
+    if first & 1 != 0 || m >= s.modes.len() { .None } else { .Some(m) }
+}
+
+/// Finds where the sound of each packet is, which only needs its first byte.
+priv fn Stream.count(mut s: Stream) {
+    let (at, before): (u64, u64) = (0, 0)
+    for i in 0..s.pages.count() {
+        s.starts.push(at)
+        if i < FIRST { continue }
+        if s.mode(s.pages.first(i)) is .Some(m) {
+            let half = s.halves[if s.modes[m].0 { 1 } else { 0 }]
+            // The first gives nothing until the next lies over it.
+            if before != 0 { at += (before + half) / 2 }
+            before = half
+        }
+    }
+    s.starts.push(at)
+    // The last page says where in the last block it ends.
+    s.len = std.num.min(s.len, at)
+}
+
+/// Goes to sample `at`: what is read next starts there.
+pub fn Stream.go(mut s: Stream, at: u64) {
+    let (low, high): (u64, u64) = (FIRST, s.pages.count())
+    // The last packet that starts at or before it.
+    while low + 1 < high {
+        let middle = (low + high) / 2
+        if s.starts[middle] <= at { low = middle } else { high = middle }
+    }
+    s.skip = at - std.num.min(s.starts[low], at)
+    // The one before it lies over it.
+    let from = low
+    while from > FIRST {
+        from -= 1
+        if s.mode(s.pages.first(from)) is .Some(_) { break }
+    }
+    s.half = 0
+    s.packet = from
+}
+
+/// Adds the sound of the next packet to `out`, channel by channel within each moment. False at the end.
+pub fn Stream.more(mut s: Stream, mut out: Vec<i16>) -> bool {
+    if s.packet >= s.pages.count() { return false }
+    let packet = s.packet
+    s.packet += 1
+    let .Some(m) = s.mode(s.pages.first(packet)) else { return true }
+    s.pages.packet(packet, mut s.bits.data)
+    s.bits.start()
+    let (long, mapping) = s.modes[m]
+    let which: u64 = if long { 1 } else { 0 }
+    let _ = s.bits.skip(1 + width(s.modes.len() - 1) + if long { 2 } else { 0 })
+    s.block(mapping, s.halves[which])
+    for c in 0..s.channels { s.plans[which].sums(mut s.data[c]) }
+    let (was, now) = (s.half, s.halves[which])
+    if was != 0 {
+        let count = (was + now) / 2
+        let start = s.starts[packet]
+        // Past the end that the file gives there is only what filled up the block.
+        let last = std.num.min(count, s.len - std.num.min(s.len, start))
+        let first = std.num.min(s.skip, last)
+        s.skip = 0
+        s.lay_over(was, now, first, last, mut out)
+    }
+    for c in 0..s.channels { std.mem.swap(mut s.before[c], mut s.data[c]) }
+    s.half = now
+    true
+}
+
+/// Reads a block into `data`: each channel's `half` numbers, of how much of each pitch there is.
+priv fn Stream.block(mut s: Stream, mapping: u64, half: u64) {
+    let m = s.mappings[mapping]
+    let silent = Vec.filled<bool>(s.channels, false)
+    for c in 0..s.channels {
+        s.data[c].clear()
+        for _ in 0..half { s.data[c].push(0.0) }
+        silent[c] = !s.floors[m.floors[m.which[c]]].read(mut s.bits, s.books, mut s.points[c])
+    }
+    let unheard = silent.clone()
+    for p in m.pairs {
+        if !(silent[p.0] && silent[p.1]) {
+            silent[p.0] = false
+            silent[p.1] = false
+        }
+    }
+    for i in 0..m.rests.len() {
+        let r = s.rests[m.rests[i]]
+        // Those that share it.
+        let (mine, off): (Vec<Vec<f32>>, Vec<bool>) = ([], [])
+        for c in 0..s.channels {
+            if m.which[c] == i {
+                mine.push(std.mem.replace(mut s.data[c], []))
+                off.push(silent[c])
+            }
+        }
+        if mine.is_empty() { continue }
+        if r.kind == 2 {
+            if off.contains(false) {
+                // One after the other within each moment, as if they were one.
+                let one: Vec<Vec<f32>> = [Vec.filled<f32>(half * mine.len(), 0.0)]
+                r.read(mut s.bits, s.books, [false], mut one)
+                let n = mine.len()
+                for c in 0..n { for x in 0..half { mine[c][x] = one[0][x * n + c] } }
+            }
+        } else { r.read(mut s.bits, s.books, off, mut mine) }
+        let next: u64 = 0
+        for c in 0..s.channels {
+            if m.which[c] == i {
+                s.data[c] = std.mem.replace(mut mine[next], [])
+                next += 1
+            }
+        }
+    }
+    let i = m.pairs.len()
+    while i > 0 {
+        i -= 1
+        let (x, y) = m.pairs[i]
+        for j in 0..half {
+            let (a, b) = (s.data[x][j], s.data[y][j])
+            let (p, q) = if a > 0.0 { if b > 0.0 { (a, a - b) } else { (a + b, a) } } else if b > 0.0 { (a, a + b) } else { (a - b, a) }
+            s.data[x][j] = p
+            s.data[y][j] = q
+        }
+    }
+    for c in 0..s.channels {
+        if unheard[c] { for j in 0..half { s.data[c][j] = 0.0 } } else { s.floors[m.floors[m.which[c]]].apply(s.points[c], s.loud, mut s.data[c]) }
+    }
+}
+
+/// Samples `first` to `last` of what the block before and this one give together. Both are sums of cosines, whose first
+/// and second halves are each other's mirror: `before` has the lower part of its own, and `data` of its.
+priv fn Stream.lay_over(s: Stream, was: u64, now: u64, first: u64, last: u64, mut out: Vec<i16>) {
+    let over = std.num.min(was, now)
+    let up = s.windows[if over == s.halves[0] { 0 } else { 1 }].view_of()
+    // Where each starts to lie over the other, in its own half.
+    let (from, into) = ((was - over) / 2, (now - over) / 2)
+    out.reserve((last - first) * s.channels)
+    for i in first..last {
+        for c in 0..s.channels {
+            let v: f32 = 0.0
+            // Counted in the half of the block before, and in this one's.
+            if i < from + over {
+                let w: f32 = if i < from { 1.0 } else { up[over - 1 - (i - from)] }
+                let q = if i < was / 2 { -s.before[c][was / 2 - 1 - i] } else { -s.before[c][i - was / 2] }
+                v += q * w
+            }
+            if i >= from {
+                let j = i - from + into
+                let w: f32 = if i - from < over { up[i - from] } else { 1.0 }
+                let q = if j < now / 2 { s.data[c][j + now / 2] } else { -s.data[c][3 * now / 2 - 1 - j] }
+                v += q * w
+            }
+            out.push(whole(v * 32768.0))
+        }
+    }
+}
+
+/// The nearest whole number that there is room for. What isn't a number at all, in a damaged file, is the lowest.
+@inline
+priv fn whole(v: f32) -> i16 { if v >= 32767.0 { 32767 } else if v > -32768.0 { std.f32.round_ties_even(v).to_i16() } else { -32768 } }

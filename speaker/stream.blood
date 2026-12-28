@@ -1,0 +1,183 @@
+/// A sound that is given bit by bit while it plays, for one that is too long to have all of it first.
+namespace speaker
+
+@derive(Copy)
+pub struct Flow { engine: Object, node: Object, format: Object, pub channels: u64 }
+
+pub service Stream {
+    /// `.None` if there is nothing to play it. It is silent until `run`.
+    fn open(rate: u64, channels: u64) -> Option<Flow>;
+    /// Adds samples to the end of what it has, channel by channel within each moment.
+    fn give(f: Flow, samples: [i16]);
+    /// Plays, or goes on. False if it can't, as when what it played on is gone: `open` another then.
+    fn run(f: Flow) -> bool;
+    fn hold(f: Flow);
+    /// Forgets what it has, and is silent until `run`.
+    fn cut(f: Flow);
+    /// How many moments have been played since `open` or `cut`, or `.None` while it isn't playing. Once it has nothing left,
+    /// it plays silence, which counts.
+    fn at(f: Flow) -> Option<u64>;
+    fn close(f: Flow);
+}
+
+/// For tests: a stream that plays into memory, and only when it is asked to.
+pub service Tape {
+    /// The next `count` moments of what would be heard, at most `TAPE_MAX`.
+    fn heard(f: Flow, count: u64) -> Vec<i16>;
+}
+
+pub const TAPE_MAX: u64 = 4096
+
+@repr(transparent) @derive(Copy)
+pub struct Lent { priv raw: u64 }
+
+pub extern service Engine {
+    @objc_class("AVAudioEngine") fn engine() -> Class
+    @objc_class("AVAudioPlayerNode") fn player() -> Class
+    @objc_class("AVAudioFormat") fn format() -> Class
+    @objc_class("AVAudioPCMBuffer") fn buffer() -> Class
+    @objc("alloc") fn make(on: Class) -> Option<Object>
+    @objc("init") fn start_as(on: Object) -> Option<Object>
+    @objc("release") fn free(on: Object)
+    /// Samples as numbers from -1 to 1, each channel by itself.
+    @objc("initStandardFormatWithSampleRate:channels:") fn with_rate(on: Object, rate: f64, channels: u32) -> Option<Object>
+    @objc("initWithPCMFormat:frameCapacity:") fn with_format(on: Object, format: Object, count: u32) -> Option<Object>
+    /// Where each channel's samples are.
+    @objc("floatChannelData") fn places(on: Object) -> Option<Lent>
+    @objc("setFrameLength:") fn set_length(on: Object, count: u32)
+    @objc("attachNode:") fn attach(on: Object, node: Object)
+    @objc("mainMixerNode") fn mixer(on: Object) -> Object
+    @objc("connect:to:format:") fn connect(on: Object, from: Object, to: Object, format: Object)
+    /// Why it couldn't isn't asked for.
+    @objc("startAndReturnError:") fn begin(on: Object, error: Option<Lent>) -> bool
+    @objc("isRunning") fn running(on: Object) -> bool
+    @objc("stop") fn end(on: Object)
+    @objc("play") fn play_node(on: Object)
+    @objc("pause") fn pause_node(on: Object)
+    /// The buffer is kept until it has been played.
+    @objc("scheduleBuffer:completionHandler:") fn schedule(on: Object, buffer: Object, done: Option<Lent>)
+    @objc("lastRenderTime") fn last(on: Object) -> Option<Object>
+    @objc("playerTimeForNodeTime:") fn own_time(on: Object, time: Object) -> Option<Object>
+    @objc("sampleTime") fn moment(on: Object) -> i64
+    @objc("enableManualRenderingMode:format:maximumFrameCount:error:") fn by_hand(on: Object, mode: i64, format: Object, most: u32, error: Option<Lent>) -> bool
+    @objc("renderOffline:toBuffer:error:") fn render(on: Object, count: u32, to: Object, error: Option<Lent>) -> i64
+    /// What the system lends between these two is given back at the second.
+    fn pool() -> Lent = "objc_autoreleasePoolPush"
+    fn drain(pool: Lent) = "objc_autoreleasePoolPop"
+    fn copy_out(to: Lent, @ptr from: [f32], count: std.ffi.CSize) -> Lent = "memcpy"
+    fn copy_in(@ptr mut to: [f32], from: Lent, count: std.ffi.CSize) -> Lent = "memcpy"
+    fn copy_places(@ptr mut to: [u64], from: Lent, count: std.ffi.CSize) -> Lent = "memcpy"
+}
+
+pub layer Stream.Live: Stream needs { Engine } {
+    fn open(rate: u64, channels: u64) -> Option<Flow> { set_up(rate, channels, false) }
+    fn give(f: Flow, samples: [i16]) { add(f, samples) }
+    fn run(f: Flow) -> bool { go_on(f) }
+    fn hold(f: Flow) { Engine.pause_node(f.node) }
+    fn cut(f: Flow) { Engine.end(f.node) }
+    fn at(f: Flow) -> Option<u64> { moment(f) }
+    fn close(f: Flow) { take_down(f) }
+}
+
+pub layer Stream.Memory: Stream needs { Engine } {
+    fn open(rate: u64, channels: u64) -> Option<Flow> { set_up(rate, channels, true) }
+    fn give(f: Flow, samples: [i16]) { add(f, samples) }
+    fn run(f: Flow) -> bool { go_on(f) }
+    fn hold(f: Flow) { Engine.pause_node(f.node) }
+    fn cut(f: Flow) { Engine.end(f.node) }
+    fn at(f: Flow) -> Option<u64> { moment(f) }
+    fn close(f: Flow) { take_down(f) }
+}
+
+pub layer Tape.Live: Tape needs { Engine } {
+    fn heard(f: Flow, count: u64) -> Vec<i16> {
+        let out: Vec<i16> = []
+        let pool = Engine.pool()
+        defer Engine.drain(pool)
+        let some = std.num.min(count, TAPE_MAX)
+        let .Some(b) = buffer(f, some) else { return move out }
+        defer Engine.free(b)
+        if Engine.render(f.engine, some.to_u32(), b, .None) != 0 { return move out }
+        let places = places_of(f, b)
+        let all: Vec<Vec<f32>> = []
+        for p in places {
+            let one = Vec.filled<f32>(some, 0.0)
+            let _ = Engine.copy_in(mut one, Lent { raw: p }, std.ffi.CSize.from_u64(some * 4))
+            all.push(move one)
+        }
+        for i in 0..some { for c in 0..all.len() { out.push(std.f32.round_ties_even(std.num.clamp(all[c][i] * 32768.0, -32768.0, 32767.0)).to_i16()) } }
+        out
+    }
+}
+
+priv fn set_up(rate: u64, channels: u64, by_hand: bool) -> Option<Flow> needs { Engine } {
+    let pool = Engine.pool()
+    defer Engine.drain(pool)
+    let format = Engine.with_rate(Engine.make(Engine.format())?, rate.to_f64(), channels.to_u32())?
+    let engine = Engine.start_as(Engine.make(Engine.engine())?)?
+    let node = Engine.start_as(Engine.make(Engine.player())?)?
+    let f = Flow { engine, node, format, channels }
+    if by_hand && !Engine.by_hand(engine, 0, format, TAPE_MAX.to_u32(), .None) {
+        take_down(f)
+        return .None
+    }
+    Engine.attach(engine, node)
+    Engine.connect(engine, node, Engine.mixer(engine), format)
+    if !Engine.begin(engine, .None) {
+        take_down(f)
+        return .None
+    }
+    .Some(f)
+}
+
+priv fn take_down(f: Flow) needs { Engine } {
+    Engine.end(f.node)
+    Engine.end(f.engine)
+    Engine.free(f.node)
+    Engine.free(f.engine)
+    Engine.free(f.format)
+}
+
+/// It must not be asked to play once the engine has stopped, as it does when headphones are pulled out.
+priv fn go_on(f: Flow) -> bool needs { Engine } {
+    if !Engine.running(f.engine) { return false }
+    Engine.play_node(f.node)
+    true
+}
+
+priv fn moment(f: Flow) -> Option<u64> needs { Engine } {
+    let pool = Engine.pool()
+    defer Engine.drain(pool)
+    if !Engine.running(f.engine) { return .None }
+    let time = Engine.own_time(f.node, Engine.last(f.node)?)?
+    .Some(std.num.max(Engine.moment(time), 0).to_u64())
+}
+
+priv fn buffer(f: Flow, count: u64) -> Option<Object> needs { Engine } {
+    let b = Engine.with_format(Engine.make(Engine.buffer())?, f.format, count.to_u32())?
+    Engine.set_length(b, count.to_u32())
+    .Some(b)
+}
+
+priv fn places_of(f: Flow, b: Object) -> Vec<u64> needs { Engine } {
+    let out = Vec.filled<u64>(f.channels, 0)
+    if Engine.places(b) is .Some(p) { let _ = Engine.copy_places(mut out, p, std.ffi.CSize.from_u64(f.channels * 8)) } else { out.clear() }
+    out
+}
+
+priv fn add(f: Flow, samples: [i16]) needs { Engine } {
+    let count = samples.len() / f.channels
+    if count == 0 { return }
+    let pool = Engine.pool()
+    defer Engine.drain(pool)
+    let .Some(b) = buffer(f, count) else { return }
+    let places = places_of(f, b)
+    for c in 0..places.len() {
+        let one = Vec.with_capacity<f32>(count)
+        for i in 0..count { one.push(samples[i * f.channels + c].to_f32() / 32768.0) }
+        let _ = Engine.copy_out(Lent { raw: places[c] }, one, std.ffi.CSize.from_u64(count * 4))
+    }
+    Engine.schedule(f.node, b, .None)
+    // The player has it now.
+    Engine.free(b)
+}

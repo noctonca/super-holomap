@@ -1,0 +1,182 @@
+/// The music of a game: which pieces there are, by the numbers that its scenes and scripts use, and where each is kept.
+///
+/// LBA1 plays numbers 1 to 9 off its CD, as tracks 2 to 10, when there is one (`PlayMusic` in `AMBIANCE.C`), and every
+/// other number as MIDI, which isn't read here. The CD is an image beside the game's files, and a cue sheet says where the
+/// tracks are. LBA2 has 25 pieces with names (`ListJingle` in `MUSIC.CPP`): WAV files in a folder `MUSIC`, there or on
+/// its CD, some of them audio tracks of the CD in some releases, and in today's releases Ogg Vorbis under other names.
+namespace hqr.pieces
+
+/// The names of LBA2's pieces, by number.
+const NAMES: [str; 25] = [
+    "TADPCM1", "TADPCM2", "TADPCM3", "TADPCM4", "TADPCM5", "JADPCM01", "TADPCM6", "JADPCM02", "JADPCM03", "JADPCM04", "JADPCM05",
+    "JADPCM06", "JADPCM07", "JADPCM08", "JADPCM09", "JADPCM10", "JADPCM11", "JADPCM12", "JADPCM13", "JADPCM14", "JADPCM15",
+    "JADPCM16", "JADPCM17", "JADPCM18", "LOGADPCM",
+]
+/// What the games' sources call some: "theme LBA2", "Musique Mosquibees", the menu's and the company's logo (`DEFINES.H`,
+/// `MUSIC.H`), and in LBA1 the dream before the first film (`PERSO.C`) and the menu (`GAMEMENU.C`).
+const CALLED_2: [(u64, str); 4] = [(6, "Theme"), (2, "Mosquibees"), (21, "Menu"), (24, "Logo")]
+const CALLED_1: [(u64, str); 2] = [(1, "Dream"), (9, "Menu")]
+/// LBA2's CD with one audio track has the theme on it, and that with more has numbers 1 to 6 (lba2cc's `CDTRACKS.CPP`).
+const THEME: u64 = 6
+const TRACKS_1: u64 = 9
+/// The longest cue sheet.
+const SHEET_MAX: u64 = 65_536
+const SECTOR: u64 = 2352
+const SECTORS_SECOND: u64 = 75
+/// The silence before an audio track, in sectors, which isn't part of any.
+const GAP: u64 = 150
+/// As loud as silence may be.
+const QUIET: i64 = 8
+
+@derive(Copy, Eq, Show)
+pub enum Way { Vorbis, Wave, Track }
+
+pub struct Piece {
+    /// What the game's scenes and scripts call it by.
+    pub number: u64
+    pub name: str
+    /// What it is about, if the sources say.
+    pub called: str
+    pub way: Way
+    pub span: hqr.disc.Span
+}
+
+/// The pieces of a game whose files are in `dir`. What can't be read is left out.
+pub fn find(dir: str, game: u64) -> Vec<Piece> needs { std.sys.Fs } {
+    let tracks = cd(dir)
+    let out: Vec<Piece> = []
+    if game == 1 {
+        for t in tracks { if t.number >= 2 && t.number < 2 + TRACKS_1 { out.push(Piece { number: t.number - 1, name: "Track ${t.number}", called: called(CALLED_1, t.number - 1), way: t.way, span: t.span.clone() }) } }
+        return out
+    }
+    let own = files(dir)
+    let disc: Option<hqr.disc.Disc> = .None
+    let looked = false
+    for i in 0..NAMES.len() {
+        let name = NAMES[i]
+        let found: Option<(Way, hqr.disc.Span)> = .None
+        for (file, way) in [("$name.WAV", Way.Wave), ("$name.OGG", Way.Vorbis), ("${other(name)}.OGG", Way.Vorbis)] {
+            if found is .None && own.find_index({ f => f.0 == file }) is .Some(at) { found = .Some((way, own[at].1.clone())) }
+        }
+        if found is .None && !looked {
+            looked = true
+            disc = image(dir)
+        }
+        if found is .None && disc is .Some(d) && d.find("$name.WAV") is .Some(at) { found = .Some((.Wave, d.span(at))) }
+        if found is .None {
+            let track = if tracks.len() == 1 { if i == THEME { 2 } else { 0 } } else { i + 1 }
+            for t in tracks { if t.number == track { found = .Some((t.way, t.span.clone())) } }
+        }
+        if move found is .Some(f) { out.push(Piece { number: i, name: name.clone(), called: called(CALLED_2, i), way: f.0, span: move f.1 }) }
+    }
+    out
+}
+
+priv fn called(all: [(u64, str)], number: u64) -> str {
+    for c in all { if c.0 == number { return c.1.clone() } }
+    ""
+}
+
+/// Under which name today's releases have one: `TADPCM3` is `track3`.
+priv fn other(name: str) -> str { if name.starts_with("TADPCM") { "TRACK${name[6..]}" } else { name.clone() } }
+
+/// The files in the folder for music, with their names in capitals.
+priv fn files(dir: str) -> Vec<(str, hqr.disc.Span)> needs { std.sys.Fs } {
+    let out: Vec<(str, hqr.disc.Span)> = []
+    for e in std.sys.Fs.list(dir) ?? [] {
+        if e.kind == .File || std.text.ascii_upper_str(e.name) != "MUSIC" { continue }
+        for f in std.sys.Fs.list("$dir/${e.name}") ?? [] {
+            if f.kind == .Dir { continue }
+            if (try hqr.disc.plain("$dir/${e.name}/${f.name}")).ok() is .Some(span) { out.push((std.text.ascii_upper_str(f.name), move span)) }
+        }
+    }
+    out
+}
+
+/// The game's CD, if its image is in `dir`.
+priv fn image(dir: str) -> Option<hqr.disc.Disc> needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(dir) ?? [] {
+        let end = std.text.ascii_upper_str(e.name)
+        if e.kind == .Dir || !hqr.reels.IMAGES[..].any({ i => end.ends_with(i) }) { continue }
+        if (try hqr.disc.open("$dir/${e.name}")).ok() is .Some(d) && d.find("${NAMES[0]}.WAV") is .Some(_) { return .Some(move d) }
+    }
+    .None
+}
+
+struct Track { number: u64, way: Way, span: hqr.disc.Span }
+
+/// One line's worth of a cue sheet: a track, the file it is in, and where in that it starts, in sectors.
+@derive(Eq, Show)
+pub struct Cue { pub number: u64, pub file: str, pub audio: bool, pub start: u64 }
+
+/// The audio tracks that a cue sheet in `dir` lists, whichever name it has.
+priv fn cd(dir: str) -> Vec<Track> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir) ?? [] {
+        let end = std.text.ascii_upper_str(e.name)
+        if e.kind != .Dir && (end.ends_with(".CUE") || end.ends_with(".DAT")) { names.push(e.name.clone()) }
+    }
+    names.sort()
+    for name in names {
+        let .Some(span) = (try hqr.disc.plain("$dir/$name")).ok() else { continue }
+        if span.size > SHEET_MAX { continue }
+        let list = cues(std.text.from_utf8_lossy(span.read() ?? []))
+        let out: Vec<Track> = []
+        for i in 0..list.len() { if list[i].audio && (try on_cd(dir, list, i)).ok() is .Some(t) { out.push(move t) } }
+        if !out.is_empty() { return out }
+    }
+    []
+}
+
+/// The tracks of a cue sheet, in its order.
+pub fn cues(text: str) -> Vec<Cue> {
+    let out: Vec<Cue> = []
+    let file = ""
+    for line in text.lines() {
+        let words: Vec<str> = []
+        for w in line.trim().split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+        if words.len() < 3 { continue }
+        if words[0] == "FILE" {
+            let quoted = line.split("\"")
+            file = if quoted.len() >= 3 { quoted[1].clone() } else { words[1].clone() }
+        } else if words[0] == "TRACK" {
+            out.push(Cue { number: std.num.parse_u64(words[1]) ?? 0, file: file.clone(), audio: words[2] == "AUDIO", start: 0 })
+        } else if words[0] == "INDEX" && words[1] == "01" && !out.is_empty() {
+            let time = words[2].split(":")
+            if time.len() != 3 { continue }
+            let (m, s, f) = (std.num.parse_u32(time[0]) ?? 0, std.num.parse_u32(time[1]) ?? 0, std.num.parse_u32(time[2]) ?? 0)
+            out[out.len() - 1].start = (m.to_u64() * 60 + s.to_u64()) * SECTORS_SECOND + f.to_u64()
+        }
+    }
+    out
+}
+
+priv fn on_cd(dir: str, list: Vec<Cue>, i: u64) -> Track needs { std.sys.Fs } fails { std.sys.IoError, hqr.disc.Fault } {
+    let c = list[i]
+    let all = hqr.disc.plain("$dir/${c.file}")?
+    if std.text.ascii_upper_str(c.file).ends_with(".OGG") { return Track { number: c.number, way: .Vorbis, span: move all } }
+    let from = begins(all, c.start)?
+    // It ends where the silence before the next begins.
+    let to = all.size / SECTOR
+    if i + 1 < list.len() && list[i + 1].file == c.file { to = std.num.max(begins(all, list[i + 1].start)?, from + GAP) - GAP }
+    Track { number: c.number, way: .Track, span: all.part(from * SECTOR, (std.num.max(to, from) - from) * SECTOR)? }
+}
+
+/// Where a track begins. The sheet of LBA1's GOG release has all but the first 150 sectors late, which are the silence before
+/// a track: then the silence ends that far before where the sheet says, and what it says is in the middle of sound.
+priv fn begins(all: hqr.disc.Span, start: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, hqr.disc.Fault } {
+    if start < 2 * GAP { return start }
+    for back in 2..10u64 { if !quiet(all, start - GAP - back)? { return start } }
+    // Sound all through what should be silence.
+    for back in [20u64, 70, 120] { if quiet(all, start - back)? { return start } }
+    start - GAP
+}
+
+priv fn quiet(all: hqr.disc.Span, sector: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError, hqr.disc.Fault } {
+    let data = all.part(sector * SECTOR, SECTOR)?.read()?
+    for i in 0..SECTOR / 2 {
+        let v = hqr.sound.wrap(std.bytes.load_u16_le(data, i * 2)).to_i64()
+        if v > QUIET || v < -QUIET { return false }
+    }
+    true
+}
