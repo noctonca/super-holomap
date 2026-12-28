@@ -97,6 +97,60 @@ function travel({ key, said, wait, view }) {
   wait(LONG)
   if (named() !== globe) return `Escape from a plan gave: ${named()}, not: ${globe}`
 }
+/** Through every way out of the first rooms and back, with the people moving and still. Says what is wrong. */
+function walk({ key, said, wait, view }, group, outdoors) {
+  const same = (a, b) => a.length === b.length && a.every((n, i) => n === b[i])
+  const line = () => said().find(t => /\.$/.test(t))
+  const press = (code, ms = 100) => { key(code); wait(ms) }
+  const D = 100, T = 116, NEXT = 46
+  press(ESCAPE)
+  press(49 + group)
+  press(ENTER)
+  let through = 0, deep = 0, flown = 0, moved = 0
+  for (let room = 0; room < 20; room++) {
+    const here = line(), before = view().rgba.slice()
+    wait(300)
+    if (!same(view().rgba, before)) {
+      moved++
+      press(T)
+      const alone = view().rgba.slice()
+      wait(300)
+      if (!same(view().rgba, alone)) return `something moves without people in: ${here}`
+      press(T)
+    }
+    const seen = new Set()
+    for (;;) {
+      press(D)
+      const to = line()
+      if (to === here || seen.size === 3) break
+      if (!to.startsWith('To ')) return `a way out of ${here} says: ${to}`
+      if (seen.has(to)) break
+      seen.add(to)
+      press(ENTER)
+      if (line() === to) return `nothing opened from ${here} ${to}`
+      through++
+      if (said().includes('Fly')) flown++
+      else {
+        // One further, and back over both: Escape goes back one way out at a time.
+        const second = line()
+        press(D)
+        if (line() !== second) {
+          press(ENTER)
+          if (line() !== here) {
+            deep++
+            press(ESCAPE)
+            if (line() !== second) return `Escape after two ways out gave: ${line()}, not: ${second}`
+          } else { press(D, 0); while (line() !== to) press(D); press(ENTER) }
+        }
+      }
+      press(ESCAPE)
+      if (line() !== here) return `Escape after ${to} gave: ${line()}, not: ${here}`
+    }
+    press(NEXT)
+  }
+  if (!through || !moved || outdoors && !flown) return `${through} ways out, ${flown} of them outdoors, and people moving in ${moved} rooms`
+  console.log(`same: every one of ${through} ways out leads somewhere and back, ${flown} of them outdoors, and ${deep} of them two deep; ${moved} of 20 rooms with people moving`)
+}
 
 let failed = 0
 const temporary = mkdtempSync(join(tmpdir(), 'page-'))
@@ -133,6 +187,9 @@ for (const dir of process.argv.slice(2)) {
   }
   // Shadows and words are one text each, so a group's row is its place among those with their number.
   const groups = [...new Set(said())].filter(t => SETS[t])
+  const astray = walk(begin(files), groups.indexOf('Rooms'), groups.includes('Islands'))
+  if (astray) failed++
+  if (astray) console.log(`DIFFERENT: a walk through the rooms: ${astray}`)
   let set = -1
   for (const [i, tab] of groups.flatMap((group, i) => SETS[group].map(tab => [i, tab]))) {
     // A group's key opens its first set, and in the group already its next one.

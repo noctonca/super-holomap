@@ -10,15 +10,18 @@ What asks for DOS, sound, music, colours or saved games is answered here. The he
 shadows are off, as the game's own option has it. With EVERY, only every so many rooms. TOOLS and the
 Python packages are as for lba1.py.
 """
+import os
 import re
 import struct
 import subprocess
 import sys
+import threading
+import time
 from concurrent.futures import ProcessPoolExecutor
 
 BLOOD, GAME, TOOLS = sys.argv[1:4]
 EVERY = int(sys.argv[4]) if len(sys.argv) > 4 else 1
-PARTS = 8
+PARTS = 4
 W, H = 640, 480
 # AffScene passes over who stands further outside the screen than this, and a body reaches in from there.
 LEFT, TOP, RIGHT, BOTTOM = 96, 128, 640 - 64, 440
@@ -166,6 +169,14 @@ class Game:
         return e.mem(self.render.fb, W * H), *(e.rd(a) for a in self.spot)
 
 
+def end_with(parent):
+    """Stops this worker once its parent is gone, also in the middle of the game's code."""
+    def watch():
+        while os.getppid() == parent: time.sleep(1)
+        os._exit(1)
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def rooms(part):
     game, same, seen, pixels, wrong = Game(), 0, 0, 0, []
     out = subprocess.run([BLOOD, 'people', GAME], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout
@@ -204,7 +215,7 @@ def near(p, q):
 
 
 if __name__ == '__main__':
-    with ProcessPoolExecutor(PARTS) as pool: results = list(pool.map(rooms, range(PARTS)))
+    with ProcessPoolExecutor(PARTS, initializer=end_with, initargs=(os.getpid(),)) as pool: results = list(pool.map(rooms, range(PARTS)))
     same, seen, pixels = (sum(r[i] for r in results) for i in range(3))
     wrong = [w for r in results for w in r[3]]
     known, wrong = [w for w in wrong if w[:2] in KNOWN], [w for w in wrong if w[:2] not in KNOWN]

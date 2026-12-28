@@ -61,8 +61,17 @@ more below 50%, shrunk to show all of it, so its pixels are averaged there. Page
 layer and Page Up puts it back; layers with nothing in them are passed over. ] cuts a row off the front,
 along both front walls, to see what is behind them, and [ puts it back; Shift with Page Down and
 Page Up does the same, for keyboards without those keys. Home brings back the whole room,
-and End leaves only its lowest layer. Escape goes back. LBA1's outdoor places are rooms too. The people
-and objects in a room aren't here, nor the pieces a game swaps in, such as a roof that opens.
+and End leaves only its lowest layer. Escape goes back. LBA1's outdoor places are rooms too. The
+pieces a game swaps in, such as a roof that opens, aren't here.
+
+An open room has its people and things in it as the scene starts, each playing its first animation. The hero isn't
+there, nor are shadows. T takes them all out and puts them back, and H adds those the game has but hides at the start. Whoever
+stands on a layer or a row that is taken off goes with it. The picture beside the sheet shows the room alone.
+
+A way out is marked under the mouse, and the words below say where it leads: a room by name or number, or an island.
+Click it to go there; the view starts where one would come in. D marks the next way out and Shift with D
+the one before, and Enter goes through. Escape goes back one way out at a time, then to where you began: the plan of the holomap, or the
+sheet. Every way out in the files is there, also those the game only opens later in the story.
 
 In an open room, model, screen or island, . goes to the next one and , to the one before. A model keeps the angle and
 the size. One that can't be read is said to be, and what was open stays; the same key again goes past it.

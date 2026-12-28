@@ -26,7 +26,12 @@ struct Stage {
     /// The room drawn with this many layers, and this many rows cut off.
     picture: Option<hqr.sprite.Sprite> = .None
     left: Option<(u64, u64)> = .None
+    /// The same with people in it, where the files say who is there, and at which step they are.
+    folk: Vec<Folk> = []
+    /// The view as it was last drawn: from where, and with which way out marked.
     seen: Option<viewer.explore.View> = .None
+    marked: Option<u64> = .None
+    view: Vec<viewer.render.Image> = []
     /// How the open model was last drawn: from where, and at which step of which animation.
     turned: Option<(viewer.turn.View, u64, u64)> = .None
     /// The open island, if there is one; its water moves. And how it was last drawn: from where, at which step, and
@@ -88,16 +93,16 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
     if g.game != s.game() || g.layout != s.layout || g.sets != s.sets_shown() {
         // All that has been drawn has another size now.
         let was = move g
-        g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sets: s.sets_shown(), sheet: viewer.look.clear(1, 1), room: move was.room, isle: move was.isle, ticked: was.ticked, heard: was.heard, uses: move was.uses }
+        g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sets: s.sets_shown(), sheet: viewer.look.clear(1, 1), room: move was.room, folk: move was.folk, isle: move was.isle, ticked: was.ticked, heard: was.heard, uses: move was.uses }
         dress(mut s, mut sh, g.picture_behind)
     }
-    if s.beside is .Some(to) { go_beside(mut s, sets[s.tab], mut g, to) }
+    if s.beside is .Some(to) { go_beside(mut s, sets, mut g, to) }
     let leaf = (s.tab, s.page_here() is .Some(p) && p.planet is .None)
     if s.exploring && g.open_leaf != .Some(leaf) {
         g.open_leaf = .Some(leaf)
         s.open_chips = send(mut sh, s.open_chips, chips(s.layout.band(), s.legend()))
     }
-    if s.exploring { return show_open(mut s, sets[s.tab], mut sh, mut g) }
+    if s.exploring { return show_open(mut s, sets, mut sh, mut g) }
     if g.room is .Some(_) || g.picture is .Some(_) || g.turned is .Some(_) || !g.isle.is_empty() || g.toured.last is .Some(_) {
         // Back from a room or model: the voice was saying something about it.
         g.room = .None
@@ -107,6 +112,8 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         g.flown = .None
         g.ticked = .None
         g.picture = .None
+        g.folk = []
+        g.view = []
         g.picked = .None
     }
     let changed = false

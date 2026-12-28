@@ -1,0 +1,81 @@
+/// The people and things in an open room: they move at the game's pace, and only where they are is drawn again.
+namespace viewer
+
+/// They are drawn this often.
+const FOLK_NS: u64 = 40_000_000
+
+struct Folk {
+    people: hqr.people.People
+    /// The picture with them, once there is one.
+    scenery: Vec<hqr.people.Scenery> = []
+    /// The step that is shown.
+    step: u64 = 0
+    /// Nobody moves, so one step is enough.
+    still: bool
+}
+
+/// Whoever is in the chosen room, and its ways out for the state. Empty without the game's scenes, or where nobody is.
+fn people_in(mut s: State, sets: Vec<hqr.gallery.Set>) -> Vec<Folk> {
+    s.doors = []
+    s.door = .None
+    let found: Option<(hqr.people.People, hqr.scene.Scene)> = .None
+    if s.scenes() is .Some(p) {
+        let scenes = p.stage.scenes_in(s.picked)
+        if !scenes.is_empty() && (try p.stage.scene(scenes[0])).ok() is .Some(scene) {
+            if hqr.people.gather(p.stage, scenes[0], sets) is .Some(people) { found = .Some((people, scene)) }
+        }
+    }
+    let .Some((people, scene)) = move found else { return [] }
+    s.doors = s.doors_of(scene, (people.bounds.left, people.bounds.top))
+    let still = people.still()
+    [Folk { people: move people, still }]
+}
+
+/// The size of the room's picture with everybody in it.
+fn Folk.size(f: Folk) -> (u64, u64) {
+    let b = f.people.bounds
+    ((b.right - b.left + 1).to_u64(), (b.bottom - b.top + 1).to_u64())
+}
+
+/// Where a spot of the scene is in that picture.
+fn Folk.spot(f: Folk, at: hqr.scene.Spot) -> (i64, i64) {
+    let (x, y) = f.people.spot(at)
+    (x - f.people.bounds.left, y - f.people.bounds.top)
+}
+
+/// Brings the picture up to that part of the room and that moment. What has changed in it, or none if it is all new.
+fn Folk.draw(mut f: Folk, part: hqr.people.Part, ns: u64) -> Option<Vec<hqr.people.Area>> fails { hqr.gallery.Fault } {
+    let step = if f.still { 0 } else { ns / FOLK_NS }
+    let all = f.scenery.is_empty() || f.scenery[0].part != part
+    if !all && f.step == step { return .Some([]) }
+    f.step = step
+    if all { f.scenery = [f.people.scenery(part)] }
+    let out = f.people.show(mut f.scenery[0], step * FOLK_NS / 1_000_000) catch {
+        hqr.people.Fault.Gallery { fault } => fail fault
+        hqr.people.Fault.Model { actor, fault } => fail hqr.gallery.Fault.Model { slot: actor, fault }
+    }
+    if all { .None } else { .Some(merged(out)) }
+}
+
+/// The same areas with those put together that take less that way: most of what somebody left is where they are now.
+fn merged(areas: Vec<hqr.people.Area>) -> Vec<hqr.people.Area> {
+    let out: Vec<hqr.people.Area> = []
+    for a in areas {
+        if a.is_empty() { continue }
+        let one = a
+        let i: u64 = 0
+        while i < out.len() {
+            let both = one.with(out[i])
+            if pixels(both) <= pixels(one) + pixels(out[i]) {
+                one = both
+                out.swap(i, out.len() - 1)
+                let _ = out.pop() ?? one
+                i = 0
+            } else { i += 1 }
+        }
+        out.push(one)
+    }
+    out
+}
+
+priv fn pixels(a: hqr.people.Area) -> i64 { (a.right - a.left + 1) * (a.bottom - a.top + 1) }

@@ -103,9 +103,9 @@ pub struct People {
 }
 
 /// What of a room is looked at: so many layers, without so many rows from the front, and whether with those the game
-/// hides.
+/// hides, or nobody.
 @derive(Copy, Eq, Show)
-pub struct Part { pub layers: u64 = hqr.room.LAYERS, pub cut: u64 = 0, pub hidden: bool = false }
+pub struct Part { pub layers: u64 = hqr.room.LAYERS, pub cut: u64 = 0, pub hidden: bool = false, pub people: bool = true }
 
 /// Everybody in scene `number`, which has to be a room. The pictures come from the game's `sets`. Who can't be read is
 /// left out.
@@ -284,7 +284,7 @@ priv fn People.covers(p: People, b: hqr.room.Placed, before: Before) -> bool {
 /// Whether somebody is in that part of the room: whoever stands on what is taken off goes with it.
 pub fn People.shows(p: People, i: u64, part: Part) -> bool {
     let who = p.all[i]
-    if who.hidden && !part.hidden { return false }
+    if !part.people || who.hidden && !part.hidden { return false }
     // In a whole room somebody can be above every brick.
     if part.layers < hqr.room.LAYERS && who.at.y > part.layers.to_i64() * STOREY { return false }
     if part.cut == 0 { return true }
@@ -292,6 +292,15 @@ pub fn People.shows(p: People, i: u64, part: Part) -> bool {
     let (east, south) = (p.front.0.to_i64() - (who.at.x + half) / CELL, p.front.1.to_i64() - (who.at.z + half) / CELL)
     std.num.min(east, south) >= part.cut.to_i64()
 }
+
+/// Whether nobody here ever moves.
+pub fn People.still(p: People) -> bool {
+    for who in p.all { if who.moves is .Some(_) || who.shown is .Flat { frames, rate } && rate > 0 && frames.len() > 1 { return false } }
+    true
+}
+
+/// Where a spot of the scene is, counted as the picture is.
+pub fn People.spot(p: People, at: hqr.scene.Spot) -> (i64, i64) { hqr.stage.in_room(p.units, at) }
 
 /// A room's picture with people in it, which changes as they move.
 pub struct Scenery {

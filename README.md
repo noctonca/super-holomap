@@ -26,8 +26,8 @@ No game files are included. You need either game, or both; the GOG releases and 
 | **Voices** | with the words they say | with the words they say |
 
 The holomap, islands, rooms and models are drawn as the games draw them, to the pixel, and
-[checked against the games' own code](docs/checks.md). People and objects aren't in the rooms or on the islands yet,
-and there is no music.
+[checked against the games' own code](docs/checks.md). An open room has its people and
+things in it, and its ways out lead on to the next. Nobody is on the islands yet, and there is no music.
 
 ## Keys
 
@@ -48,7 +48,9 @@ and there is no music.
 
 In something open, drag or use the arrow keys to move, turn or fly, and **+** and **-** to zoom. Page Up and Page
 Down take a room apart by its layers, go through a model's animations, or rise and sink over an island. **[** and
-**]** cut a room open from the front. The mouse does all but the layers, cuts, animations and flying.
+**]** cut a room open from the front. In a room, **D** marks a way out and
+Enter goes through it, or click it; **T** takes the people out, and **H** adds those the game hides.
+The mouse does all but the layers, cuts, people, animations and flying.
 [More about each](docs/viewer.md).
 
 ## Building it

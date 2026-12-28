@@ -52,6 +52,10 @@ pub enum Msg {
     Find(viewer.find.Key)
     /// Goes to a place on the holomap.
     Tour(Tour)
+    /// The people and things in a room, or none.
+    Folk
+    /// About the ways out of a room.
+    Way(Way)
 }
 
 @derive(Copy, Eq)
@@ -105,6 +109,17 @@ pub struct State {
     /// What to open in place of what is open, and what was last asked for and couldn't be read.
     pub beside: Option<u64> = .None
     pub refused: Option<u64> = .None
+    /// The people and things are in it, and with those the game hides at the start.
+    pub folk: bool = true
+    pub unseen: bool = false
+    /// The ways out of the open room, the marked one, the rooms and spots one came through to it, and the spot of it to
+    /// look at first.
+    pub doors: Vec<Door> = []
+    pub door: Option<u64> = .None
+    /// Where the mouse went down in it, until it is dragged.
+    pub press: Option<(f32, f32)> = .None
+    pub trail: Vec<(u64, u64, hqr.scene.Spot)> = []
+    pub arrive: Option<hqr.scene.Spot> = .None
     /// The model being turned, in the same way.
     pub turn: Option<viewer.turn.View> = .None
     /// The island being flown over, in the same way.
@@ -264,8 +279,9 @@ fn visit(mut s: State, set: u64, pick: u64) {
     if back { s.came = .Some(from) }
 }
 
-/// Back to where a visit began, or to the sheet.
+/// Back through the last way out, or to where a visit began, or to the sheet.
 fn go_back(mut s: State) {
+    if walk_back(mut s) { return }
     if s.came is .Some(from) { visit(mut s, from.0, from.1) } else { leave(mut s) }
 }
 
@@ -278,6 +294,10 @@ priv fn leave(mut s: State) {
     s.beside = .None
     s.refused = .None
     s.view = .None
+    s.doors = []
+    s.door = .None
+    s.trail = []
+    s.arrive = .None
     s.turn = .None
     s.fly = .None
     s.globe = .None

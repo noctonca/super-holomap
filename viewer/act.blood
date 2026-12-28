@@ -126,7 +126,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Fly(way, by) => {
             if s.fly is .Some(fly) { s.fly = .Some(fly.push(way, by.to_f64())) }
         }
+        .Folk => s.folk = !s.folk,
+        .Way(how) => way(mut s, how),
         .Reveal => {
+            if s.view is .Some(_) { s.unseen = !s.unseen }
             if s.fly is .Some(fly) { s.fly = .Some(fly.reveal()) }
         }
         .Map => {
@@ -135,8 +138,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Grab(x, y) => {
             s.grab_x = x
             s.grab_y = y
+            s.press = .Some((x, y))
         }
         .Drag(x, y) => {
+            if s.press is .Some(p) && ((p.0 - x).abs() > STILL || (p.1 - y).abs() > STILL) { s.press = .None }
             let (dx, dy) = ((s.grab_x - x).to_f64(), (s.grab_y - y).to_f64())
             pan(mut s, dx, dy)
             s.grab_x = x

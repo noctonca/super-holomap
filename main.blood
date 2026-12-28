@@ -961,7 +961,12 @@ fn people(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys
     for n in 0..stage.len() {
         let .Some(p) = hqr.people.gather(stage, n, sets) else { continue }
         let scenery = p.scenery(hqr.people.Part {})
-        let _ = p.show(mut scenery, 0) catch { f => fail Refused { text: "scene $n: ${f.text()}" } }
+        // Later and back again, so what is written also proves that only what changes has to be drawn.
+        for ms in [0u64, 700, 0] {
+            let was = scenery.picture.clone()
+            let areas = p.show(mut scenery, ms) catch { f => fail Refused { text: "scene $n: ${f.text()}" } }
+            if missed(was, scenery.picture, areas) { fail Refused { text: "scene $n: something changed at $ms ms that the areas leave out" } }
+        }
         rooms += 1
         for who in p.all { if who.hidden { hidden += 1 } else { there += 1 } }
         let out = std.bytes.Bytes.new()
@@ -969,6 +974,22 @@ fn people(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys
         std.sys.Stdio.write_out(out)?
     }
     std.sys.Stdio.eprintln("${if stage.units == .Lba1 { "LBA1" } else { "LBA2" }}: $rooms rooms with $there people and things in them, and $hidden hidden")
+}
+
+/// Whether the two differ outside the areas.
+fn missed(a: hqr.sprite.Sprite, b: hqr.sprite.Sprite, areas: Vec<hqr.people.Area>) -> bool {
+    for y in 0..a.height {
+        let (from, row) = (y * a.width, a.hot_y + y.to_i64())
+        if a.pixels[from..from + a.width] == b.pixels[from..from + a.width] && a.solid[from..from + a.width] == b.solid[from..from + a.width] { continue }
+        for x in 0..a.width {
+            if a.pixels[from + x] == b.pixels[from + x] && a.solid[from + x] == b.solid[from + x] { continue }
+            let at = a.hot_x + x.to_i64()
+            let inside = false
+            for r in areas { if at >= r.left && at <= r.right && row >= r.top && row <= r.bottom { inside = true } }
+            if !inside { return true }
+        }
+    }
+    false
 }
 
 fn write_box(p: hqr.sprite.Sprite, number: u64, from_x: i64, from_y: i64, mut out: std.bytes.Bytes) {
