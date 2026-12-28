@@ -6,7 +6,7 @@ const USAGE: str = "usage: reel names RESS.HQR | frames FILE SLOT... | bench FIL
 
 /// How long the player may take at a time, as in the viewer.
 const TURN_NS: u64 = 12_000_000
-const JUMPS: u64 = 12
+const JUMPS: u64 = 4
 
 pub struct Refused { pub text: str }
 

@@ -186,6 +186,38 @@ films() {
     [ -f build/reel.wasm ] || { echo "SKIPPED: a film in WebAssembly, not built"; return 0; }
     node scripts/reel_test.mjs "$video" 18 "$tmp/smk.reel.16"
 }
+player() {
+    # All of LBA1's, and of LBA2's the longest, which has a voice, and a few more, off the CD's image. Nothing is played aloud.
+    video=$ASSETS/lba2-gog-classic/Common/VIDEO/VIDEO.HQR; one=$ASSETS/lba1-gog-dosbox; two=$ASSETS/lba2-gog-dosbox
+    at=$tmp/player; mkdir "$at"
+    if [ -f "$video" ]; then
+        ./build/reel play 2 "$two" "$at" INTRO > "$at/blood.intro" 2> "$at/times.intro" & a=$!
+        ./build/reel play 2 "$two" "$at" BALDINO SENDELL LUNES1 > "$at/blood.rest" 2> "$at/times.rest" & b=$!
+        ./build/hqr-cpp-player2 "$video" "$at" 16 INTRO 2 BALDINO 26 SENDELL 17 LUNES1 > "$at/cpp" 2> /dev/null & c=$!
+    else echo "SKIPPED: playing LBA2's films, no $video"; fi
+    ./build/reel play 1 "$one" "$at" > "$at/blood.1" 2> "$at/times.1"
+    set -- $(sed -n 's/^film \([^ ]*\) .*/\1/p' "$at/blood.1")
+    ./build/hqr-c-player1 "$one/LBA.DOT" "$at" "$@" > "$at/c"
+    # A picture that is the same as before isn't seen to come.
+    changes='/^film/ { if (n++) print "until", l; print $1, $2; l = $3; a = b = ""; next }
+        $2 != a || $3 != b { print } { a = $2; b = $3 } END { print "until", l }'
+    awk "$changes" "$at/blood.1" | cmp "$at/c" -
+    [ $# = 23 ]
+    echo "same: $(grep -c '^[0-9]' "$at/c") changes on the screen in $# LBA1 films, to the thousandth of a second, as the game's own loop and fades make them"
+    if command -v uv > /dev/null && [ -f "$LBA1RE/hqr.py" ]; then
+        uv run -q --with unicorn==2.1.4 python scripts/lba1films.py "$one" "$LBA1RE" "$at" "$at" "$@"
+    else echo "SKIPPED: the sound of LBA1's films, no uv or no tools (LBA1RE)"; fi
+    if [ -f "$video" ]; then
+        for j in "$a" "$b" "$c"; do wait "$j"; done
+        cat "$at/blood.intro" "$at/blood.rest" | awk "$changes" > "$at/blood"
+        # In the order of their names, as both have them in another.
+        for f in blood cpp; do awk '/^film/ { n = $2 } { print n, $0 }' "$at/$f" | sort -s -k 1,1 > "$at/$f.sorted"; done
+        cmp "$at/cpp.sorted" "$at/blood.sorted"
+        for f in INTRO BALDINO SENDELL LUNES1; do tail -c +45 "$at/$f.wav" | cmp "$at/$f.raw" -; done
+        echo "same: $(grep -c '^[0-9]' "$at/cpp") changes on the screen in 4 LBA2 films, and their sound, sample for sample, as lba2cc mixes it"
+    fi
+    sed -n 's/^\(INTROD*\): /\1: /p' "$at"/times.*
+}
 page() {
     [ -f build/page/viewer.wasm ] || { echo "SKIPPED: the web page, not built"; return 0; }
     node scripts/page_test.mjs $games
@@ -214,7 +246,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old sounds scenes people old_films films page damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old sounds scenes people old_films films player page damage"
 start seeds tests $short
 finish $short
 start models
