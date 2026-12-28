@@ -32,7 +32,7 @@ closer and further. The water moves as in the game. People, vehicles, rain and w
 its start aren't there, and the fog ends the view where the game's does.
 
 A chosen model opens the same way. Drag, scroll or use the arrow keys to turn it. A mouse wheel zooms to where the
-mouse is, + and - to the middle, and Shift with the arrow keys then moves over the model, to its face for one. It plays its animations, at the game's own speed: Page Down and Page Up go to the next
+mouse is, + and - to the middle, and Shift with the arrow keys then moves over the model, to its face for one. R lets it turn by itself, and stops it. It plays its animations, at the game's own speed: Page Down and Page Up go to the next
 and the one before, and P stops and starts. The game's character table says which go with which, and
 what for, up to its number 47 (24 in LBA1); past that they have only their number, as in "Animation 212". Both
 games have a character for each way Twinsen can behave, so "Walking, Sporty" is his walk in that one; one that he

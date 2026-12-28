@@ -11,6 +11,10 @@ const SPEED: f64 = 6.0
 /// Not quite straight up or down.
 const TILT_MAX: i64 = 1000
 
+/// Once around by itself, in milliseconds, and how often it moves on.
+pub const ROUND_MS: u64 = 12000
+pub const STEP_MS: u64 = 33
+
 @derive(Copy, Eq)
 pub struct View {
     /// In 4096ths of a turn.
@@ -29,6 +33,16 @@ pub fn View.pan(v: View, dx: f64, dy: f64) -> View {
     let out = v
     out.turn = (v.turn - (dx * SPEED).to_i64()) & 4095
     out.tilt = std.num.clamp(v.tilt - (dy * SPEED).to_i64(), -TILT_MAX, TILT_MAX)
+    out
+}
+
+/// How far the model has turned by itself after `ms`.
+pub fn spun(ms: u64) -> i64 { (ms / STEP_MS * STEP_MS % ROUND_MS * 4096 / ROUND_MS).to_i64() }
+
+/// Goes on turning by itself, from `from` to `to` milliseconds after it began.
+pub fn View.spin(v: View, from: u64, to: u64) -> View {
+    let out = v
+    out.turn = (v.turn + spun(to) - spun(from)) & 4095
     out
 }
 
