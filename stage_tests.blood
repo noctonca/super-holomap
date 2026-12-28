@@ -1,0 +1,106 @@
+namespace hqr.stage
+
+/// Look 0 is model 40 and look 7 model 41; movement 0 is animation 50 and movement 256, LBA2's only, 51. A
+/// record of a kind that isn't used comes first.
+priv fn person(units: hqr.model.Units) -> Vec<u8> {
+    let d: Vec<u8> = [9, 0, 1, 1, 0, 4, 40, 0, 0, 1, 7, 4, 41, 0, 0]
+    if units == .Lba1 { d.append_cloned([3, 0, 4, 50, 0, 0, 3, 1, 4, 51, 0, 0]) } else { d.append_cloned([3, 0, 0, 4, 50, 0, 0, 3, 0, 1, 4, 51, 0, 0]) }
+    d.push(255)
+    d
+}
+
+priv fn stage(units: hqr.model.Units) -> Stage fails { hqr.archive.Fault } {
+    // Three slots: two of nothing, and the end.
+    let empty: Vec<u8> = [12, 0, 0, 0, 0, 0, 0, 0, 12, 0, 0, 0]
+    let sprites: Vec<bool> = Vec.filled(120, true)
+    let corners: Vec<u8> = Vec.filled(120 * 16, 0)
+    corners[110 * 16] = 5
+    corners[110 * 16 + 2] = 0xFE
+    corners[110 * 16 + 3] = 0xFF
+    Stage {
+        units, scenes: hqr.archive.parse(empty)?, rooms: [(true, 1), (false, 0), (true, 1)], people: [person(units)],
+        corners: [corners.clone(), corners.clone(), corners.clone()], animated: [(3, 9)],
+        filled: [Vec.filled(42, true), sprites.clone(), sprites.clone(), sprites.clone()],
+    }
+}
+
+priv fn actor(flags: u64, look: u64, doing: u64, sprite: i64) -> hqr.scene.Actor {
+    let none = hqr.scene.Script { at: 0, len: 0 }
+    hqr.scene.Actor {
+        flags, who: 0, look, doing, sprite, at: hqr.scene.Spot { x: 0, y: 0, z: 0 }, hit: 0, options: 0, beta: 256, speed: 0, mode: 0,
+        info: [-10, -20, 30, 12], bonus: 0, colour: 0, playing: .None, armour: 0, points: 0, track: none, life: none,
+    }
+}
+
+/// In a scene where another comes first.
+priv fn seen(s: Stage, a: hqr.scene.Actor) -> Look {
+    let scene = hqr.scene.Scene { units: s.units, island: 0, square: (0, 0), light: (0, 0), every: (0, 0), actors: [actor(0, 0, 0, 0), a.clone()] }
+    s.look(scene, 1)
+}
+
+test "a character's records give its model and animation" {
+    let s = stage(.Lba2)?
+    assert seen(s, actor(0, 7, 256, 0)) == .Model { slot: 41, moves: .Some(51) }
+    // What it hasn't got is as its first.
+    assert seen(s, actor(0, 3, 9, 0)) == .Model { slot: 40, moves: .Some(50) }
+    assert seen(s, actor(0, 255, 0, 0)) == .Nothing
+    let old = stage(.Lba1)?
+    assert seen(old, actor(0, 7, 1, 0)) == .Model { slot: 41, moves: .Some(51) }
+    assert seen(old, actor(0, 3, 0, 0)) == .Nothing
+    s.filled[0] = Vec.filled(41, true)
+    assert seen(s, actor(0, 7, 0, 0)) == .Missing
+}
+
+test "actor 1 of LBA2 is the penguin, which isn't there yet" {
+    let scene = hqr.scene.Scene { units: .Lba2, island: 0, square: (0, 0), light: (0, 0), every: (0, 0), actors: [actor(0, 0, 0, 0)] }
+    assert stage(.Lba2)?.look(scene, 0) == .Nothing
+    assert stage(.Lba1)?.look(scene, 0) == .Model { slot: 40, moves: .Some(50) }
+}
+
+test "sprites come from the archive that their number says" {
+    let s = stage(.Lba2)?
+    assert seen(s, actor(1024, 0, 0, 99)) == .Sprite { shelf: .World, index: 99 }
+    let look = seen(s, actor(1024, 0, 0, 110))
+    assert look == .Sprite { shelf: .Sprites, index: 110 } && s.corner(look, 0) == (5, -2)
+    assert seen(stage(.Lba1)?, actor(1024, 0, 0, 99)) == .Sprite { shelf: .Sprites, index: 99 }
+    assert seen(s, actor(1024, 0, 0, 120)) == .Missing && seen(s, actor(1024, 0, 0, -1)) == .Nothing
+    let playing = actor(1024, 0, 0, 3)
+    playing.playing = .Some((0, 0))
+    let frames = seen(s, playing)
+    assert frames == .Frames { animation: 0, first: 3, last: 9, rate: 12 } && s.corner(frames, 110) == (5, -2)
+    playing.playing = .Some((1, 0))
+    assert seen(s, playing) == .Missing
+}
+
+test "a spot in a room is where its brick is" {
+    let at = hqr.scene.Spot { x: 1024, y: 512, z: 0 }
+    // Two cells along and two layers up.
+    assert in_room(.Lba2, at) == (48 + 23, 24 - 30 + 15) && in_room(.Lba1, at) == (48 + 23, 24 - 30 + 25)
+    // Half a pixel is cut one way in one game and the other way in the other.
+    let off = hqr.scene.Spot { x: 1, y: 0, z: 0 }
+    assert in_room(.Lba2, off) == (23, 15) && in_room(.Lba1, off) == (23, 26)
+    assert window(.Lba2, actor(1032, 0, 0, 0)) == (13, -5, 53, 27)
+    assert turn(.Lba1, actor(0, 0, 0, 0)) == 1024 && turn(.Lba2, actor(0, 0, 0, 0)) == 256
+}
+
+test "a scene outdoors is on its island's square" {
+    let s = hqr.scene.Scene { units: .Lba2, island: 5, square: (7, 8), outdoors: true, light: (0, 0), every: (0, 0) }
+    assert isles_of(s) == ["CELEBRAT", "CELEBRA2"]
+    assert on_isle(s, hqr.scene.Spot { x: 1, y: 2, z: 3 }) == hqr.scene.Spot { x: 7 * 32768 + 1, y: 2, z: 8 * 32768 + 3 }
+    s.island = 12
+    assert isles_of(s).is_empty()
+}
+
+test "any table of characters and any record is read" (seed: u64, mut t: std.Tape) {
+    let data = t.bytes(60)
+    if data.len() >= 4 {
+        data[1] = 0
+        data[2] = 0
+        data[3] = 0
+    }
+    for p in split(data) {
+        assert p.len() <= data.len()
+        let _ = record(p, if seed % 2 == 0 { LOOK } else { MOTION }, t.pick(4), if seed % 4 < 2 { .Lba1 } else { .Lba2 })
+    }
+    assert spans(data).len() == data.len() / 8
+}

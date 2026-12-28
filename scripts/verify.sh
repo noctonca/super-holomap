@@ -44,20 +44,36 @@ rooms() {
     echo "same: every room, pixel for pixel, as lba2cc draws it"
 }
 models() {
-    # lba2cc's side is the slow one, and is shared out over eight programs.
-    ./build/hqr-blood models "$ASSETS/lba2-gog-dosbox" > "$tmp/mb" 2> "$tmp/names"
-    sed 's/.*://' "$tmp/names" | tr ' ' '\n' | grep , > "$tmp/slots"
-    part=$((($(wc -l < "$tmp/slots") + 7) / 8))
-    split -l "$part" "$tmp/slots" "$tmp/slots."
+    drawn models BODY 8 469
+    echo "same: 64 views of every LBA2 model, pixel for pixel, as lba2cc draws it"
+}
+objects() {
+    drawn objects OBJFIX 4 99
+    echo "same: 64 views of every LBA2 object, pixel for pixel, as lba2cc draws it"
+}
+# What `hqr-blood KIND` draws and lba2cc draws of FILE, which holds COUNT.
+drawn() {
+    # lba2cc's side is the slow one, and is shared out over PROGRAMS programs.
+    at=$tmp/$1; programs=$3
+    mkdir "$at"
+    ./build/hqr-blood "$1" "$ASSETS/lba2-gog-dosbox" > "$at/blood" 2> "$at/names"
+    sed 's/.*://' "$at/names" | tr ' ' '\n' | grep , > "$at/slots"
+    split -l $((($(wc -l < "$at/slots") + programs - 1) / programs)) "$at/slots" "$at/slots."
     jobs=
-    for f in "$tmp"/slots.*; do ./build/hqr-cpp-models "$ASSETS/lba2-gog-dosbox" $(cat "$f") > "$tmp/drawn.${f##*.}" & jobs="$jobs $!"; done
+    for f in "$at"/slots.*; do ./build/hqr-cpp-models "$ASSETS/lba2-gog-dosbox" "$2" $(cat "$f") > "$at/drawn.${f##*.}" & jobs="$jobs $!"; done
     for j in $jobs; do wait "$j"; done
     # cmp takes a minute for this much, so it only finds where a difference is.
-    shasum -a 256 < "$tmp/mb" > "$tmp/mb.sum" & cat "$tmp"/drawn.* | shasum -a 256 > "$tmp/mc.sum"; wait
-    cmp -s "$tmp/mb.sum" "$tmp/mc.sum" || { cat "$tmp"/drawn.* | cmp - "$tmp/mb"; return 1; }
-    cut -d: -f1,2 "$tmp/names"
-    grep -q "LBA2 models: 469" "$tmp/names"
-    echo "same: 64 views of every LBA2 model, pixel for pixel, as lba2cc draws it"
+    shasum -a 256 < "$at/blood" > "$at/sum.blood" & cat "$at"/drawn.* | shasum -a 256 > "$at/sum.cpp"; wait
+    cmp -s "$at/sum.blood" "$at/sum.cpp" || { cat "$at"/drawn.* | cmp - "$at/blood"; return 1; }
+    cut -d: -f1,2 "$at/names"
+    grep -q "LBA2 $1: $4" "$at/names"
+}
+screens() {
+    ./build/hqr-blood screens $games > "$tmp/screens.blood" 2> "$tmp/screens.names" & ./build/hqr-cpp-screens $games > "$tmp/screens.cpp" & wait
+    cmp "$tmp/screens.cpp" "$tmp/screens.blood"
+    cat "$tmp/screens.names"
+    grep -q "LBA1 screens: 9 " "$tmp/screens.names" && grep -q "LBA2 screens: 39 " "$tmp/screens.names"
+    echo "same: every full-screen picture and its palette, as the games' code shows it"
 }
 moves() {
     ./build/hqr-blood moves "$ASSETS/lba2-gog-dosbox" > "$tmp/vb" 2> "$tmp/vnames" & ./build/hqr-cpp-moves "$ASSETS/lba2-gog-dosbox" > "$tmp/vc" & wait
@@ -93,6 +109,16 @@ sounds() {
     cmp "$tmp/s.cpp" "$tmp/s.blood"
     awk '{ n += $2; s += $4 } END { printf "same: %d sounds and voices, %d seconds, sample for sample, as flade and lba2cc decode them\n", n, s }' "$tmp/snames.blood"
     [ "$(grep -c ' sounds, ' "$tmp/snames.blood")" = $# ]
+}
+scenes() {
+    ./build/hqr-c-scenes1 "$ASSETS/lba1-gog-dosbox" > "$tmp/scenes.1c" & ./build/hqr-cpp-scenes "$ASSETS/lba2-gog-dosbox" > "$tmp/scenes.2c" &
+    for g in 1 2; do ./build/hqr-blood scenes "$ASSETS/lba$g-gog-dosbox" > "$tmp/scenes.${g}b" 2> "$tmp/scenes.$g"; done
+    wait
+    for g in 1 2; do cmp "$tmp/scenes.${g}c" "$tmp/scenes.${g}b"; cat "$tmp/scenes.$g"; done
+    grep -q "LBA1: 120 scenes, 1118 actors" "$tmp/scenes.1"
+    grep -q "LBA2: 222 scenes, 2893 actors" "$tmp/scenes.2"
+    echo "same: every scene, number for number, as the games' own loaders read and start it"
+    for g in 1 2; do ./build/hqr-blood hurt-scenes 100 "$ASSETS/lba$g-gog-dosbox"; done
 }
 old_films() {
     disc=$ASSETS/lba1-gog-dosbox/LBA.DOT
@@ -154,7 +180,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures rooms moves isles hurt old sounds old_films films page damage"
+short="entries pictures screens rooms objects moves isles hurt old sounds scenes old_films films page damage"
 start seeds tests $short
 finish $short
 start models

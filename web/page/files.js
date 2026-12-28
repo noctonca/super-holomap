@@ -1,8 +1,8 @@
 // Finds the games in the files that the user chose, and reads what the viewer needs of them.
 
 const GAMES = [
-  { game: 1, sign: 'LBA_GRI.HQR', files: ['LBA_GRI', 'LBA_BRK', 'LBA_BLL', 'SPRITES', 'BODY', 'ANIM', 'FILE3D', 'RESS', 'SAMPLES', 'TEXT', 'SCREEN'].map(n => `${n}.HQR`) },
-  { game: 2, sign: 'LBA_BKG.HQR', files: ['LBA_BKG', 'SPRIRAW', 'ANIM3DS', 'SPRITES', 'BODY', 'ANIM', 'RESS', 'SAMPLES', 'TEXT', 'SCREEN'].map(n => `${n}.HQR`) },
+  { game: 1, sign: 'LBA_GRI.HQR', files: ['LBA_GRI', 'LBA_BRK', 'LBA_BLL', 'SPRITES', 'BODY', 'ANIM', 'FILE3D', 'RESS', 'SAMPLES', 'TEXT', 'INVOBJ'].map(n => `${n}.HQR`) },
+  { game: 2, sign: 'LBA_BKG.HQR', files: ['LBA_BKG', 'SPRIRAW', 'ANIM3DS', 'SPRITES', 'BODY', 'ANIM', 'RESS', 'SAMPLES', 'TEXT', 'SCREEN', 'OBJFIX'].map(n => `${n}.HQR`) },
 ]
 const LANGUAGES = ['EN', 'FR', 'DE', 'SP', 'IT', 'PO']
 

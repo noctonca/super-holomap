@@ -54,7 +54,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
     sets.sort_by { a, b => rank(a).cmp(rank(b)) }
     let tabs: Vec<Tab> = []
     for set in sets {
-        let kind = if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else { Kind.Pictures }
+        let kind = if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else if !set.screens.is_empty() { Kind.Screens } else { Kind.Pictures }
         let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
         // "LBA2 bricks" is "Bricks" under its game's title.
         let title = "${std.text.ascii_upper_str(set.name[5..6].clone())}${set.name[6..]}"
@@ -62,6 +62,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
         if kind == .Rooms && tab.name.starts_with("LBA2") {
             for i in 0..set.count { tab.names.push(name_of(scenes, set.scene(i))) }
         }
+        for name in set.names { tab.names.push(name.clone()) }
         for land in set.lands { tab.names.push(land.place.name.clone()) }
         tab.words = tab.names.clone()
         if set.sounds is .Some(b) { for i in 0..set.count { tab.words.push(b.says(i)) } }
@@ -74,8 +75,8 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
 
 /// Where a set goes: by game, then what is most fun to look at first.
 priv fn rank(set: hqr.gallery.Set) -> u64 {
-    let place: u64 = match set.name[5..] { "islands" => 0, "models" => 1, "rooms" => 2, "sprites" => 3, "world" => 4, "animated" => 5, "sounds" => 7, "voices" => 8, _ => 6 }
-    (if set.name.starts_with("LBA1") { 0 } else { 10 }) + place
+    let place: u64 = match set.name[5..] { "islands" => 0, "models" => 1, "objects" => 2, "rooms" => 3, "sprites" => 4, "world" => 5, "animated" => 6, "bricks" => 7, "screens" => 8, "sounds" => 9, _ => 10 }
+    (if set.name.starts_with("LBA1") { 0 } else { 20 }) + place
 }
 
 /// Lines of a scene's number, a tab and its name. Without the file there are no names.

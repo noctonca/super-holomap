@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Checks LBA1's models and animations against the game's own program.
+"""Checks LBA1's models, objects and animations against the game's own program.
 
     lba1.py BLOOD LBA1DIR TOOLS
 
-Runs the drawing and animation routines of RELENT.EXE in an emulator on what `hqr-blood old-models` and
-`hqr-blood moves` say they drew, and compares every pixel and every joint. TOOLS holds `emu.py` and
+Runs the drawing and animation routines of RELENT.EXE in an emulator on what `hqr-blood old-models`,
+`old-objects` and `moves` say they drew, and compares every pixel and every joint. Also where
+`scenes` puts everybody in the rooms. TOOLS holds `emu.py` and
 `l1render.py`, which load the program and know its routines by name; they are not part of this
 repository. Needs the Python packages unicorn and capstone.
 """
@@ -38,10 +39,11 @@ def groups_at(body):
     return points_at + 2 + 6 * struct.unpack_from('<H', body, points_at)[0]
 
 
-def models(part):
+def models(job):
+    kind, part = job
     e, r, rows, lights, archive = program()
-    bodies, anims = archive('BODY'), archive('ANIM')
-    out = subprocess.run([BLOOD, 'old-models', str(part), str(PARTS), GAME], stdout=subprocess.PIPE, check=True).stdout
+    bodies, anims = archive({'models': 'BODY', 'objects': 'INVOBJ'}[kind]), archive('ANIM')
+    out = subprocess.run([BLOOD, 'old-' + kind, str(part), str(PARTS), GAME], stdout=subprocess.PIPE, check=True).stdout
     at, same, pixels, off, wrong = 0, 0, 0, 0, []
     while at < len(out):
         slot, view, zoom, distance, tilt, turn, anim, frame, hx, hy, w, h = struct.unpack_from('<12i', out, at)
@@ -119,15 +121,54 @@ def moves(_):
     return same, 0, 0, wrong
 
 
+def places(_):
+    e, _, _, _, _ = program()
+    # As GAMEMENU.C has it for a room.
+    e.call('SetIsoProjection', 311, 240, 512)
+    e.call('SetPosCamera', 0, 0, 0)
+    e.call('Map2Screen', 0, 0, 0)
+    # What it writes to has no name either: across first, then down.
+    from capstone import CS_ARCH_X86, CS_MODE_32, Cs
+    start = e.names['Map2Screen']
+    left, top = [e.rd(int(re.search(r'0x\w+', i.op_str).group(), 16))
+                 for i in Cs(CS_ARCH_X86, CS_MODE_32).disasm(e.mem(start, 67), start) if i.op_str.startswith('dword ptr [0x')]
+    text = subprocess.run([BLOOD, 'scenes', GAME], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout.decode()
+    same, wrong, spots = 0, [], {}
+    for line in text.splitlines():
+        words = line.split()
+        if words[0] == 'object' and words[words.index('file') + 1] != '-1':
+            at = words.index('at')
+            spots[words[1]] = [int(w) for w in words[at + 1:at + 4]]
+        elif words[0] == 'scene':
+            spots = {}
+        elif words[0] == 'start' and 'on' in words and words[1] in spots:
+            at = words.index('on')
+            e.call('ProjettePoint', *spots[words[1]])
+            got = e.rd('Xp', '<h') - left, e.rd('Yp', '<h') - top
+            if got == (int(words[at + 1]), int(words[at + 2])):
+                same += 1
+            else:
+                wrong.append((spots[words[1]], got, words[at + 1:at + 3]))
+    return same, wrong
+
+
 if __name__ == '__main__':
     with ProcessPoolExecutor(PARTS) as pool:
-        posing = pool.submit(moves, 0)
-        drawn = list(pool.map(models, range(PARTS)))
-    wrong = [w for d in drawn for w in d[3]]
-    print('LBA1 models: %d views, %d pixels the same as the game\'s; %d left out, too large for its screen' %
-          tuple(sum(d[i] for d in drawn) for i in range(3)))
+        posing, placing = pool.submit(moves, 0), pool.submit(places, 0)
+        jobs = [(kind, part) for kind in ('models', 'objects') for part in range(PARTS)]
+        results = list(zip(jobs, pool.map(models, jobs)))
+    wrong = [w for _, d in results for w in d[3]]
+    for kind in ('models', 'objects'):
+        drawn = [d for (k, _), d in results if k == kind]
+        print('LBA1 %s: %d views, %d pixels the same as the game\'s; %d left out, too large for its screen' %
+              (kind, *(sum(d[i] for d in drawn) for i in range(3))))
     same, _, _, off_pose = posing.result()
     print('LBA1 moves: %d poses the same as the game\'s' % same)
+    same, off_place = placing.result()
+    print('LBA1 scenes: %d people and things where the game puts them' % same)
+    if off_place or not same:
+        print('DIFFERENT: %d places, first %s' % (len(off_place), off_place[:4]))
+        sys.exit(1)
     if wrong or off_pose:
         print('DIFFERENT: %d views, first %s\n%d poses, first %s' % (len(wrong), wrong[:12], len(off_pose), off_pose[:4]))
         sys.exit(1)

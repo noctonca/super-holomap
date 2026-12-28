@@ -108,16 +108,20 @@ test "a deep texture is squeezed where it is far" {
     let page = Vec.filled<u8>(65536, 0)
     for u in 0..256 { page[u] = u.to_u8() }
     let shades: Vec<u8> = []
-    for i in 0..256 { shades.push(i.to_u8()) }
+    for i in 0..256 { shades.push((255 - i).to_u8()) }
     let skin = Skin { page, shades }
     // Twice as far on the right.
     let near: i64 = -(1 << 20)
     let right: i64 = near / 2
     let end: i64 = 200 * 256
-    triangle(mut c, [Corner { x: 0, y: 0, w: near }, Corner { x: 0, y: 64, w: near }, Corner { x: 64, y: 64, u: end, w: right }], .Deep { at: 0, mask: 255, row: 0, cut: false }, skin)
+    let corners = [Corner { x: 0, y: 0, w: near }, Corner { x: 0, y: 64, w: near }, Corner { x: 64, y: 64, u: end, w: right }]
+    triangle(mut c, corners, .Deep { at: 0, mask: 255, row: .None, cut: false }, skin)
     let middle = row(c, 63)[32]
     // Halfway along the screen is a third of the way along the texture.
     assert middle > 60 && middle < 72
+    let lit = Canvas.new(64, 64, 0)
+    triangle(mut lit, corners, .Deep { at: 0, mask: 255, row: .Some(0), cut: false }, skin)
+    assert row(lit, 63)[32] == 255 - middle
 }
 
 test "a line has both its ends, either way round" {

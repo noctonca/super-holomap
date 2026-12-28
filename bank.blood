@@ -94,6 +94,18 @@ priv fn texts(all: hqr.archive.Archive, slot: u64, game: u64) -> Vec<str> {
     out
 }
 
+/// The texts of place `file` in English, each with the number that the game asks for it by. Those are in the slot
+/// before the texts, two bytes each (`FindText` in lba2cc's `MESSAGE.CPP`). Without them there is nothing to say.
+pub fn numbered(dir: str, file: u64, game: u64) -> Vec<(u64, str)> needs { std.sys.Fs } {
+    let out: Vec<(u64, str)> = []
+    let read: Option<hqr.archive.Archive> = try hqr.archive.open("$dir/TEXT.HQR")
+    let .Some(all) = read else { return out }
+    let numbers = all.get(file * 2) ?? []
+    let said = texts(all, file * 2 + 1, game)
+    for i in 0..std.num.min(said.len(), numbers.len() / 2) { out.push((std.bytes.load_u16_le(numbers, i * 2).to_u64(), said[i].clone())) }
+    out
+}
+
 /// The upper half of code page 850, which the texts are in.
 const UPPER: str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´­±‗¾¶§÷¸°¨·¹³²■ "
 

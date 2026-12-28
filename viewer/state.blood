@@ -53,7 +53,7 @@ pub enum Msg {
 }
 
 @derive(Copy, Eq)
-pub enum Kind { Pictures, Rooms, Models, Sounds, Islands }
+pub enum Kind { Pictures, Screens, Rooms, Models, Sounds, Islands }
 
 /// Sets that share a row, in the order of the rows.
 @derive(Copy, Eq)
@@ -139,9 +139,8 @@ pub struct State {
     pub room_back: ui.ImageId = ui.ImageId.none()
     pub room: ui.ImageId = ui.ImageId.none()
     pub leaf_chips: ui.ImageId = ui.ImageId.none()
-    pub explore_chips: ui.ImageId = ui.ImageId.none()
-    pub turn_chips: ui.ImageId = ui.ImageId.none()
-    pub fly_chips: ui.ImageId = ui.ImageId.none()
+    /// The keys for one that is open.
+    pub open_chips: ui.ImageId = ui.ImageId.none()
     pub switch_chip: ui.ImageId = ui.ImageId.none()
 }
 

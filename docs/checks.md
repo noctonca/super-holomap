@@ -19,6 +19,18 @@ pose (`cpp/models.cpp`). Both sides get the same texture page, shades and light,
 and not those choices, which follow lba2cc's source. lba2cc fills shapes with arithmetic that cuts
 where Blood's rounds; `chop.blood` makes up the difference.
 
+So do LBA2's 99 objects, in the same 64 views each. One of them has a fill that no character has, a texture that follows
+the depth without light. Which are in the inventory, and which text names each, was read in lba2cc's source and isn't
+compared with anything.
+
+The 48 full-screen pictures, 9 from LBA1 and 39 from LBA2, are the same to the byte, each with its palette
+(`cpp/screens.cpp`). The functions that show a picture are cut out of the games' sources, `EffectPcx` of lba2cc and
+`RessPict` of lba1-classic, and run: what they put on the screen and in the palette is compared, so a picture in the
+palette of another is found. Both read the archives with lba2cc's reader. LBA1's menu has no such function: that it is in
+the main palette is written out again in the program, from the source, which proves less. LBA2 shows its menu, slate and
+CD-ROM pictures in the main palette, not their own. No pixel of them has a colour that differs between the two, which was
+measured once by hand and isn't in the script. The names aren't compared.
+
 All 2,083 LBA2 animations move their parts as lba2cc's code does (`cpp/moves.cpp`): each is run through
 twice and compared at every frame and at two moments on the way to it, 25 MB of poses. A run stops at
 a frame that takes no time, since two poses hold at once there. That cuts 27 of them short, 12 before
@@ -40,7 +52,7 @@ the other islands' layout. That checks the drawing and not that reading, but all
 LBA1's 132 models are compared with **the game itself**: `scripts/lba1.py` runs the drawing routine of the
 1994 `RELENT.EXE` in an emulator, each model from 64 sides, distances and heights, half at rest and
 half in poses of its own animations. All 8,429 views that fit its screen are the same to the pixel (19
-don't fit). So are 21,264 poses, from each of its 516 animations run through twice. This needs `uv` and
+don't fit). So are 21,264 poses, from each of its 516 animations run through twice. The 28 objects are the same to the pixel too, in 1,792 views. This needs `uv` and
 two tools that load the program, from a folder outside this repository (`LBA1RE`); without that folder
 `verify.sh` says it skipped this. One animation goes back to a frame past its end, where the game reads
 whatever follows; here it stays at its last frame.
@@ -66,6 +78,20 @@ of 2,000 damaged copies of one film, given to it directly, 416 crashed it. `smac
 before the library sees it, and nothing it let through crashed: 1,000 copies in `verify.sh`, and 14,500 by hand with
 an address sanitizer in the C too. Evidence, not proof. A film whose pictures alone are damaged is let through and shows what it can.
 One film is also read in WebAssembly, and four of its frames are the same.
+
+Every scene of both games, 120 and 222 of them, is read as the games' own loaders read it (`cpp/scenes.cpp`,
+`cpp/scenes1.c`): `LoadScene` of lba2cc and of lba1-classic runs on the same files, and every light, sound, actor,
+zone, point and patch is compared as text, with where each script starts and where the scene ends. The bytes
+the loaders skip are not compared. The games' own code (`StartInitAllObjs`) then says which model, animation or sprite each of the
+4,011 actors shows at the start, and `InitGrille` and `InitGrilleExt` which room or island goes with the scene.
+All of them are in the files. LBA2's loader changes a few values as it reads (a turning speed, some values of zones);
+`scene.blood` keeps the file's, and `hqr scenes` makes the same changes, written again there, before comparing.
+Where an actor goes in a room is compared with lba2cc's projection for LBA2. LBA1's is assembly, so `cpp/scenes1.c` has it
+written again, and `scripts/lba1.py` runs the original in `RELENT.EXE` for the 729 models. How the corner of a sprite and
+the window of a sliding door follow from that is written again on both sides, from the drawing code, for LBA1, and so is that of
+windows and animated sprites for LBA2. Places on islands are only checked to be on squares with land. What scripts do is not looked into: an actor
+that the story hides or changes as soon as the scene runs is still shown as the scene starts it.
+`hurt-scenes` damages every scene 100 times; each copy has to be read or refused.
 
 **Fast.** 66.9 MB of packed entries unpacked from memory, one thread, 8 turns of 5 rounds:
 

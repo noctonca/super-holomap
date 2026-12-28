@@ -1,0 +1,290 @@
+/// A game's scenes with what a picture of one needs: which room or island goes with it, which model or
+/// sprite each actor shows when the hero comes in, and where in the picture that goes. All of it as the
+/// games have it before any script has run.
+namespace hqr.stage
+
+const LBA1_SCENES: u64 = 120
+/// LBA2's scenes start at the archive's second entry. The first is only the largest one's size.
+const LBA2_FIRST: u64 = 1
+/// Slots of `RESS.HQR` with where sprites go: LBA1's; LBA2's own, those of its world, and the frames.
+const CORNERS1_SLOT: u64 = 3
+const CORNERS2_SLOTS: [u64; 3] = [5, 8, 43]
+/// Eight numbers of two bytes for each sprite: across, down, and the box it fills.
+const CORNER_BYTES: u64 = 16
+/// LBA2's sprites below this one are kept in `SPRIRAW.HQR`.
+const WORLD_SPRITES: u64 = 100
+/// In LBA2 actor 1 is everywhere the mechanical penguin, which waits to be used.
+const PENGUIN: u64 = 1
+/// Kinds of record of a character.
+const LOOK: u8 = 1
+const MOTION: u8 = 3
+const END: u8 = 255
+/// The names of an animation in `ANIM3DS.HQR`'s last entry: four letters, then the first and last frame.
+const NAME_BYTES: u64 = 8
+
+pub struct Stage {
+    pub units: hqr.model.Units
+    scenes: hqr.archive.Archive
+    /// LBA2: for each scene whether it is indoors, and its room.
+    rooms: Vec<(bool, u64)>
+    /// Each character's records.
+    people: Vec<Vec<u8>>
+    corners: Vec<Vec<u8>>
+    /// LBA2: the first and last frame of each animated sprite.
+    animated: Vec<(u64, u64)>
+    /// Which slots have a picture: models, sprites, LBA2's world sprites and frames.
+    filled: Vec<Vec<bool>>
+}
+
+/// Which set of the gallery a sprite is in.
+@derive(Copy, Eq, Show)
+pub enum Shelf { Sprites, World }
+
+/// What an actor shows at the start.
+@derive(Copy, Eq, Show)
+pub enum Look {
+    /// A slot of `BODY.HQR`, which is also its place in the set of models, and one of `ANIM.HQR`.
+    Model { slot: u64, moves: Option<u64> }
+    Sprite { shelf: Shelf, index: u64 }
+    /// Frames `first` to `last` of LBA2's animated sprites, this many a second.
+    Frames { animation: u64, first: u64, last: u64, rate: i64 }
+    /// Nothing: a character without a look, or the penguin.
+    Nothing
+    /// Something that isn't in the game's files.
+    Missing
+}
+
+pub enum Fault {
+    Gallery { fault: hqr.gallery.Fault }
+    Scene { number: u64, fault: hqr.scene.Fault }
+    NoScene { number: u64 }
+}
+
+pub fn Fault.text(f: Fault) -> str {
+    match f {
+        .Gallery(fault) => fault.text(),
+        .Scene { number, fault } => "scene $number: $fault",
+        .NoScene(number) => "there is no scene $number",
+    }
+}
+
+/// The scenes of the game in `dir`.
+pub fn open(dir: str) -> Stage needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let .Some(found) = hqr.gallery.game_in(dir)? else { fail Fault.Gallery(hqr.gallery.Fault.NoGame(dir.clone())) }
+    let shared = archive("$dir/RESS.HQR")?
+    let filled: Vec<Vec<bool>> = []
+    if found.0 == 1 {
+        for f in ["BODY", "SPRITES"] { filled.push(slots_of(archive("$dir/$f.HQR")?)) }
+        return Stage {
+            units: .Lba1, scenes: archive("$dir/SCENE.HQR")?, rooms: [], people: every(archive("$dir/FILE3D.HQR")?, "$dir/FILE3D.HQR")?,
+            corners: [part(shared, CORNERS1_SLOT, dir)?], animated: [], filled: move filled,
+        }
+    }
+    for f in ["BODY", "SPRITES", "SPRIRAW", "ANIM3DS"] { filled.push(slots_of(archive("$dir/$f.HQR")?)) }
+    let corners: Vec<Vec<u8>> = []
+    for slot in CORNERS2_SLOTS { corners.push(part(shared, slot, dir)?) }
+    // The last entry has the names.
+    let frames = archive("$dir/ANIM3DS.HQR")?
+    let last = frames.slots.len() - 1
+    if frames.slots[last] == hqr.archive.Slot.End && last > 0 { last -= 1 }
+    let names = part(frames, last, dir)?
+    filled[3][last] = false
+    Stage {
+        units: .Lba2, scenes: archive("$dir/SCENE.HQR")?, rooms: rooms_of(archive("$dir/LBA_BKG.HQR")?, dir)?,
+        people: split(part(shared, hqr.gallery.CHARACTERS_SLOT, dir)?), corners: move corners, animated: spans(names), filled: move filled,
+    }
+}
+
+priv fn archive(path: str) -> hqr.archive.Archive needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    hqr.gallery.open_archive(path) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        fault => fail Fault.Gallery(fault),
+    }
+}
+
+priv fn part(a: hqr.archive.Archive, slot: u64, path: str) -> Vec<u8> fails { Fault } {
+    hqr.gallery.read(a, slot, path) catch { fault => fail Fault.Gallery(fault) }
+}
+
+priv fn slots_of(a: hqr.archive.Archive) -> Vec<bool> {
+    let out: Vec<bool> = []
+    for s in a.slots { out.push(s is .Entry(_)) }
+    out
+}
+
+priv fn every(a: hqr.archive.Archive, path: str) -> Vec<Vec<u8>> fails { Fault } {
+    let out: Vec<Vec<u8>> = []
+    for i in 0..a.slots.len() { out.push(if a.slots[i] is .Entry(_) { part(a, i, path)? } else { [] }) }
+    out
+}
+
+/// LBA2 keeps all characters in one table that starts with where each is.
+priv fn split(table: [u8]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    if table.len() < 4 { return out }
+    for i in 0..std.num.min(std.bytes.load_u32_le(table, 0).to_u64(), table.len()) / 4 {
+        let at = std.bytes.load_u32_le(table, i * 4).to_u64()
+        let end = if i * 4 + 8 <= table.len() { std.bytes.load_u32_le(table, i * 4 + 4).to_u64() } else { table.len() }
+        // The last one's end isn't given.
+        if end < at || end > table.len() { end = table.len() }
+        out.push(if at < end { table[at..end].to_vec() } else { [] })
+    }
+    out
+}
+
+/// The kind and room of each scene, two bytes, after LBA2's last brick.
+priv fn rooms_of(a: hqr.archive.Archive, dir: str) -> Vec<(bool, u64)> fails { Fault } {
+    let path = "$dir/LBA_BKG.HQR"
+    let header = part(a, 0, path)?
+    if header.len() < 10 { fail Fault.Gallery(hqr.gallery.Fault.Odd(path)) }
+    let slot = std.bytes.load_u16_le(header, 6).to_u64() + std.bytes.load_u16_le(header, 8).to_u64()
+    let table = part(a, slot, path)?
+    let out: Vec<(bool, u64)> = []
+    for i in 0..table.len() / 2 { out.push((table[i * 2] == 1, table[i * 2 + 1].to_u64())) }
+    out
+}
+
+priv fn spans(names: [u8]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for i in 0..names.len() / NAME_BYTES {
+        out.push((std.bytes.load_u16_le(names, i * NAME_BYTES + 4).to_u64(), std.bytes.load_u16_le(names, i * NAME_BYTES + 6).to_u64()))
+    }
+    out
+}
+
+/// How many scenes there are. They are counted from 0, as the games count them.
+pub fn Stage.len(s: Stage) -> u64 {
+    if s.units == .Lba1 { return std.num.min(LBA1_SCENES, s.scenes.slots.len()) }
+    let n = s.scenes.slots.len()
+    if s.scenes.slots[n - 1] == hqr.archive.Slot.End { n -= 1 }
+    n - std.num.min(n, LBA2_FIRST)
+}
+
+/// The bytes of a scene, for `hqr.scene.parse` and for its scripts.
+pub fn Stage.bytes(s: Stage, number: u64) -> Vec<u8> fails { Fault } {
+    if number >= s.len() { fail Fault.NoScene(number) }
+    part(s.scenes, if s.units == .Lba1 { number } else { number + LBA2_FIRST }, "SCENE.HQR")?
+}
+
+pub fn Stage.scene(s: Stage, number: u64) -> hqr.scene.Scene fails { Fault } {
+    let data = s.bytes(number)?
+    hqr.scene.parse(data, s.units) catch { fault => fail Fault.Scene { number, fault } }
+}
+
+/// The room a scene is in, as the sets of rooms count them. None if it is outdoors.
+pub fn Stage.room_of(s: Stage, scene: u64) -> Option<u64> {
+    if s.units == .Lba1 { return if scene < s.len() { .Some(scene) } else { .None } }
+    if scene >= std.num.min(s.len(), s.rooms.len()) || !s.rooms[scene].0 { return .None }
+    .Some(s.rooms[scene].1)
+}
+
+/// Every scene in a room. LBA2 could give a room to several, but in the game each has one.
+pub fn Stage.scenes_in(s: Stage, room: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.len() { if s.room_of(i) == .Some(room) { out.push(i) } }
+    out
+}
+
+/// `IleLst` in lba2cc's `SOURCES/EXTFUNC.CPP`: the file of each island, and the one that `InitGrilleExt` takes
+/// later in the story. Number 1 is Sendell's, which has no file.
+const ISLES: [str; 12] = ["CITADEL", "SENDELL", "DESERT", "EMERAUDE", "OTRINGAL", "CELEBRAT", "PLATFORM", "MOSQUIBE", "KNARTAS", "ILOTCX", "ASCENCE", "SOUSCELB"]
+const LATER: [(u64, str); 2] = [(0, "CITABAU"), (5, "CELEBRA2")]
+
+/// The files, as `hqr.gallery.Place` names them, of the island that a scene outdoors is on. The first is for the
+/// start of the story. Its square is `Scene.square`, one of `Isle.squares_at`.
+pub fn isles_of(scene: hqr.scene.Scene) -> Vec<str> {
+    let out: Vec<str> = []
+    if !scene.outdoors || scene.island >= ISLES.len() { return out }
+    out.push(ISLES[scene.island].clone())
+    for l in LATER { if l.0 == scene.island { out.push(l.1.clone()) } }
+    out
+}
+
+/// Where a spot of a scene is on its island.
+pub fn on_isle(scene: hqr.scene.Scene, at: hqr.scene.Spot) -> hqr.scene.Spot {
+    let (x, z) = (scene.square.0.to_i64() * hqr.isle.SQUARE, scene.square.1.to_i64() * hqr.isle.SQUARE)
+    hqr.scene.Spot { x: at.x + x, y: at.y, z: at.z + z }
+}
+
+/// Where a spot of a room is in its picture, counted as `hqr.room.Placed` counts: `ProjettePoint` and
+/// `LongProjectPointIso`, seen from where `Map2Screen` puts the first cell. The games round differently.
+pub fn in_room(units: hqr.model.Units, at: hqr.scene.Spot) -> (i64, i64) {
+    let x = (((at.x - at.z) * 24) >> 9) + 23
+    let down = (at.x + at.z) * 12 - at.y * 30
+    (x, if units == .Lba1 { 25 - ((-down) >> 9) } else { (down >> 9) + 15 })
+}
+
+/// Which way an actor faces, as `hqr.model.draw` and `hqr.old.draw` count.
+pub fn turn(units: hqr.model.Units, a: hqr.scene.Actor) -> i64 { if units == .Lba1 { a.beta * 4 } else { a.beta } }
+
+/// The window of the room's picture that a clipped sprite is seen through: left, top, right and bottom, the
+/// last two included.
+pub fn window(units: hqr.model.Units, a: hqr.scene.Actor) -> (i64, i64, i64, i64) {
+    let (x, y) = in_room(units, hqr.scene.Spot { x: 0, y: 0, z: 0 })
+    (a.info[0] + x, a.info[1] + y, a.info[2] + x, a.info[3] + y)
+}
+
+/// What actor `index` of `scene.actors` shows when the scene starts. That it is hidden, `Actor.is_hidden`
+/// says; what the hero has done so far only the scripts look at.
+pub fn Stage.look(s: Stage, scene: hqr.scene.Scene, index: u64) -> Look {
+    let a = scene.actors[index]
+    if a.is_sprite() { return s.sprite(a) }
+    if a.is_bare() || a.who < 0 || (s.units == .Lba2 && index + 1 == PENGUIN) { return .Nothing }
+    if a.who.to_u64() >= s.people.len() { return .Missing }
+    let person = s.people[a.who.to_u64()][..]
+    let found = record(person, LOOK, a.look, s.units)
+    // LBA2 falls back on the first look; in LBA1 there is nothing then.
+    if found is .None && s.units == .Lba2 { found = record(person, LOOK, 0, s.units) }
+    let .Some(slot) = found else { return .Nothing }
+    if !has(s.filled[0], slot) { return .Missing }
+    let moves = record(person, MOTION, a.doing, s.units)
+    if moves is .None { moves = record(person, MOTION, 0, s.units) }
+    .Model { slot, moves }
+}
+
+priv fn Stage.sprite(s: Stage, a: hqr.scene.Actor) -> Look {
+    if a.sprite < 0 { return .Nothing }
+    let index = a.sprite.to_u64()
+    if a.playing is .Some(p) {
+        if p.0 >= s.animated.len() || !has(s.filled[3], index) { return .Missing }
+        return .Frames { animation: p.0, first: index, last: s.animated[p.0].1, rate: a.info[3] }
+    }
+    let shelf: Shelf = if s.units == .Lba2 && index < WORLD_SPRITES { .World } else { .Sprites }
+    let archive: u64 = if shelf == .World { 2 } else { 1 }
+    if !has(s.filled[archive], index) { return .Missing }
+    .Sprite { shelf, index }
+}
+
+priv fn has(slots: [bool], index: u64) -> bool { index < slots.len() && slots[index] }
+
+/// How far from its spot in the room a sprite's corner is, before the sprite's own hotspot; for an animated
+/// sprite, that of `frame`. A model's picture counts from its middle, `middle` above the spot.
+pub fn Stage.corner(s: Stage, look: Look, frame: u64) -> (i64, i64) {
+    let (table, index): (u64, u64) = match look {
+        .Sprite { shelf, index } => (if shelf == .World { 1 } else { 0 }, index),
+        .Frames { .. } => (2, frame),
+        _ => return (0, 0),
+    }
+    if table >= s.corners.len() || (index + 1) * CORNER_BYTES > s.corners[table].len() { return (0, 0) }
+    (signed(s.corners[table], index * CORNER_BYTES), signed(s.corners[table], index * CORNER_BYTES + 2))
+}
+
+priv fn signed(data: [u8], at: u64) -> i64 {
+    let n = std.bytes.load_u16_le(data, at).to_i64()
+    if n >= 32768 { n - 65536 } else { n }
+}
+
+/// The slot that a character's records give for its number `use`: `SearchBody` and `SearchAnim`. A record is
+/// its kind, the number (two bytes for LBA2's animations), its length from there, and the slot.
+priv fn record(person: [u8], kind: u8, use: u64, units: hqr.model.Units) -> Option<u64> {
+    let at: u64 = 0
+    while at < person.len() && person[at] != END {
+        let wide: u64 = if person[at] == MOTION && units == .Lba2 { 1 } else { 0 }
+        let length = at + 2 + wide
+        if length + 3 > person.len() { return .None }
+        let number = person[at + 1].to_u64() + (if wide == 1 { person[at + 2].to_u64() * 256 } else { 0 })
+        if person[at] == kind && number == use { return .Some(std.bytes.load_u16_le(person, length + 1).to_u64()) }
+        at = length + person[length].to_u64()
+    }
+    .None
+}
