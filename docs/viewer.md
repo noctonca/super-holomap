@@ -34,7 +34,8 @@ Click a chosen room again, or press Enter, to open it. Drag, scroll or use the a
 the room goes; a mouse wheel or + and - zoom in whole steps. A room too large for the window has one step
 more below 50%, shrunk to show all of it, so its pixels are averaged there. Page Down takes off the highest
 layer and Page Up puts it back; layers with nothing in them are passed over. ] cuts a row off the front,
-along both front walls, to see what is behind them, and [ puts it back. Home brings back the whole room,
+along both front walls, to see what is behind them, and [ puts it back; Shift with Page Down and
+Page Up does the same, for keyboards without those keys. Home brings back the whole room,
 and End leaves only its lowest layer. Escape goes back. LBA1's outdoor places are rooms too. The people
 and objects in a room aren't here, nor the pieces a game swaps in, such as a roof that opens.
 
