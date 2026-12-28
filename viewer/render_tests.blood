@@ -1,0 +1,35 @@
+namespace viewer.render
+
+priv fn sized(width: u64, height: u64) -> hqr.sprite.Sprite { hqr.sprite.Sprite { width, height, hot_x: 0, hot_y: 0, pixels: [], solid: [] } }
+
+test "bricks have one scale, whole or half, and it grows with the cells" {
+    for wider in 0..80u64 {
+        let room = 180 + wider
+        assert sheet_scale(sized(24, 26), true, room) == sheet_scale(sized(48, 38), true, room)
+    }
+    assert sheet_scale(sized(24, 26), true, 180) == 2 && sheet_scale(sized(24, 26), true, 200) == 4
+}
+
+test "sprites of about a size have the same scale, and coins are larger" {
+    for wider in 0..80u64 {
+        let room = 180 + wider
+        assert sheet_scale(sized(45, 40), false, room) == 2 && sheet_scale(sized(48, 40), false, room) == 2
+        assert sheet_scale(sized(15, 15), false, room) == 4
+    }
+    // Fences.
+    assert sheet_scale(sized(84, 60), false, 180) == 1 && sheet_scale(sized(106, 70), false, 180) == 1
+}
+
+priv fn solid(i: Image, x: u64, y: u64) -> bool { i.rgba[(y * i.width + x) * 4 + 3] == 255 }
+
+test "the frames of an animation stay where their hotspots put them" {
+    // The second is one pixel, a step right of and below the first one's corner.
+    let two = hqr.sprite.Sprite { width: 2, height: 2, hot_x: -1, hot_y: -1, pixels: [1, 1, 1, 1], solid: [1, 1, 1, 1] }
+    let one = hqr.sprite.Sprite { width: 1, height: 1, hot_x: 0, hot_y: 0, pixels: [1], solid: [1] }
+    let frames: Vec<hqr.sprite.Sprite> = [move two, move one]
+    let palette: [u8; 6] = [0, 0, 0, 9, 9, 9]
+    let (a, b) = (frame(frames, 0, palette[..], 20), frame(frames, 1, palette[..], 20))
+    // 40 image pixels with 34 to draw in: at 12 times, the box is from 8 to 32.
+    assert solid(a, 8, 8) && solid(a, 31, 31) && !solid(a, 7, 8)
+    assert !solid(b, 19, 20) && solid(b, 20, 20) && solid(b, 31, 31) && !solid(b, 32, 31)
+}

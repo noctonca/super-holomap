@@ -44,7 +44,7 @@ test "a sound plays, moves on, and stops when another is chosen" {
         assert heard is .Some(_) && s.playing && s.moved_ns == 0
         follow(mut s, set, mut heard)
         assert s.playing && s.moved_ns == 500_000_000
-        say(mut s, .Move(1))
+        say(mut s, .Move(1, 1))
         follow(mut s, set, mut heard)
         assert heard is .None && !s.playing && s.picked == 1
         // Enter does the same as P, and again it stops.
