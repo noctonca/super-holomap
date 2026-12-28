@@ -34,8 +34,9 @@ its start aren't there, and the fog ends the view where the game's does.
 A chosen model opens the same way. Drag, scroll or use the arrow keys to turn it, and a mouse wheel or
 + and - to zoom. It plays its animations, at the game's own speed: Page Down and Page Up go to the next
 and the one before, and P stops and starts. The game's character table says which go with which, and
-what for, up to its number 47; past that they are just "Animation". A model that several characters
-share has the animations of all of them. It stays in place: the steps that an animation takes through
+what for, up to its number 47 (24 in LBA1); past that they have only their number, as in "Animation 212". Both
+games have a character for each way Twinsen can behave, so "Walking, Sporty" is his walk in that one; one that he
+has in several says none. A model that several characters share has the animations of all of them. It stays in place: the steps that an animation takes through
 the world, and turns of the whole body, are left out.
 
 All 469 of LBA2's models are here. Coloured glass tints what is behind it; with nothing behind, it is
