@@ -1,0 +1,22 @@
+namespace hqr.chop
+
+test "results that don't fit are cut, not rounded" {
+    // The number nearest a third is below it, and the one nearest a tenth is above it.
+    assert div(1.0, 3.0) == 1.0 / 3.0
+    assert div(1.0, 10.0) < 0.1
+    assert div(-1.0, 10.0) == -div(1.0, 10.0)
+    assert div(1.0, -10.0) == -div(1.0, 10.0)
+    assert add(1.0, -1e-30) < 1.0
+    assert add(1.0, 1e-30) == 1.0
+    assert add(-1.0, 1e-30) > -1.0
+    assert mul(3.0, 0.5) == 1.5
+}
+
+test "a quotient times its divisor never passes the dividend" (seed: u64, a: u32, b: u32) {
+    // Neither is 0.
+    let (over, under) = (a.to_f64() + 1.0, b.to_f64() + 1.0)
+    let q = div(over, under)
+    assert std.f64.fma(q, under, -over) <= 0.0
+    // The next number up does.
+    assert std.f64.fma(std.f64.from_bits(q.to_bits() + 1), under, -over) > 0.0
+}

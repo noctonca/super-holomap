@@ -1,0 +1,56 @@
+/// Looking at one model from any side.
+namespace viewer.turn
+
+/// The step of `viewer.explore`'s scales that the games drew at: 2 image pixels, or one point, to a
+/// pixel.
+const GAME_SIZE: u64 = 1
+/// Halves of the size at which the whole model is in view.
+const ZOOMS: [i64; 5] = [2, 3, 4, 6, 8]
+/// 4096ths of a turn for each point dragged.
+const SPEED: f64 = 6.0
+/// Not quite straight up or down.
+const TILT_MAX: i64 = 1000
+
+@derive(Copy, Eq)
+pub struct View {
+    /// In 4096ths of a turn.
+    pub turn: i64 = hqr.gallery.TURN
+    /// How far down the view looks.
+    pub tilt: i64 = hqr.gallery.TILT
+    /// Which of `ZOOMS`.
+    pub zoom: u64 = 0
+}
+
+/// Moves the view this many points around the model: what is in front goes the other way.
+pub fn View.pan(v: View, dx: f64, dy: f64) -> View {
+    let out = v
+    out.turn = (v.turn - (dx * SPEED).to_i64()) & 4095
+    out.tilt = std.num.clamp(v.tilt - (dy * SPEED).to_i64(), -TILT_MAX, TILT_MAX)
+    out
+}
+
+pub fn View.step(v: View, closer: bool) -> View {
+    let out = v
+    out.zoom = if closer { std.num.min(v.zoom + 1, ZOOMS.len() - 1) } else { v.zoom.saturating_sub(1) }
+    out
+}
+
+/// The size, where 100 has the whole model in view.
+pub fn View.percent(v: View) -> i64 { ZOOMS[v.zoom] * 50 }
+
+/// The model in the middle of the open view's box.
+pub fn View.render(v: View, set: hqr.gallery.Set, index: u64) -> viewer.render.Image fails { hqr.gallery.Fault } {
+    let a = viewer.explore.VIEW
+    let s = set.turned(index, v.turn, v.tilt, a.h.to_i64() * ZOOMS[v.zoom] / 2)?
+    // Shares the room's way of leaving the frame clear, with the model's middle in the view's.
+    let place = viewer.explore.View {
+        width: s.width,
+        height: s.height,
+        top: 1,
+        layers: 1,
+        x: (-s.hot_x).to_f64(),
+        y: (-s.hot_y).to_f64(),
+        zoom: GAME_SIZE,
+    }
+    place.render(s, set.palette)
+}

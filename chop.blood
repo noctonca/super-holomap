@@ -1,0 +1,27 @@
+/// Arithmetic that drops what doesn't fit, as the games' processor did while filling shapes. Blood
+/// always rounds to nearest, so each function works out which way that went and steps back if it went
+/// away from zero. Results are exact for the sizes used here, far from the limits of `f64`.
+namespace hqr.chop
+
+pub fn mul(a: f64, b: f64) -> f64 {
+    let p = a * b
+    toward_zero(p, std.f64.fma(a, b, -p))
+}
+
+pub fn div(a: f64, b: f64) -> f64 {
+    let q = a / b
+    let left = std.f64.fma(-q, b, a)
+    toward_zero(q, if b < 0.0 { -left } else { left })
+}
+
+pub fn add(a: f64, b: f64) -> f64 {
+    let s = a + b
+    let b_used = s - a
+    toward_zero(s, (a - (s - b_used)) + (b - b_used))
+}
+
+/// `rounded`, or the next number toward zero if the true value, `rounded + rest`, is that way.
+priv fn toward_zero(rounded: f64, rest: f64) -> f64 {
+    let too_far = (rounded > 0.0 && rest < 0.0) || (rounded < 0.0 && rest > 0.0)
+    if too_far { std.f64.from_bits(rounded.to_bits() - 1) } else { rounded }
+}

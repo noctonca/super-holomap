@@ -13,7 +13,15 @@ const LBA1_ROOMS: u64 = 120
 const LBA2_MAP_HEADER: u64 = 34
 /// A scene that is a room, and not outdoors.
 const INSIDE: u8 = 1
-const ROOM_PALETTE_SLOT: u64 = 42
+const ROOM_LOOK_SLOT: u64 = 42
+const TEXTURE_SLOT: u64 = 6
+/// 16 shades of each of 256 colours.
+const SHADE_BYTES: u64 = 4096
+/// How a model is first seen: from a little to one side and above, in 4096ths of a turn, and this
+/// large.
+pub const TURN: i64 = 300
+pub const TILT: i64 = 100
+const MODEL_SIDE: i64 = 280
 
 /// Frames `first` to `last` of a set, played in a loop by the game.
 pub struct Animation { pub name: str, pub first: u64, pub last: u64 }
@@ -63,6 +71,8 @@ pub struct Set {
     pub animations: Vec<Animation>
     /// Set when the pictures are whole rooms.
     pub rooms: Option<Rooms>
+    /// Set when they are models.
+    pub cast: Option<Cast>
 }
 
 pub enum Fault {
@@ -73,6 +83,7 @@ pub enum Fault {
     Odd { path: str }
     Picture { slot: u64, fault: hqr.sprite.Fault }
     Room { slot: u64, fault: hqr.room.Fault }
+    Model { slot: u64, fault: hqr.model.Fault }
 }
 
 pub fn Fault.text(f: Fault) -> str {
@@ -82,6 +93,7 @@ pub fn Fault.text(f: Fault) -> str {
         .Odd(path) => "$path: not what the game ships",
         .Picture { slot, fault } => "slot $slot: $fault",
         .Room { slot, fault } => "slot $slot: $fault",
+        .Model { slot, fault } => "slot $slot: $fault",
     }
 }
 
@@ -92,6 +104,7 @@ pub fn Fault.reason(f: Fault) -> str {
         .Archive { fault, .. } => "$fault",
         .Picture { fault, .. } => "$fault",
         .Room { fault, .. } => "$fault",
+        .Model { fault, .. } => "$fault",
         _ => f.text(),
     }
 }
@@ -126,6 +139,7 @@ priv fn open_lba2(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
         move animated,
         open_lba2_bricks("$dir/LBA_BKG.HQR", palette)?,
         open_lba2_rooms(dir)?,
+        open_lba2_models(dir)?,
     ]
 }
 
@@ -202,7 +216,7 @@ priv fn whole(name: str, path: str, layout: hqr.sprite.Layout, palette: Vec<u8>)
     let count = archive.slots.len()
     if archive.slots[count - 1] == hqr.archive.Slot.End { count -= 1 }
     if count == 0 { fail Fault.Odd(path.clone()) }
-    Set { name: name.clone(), archive: move archive, layout, first: 0, count, palette: palette.clone(), animations: [], rooms: .None }
+    Set { name: name.clone(), archive: move archive, layout, first: 0, count, palette: palette.clone(), animations: [], rooms: .None, cast: .None }
 }
 
 priv fn open_archive(path: str) -> hqr.archive.Archive needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
@@ -224,14 +238,74 @@ priv fn read_palette(dir: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault, st
     palette
 }
 
-/// The palette of LBA2's rooms: the main one as the game shows it indoors, inside a larger entry.
-priv fn read_room_palette(dir: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+/// LBA2's 3D models, their animations, and the look they share.
+pub struct Cast {
+    bodies: hqr.archive.Archive
+    moves: hqr.archive.Archive
+    pub skin: hqr.fill.Skin
+    /// The slots of the models that can be drawn.
+    pub slots: Vec<u64>
+    /// How many more there are, with kinds of shapes that aren't drawn yet.
+    pub waiting: u64
+}
+
+/// The models that can be drawn. Any other fault than a kind of shape is still a picture, a red one.
+priv fn open_lba2_models(dir: str) -> Set needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let s = whole("LBA2 models", "$dir/BODY.HQR", .Brick, read_room_palette(dir)?)?
+    let cast = open_models(dir)?
+    s.count = cast.slots.len()
+    if s.count == 0 { fail Fault.Odd("$dir/BODY.HQR") }
+    s.cast = .Some(move cast)
+    s
+}
+
+pub fn open_models(dir: str) -> Cast needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     let path = "$dir/RESS.HQR"
-    let data = read(open_archive(path)?, ROOM_PALETTE_SLOT, path)?
-    if data.len() < 8 { fail Fault.Odd(move path) }
-    let at = std.bytes.load_u32_le(data, 4).to_u64()
-    if at + PALETTE_BYTES > data.len() { fail Fault.Odd(move path) }
-    data[at..at + PALETTE_BYTES].to_vec()
+    let look = read_look(dir)?
+    let shades = std.bytes.load_u32_le(look, 12).to_u64()
+    if shades + SHADE_BYTES > look.len() { fail Fault.Odd(move path) }
+    let c = Cast {
+        slots: [],
+        waiting: 0,
+        bodies: open_archive("$dir/BODY.HQR")?,
+        moves: open_archive("$dir/ANIM.HQR")?,
+        skin: hqr.fill.Skin { page: read(open_archive(path)?, TEXTURE_SLOT, path)?, shades: look[shades..shades + SHADE_BYTES].to_vec() },
+    }
+    for i in 0..c.bodies.slots.len() {
+        if c.bodies.slots[i] == hqr.archive.Slot.End { continue }
+        match try c.model(i) {
+            .Err(.Model { fault: .Unsupported(_), .. }) => { c.waiting += 1 }
+            _ => c.slots.push(i),
+        }
+    }
+    c
+}
+
+pub fn Cast.model(c: Cast, slot: u64) -> hqr.model.Model fails { Fault } {
+    let data = read(c.bodies, slot, "BODY.HQR")?
+    hqr.model.parse(data) catch { fault => fail Fault.Model { slot, fault } }
+}
+
+/// How an animation starts.
+pub fn Cast.pose(c: Cast, slot: u64) -> Vec<hqr.model.Joint> fails { Fault } {
+    let data = read(c.moves, slot, "ANIM.HQR")?
+    hqr.model.first_pose(data) catch { fault => fail Fault.Model { slot, fault } }
+}
+
+/// The palette of LBA2's rooms: the main one as the game shows it indoors.
+priv fn read_room_palette(dir: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let look = read_look(dir)?
+    let at = std.bytes.load_u32_le(look, 4).to_u64()
+    if at + PALETTE_BYTES > look.len() { fail Fault.Odd("$dir/RESS.HQR") }
+    look[at..at + PALETTE_BYTES].to_vec()
+}
+
+/// How LBA2 looks indoors: where the palette is at byte 4, where its shades are at byte 12.
+priv fn read_look(dir: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let path = "$dir/RESS.HQR"
+    let look = read(open_archive(path)?, ROOM_LOOK_SLOT, path)?
+    if look.len() < 16 { fail Fault.Odd(move path) }
+    look
 }
 
 /// Records of a four-letter name and the first and last frame, `u16` each. One that doesn't fit
@@ -252,9 +326,27 @@ priv fn read_animations(data: [u8], count: u64) -> Vec<Animation> {
 /// Picture `index` of the set.
 pub fn Set.picture(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
     if s.rooms is .Some(_) { return s.room(index)?.draw(hqr.room.LAYERS) }
-    let slot = s.first + index
+    if s.cast is .Some(_) { return s.turned(index, TURN, TILT, MODEL_SIDE)? }
+    let slot = s.slot(index)
     let data = read(s.archive, slot, s.name)?
     hqr.sprite.decode(data, s.layout) catch { fault => fail Fault.Picture { slot, fault } }
+}
+
+pub fn Set.slot(s: Set, index: u64) -> u64 {
+    if s.cast is .Some(c) { c.slots[index] } else { s.first + index }
+}
+
+/// Model `index` of a set of models.
+pub fn Set.model(s: Set, index: u64) -> hqr.model.Model fails { Fault } {
+    let .Some(c) = s.cast else { fail Fault.Odd(s.name.clone()) }
+    c.model(c.slots[index])?
+}
+
+/// The same, drawn standing still, from a side and at a size at which `side` pixels hold all of it.
+pub fn Set.turned(s: Set, index: u64, turn: i64, tilt: i64, side: i64) -> hqr.sprite.Sprite fails { Fault } {
+    let .Some(c) = s.cast else { fail Fault.Odd(s.name.clone()) }
+    let m = s.model(index)?
+    hqr.model.draw(m, [], turn, m.camera(side, tilt), c.skin) catch { fault => fail Fault.Model { slot: c.slots[index], fault } }
 }
 
 /// Room `index` of a set of rooms, with the bricks it needs.

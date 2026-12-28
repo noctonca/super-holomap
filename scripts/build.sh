@@ -30,3 +30,7 @@ room=$(cd "$LBA2CC/SOURCES" && pwd)
 clang++ -std=c++14 -O2 -w -I"$LBA2CC/LIB386/H" -I"$room" -Ibuild/empty -DLZ_CPP="\"$lz\"" \
     -DGRAPH_CPP="\"$svga/GRAPH.CPP\"" -DGRILLE_CPP="\"$room/GRILLE.CPP\"" \
     -DGRILLE_A_CPP="\"$room/GRILLE_A.CPP\"" -Wl,-dead_strip cpp/rooms.cpp -o build/hqr-cpp-rooms
+lib=$(cd "$LBA2CC/LIB386" && pwd)
+clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$lib/H" -DLZ_CPP="\"$lz\"" \
+    cpp/models.cpp "$lib"/OBJECT/AFF_OBJ.CPP "$lib"/3D/*.CPP "$lib"/pol_work/*.CPP "$lib"/SVGA/CLIP.CPP \
+    "$lib"/SVGA/SCREENXY.CPP "$lib"/SYSTEM/UTILS.CPP -Wl,-dead_strip -o build/hqr-cpp-models

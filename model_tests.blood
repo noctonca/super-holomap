@@ -1,0 +1,94 @@
+namespace hqr.model
+
+priv fn put16(mut to: Vec<u8>, values: [i64]) {
+    for v in values {
+        to.push((v & 255).to_u8())
+        to.push(((v >> 8) & 255).to_u8())
+    }
+}
+
+priv fn put32(mut to: Vec<u8>, values: [i64]) { for v in values { put16(mut to, [v & 65535, (v >> 16) & 65535]) } }
+
+/// A square of side 200 facing the view, on its own group, and a second group above it with a ball
+/// that hangs from the square's third point.
+priv fn body() -> Vec<u8> {
+    let out: Vec<u8> = []
+    put32(mut out, [0, 96, -100, 100, -100, 100, -10, 10])
+    let groups: i64 = 96
+    let points: i64 = 112
+    let normals: i64 = 152
+    let shapes: i64 = 192
+    let lines: i64 = 212
+    put32(mut out, [2, groups, 5, points, 5, normals, 0, normals, 1, shapes, 0, lines, 1, lines, 0, 220])
+    put16(mut out, [0, 0, 4, 0, 0, 2, 1, 0])
+    put16(mut out, [-100, 100, 0, 0, -100, -100, 0, 0, 100, -100, 0, 0, 100, 100, 0, 0])
+    put16(mut out, [0, 50, 0, 1])
+    for _ in 0..5 { put16(mut out, [0, 0, 100, 0]) }
+    put16(mut out, [0x8000, 1])
+    put32(mut out, [20])
+    put16(mut out, [0, 1, 2, 3, 33, 0])
+    put16(mut out, [0, 44, 4, 20])
+    out
+}
+
+priv fn skin() -> hqr.fill.Skin { hqr.fill.Skin { page: Vec.filled<u8>(65536, 0), shades: Vec.filled<u8>(4096, 0) } }
+
+/// At this distance a unit is a pixel.
+const FLAT: Lens = Lens.Camera { zoom: 1000, distance: 1000, tilt: 0 }
+
+test "reads a body and draws it where its groups are" {
+    let m = parse(body())?
+    assert m.groups_len() == 2 && m.points_len() == 5 && m.shapes_len() == 2
+    assert m.middle == 0 && m.reach == 100
+    // The ball is at the square's corner (100, -100) and 50 up.
+    let s = draw(m, [], 0, FLAT, skin())?
+    assert s.hot_x == -100 && s.hot_y == -100
+    // The middle, and a pixel in the ball.
+    assert s.pixels[100 * s.width + 100] == 33 && s.pixels[150 * s.width + 199] == 44
+}
+
+test "a group turns about the point it hangs from" {
+    let m = parse(body())?
+    // Half a turn puts the ball under the corner, where the square doesn't reach.
+    let s = draw(m, [Joint { z: 2048 }], 0, FLAT, skin())?
+    assert s.hot_y == -100 && s.height == 100 + 150 + 20 + 1
+    let moved = draw(m, [Joint { moves: true, y: -300 }], 0, FLAT, skin())?
+    assert moved.height == 100 + 350 + 20 + 1
+}
+
+test "the back of a shape isn't drawn" {
+    let m = parse(body())?
+    let s = draw(m, [], 2048, FLAT, skin())?
+    for p in s.pixels { assert p != 33 }
+}
+
+test "refuses groups and shapes that point past the end, and kinds it can't draw" {
+    let bad = body()
+    bad[96 + 8] = 1
+    assert (try parse(bad)).err() == .Some(Fault.BadGroup(1))
+    bad = body()
+    bad[200] = 9
+    assert (try parse(bad)).err() == .Some(Fault.BadShape(0))
+    bad = body()
+    bad[192] = 3
+    assert (try parse(bad)).err() == .Some(Fault.Unsupported { kind: 0x8003 })
+    assert (try parse(body()[..90])).err() == .Some(Fault.Truncated { need: 96, have: 90 })
+}
+
+test "any damage is drawn or refused" (seed: u64, mut t: std.Tape) {
+    let data = body()
+    let hits = t.bytes(12)
+    for i in 0..hits.len() / 2 { data[hits[i * 2].to_u64() % data.len()] = hits[i * 2 + 1] }
+    let turn = (seed % 4096).to_i64()
+    let ok = match try parse(data) {
+        .Ok(m) => {
+            let lens = if seed % 3 == 0 { Lens.Grid } else { m.camera(100, turn / 5) }
+            match try draw(m, [Joint { x: turn, y: 77 }], turn, lens, skin()) {
+                .Ok(s) => s.pixels.len() == s.width * s.height,
+                .Err(_) => true,
+            }
+        }
+        .Err(_) => true,
+    }
+    assert ok
+}

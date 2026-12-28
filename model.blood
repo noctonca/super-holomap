@@ -1,0 +1,470 @@
+/// LBA2's 3D models: points in groups that turn about a point of another group, and the shapes
+/// between them. Drawn as the game draws them, by `LIB386/OBJECT` and `LIB386/3D` in lba2cc: all
+/// shapes sorted by their furthest point, the furthest first.
+namespace hqr.model
+
+const HEADER_BYTES: u64 = 96
+const RECORD_BYTES: u64 = 8
+/// A picture may be this large each way, which also keeps the filling exact.
+const SIDE_MAX: i64 = 4096
+/// The light comes from here, in 4096ths of a turn, and is this strong.
+const LIGHT_TILT: i64 = 414
+const LIGHT_TURN: i64 = 136
+const LIGHT: i64 = 15360
+const NEAREST: i64 = 16
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    Truncated { need: u64, have: u64 }
+    /// A group hangs from one that comes after it, or the groups' points don't add up.
+    BadGroup { group: u64 }
+    /// A shape names a point, a normal or a texture that isn't there.
+    BadShape { shape: u64 }
+    /// A kind of shape that isn't drawn yet.
+    Unsupported { kind: u64 }
+    /// Too close to draw.
+    TooLarge
+}
+
+@derive(Copy)
+struct Point { x: i64, y: i64, z: i64 }
+
+@derive(Copy)
+struct Group { parent: u64, hinge: u64, points: u64, normals: u64 }
+
+@derive(Copy)
+enum Kind {
+    Even
+    Flat { normal: u64 }
+    Smooth
+    Texture { texture: u64, u: [i64; 4], v: [i64; 4] }
+    Ball { radius: i64 }
+}
+
+/// `corners` of `points` are used; a ball has one.
+struct Shape { kind: Kind, colour: u8, points: [u64; 4], corners: u64 }
+
+pub struct Model {
+    groups: Vec<Group>
+    points: Vec<Point>
+    /// One for each point, then those of the flat shapes.
+    normals: Vec<Point>
+    shapes: Vec<Shape>
+    textures: Vec<u32>
+    sorted: bool
+    /// The height of the model's middle, by the box in the file, and how far its points go from there
+    /// along any axis when it stands still. That box is too small for some models.
+    pub middle: i64
+    pub reach: i64
+}
+
+/// A group's place in a pose: turned by three angles in 4096ths of a turn, or moved.
+@derive(Copy)
+pub struct Joint { pub moves: bool = false, pub x: i64 = 0, pub y: i64 = 0, pub z: i64 = 0 }
+
+@derive(Copy)
+pub enum Lens {
+    /// As in a room, where size doesn't depend on distance.
+    Grid
+    /// `zoom` is the pixels a unit would fill at distance 1; `tilt` is how far down the view looks.
+    Camera { zoom: i64, distance: i64, tilt: i64 }
+}
+
+pub fn Model.shapes_len(m: Model) -> u64 { m.shapes.len() }
+pub fn Model.points_len(m: Model) -> u64 { m.points.len() }
+pub fn Model.groups_len(m: Model) -> u64 { m.groups.len() }
+
+pub fn parse(data: [u8]) -> Model fails { Fault } {
+    need(data, HEADER_BYTES)?
+    let m = Model {
+        groups: [],
+        points: [],
+        normals: [],
+        shapes: [],
+        textures: [],
+        sorted: word(data, 0)? & 512 == 0,
+        middle: 0,
+        reach: 1,
+    }
+    let low = std.bytes.load_u32_le(data, 16).cast_signed().to_i64()
+    let high = std.bytes.load_u32_le(data, 20).cast_signed().to_i64()
+    m.middle = short((low + high) >> 1)
+    let (groups, at) = section(data, 32, RECORD_BYTES)?
+    for i in 0..groups {
+        let r = at + i * RECORD_BYTES
+        m.groups.push(Group { parent: word(data, r)?, hinge: word(data, r + 2)?, points: word(data, r + 4)?, normals: word(data, r + 6)? })
+    }
+    m.points = points(data, 40)?
+    m.normals = points(data, 48)?
+    m.normals.append_move(points(data, 56)?)
+    check_groups(m)?
+    read_shapes(data, mut m)?
+    let (balls, balls_at) = section(data, 80, RECORD_BYTES)?
+    for i in 0..balls {
+        let r = balls_at + i * RECORD_BYTES
+        let kind = word(data, r)?
+        if kind != 0 { fail Fault.Unsupported(256 + kind) }
+        let point = word(data, r + 4)?
+        m.shapes.push(Shape { kind: .Ball { radius: word(data, r + 6)?.to_i64() }, colour: data[r + 2], points: [point, 0, 0, 0], corners: 1 })
+    }
+    let (textures, textures_at) = section(data, 88, 4)?
+    for i in 0..textures { m.textures.push(std.bytes.load_u32_le(data, textures_at + i * 4)) }
+    check_shapes(m)?
+    let (placed, _) = pose_points(m, [], turned(0, 0, 0), Point { x: 0, y: 0, z: 0 })
+    for p in placed {
+        for far in [p.x, p.y - m.middle, p.z] { m.reach = std.num.max(m.reach, std.i64.abs(far)) }
+    }
+    m
+}
+
+/// A section's length and first byte, from its two header fields.
+priv fn section(data: [u8], field: u64, record: u64) -> (u64, u64) fails { Fault } {
+    let count = std.bytes.load_u32_le(data, field).to_u64()
+    let at = std.bytes.load_u32_le(data, field + 4).to_u64()
+    need(data, at + count * record)?
+    (count, at)
+}
+
+priv fn points(data: [u8], field: u64) -> Vec<Point> fails { Fault } {
+    let (count, at) = section(data, field, RECORD_BYTES)?
+    let out: Vec<Point> = []
+    for i in 0..count {
+        let r = at + i * RECORD_BYTES
+        out.push(signed(data, r)?)
+    }
+    out
+}
+
+/// Three signed 16-bit numbers.
+priv fn signed(data: [u8], at: u64) -> Point fails { Fault } {
+    Point { x: short(word(data, at)?.to_i64()), y: short(word(data, at + 2)?.to_i64()), z: short(word(data, at + 4)?.to_i64()) }
+}
+
+/// Blocks of shapes of one kind, up to where the lines start. A block's kind has the shape in its
+/// low byte, bit 15 for four corners, and bit 14 for a reflection.
+priv fn read_shapes(data: [u8], mut m: Model) fails { Fault } {
+    let (_, at) = section(data, 64, 0)?
+    let (lines, end) = section(data, 72, RECORD_BYTES)?
+    while at < end {
+        let block = word(data, at)?
+        let count = word(data, at + 2)?
+        at += RECORD_BYTES
+        let kind = block & 255
+        let four = block & 0x8000 != 0
+        if block & 0x4000 != 0 { fail Fault.Unsupported(block) }
+        let size: u64 = if kind <= 7 { 12 } else if four { 32 } else { 24 }
+        need(data, at + count * size)?
+        for _ in 0..count {
+            let shape = match kind {
+                0 => Kind.Even
+                1 => Kind.Flat { normal: field(data, at, 5) }
+                4 => Kind.Smooth
+                10 => texture(data, at, four)
+                _ => fail Fault.Unsupported(block)
+            }
+            m.shapes.push(Shape {
+                kind: shape,
+                colour: (field(data, at, 4) & 255).to_u8(),
+                points: [field(data, at, 0), field(data, at, 1), field(data, at, 2), if four { field(data, at, 3) } else { 0 }],
+                corners: if four { 4 } else { 3 },
+            })
+            at += size
+        }
+    }
+    if lines > 0 { fail Fault.Unsupported(512) }
+}
+
+/// The rest of a textured shape's record: `u` and `v` for each corner, and the texture's number, which
+/// is last if there are four corners and fourth if there are three.
+priv fn texture(data: [u8], at: u64, four: bool) -> Kind {
+    let (u, v): ([i64; 4], [i64; 4]) = ([0, 0, 0, 0], [0, 0, 0, 0])
+    let corners: u64 = if four { 4 } else { 3 }
+    for i in 0..corners {
+        u[i] = field(data, at, 6 + i * 2).to_i64()
+        v[i] = field(data, at, 7 + i * 2).to_i64()
+    }
+    Kind.Texture { texture: field(data, at, if four { 14 } else { 3 }), u, v }
+}
+
+/// Number `i` of the record at `at`, which has been checked to be there.
+priv fn field(data: [u8], at: u64, i: u64) -> u64 { std.bytes.load_u16_le(data, at + i * 2).to_u64() }
+
+priv fn check_groups(m: Model) fails { Fault } {
+    let (points, normals): (u64, u64) = (0, m.points.len())
+    for i in 0..m.groups.len() {
+        let g = m.groups[i]
+        if i > 0 && (g.parent >= i || g.hinge >= points) { fail Fault.BadGroup(i) }
+        points += g.points
+        normals += g.normals
+        if points > m.points.len() || normals > m.normals.len() { fail Fault.BadGroup(i) }
+    }
+    if m.groups.is_empty() || points != m.points.len() { fail Fault.BadGroup(m.groups.len()) }
+}
+
+priv fn check_shapes(m: Model) fails { Fault } {
+    for i in 0..m.shapes.len() {
+        let s = m.shapes[i]
+        for c in 0..s.corners { if s.points[c] >= m.points.len() { fail Fault.BadShape(i) } }
+        let ok = match s.kind {
+            .Flat { normal } => normal < m.normals.len()
+            .Texture { texture, .. } => texture < m.textures.len()
+            _ => true
+        }
+        if !ok { fail Fault.BadShape(i) }
+    }
+}
+
+/// The first picture of an animation, for a model's groups after the first. After the header of 8
+/// bytes, a picture is 8 bytes and then 8 for each group: the way it changes and three numbers.
+pub fn first_pose(data: [u8]) -> Vec<Joint> fails { Fault } {
+    let groups = word(data, 2)?
+    let out: Vec<Joint> = []
+    for i in 1..groups {
+        let r = 16 + i * RECORD_BYTES
+        let to = signed(data, r + 2)?
+        out.push(Joint { moves: word(data, r)? & 1 == 1, x: to.x, y: to.y, z: to.z })
+    }
+    out
+}
+
+@derive(Copy)
+struct Matrix { rows: [[f32; 3]; 3], x: i64 = 0, y: i64 = 0, z: i64 = 0 }
+
+@derive(Copy)
+struct Seen { x: i64, y: i64, ok: bool }
+
+/// A camera that has the whole model in a view `side` pixels high.
+pub fn Model.camera(m: Model, side: i64, tilt: i64) -> Lens {
+    // At 4 times the reach, the nearest point is 3 away.
+    Lens.Camera { zoom: side * 3 / 2, distance: m.reach * 4, tilt }
+}
+
+/// Draws the model turned by `turn`, with its middle in the middle of the view. The picture is just
+/// large enough, and its hotspot says where it goes from that middle.
+pub fn draw(m: Model, pose: Vec<Joint>, turn: i64, lens: Lens, skin: hqr.fill.Skin) -> hqr.sprite.Sprite fails { Fault } {
+    let tilt = match lens { .Camera { tilt, .. } => tilt, .Grid => 0 }
+    let world = turned(tilt, 0, 0)
+    let light = world.rotate(turned(LIGHT_TILT, LIGHT_TURN, 0).unrotate(Point { x: 0, y: 0, z: LIGHT }))
+    let (placed, lights) = pose_points(m, pose, times(world, turned(0, turn, 0)), light)
+
+    let depth: Vec<i64> = []
+    let seen: Vec<Seen> = []
+    let centre = world.rotate(Point { x: 0, y: -m.middle, z: 0 })
+    for p in placed {
+        match lens {
+            .Grid => {
+                depth.push((p.x + p.z) >> 1)
+                seen.push(on_grid(Point { x: p.x, y: p.y - m.middle, z: p.z }))
+            }
+            .Camera { zoom, distance, .. } => {
+                depth.push(p.z)
+                seen.push(through_lens(p.x + centre.x, p.y + centre.y, distance - centre.z - p.z, zoom))
+            }
+        }
+    }
+    let (x0, y0, x1, y1) = (std.i64.MAX, std.i64.MAX, std.i64.MIN, std.i64.MIN)
+    let order: Vec<(i64, u64)> = []
+    for i in 0..m.shapes.len() {
+        let s = m.shapes[i]
+        if !visible(s, seen) { continue }
+        let extra = radius(s, placed, distance_to(centre, lens), lens)
+        let furthest = std.i64.MAX
+        for c in 0..s.corners {
+            let p = seen[s.points[c]]
+            furthest = std.num.min(furthest, depth[s.points[c]])
+            x0 = std.num.min(x0, p.x - extra)
+            y0 = std.num.min(y0, p.y - extra)
+            x1 = std.num.max(x1, p.x + extra + 1)
+            y1 = std.num.max(y1, p.y + extra + 1)
+        }
+        order.push((furthest, i))
+    }
+    if order.is_empty() { return hqr.sprite.Sprite { width: 0, height: 0, hot_x: 0, hot_y: 0, pixels: [], solid: [] } }
+    if x1 - x0 > SIDE_MAX || y1 - y0 > SIDE_MAX { fail Fault.TooLarge }
+    // Equal depths stay in the file's order.
+    if m.sorted { order.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) } }
+
+    let c = hqr.fill.Canvas.new((x1 - x0).to_u64(), (y1 - y0).to_u64())
+    for o in order { paint(mut c, m, m.shapes[o.1], seen, lights, x0, y0, radius(m.shapes[o.1], placed, distance_to(centre, lens), lens), skin) }
+    hqr.sprite.Sprite { width: c.width, height: c.height, hot_x: x0, hot_y: y0, pixels: c.pixels.clone(), solid: c.solid.clone() }
+}
+
+/// How far off the middle of the model is.
+priv fn distance_to(centre: Point, lens: Lens) -> i64 {
+    match lens { .Camera { distance, .. } => distance - centre.z, .Grid => 0 }
+}
+
+/// A ball's radius in the picture; 0 for any other shape.
+priv fn radius(s: Shape, placed: Vec<Point>, distance: i64, lens: Lens) -> i64 {
+    let .Ball { radius } = s.kind else { return 0 }
+    match lens {
+        .Grid => (radius * 34) >> 9
+        .Camera { zoom, .. } => {
+            let away = distance - placed[s.points[0]].z
+            if away == 0 { 0 } else { radius * zoom / away }
+        }
+    }
+}
+
+/// Every point where the pose puts it, and the light on every normal, in 256ths of a shade.
+priv fn pose_points(m: Model, pose: Vec<Joint>, root: Matrix, light: Point) -> (Vec<Point>, Vec<i64>) {
+    let placed: Vec<Point> = []
+    let lights = Vec.filled<i64>(m.normals.len(), 0)
+    let matrices: Vec<Matrix> = []
+    let normal = m.points.len()
+    for i in 0..m.groups.len() {
+        let g = m.groups[i]
+        let mine = root
+        if i > 0 {
+            let joint = if i - 1 < pose.len() { pose[i - 1] } else { Joint {} }
+            let parent = matrices[g.parent]
+            let hinge = placed[g.hinge]
+            if joint.moves {
+                let by = parent.rotate(Point { x: joint.x, y: joint.y, z: joint.z })
+                mine = Matrix { rows: parent.rows, x: hinge.x + by.x, y: hinge.y + by.y, z: hinge.z + by.z }
+            } else {
+                mine = times(parent, turned(joint.x, joint.y, joint.z))
+                mine.x = hinge.x
+                mine.y = hinge.y
+                mine.z = hinge.z
+            }
+        }
+        matrices.push(mine)
+        // The light turned the other way, rather than each normal.
+        let from = mine.unrotate(light)
+        for _ in 0..g.points {
+            let at = placed.len()
+            lights[at] = shade(from, m.normals[at])
+            placed.push(mine.place(m.points[at]))
+        }
+        for _ in 0..g.normals {
+            lights[normal] = shade(from, m.normals[normal])
+            normal += 1
+        }
+    }
+    (placed, lights)
+}
+
+priv fn shade(light: Point, normal: Point) -> i64 {
+    let sum = light.x * normal.x + light.y * normal.y + light.z * normal.z
+    std.num.max(nearest(sum.to_f64() / 65536.0), 0) & 65535
+}
+
+/// Whether the shape faces the view, by its first three corners, and all its points can be seen.
+priv fn visible(s: Shape, seen: Vec<Seen>) -> bool {
+    for c in 0..s.corners { if !seen[s.points[c]].ok { return false } }
+    if s.corners == 1 { return true }
+    let (a, b, d) = (seen[s.points[0]], seen[s.points[1]], seen[s.points[2]])
+    (b.x - a.x) * (a.y - d.y) - (b.y - a.y) * (a.x - d.x) >= 0
+}
+
+priv fn paint(mut c: hqr.fill.Canvas, m: Model, s: Shape, seen: Vec<Seen>, lights: Vec<i64>, x0: i64, y0: i64, radius: i64, skin: hqr.fill.Skin) {
+    let corners: [hqr.fill.Corner; 4] = [hqr.fill.Corner { x: 0, y: 0 }; 4]
+    for i in 0..s.corners {
+        let p = seen[s.points[i]]
+        corners[i] = hqr.fill.Corner { x: p.x - x0, y: p.y - y0, light: lights[s.points[i]] }
+        if s.kind is .Texture { u, v, .. } {
+            corners[i].u = u[i]
+            corners[i].v = v[i]
+        }
+    }
+    let paint = match s.kind {
+        .Even => hqr.fill.Paint.Even(s.colour)
+        .Flat { normal } => hqr.fill.Paint.Even(((s.colour.to_i64() + (lights[normal] >> 8)) & 255).to_u8())
+        .Smooth => hqr.fill.Paint.Ramp(s.colour)
+        .Texture { texture, .. } => {
+            let t = m.textures[texture].to_u64()
+            hqr.fill.Paint.Lit { at: t & 65535, mask: t >> 16 }
+        }
+        .Ball { .. } => {
+            let p = seen[s.points[0]]
+            hqr.fill.disc(mut c, p.x - x0, p.y - y0, radius, s.colour)
+            return
+        }
+    }
+    hqr.fill.triangle(mut c, [corners[0], corners[1], corners[2]], paint, skin)
+    if s.corners == 4 { hqr.fill.triangle(mut c, [corners[0], corners[2], corners[3]], paint, skin) }
+}
+
+priv fn on_grid(p: Point) -> Seen {
+    inside(((p.x - p.z) * 3) >> 6, 1 + (((p.x + p.z) * 6 - p.y * 15) >> 8))
+}
+
+priv fn through_lens(x: i64, y: i64, away: i64, zoom: i64) -> Seen {
+    if away < NEAREST { return Seen { x: 0, y: 0, ok: false } }
+    let scale = zoom.to_f64() / away.to_f64()
+    inside(nearest(x.to_f64() * scale), nearest(-(y.to_f64() * scale)))
+}
+
+priv fn inside(x: i64, y: i64) -> Seen {
+    Seen { x, y, ok: std.i64.abs(x) < 32768 && std.i64.abs(y) < 32768 }
+}
+
+/// Turned by `a` about x, `b` about y and `g` about z, in 4096ths of a turn.
+priv fn turned(a: i64, b: i64, g: i64) -> Matrix {
+    let (sa, ca, sb, cb, sg, cg) = (sine(a), sine(a + 1024), sine(b), sine(b + 1024), sine(g), sine(g + 1024))
+    Matrix {
+        rows: [
+            [cg * cb, -sg, cg * sb],
+            [sg * ca * cb + sb * sa, ca * cg, sb * sg * ca - cb * sa],
+            [sa * sg * cb - ca * sb, sa * cg, sa * sg * sb + ca * cb],
+        ],
+    }
+}
+
+/// The games' table: 4096 steps, with a true zero at half a turn.
+priv fn sine(angle: i64) -> f32 {
+    let a = angle & 4095
+    if a == 2048 { return 0.0 }
+    std.f64.sin(a.to_f64() * std.f64.TAU / 4096.0).to_f32()
+}
+
+/// `a` after `b`, without either's place.
+priv fn times(a: Matrix, b: Matrix) -> Matrix {
+    let out = Matrix { rows: a.rows }
+    for r in 0..3 {
+        for c in 0..3 { out.rows[r][c] = a.rows[r][0] * b.rows[0][c] + a.rows[r][1] * b.rows[1][c] + a.rows[r][2] * b.rows[2][c] }
+    }
+    out
+}
+
+priv fn Matrix.rotate(m: Matrix, p: Point) -> Point {
+    Point { x: nearest(dot(p, m.rows[0])), y: nearest(dot(p, m.rows[1])), z: nearest(dot(p, m.rows[2])) }
+}
+
+/// The other way.
+priv fn Matrix.unrotate(m: Matrix, p: Point) -> Point {
+    let (a, b, c) = (m.rows[0], m.rows[1], m.rows[2])
+    Point {
+        x: nearest(dot(p, [a[0], b[0], c[0]])),
+        y: nearest(dot(p, [a[1], b[1], c[1]])),
+        z: nearest(dot(p, [a[2], b[2], c[2]])),
+    }
+}
+
+/// Rotated and moved, rounded once.
+priv fn Matrix.place(m: Matrix, p: Point) -> Point {
+    Point {
+        x: short(nearest(dot(p, m.rows[0]) + m.x.to_f64())),
+        y: short(nearest(dot(p, m.rows[1]) + m.y.to_f64())),
+        z: short(nearest(dot(p, m.rows[2]) + m.z.to_f64())),
+    }
+}
+
+priv fn dot(p: Point, row: [f32; 3]) -> f64 {
+    p.x.to_f64() * row[0].to_f64() + p.y.to_f64() * row[1].to_f64() + p.z.to_f64() * row[2].to_f64()
+}
+
+priv fn nearest(x: f64) -> i64 { std.f64.round_ties_even(x).to_i64() }
+
+/// The number's low 16 bits, with a sign.
+priv fn short(x: i64) -> i64 { ((x & 65535) ^ 32768) - 32768 }
+
+priv fn word(data: [u8], at: u64) -> u64 fails { Fault } {
+    need(data, at + 2)?
+    std.bytes.load_u16_le(data, at).to_u64()
+}
+
+priv fn need(data: [u8], end: u64) fails { Fault } {
+    if end > data.len() { fail Fault.Truncated { need: end, have: data.len() } }
+}

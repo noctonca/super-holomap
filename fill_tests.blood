@@ -1,0 +1,49 @@
+namespace hqr.fill
+
+priv fn plain() -> Skin {
+    let page = Vec.filled<u8>(65536, 0)
+    let shades = Vec.filled<u8>(4096, 0)
+    // Texel (u, v) is u + 16 v, and shade s of colour c is c + 100 s.
+    for v in 0..4 { for u in 0..4 { page[v * 256 + u] = (u + 16 * v).to_u8() } }
+    for s in 0..2 { for c in 0..64 { shades[s * 256 + c] = (c + 100 * s).to_u8() } }
+    Skin { page, shades }
+}
+
+priv fn row(c: Canvas, y: u64) -> Vec<u8> { c.pixels[y * c.width..(y + 1) * c.width].to_vec() }
+
+test "two triangles make a square, with its bottom row and without its right column" {
+    let c = Canvas.new(6, 6)
+    let corners: [Corner; 4] = [Corner { x: 1, y: 1 }, Corner { x: 1, y: 4 }, Corner { x: 4, y: 4 }, Corner { x: 4, y: 1 }]
+    triangle(mut c, [corners[0], corners[1], corners[2]], .Even(7), plain())
+    triangle(mut c, [corners[0], corners[2], corners[3]], .Even(7), plain())
+    assert row(c, 0) == [0, 0, 0, 0, 0, 0]
+    for y in 1..5 { assert row(c, y) == [0, 7, 7, 7, 0, 0] }
+    assert row(c, 5) == [0, 0, 0, 0, 0, 0]
+}
+
+test "a triangle with no height, or seen from behind, is nothing" {
+    let c = Canvas.new(6, 6)
+    triangle(mut c, [Corner { x: 0, y: 2 }, Corner { x: 5, y: 2 }, Corner { x: 3, y: 2 }], .Even(7), plain())
+    triangle(mut c, [Corner { x: 1, y: 1 }, Corner { x: 4, y: 4 }, Corner { x: 1, y: 4 }], .Even(7), plain())
+    assert c.solid == Vec.filled<u8>(36, 0)
+}
+
+test "a texture is wrapped by its mask and shaded by the light" {
+    let c = Canvas.new(8, 8)
+    let light: i64 = 256
+    let corners: [Corner; 3] = [
+        Corner { x: 0, y: 0, light },
+        Corner { x: 0, y: 8, light, v: 8 * 256 },
+        Corner { x: 8, y: 8, light, u: 8 * 256, v: 8 * 256 },
+    ]
+    triangle(mut c, corners, .Lit { at: 0, mask: 0x0303 }, plain())
+    // Row 7 has v 7, which wraps to 3, and u from 0 up.
+    assert row(c, 7)[..7] == [148, 149, 150, 151, 148, 149, 150]
+}
+
+test "a disc is one pixel short on its right" {
+    let c = Canvas.new(5, 5)
+    disc(mut c, 2, 2, 1, 9)
+    assert row(c, 2) == [0, 9, 9, 0, 0]
+    assert row(c, 0) == [0, 0, 0, 0, 0]
+}

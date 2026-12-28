@@ -1,6 +1,6 @@
-/// A window over the sprites, bricks and rooms of LBA1 and LBA2: `viewer DIR...`, where each folder
+/// A window over the sprites, bricks, rooms and models of LBA1 and LBA2: `viewer DIR...`, where each folder
 /// holds one game's archives. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file,
-/// with no window; `--explore` in place of `--shot` draws a room as it is explored.
+/// with no window; `--explore` in place of `--shot` draws a room or a model as it is explored.
 namespace viewer
 
 const USAGE: str = "usage: viewer DIR... | viewer --shot|--explore OUT.png SET PICTURE DIR..."
@@ -30,9 +30,10 @@ const TURN_NS: u64 = 25_000_000
 const PAN: f64 = 48.0
 
 /// The keys in the band, right to left: each chip's text, and the words after the group.
-const PICTURE_KEYS: [(str, str); 5] = [("P", "Play"), ("PgDn", "Page"), ("PgUp", ""), ("<>", "Move"), ("1-8", "Set")]
-const ROOM_KEYS: [(str, str); 5] = [("Enter", "Open"), ("PgDn", "Page"), ("PgUp", ""), ("<>", "Move"), ("1-8", "Set")]
+const PICTURE_KEYS: [(str, str); 5] = [("P", "Play"), ("PgDn", "Page"), ("PgUp", ""), ("<>", "Move"), ("1-9", "Set")]
+const ROOM_KEYS: [(str, str); 5] = [("Enter", "Open"), ("PgDn", "Page"), ("PgUp", ""), ("<>", "Move"), ("1-9", "Set")]
 const EXPLORE_KEYS: [(str, str); 6] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Move")]
+const TURN_KEYS: [(str, str); 4] = [("Esc", "Back"), ("-", "Zoom"), ("+", ""), ("<>", "Turn")]
 const LEGEND_WORD: u64 = 50
 
 @derive(Copy, Eq)
@@ -46,12 +47,12 @@ pub enum Msg {
     Play
     /// The next frame, if playing has not been stopped since run `run` began.
     Tick(u64)
-    /// Opens the chosen room, and goes back.
+    /// Opens the chosen room or model, and goes back.
     Explore
     Leave
-    /// Moves over the room by this many points.
+    /// Moves over the room, or around the model, by this many points.
     Pan(f64, f64)
-    /// The mouse took hold of the room here, or has dragged it here.
+    /// The mouse took hold of what is open here, or has dragged it here.
     Grab(f32, f32)
     Drag(f32, f32)
     /// Closer or further, about a point this far from the middle of the view.
@@ -60,10 +61,13 @@ pub enum Msg {
     Peel(bool)
 }
 
+@derive(Copy, Eq)
+pub enum Kind { Pictures, Rooms, Models }
+
 pub struct Tab {
     pub name: str
     pub count: u64
-    pub rooms: bool = false
+    pub kind: Kind = .Pictures
     /// What each picture is called, for those that have a name.
     pub names: Vec<str> = []
 }
@@ -80,6 +84,8 @@ pub struct State {
     pub loop_last: u64 = 0
     /// The room being explored. `.None` also while it is opening, and `exploring` is set.
     pub view: Option<viewer.explore.View> = .None
+    /// The model being turned, in the same way.
+    pub turn: Option<viewer.turn.View> = .None
     pub exploring: bool = false
     pub grab_x: f32 = 0.0
     pub grab_y: f32 = 0.0
@@ -98,15 +104,19 @@ pub struct State {
     pub picture_chips: ui.ImageId = ui.ImageId.none()
     pub room_chips: ui.ImageId = ui.ImageId.none()
     pub explore_chips: ui.ImageId = ui.ImageId.none()
+    pub turn_chips: ui.ImageId = ui.ImageId.none()
 }
 
 fn State.animated(s: State) -> bool { s.loop_last > s.loop_first }
 
-fn State.in_rooms(s: State) -> bool { s.tabs[s.tab].rooms }
+fn State.in_models(s: State) -> bool { s.tabs[s.tab].kind == .Models }
+
+/// Whether the choice can be opened.
+fn State.opens(s: State) -> bool { s.tabs[s.tab].kind != .Pictures && !s.alert }
 
 fn State.legend(s: State) -> Vec<(str, str)> {
-    if s.exploring { return EXPLORE_KEYS[..].to_vec() }
-    if s.in_rooms() { ROOM_KEYS[..].to_vec() } else { PICTURE_KEYS[..].to_vec() }
+    if s.exploring { return if s.in_models() { TURN_KEYS[..].to_vec() } else { EXPLORE_KEYS[..].to_vec() } }
+    if s.tabs[s.tab].kind != .Pictures { ROOM_KEYS[..].to_vec() } else { PICTURE_KEYS[..].to_vec() }
 }
 
 fn State.page(s: State) -> u64 { s.picked / viewer.render.PER_PAGE }
@@ -143,14 +153,15 @@ priv fn browse(s: State, mut v: ui.View<Msg>) {
         v.image("detail", ui.Size { w: side, h: side }, s.detail)
     }
     for i in 0..s.facts.len() { fact(mut v, i, s.facts[i].0, s.facts[i].1) }
-    if s.in_rooms() && !s.alert {
-        target(mut v, "open", DETAIL, "Explore this room", false, .Explore)
-        button(s, mut v, "Explore", .Explore)
+    if s.opens() {
+        let (label, hint) = if s.in_models() { ("Turn around", "Turn this model around") } else { ("Explore", "Explore this room") }
+        target(mut v, "open", DETAIL, hint, false, .Explore)
+        button(s, mut v, label, .Explore)
     }
     if s.animated() { button(s, mut v, if s.playing { "Stop" } else { "Play" }, .Play) }
 }
 
-/// A room to drag around. Scrolling moves it too, and a mouse's wheel zooms.
+/// A room or model to drag around. Scrolling moves it too, and a mouse's wheel zooms.
 priv fn room(s: State, mut v: ui.View<Msg>) {
     let a = viewer.explore.VIEW
     at(mut v, "room", a.x, a.y) { mut v =>
@@ -186,7 +197,7 @@ priv fn headings(s: State, mut v: ui.View<Msg>) {
         if i < s.tabs.len() && s.tabs[i].name[..4] == s.tabs[first].name[..4] { continue }
         let title = if s.tabs[first].name[..4] == "LBA1" { "Little Big Adventure" } else { "Little Big Adventure 2" }
         let a = viewer.look.Area { x: s.tab_x(first), y: 8, w: s.tab_x(i - 1) + s.tab_w() - s.tab_x(first), h: 36 }
-        centred(mut v, "heading$i", title, 25.0, a)
+        centred(mut v, "heading$i", title, 22.0, a)
         first = i
     }
 }
@@ -297,7 +308,9 @@ priv fn legend_at(legend: [(str, str)], i: u64) -> u64 {
 /// The chips are images, one for each set of keys, and the words are over them.
 priv fn legend(s: State, mut v: ui.View<Msg>) {
     let legend = s.legend()
-    let chips = if s.exploring { s.explore_chips } else if s.in_rooms() { s.room_chips } else { s.picture_chips }
+    let chips = if s.exploring {
+        if s.in_models() { s.turn_chips } else { s.explore_chips }
+    } else if s.tabs[s.tab].kind != .Pictures { s.room_chips } else { s.picture_chips }
     at(mut v, "chips", BAND.x, BAND.y) { mut v => v.image("image", ui.Size { w: BAND.w.to_f32(), h: BAND.h.to_f32() }, chips) }
     for i in 0..legend.len() {
         let (keys, word) = legend[i]
@@ -331,10 +344,12 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     for i in 0..s.tabs.len() { v.key(.Char { ch: '1' + i.to_u32() }, none, .Open(i)) }
     if s.exploring {
         v.key(.Escape, none, .Leave)
-        v.key(.Left, none, .Pan(-PAN, 0.0))
-        v.key(.Right, none, .Pan(PAN, 0.0))
-        v.key(.Up, none, .Pan(0.0, -PAN))
-        v.key(.Down, none, .Pan(0.0, PAN))
+        // Over a room the view goes the arrow's way; a model turns that way itself.
+        let way = if s.in_models() { -PAN } else { PAN }
+        v.key(.Left, none, .Pan(-way, 0.0))
+        v.key(.Right, none, .Pan(way, 0.0))
+        v.key(.Up, none, .Pan(0.0, -way))
+        v.key(.Down, none, .Pan(0.0, way))
         v.key(.PageUp, none, .Peel(true))
         v.key(.PageDown, none, .Peel(false))
         // `+` is on `=`, with or without shift.
@@ -373,8 +388,8 @@ priv fn sheet(s: State, mut v: ui.View<Msg>) {
     for i in 0..viewer.render.PER_PAGE {
         if start + i < s.tabs[s.tab].count {
             let a = viewer.look.Area { x: SHEET.x + i % viewer.render.COLUMNS * cell, y: SHEET.y + i / viewer.render.COLUMNS * cell, w: cell, h: cell }
-            // A second click on a room opens it.
-            let msg = if i == chosen && s.in_rooms() && !s.alert { Msg.Explore } else { Msg.Pick(start + i) }
+            // A second click on a room or model opens it.
+            let msg = if i == chosen && s.opens() { Msg.Explore } else { Msg.Pick(start + i) }
             target(mut v, "cell$i", a, "Picture ${start + i + 1}", i == chosen, msg)
         }
     }
@@ -405,19 +420,23 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 stop(mut s)
             }
         }
-        .Explore => { s.exploring = s.in_rooms() && !s.alert }
+        .Explore => { s.exploring = s.opens() }
         .Leave => leave(mut s),
-        .Pan(x, y) => { if s.view is .Some(view) { s.view = .Some(view.pan(x, y)) } }
+        .Pan(x, y) => pan(mut s, x, y),
         .Grab(x, y) => {
             s.grab_x = x
             s.grab_y = y
         }
         .Drag(x, y) => {
-            if s.view is .Some(view) { s.view = .Some(view.pan((s.grab_x - x).to_f64(), (s.grab_y - y).to_f64())) }
+            let (dx, dy) = ((s.grab_x - x).to_f64(), (s.grab_y - y).to_f64())
+            pan(mut s, dx, dy)
             s.grab_x = x
             s.grab_y = y
         }
-        .Zoom(closer, x, y) => { if s.view is .Some(view) { s.view = .Some(view.step(closer, x, y)) } }
+        .Zoom(closer, x, y) => {
+            if s.view is .Some(view) { s.view = .Some(view.step(closer, x, y)) }
+            if s.turn is .Some(turn) { s.turn = .Some(turn.step(closer)) }
+        }
         .Peel(on) => { if s.view is .Some(view) { s.view = .Some(view.peel(on)) } }
         .Play => {
             if s.playing { stop(mut s) } else if s.animated() {
@@ -441,6 +460,12 @@ priv fn stop(mut s: State) { s.playing = false }
 priv fn leave(mut s: State) {
     s.exploring = false
     s.view = .None
+    s.turn = .None
+}
+
+priv fn pan(mut s: State, x: f64, y: f64) {
+    if s.view is .Some(view) { s.view = .Some(view.pan(x, y)) }
+    if s.turn is .Some(turn) { s.turn = .Some(turn.pan(x, y)) }
 }
 
 pub struct Refused { pub text: str }
@@ -453,7 +478,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             let picture = menu_picture(args[4..])?
             s.0.tab = number(args[2], s.0.tabs.len())?
             s.0.picked = number(args[3], s.0.tabs[s.0.tab].count)?
-            s.0.exploring = args[0] == "--explore" && s.0.in_rooms()
+            s.0.exploring = args[0] == "--explore" && s.0.opens()
             provide { ui.WindowHost } { shot(move s.0, s.1, picture, args[1])? }
         } else {
             if args.is_empty() || args[0].starts_with("-") { fail Refused { text: USAGE } }
@@ -492,8 +517,9 @@ priv fn open_state(dirs: [str]) -> (State, Vec<hqr.gallery.Set>) needs { std.sys
     let tabs: Vec<Tab> = []
     let scenes = read_names("${beside()}/names/lba2-scenes.txt")
     for set in sets {
-        let tab = Tab { name: set.name.clone(), count: set.count, rooms: set.rooms is .Some(_) }
-        if tab.rooms && tab.name.starts_with("LBA2") {
+        let kind = if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else { Kind.Pictures }
+        let tab = Tab { name: set.name.clone(), count: set.count, kind }
+        if kind == .Rooms && tab.name.starts_with("LBA2") {
             for i in 0..set.count { tab.names.push(name_of(scenes, set.scene(i))) }
         }
         tabs.push(move tab)
@@ -551,6 +577,8 @@ struct Stage {
     picture: Option<hqr.sprite.Sprite> = .None
     layers: u64 = 0
     seen: Option<(f64, f64, u64)> = .None
+    /// How the open model was last drawn.
+    turned: Option<viewer.turn.View> = .None
 }
 
 fn Stage.new() -> Stage { Stage { sheet: viewer.look.clear(1, 1) } }
@@ -569,6 +597,7 @@ fn dress(mut s: State, mut sh: ui.Window, picture: Option<Vec<u8>>) needs { ui.W
     s.picture_chips = send(mut sh, s.picture_chips, chips(PICTURE_KEYS[..]))
     s.room_chips = send(mut sh, s.room_chips, chips(ROOM_KEYS[..]))
     s.explore_chips = send(mut sh, s.explore_chips, chips(EXPLORE_KEYS[..]))
+    s.turn_chips = send(mut sh, s.turn_chips, chips(TURN_KEYS[..]))
     let row = viewer.look.clear(PLAY.w, PLAY.h)
     viewer.look.frame(mut row, viewer.look.Area { x: 0, y: 0, w: PLAY.w, h: PLAY.h }, .Shade { alpha: viewer.look.ROW_SHADE })
     s.row = send(mut sh, s.row, row)
@@ -589,10 +618,12 @@ fn plasma(mut s: State, mut sh: ui.Window, time: f64) needs { ui.WindowHost } {
 /// Draws and uploads what the state asks for and `g` doesn't have. True if anything changed. A page
 /// that takes long comes a few pictures at a time.
 fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+    if s.exploring && s.in_models() { return turn(mut s, sets[s.tab], mut sh, mut g) }
     if s.exploring { return explore(mut s, sets[s.tab], mut sh, mut g) }
-    if g.room is .Some(_) {
-        // Back from a room: the voice was saying something about it.
+    if g.room is .Some(_) || g.turned is .Some(_) {
+        // Back from a room or model: the voice was saying something about it.
         g.room = .None
+        g.turned = .None
         g.picture = .None
         g.picked = .None
     }
@@ -650,11 +681,29 @@ priv fn explore(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: St
     true
 }
 
+/// The same for the model that is open, or is opening.
+priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost } {
+    let view = s.turn ?? viewer.turn.View {}
+    s.turn = .Some(view)
+    if g.turned == .Some(view) { return false }
+    g.turned = .Some(view)
+    let image = view.render(set, s.picked) catch {
+        f => {
+            leave(mut s)
+            wrong(mut s, f)
+            return true
+        }
+    }
+    s.room = send(mut sh, s.room, image)
+    s.voice = "${s.called()} ${view.percent()}%."
+    true
+}
+
 /// What the chosen picture is called, as a sentence.
 fn State.called(s: State) -> str {
     let t = s.tabs[s.tab]
     if s.picked < t.names.len() && !t.names[s.picked].is_empty() { return "${t.names[s.picked]}." }
-    let kind = if t.rooms { "room" } else { "picture" }
+    let kind = match t.kind { .Rooms => "room", .Models => "model", .Pictures => "picture" }
     "${t.name}, $kind ${s.picked + 1} of ${t.count}."
 }
 
@@ -662,7 +711,7 @@ fn State.called(s: State) -> str {
 pub fn describe(mut s: State, set: hqr.gallery.Set) {
     s.voice = s.called()
     s.alert = false
-    s.facts = [("Slot", "${set.first + s.picked}")]
+    s.facts = [("Slot", "${set.slot(s.picked)}")]
     s.loop_first = s.picked
     s.loop_last = s.picked
     if set.rooms is .Some(_) {
@@ -672,6 +721,18 @@ pub fn describe(mut s: State, set: hqr.gallery.Set) {
                 if set.scene(s.picked) is .Some(scene) { s.facts.push(("Scene", "$scene")) }
                 s.facts.push(("Size", "$width x $height"))
                 s.facts.push(("Layers", "${r.layers()}"))
+            }
+            .Err(f) => wrong(mut s, f),
+        }
+        return
+    }
+    if set.cast is .Some(c) {
+        s.voice = "${s.called()} ${c.waiting} more can't be drawn yet."
+        match try set.model(s.picked) {
+            .Ok(m) => {
+                s.facts.push(("Points", "${m.points_len()}"))
+                s.facts.push(("Shapes", "${m.shapes_len()}"))
+                s.facts.push(("Moving parts", "${m.groups_len()}"))
             }
             .Err(f) => wrong(mut s, f),
         }

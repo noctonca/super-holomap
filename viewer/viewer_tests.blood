@@ -2,7 +2,7 @@ namespace viewer
 
 /// Two sets of 100 and 3 pictures. Frames 4 to 6 of the first are an animation.
 priv fn state() -> State {
-    State { tabs: [Tab { name: "LBA1 sprites", count: 100 }, Tab { name: "LBA2 rooms", rooms: true, count: 3 }] }
+    State { tabs: [Tab { name: "LBA1 sprites", count: 100 }, Tab { name: "LBA2 rooms", kind: .Rooms, count: 3 }] }
 }
 
 priv fn say(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
@@ -93,7 +93,7 @@ test "playing runs on the window's own timer, and P stops it" {
     assert !s.playing && s.picked == 3
 }
 
-test "dragging the slider turns the pages, and 1 to 6 open the sets there are" {
+test "dragging the slider turns the pages, and number keys open the sets there are" {
     let s = state()
     let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
     let sh = ui.FakeShell {}
@@ -183,4 +183,32 @@ test "the part of a room in view is drawn at its scale" {
     let count: u64 = 0
     for i in 0..image.width * image.height { if image.rgba[i * 4 + 3] == 255 { count += 1 } }
     assert v.scale() == 8 && count == 64
+}
+
+test "a model opens, turns the way it is dragged, and Escape goes back" {
+    let s = state()
+    s.tabs[1].kind = .Models
+    s.tab = 1
+    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    act(mut s, mut w, mut sh, [.Key { key: .Enter }])
+    assert s.exploring
+    let first = viewer.turn.View {}
+    s.turn = .Some(first)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    act(mut s, mut w, mut sh, [.Down { x: 500.0, y: 300.0 }, .Move { x: 510.0, y: 300.0 }, .Move { x: 520.0, y: 310.0 }, .Up { x: 520.0, y: 310.0 }])
+    let .Some(dragged) = s.turn else { fail Refused { text: "no view" } }
+    assert dragged.turn > first.turn && dragged.tilt > first.tilt
+    act(mut s, mut w, mut sh, [.Key { key: .Left }, .Key { key: .Char { ch: '=' } }])
+    let .Some(v) = s.turn else { fail Refused { text: "no view" } }
+    assert v.turn < dragged.turn && v.percent() == 150
+    act(mut s, mut w, mut sh, [.Key { key: .Escape }])
+    assert !s.exploring && s.turn is .None
+}
+
+test "a model turns all the way round, but not over" {
+    let v = viewer.turn.View {}
+    assert v.pan(4096.0 / 6.0, 0.0).turn == v.turn || v.pan(4096.0 / 6.0, 0.0).turn == v.turn + 1
+    assert v.pan(0.0, -1e6).tilt == 1000 && v.pan(0.0, 1e6).tilt == -1000
 }

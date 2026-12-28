@@ -2,7 +2,7 @@
 
 An unpacker for HQR, the resource archives of Little Big Adventure 1 and 2, written in
 [Blood](https://github.com/anomalyco/blood) 0.0.25 to test the language's claims on a real job, and a
-window for looking through the games' sprites, bricks and rooms.
+window for looking through the games' sprites, bricks and rooms, and the first of LBA2's 3D models.
 
 ```sh
 scripts/build.sh          # needs Blood, Rust, Clang and a checkout of lba2-classic-community
@@ -20,14 +20,21 @@ The scripts look for the games' archives in `../assets` (`ASSETS`) and for lba2c
 
 Give it a folder for either game or both. Click a picture or use the arrow keys, Page Up and Page
 Down, Home and End; drag the slider to leaf through. P plays an LBA2 animation, at 80 ms a frame,
-which is a guess and not the game's own timing. Keys 1 to 8 change the set. A picture that can't be
+which is a guess and not the game's own timing. Keys 1 to 9 change the set. A picture that can't be
 read is a red square, with the reason in the band below. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no
-window; `--explore` does the same for an open room.
+window; `--explore` does the same for an open room or model.
 
 Click a chosen room again, or press Enter, to open it. Drag, scroll or use the arrow keys to move; a
 mouse wheel or + and - zoom in whole steps; Page Down takes off the highest layer and Page Up puts it
 back; Escape goes back. LBA1's outdoor places are rooms too. LBA2's outdoors is 3D and isn't here,
 nor are the people and objects in a room, or the pieces a game swaps in, such as a roof that opens.
+
+A chosen model opens the same way. Drag, scroll or use the arrow keys to turn it, and a mouse wheel or
++ and - to zoom. Models stand still for now: a body doesn't move without one of the game's animations,
+and which goes with which isn't read yet. 62 of LBA2's 469 models are here, the ones made only of the
+kinds of shapes that Twinsen without his tunic (slot 0) needs: plain, flat, smooth and textured with
+smooth light, and balls. The others also have lines, reflections or other fills. LBA1's models have
+another format.
 
 LBA2's rooms have names when `scripts/build.sh` finds lba2cc's `docs/SCENES.md`; it writes them to
 `build/names`, not into this repository, as the list they come from has no licence. LBA1's have only
@@ -53,6 +60,11 @@ pixels are see-through (`cpp/sprites.cpp`).
 
 So do all 268 rooms, 120 from LBA1 and 148 from LBA2 (`cpp/rooms.cpp`). lba2cc is LBA2's code, so the
 LBA1 rooms are given to it in LBA2's layout: that checks the drawing, but not against LBA1's own code.
+
+The 62 models match too, each from 32 sides, distances and heights at rest and 32 in a borrowed pose
+(`cpp/models.cpp`). Both sides get the same texture page, shades and light, so that checks the drawing
+and not those choices, which follow lba2cc's source. lba2cc fills shapes with arithmetic that cuts
+where Blood's rounds; `chop.blood` makes up the difference.
 
 Moving or zooming the largest rooms takes about 7.5 ms a frame, taking off a layer about 17 ms. The
 window uses about 10% of one core when idle, for the plasma.
@@ -95,3 +107,7 @@ The two programs and their tests differ, so read the columns separately. After a
 `lz.blood` follows it. The programs in `cpp/` include lba2cc's GPL-2.0 `LZ.CPP`, `GRAPH.CPP`,
 `SCALESPI.CPP`, `GRILLE.CPP` and `GRILLE_A.CPP` from a checkout at build time; they are not copied here. `viewer/fonts/`
 holds Zilla Slab Bold (SIL Open Font License, `OFL.txt` there). No licence has been chosen for the rest.
+
+`model.blood`, `fill.blood` and `chop.blood` are different: to be exact to the pixel they follow the
+steps of lba2cc's `LIB386/OBJECT`, `3D` and `pol_work` closely, though no text is copied. Treat them,
+and anything built with them, as GPL-2.0 if this is ever published.

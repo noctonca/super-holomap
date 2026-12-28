@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR..."
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -31,6 +31,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 3 && args[0] == "fuzz" { return fuzz(number(args[1])?, args[2])? }
     if n >= 2 && args[0] == "pictures" { return pictures(args[1..])? }
     if n >= 2 && args[0] == "rooms" { return rooms(args[1..])? }
+    if n == 2 && args[0] == "models" { return models(args[1])? }
     fail Refused { text: USAGE }
 }
 
@@ -193,7 +194,7 @@ fn pictures(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, st
             f => fail Refused { text: f.text() },
         }
         for s in sets {
-            if s.rooms is .Some(_) { continue }
+            if s.rooms is .Some(_) || s.cast is .Some(_) { continue }
             let out = std.bytes.Bytes.new()
             for i in 0..s.count {
                 let p = s.picture(i) catch { f => fail Refused { text: "${s.name}: ${f.text()}" } }
@@ -227,7 +228,7 @@ fn rooms(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.s
             for i in 0..s.count {
                 let p = s.picture(i) catch { f => fail Refused { text: "${s.name}: ${f.text()}" } }
                 let out = std.bytes.Bytes.new()
-                write_room(p, i, mut out)
+                write_box(p, i, ROOMS_LEFT, ROOMS_TOP, mut out)
                 std.sys.Stdio.write_out(out)?
             }
             std.sys.Stdio.eprintln("${s.name}: ${s.count} rooms")
@@ -235,7 +236,47 @@ fn rooms(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.s
     }
 }
 
-fn write_room(p: hqr.sprite.Sprite, number: u64, mut out: std.bytes.Bytes) {
+/// The middle of `cpp/models.cpp`'s canvas, seen from its corner.
+const MODELS_LEFT: i64 = -1024
+const MODELS_TOP: i64 = -540
+
+/// Every model that can be drawn, from the views that `cpp/models.cpp` takes: 32 at rest, then 32 in
+/// the first picture of animation 0, whoever's it is. Each is written as `rooms` writes a room, with
+/// 64 numbers for each slot. The slots go to stderr, each with its model's reach, which sets the
+/// distance it is seen from.
+fn models(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let cast = hqr.gallery.open_models(dir) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        f => fail Refused { text: f.text() },
+    }
+    let poses: [Vec<hqr.model.Joint>; 2] = [[], cast.pose(0) catch { f => fail Refused { text: f.text() } }]
+    let zooms: [i64; 3] = [400, 700, 1000]
+    let tilts: [i64; 4] = [0, 100, 300, 4000]
+    let names = ""
+    for slot in cast.slots {
+        let m = cast.model(slot) catch { f => fail Refused { text: f.text() } }
+        names = "$names $slot,${m.reach}"
+        let out = std.bytes.Bytes.new()
+        for k in 0..64 {
+            let v = k % 32
+            let lens = if v % 8 == 7 && m.reach < 8000 {
+                hqr.model.Lens.Grid
+            } else {
+                hqr.model.Lens.Camera { zoom: zooms[v % 3], distance: m.reach * (4 + v % 5).to_i64(), tilt: tilts[v % 4] }
+            }
+            let p = hqr.model.draw(m, poses[k / 32], v.to_i64() * 131, lens, cast.skin) catch { f => fail Refused { text: "slot $slot: $f" } }
+            if p.width == 0 {
+                p.hot_x = MODELS_LEFT
+                p.hot_y = MODELS_TOP
+            }
+            write_box(p, slot * 64 + k, MODELS_LEFT, MODELS_TOP, mut out)
+        }
+        std.sys.Stdio.write_out(out)?
+    }
+    std.sys.Stdio.eprintln("LBA2 models: ${cast.slots.len()} of ${cast.slots.len() + cast.waiting}:$names")
+}
+
+fn write_box(p: hqr.sprite.Sprite, number: u64, from_x: i64, from_y: i64, mut out: std.bytes.Bytes) {
     let (x0, y0, x1, y1): (u64, u64, u64, u64) = (p.width, p.height, 0, 0)
     for y in 0..p.height {
         for x in 0..p.width {
@@ -247,8 +288,8 @@ fn write_room(p: hqr.sprite.Sprite, number: u64, mut out: std.bytes.Bytes) {
             }
         }
     }
-    let left = (p.hot_x - ROOMS_LEFT).to_u64()
-    let top = (p.hot_y - ROOMS_TOP).to_u64()
+    let left = (p.hot_x - from_x).to_u64()
+    let top = (p.hot_y - from_y).to_u64()
     out.push_u32_le(number.to_u32())
     for edge in [left + x0, top + y0, left + x1, top + y1] { out.push_u32_le(edge.to_u32()) }
     for y in y0..y1 {
