@@ -1,0 +1,136 @@
+/// How LBA2 goes about its holomap: the globe turning to a place, the arrow that goes up and down, the frame that
+/// closes in on what is chosen, and which place that is. As `SOURCES/HOLOGLOB.CPP` and `HOLOPLAN.CPP` in lba2cc have
+/// it, by the clock. All times are in milliseconds.
+namespace hqr.roam
+
+/// The globe turns to a place for this long, and comes from `NEAR` to where it is seen from.
+pub const TURN_MS: u64 = 500
+pub const COME_MS: u64 = 500
+pub const NEAR: i64 = 3000
+/// The game goes on this often, at 60 pictures a second. How the globe turns depends on it.
+pub const FRAME_MS: u64 = 16
+/// The frame around a new choice closes from 80 pixels to 16 on each side of it, and then blinks.
+pub const CLOSE_MS: u64 = 400
+const WIDE: i64 = 80
+pub const TIGHT: i64 = 16
+const BLINK_MS: u64 = 256
+const DARK_MS: u64 = 100
+/// An island's plan grows out of the globe's middle.
+pub const GROW_MS: u64 = 1000
+/// A name is spelled, a letter in this time.
+const LETTER_MS: u64 = 20
+/// An arrow at rest, in 4096ths of its way up and down.
+pub const REST: i64 = 3072
+const NEARLY: i64 = 64
+/// A place on a globe is chosen when it is this near to the middle, in pixels.
+pub const REACH: i64 = 100
+const FAR: i64 = 9999
+
+/// `BoundRegleTrois`: how far something has got from `from` to `to`.
+pub fn towards(from: i64, to: i64, long: u64, ms: u64) -> i64 {
+    if ms >= long { to } else { (to - from) * ms.to_i64() / long.to_i64() + from }
+}
+
+/// One step of `GoToArrow`, `ms` after it began, of the angles that a globe is seen from.
+pub fn turned(from: (i64, i64), to: (i64, i64), ms: u64) -> (i64, i64) { (towards(from.0, to.0, TURN_MS, ms), towards(from.1, to.1, TURN_MS, ms)) }
+
+/// From how far a globe is seen `ms` after it was opened.
+pub fn coming(to: i64, ms: u64) -> i64 { towards(NEAR, to, COME_MS, ms) }
+
+/// How far the frame around a choice is from it, `ms` after it was chosen.
+pub fn ring(ms: u64) -> i64 { towards(WIDE, TIGHT, CLOSE_MS, ms) }
+
+/// Whether the frame can be seen: `now` is the game's clock. It doesn't blink while it closes.
+pub fn ring_shown(ms: u64, now: u64) -> bool { ms <= CLOSE_MS || now % BLINK_MS >= DARK_MS }
+
+/// Where a plan's picture is on a screen of 640 by 480, `ms` after it began to grow: left, top, right and bottom,
+/// the last two included.
+pub fn grown(ms: u64) -> (i64, i64, i64, i64) {
+    (towards(312, 0, GROW_MS, ms), towards(212, 0, GROW_MS, ms), towards(328, 639, GROW_MS, ms), towards(228, 479, GROW_MS, ms))
+}
+
+/// A plan's picture, 640 by 480 with its corners, as large as `box` says, with corners again: `ScaleBox`.
+pub fn small(plan: [u8], box: (i64, i64, i64, i64)) -> Vec<u8> {
+    let (wide, high) = ((box.2 - box.0 + 1).to_u64(), (box.3 - box.1 + 1).to_u64())
+    let (across, down) = ((hqr.holomap.PLAN_WIDTH << 16) / wide, (hqr.holomap.PLAN_HEIGHT << 16) / high)
+    let out: Vec<u8> = Vec.with_capacity(wide * high)
+    for y in 0..high {
+        // The game draws the first row twice, and so the last never.
+        let row = (y.saturating_sub(1) * down >> 16) * hqr.holomap.PLAN_WIDTH
+        for x in 0..wide { out.push(plan[row + (x * across >> 16)]) }
+    }
+    hqr.holomap.frame(mut out, wide, 0, 0, wide.to_i64() - 1, high.to_i64() - 1)
+    out
+}
+
+/// How many letters of a name are there.
+pub fn letters(ms: u64) -> u64 { 1 + ms / LETTER_MS }
+
+/// The arrows that move: each place's, and when it began.
+pub struct Arrows { moving: Vec<(u64, u64)> = [] }
+
+/// Lets the arrow of the `chosen` place go, from its rest. The others stop once they come to theirs.
+pub fn Arrows.step(mut a: Arrows, chosen: Option<u64>, now: u64) {
+    let left: Vec<(u64, u64)> = []
+    let known = false
+    for m in a.moving {
+        if chosen == .Some(m.0) { known = true }
+        if chosen == .Some(m.0) || std.i64.abs(swing(m.1, now) - REST) >= NEARLY { left.push(m) }
+    }
+    if chosen is .Some(c) && !known { left.push((c, now)) }
+    a.moving = move left
+}
+
+/// Where the arrow over a place is in its way up and down, for `hqr.holomap.Mark`.
+pub fn Arrows.at(a: Arrows, place: u64, now: u64) -> i64 {
+    for m in a.moving { if m.0 == place { return swing(m.1, now) } }
+    REST
+}
+
+priv fn swing(began: u64, now: u64) -> i64 { ((now.to_i64() - began.to_i64()) * 2 + REST) & 4095 }
+
+priv fn apart(a: (i64, i64), b: (i64, i64)) -> i64 {
+    let (x, y) = (a.0 - b.0, a.1 - b.1)
+    std.f64.sqrt((x * x + y * y).to_f64()).to_i64()
+}
+
+/// Of these places the one that a globe is turned to, if any is near enough to the middle of its picture.
+pub fn middle(h: hqr.holomap.Holomap, places: [u64], view: hqr.holomap.View, width: u64, height: u64) -> Option<u64> {
+    let (best, nearest): (Option<u64>, i64) = (.None, REACH)
+    let centre = ((width / 2).to_i64(), (height / 2).to_i64() - view.raise)
+    for p in places {
+        let .Some(at) = h.spot(p, view, width, height) else { continue }
+        let far = apart(at, centre)
+        if far < nearest {
+            nearest = far
+            best = .Some(p)
+        }
+    }
+    best
+}
+
+@derive(Copy, Eq)
+pub enum Way { Left, Up, Right, Down }
+
+/// `SearchObjectifIsland`: of these spots on a plan the nearest to number `from` that isn't on the other side of it. The
+/// game never gets out of two places at one spot this way, since each is the other's nearest.
+pub fn beside(spots: [(i64, i64)], from: u64, way: Way) -> Option<u64> {
+    let (best, nearest): (Option<u64>, i64) = (.None, FAR)
+    if from >= spots.len() { return best }
+    let here = spots[from]
+    for i in 0..spots.len() {
+        let at = spots[i]
+        let wrong = match way {
+            .Left => at.0 > here.0,
+            .Up => at.1 > here.1,
+            .Right => at.0 < here.0,
+            .Down => at.1 < here.1,
+        }
+        let far = apart(at, here)
+        if i != from && !wrong && far < nearest {
+            nearest = far
+            best = .Some(i)
+        }
+    }
+    best
+}

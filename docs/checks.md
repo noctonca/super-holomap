@@ -65,6 +65,13 @@ left out. The depths of a globe follow the fog of the island the game was last o
 sides. LBA1's holomap is read and not drawn: its journeys are found by the game's own function, but its
 places, palette, relief and texture are only compared as raw bytes and numbers, and its models are just read.
 `hurt-holomap` damages LBA2's in 2,000 ways, and each is drawn or refused.
+How LBA2's holomap moves (`roam.blood`) is compared with the game's functions too, by `hqr-blood roam`: 200 turns to a
+place, step by step; 600 pictures of the globes while they are turned past their places, with the chosen place, its
+swinging arrow and the frame that closes and blinks around it; the place that each of the four keys goes to from each
+place of the plans, 888 in all; and the 124 pictures of two plans growing. The part of the game's program that calls
+these, its loop for the globe, isn't run: `cpp/holomap.cpp` calls them in its order. Not compared, but tested with
+numbers worked out from the source: how fast a name is spelled. That a globe goes the short way, is dragged, zoomed or
+turns by itself is not the game's.
 Every text of both games, 15,067 in all, is found by the games' own functions. All these were compared on the older GOG
 releases.
 

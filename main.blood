@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | texts FILE GAME | films IMAGE [NAME...]"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -45,6 +45,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 2 && args[0] == "moves" { return moves(args[1])? }
     if n == 2 && args[0] == "holomap" { return holomap(args[1])? }
     if n == 3 && args[0] == "hurt-holomap" { return hurt_holomap(args[2], number(args[1])?)? }
+    if n == 2 && args[0] == "roam" { return roam(args[1])? }
     if n == 2 && args[0] == "old-holomap" { return old_holomap(args[1])? }
     if n == 3 && args[0] == "texts" { return texts(args[1], number(args[2])?)? }
     fail Refused { text: USAGE }
@@ -832,6 +833,84 @@ fn holomap(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sy
     let numbers: Vec<u64> = []
     for p in h.places { if p.text is .Some(n) { numbers.push(n) } }
     std.sys.Stdio.eprintln("LBA2 holomap: ${h.places.len()} places, ${named(dir, 2, numbers)} $globes globes, $plans plans, rides of ${buggy.shapes_len()} and ${dino.shapes_len()} shapes")
+}
+
+/// How LBA2's holomap moves, as `cpp/holomap.cpp DIR roam` writes it: globes turning to a place; globes turned past
+/// their places, with the arrows and the frame that this brings; which place is next on each plan, four ways from
+/// each; and two plans that grow.
+fn roam(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let archive = open("$dir/HOLOMAP.HQR")?
+    let h = hqr.holomap.read(move archive) catch { f => fail Refused { text: "HOLOMAP.HQR: $f" } }
+    let out = std.bytes.Bytes.new()
+    for k in 0..200i64 {
+        let (at, to) = ((k * 577 % 4096, k * 1319 % 4096), (k * 911 % 4096, k * 331 % 4096))
+        let ms: u64 = 0
+        while at != to {
+            ms += 7 + k.to_u64() % 40
+            at = hqr.roam.turned(at, to, ms)
+            push_all(mut out, [at.0, at.1])
+        }
+    }
+    for ms in 0..60u64 { push_all(mut out, [hqr.roam.coming(8000, ms * 10), hqr.roam.coming(12000, ms * 10)]) }
+    let frames: u64 = 0
+    for planet in 0..hqr.holomap.PLANETS {
+        let places: Vec<u64> = []
+        for i in 0..hqr.holomap.ISLANDS { if h.places[i].planet == .Some(planet) { places.push(i) } }
+        let (tilt, turn) = h.facing(places[0], hqr.holomap.View { tilt: 0, turn: 0 })
+        let arrows = hqr.roam.Arrows {}
+        let (chosen, since): (Option<u64>, u64) = (.None, 0)
+        for k in 0..150u64 {
+            let now = 5000 + planet * 77 + k * 20
+            let n = k.to_i64()
+            // Away from the place and slowly back.
+            let view = hqr.holomap.View { tilt: (tilt + std.i64.abs(n - 60) * 6 - 200) & 4095, turn: (turn + std.i64.abs(n - 75) * 9 - 100) & 4095 }
+            let found = hqr.roam.middle(h, places, view, 320, 480)
+            if found != chosen || k == 0 { since = now }
+            chosen = found
+            arrows.step(chosen, now)
+            let marks: Vec<hqr.holomap.Mark> = []
+            for p in places { marks.push(hqr.holomap.Mark { place: p, swing: arrows.at(p, now) }) }
+            let ring: Option<(i64, i64, i64)> = .None
+            if chosen is .Some(c) && hqr.roam.ring_shown(now - since, now) && h.spot(c, view, 320, 480) is .Some(at) { ring = .Some((at.0, at.1, hqr.roam.ring(now - since))) }
+            let picture = h.globe(planet, view, marks, 320, 480, ring) catch { f => fail Refused { text: "planet $planet: $f" } }
+            push_all(mut out, [or(chosen, -1)])
+            out.push_bytes(picture.pixels)
+            frames += 1
+        }
+    }
+    let (steps, grown): (u64, u64) = (0, 0)
+    for plan in 0..hqr.holomap.ISLANDS {
+        if !h.has_plan(plan) { continue }
+        let empty = h.plan(plan) catch { f => fail Refused { text: "plan $plan: $f" } }
+        let (places, spots): (Vec<u64>, Vec<(i64, i64)>) = ([], [])
+        for i in hqr.holomap.SCENES..h.places.len() {
+            if h.places[i].island == .Some(plan) && empty.spot(h.places[i]) is .Some(at) {
+                places.push(i)
+                spots.push(at)
+            }
+        }
+        for i in 0..places.len() {
+            for way in [hqr.roam.Way.Left, hqr.roam.Way.Up, hqr.roam.Way.Right, hqr.roam.Way.Down] {
+                push_all(mut out, [if hqr.roam.beside(spots, i, way) is .Some(to) { places[to] } else { places[i] }.to_i64()])
+                steps += 1
+            }
+        }
+        if plan != 0 && plan != 4 { continue }
+        let marks: Vec<hqr.holomap.Mark> = []
+        for p in places { marks.push(hqr.holomap.Mark { place: p }) }
+        h.mark(mut empty, marks)
+        hqr.holomap.frame(mut empty.screen.pixels, hqr.holomap.PLAN_WIDTH, 0, 0, 639, 479)
+        for step in 1..100u64 {
+            let box = hqr.roam.grown(step * 16)
+            // The game's loop ends once the left edge is there.
+            if box.0 == 0 { break }
+            push_all(mut out, [box.0, box.1, box.2, box.3])
+            out.push_bytes(hqr.roam.small(empty.screen.pixels, box))
+            grown += 1
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+    std.sys.Stdio.eprintln("LBA2 holomap: 200 turns, $frames frames of globes that turn, $steps steps between places, $grown frames of plans that grow")
 }
 
 /// LBA1's holomap as `cpp/holomap.cpp` writes it: the slots that are only bytes, then the places and the journeys.

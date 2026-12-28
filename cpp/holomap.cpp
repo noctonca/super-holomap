@@ -1,6 +1,6 @@
 // Draws LBA2's holomap with lba2cc's own code (SOURCES/HOLOGLOB.CPP, HOLOPLAN.CPP and HOLOBODY.CPP, and the 3D and
-// fill code under them), for comparison with `hqr-blood holomap`. With a third argument it writes instead what
-// `hqr-blood old-holomap` and `hqr-blood texts` do, by the few functions of both games that find a journey or
+// fill code under them), for comparison with `hqr-blood holomap`, and with `roam` how it moves, for `hqr-blood roam`.
+// With another third argument it writes instead what `hqr-blood old-holomap` and `hqr-blood texts` do, by the few functions of both games that find a journey or
 // a text, cut out of their sources by scripts/build.sh. The sources come from checkouts.
 #include <OBJECT/AFF_OBJ.H>
 // Twinsen is left out: he isn't part of the holomap's file.
@@ -47,8 +47,35 @@ Struc_Point Tab_Points[64];
 void BoxCls(S32, S32, S32, S32) {}
 void BoxMovingAdd(S32, S32, S32, S32) {}
 void BoxUpdate() {}
-void HoloInitDialWindow() {}
-void FastCopy(void *, void *, U32) {}
+// What HoloPlan() calls while a plan grows. It ends at the name's window, which comes after that.
+static U8 spare[MAX_SIDE * MAX_SIDE];
+U8 *BufSpeak = spare;
+static bool growing;
+void HoloInitDialWindow() { FlagHoloEnd = growing; }
+void FastCopy(void *to, void *from, U32 size) { if (growing && to == spare) memcpy(to, from, size); }
+void ManageTime() { TimerRefHR += 16; }
+BOX_FUNC *BoxOneClean;
+S32 FlagFade, MyKey, X_Dial;
+U32 Input;
+char *PtDial;
+U8 *PtrPal;
+void DefaultBoxOneClean(T_BOX *) {}
+void BoxReset() {}
+void BoxStaticFullflip() {}
+void Control_ScreenshotTo(const char *) {}
+void GetInput(U32) {}
+void MyGetInput() {}
+U32 MenuInput_Get() { return 0; }
+U32 MenuInput_Held() { return 0; }
+S32 ObjectSetInterAnim(T_OBJ_3D *) { return 0; }
+void SetTimerHR(U32) {}
+S32 SizeFont(char *) { return 0; }
+S32 GetText(S32) { return 0; }
+void CommonOpenDial(S32) {}
+void NextDialWindow() {}
+S32 NextDialCar() { return 0; }
+void CheckSaveLogPcx(U8 *) {}
+void FadeToPal(U8 *) {}
 void GpuRenderer_ClearFBO() {}
 void GpuRenderer_SetSceneClearIndex(U8) {}
 void GpuRenderer_SetSoftwarePolys(S32) {}
@@ -162,6 +189,95 @@ static void holomap() {
     }
 }
 
+// Turning to a place, being turned past it, choosing the next one, and a plan that grows: the game's own functions
+// and the order of its loops.
+static void roam() {
+    InitHoloMap();
+    memcpy(all, TabArrow, sizeof all);
+    size(320, 480);
+    static std::vector<U8> nobody(4096);
+    PtCurrentBody = PtCurrentAnim = nobody.data(), SizeCurrentBody = SizeCurrentAnim = 4096;
+    PtrZBuffer = depths;
+    SetFog(12000, 48000);
+    Island = 99;
+    for (int k = 0; k < 200; k++) {
+        HoloAlpha = k * 577 % 4096, HoloBeta = k * 1319 % 4096, DestAlpha = k * 911 % 4096, DestBeta = k * 331 % 4096;
+        MemoTimerRot = TimerRefHR = 0;
+        if (HoloAlpha == DestAlpha && HoloBeta == DestBeta) continue;
+        for (int there = 0; !there;) TimerRefHR += 7 + k % 40, there = GoToArrow(), put(HoloAlpha), put(HoloBeta);
+    }
+    for (int i = 0; i < 60; i++) for (int far : {ZOOM_PLANET, ZOOM_PLANET_SOUSGAZ}) put(BoundRegleTrois(ZOOM_INIT_PLANET, far, 500, i * 10));
+
+    for (int planet = 0; planet < 4; planet++) {
+        InitHoloGlobe(planet);
+        InitAngleArrow();
+        ZoomPlanet = ZOOM_PLANET;
+        unmark();
+        InitAngleArrow();
+        std::vector<int> places;
+        for (int i = 0; i < 12; i++) if (all[i].Planet == planet) places.push_back(i), TabArrow[i].FlagHolo = 1;
+        DestAlpha = DestBeta = 0, FindAngleIsland(places[0]);
+        NumObjectif = -1, OldObjectif = -2, FlagMap = 0;
+        for (int k = 0; k < 150; k++) {
+            TimerRefHR = 5000 + planet * 77 + k * 20;
+            HoloAlpha = (DestAlpha + abs(k - 60) * 6 - 200) & 4095, HoloBeta = (DestBeta + abs(k - 75) * 9 - 100) & 4095, HoloGamma = 0;
+            // The game finds it while it draws the frame before.
+            DistObjectif = 100, NextObjectif = -1;
+            for (int i : places) {
+                S32 memo[] = {NextObjectif, (S32)DistObjectif, XpNextObjectif, YpNextObjectif};
+                ComputeObjectifPlanet(i);
+                if (Z0 <= 0) NextObjectif = memo[0], DistObjectif = memo[1], XpNextObjectif = memo[2], YpNextObjectif = memo[3];
+            }
+            PrepareObjectifPlanet();
+            memset(canvas, 0, sizeof canvas), memset(depths, 255, sizeof depths);
+            DrawListHoloGlobe(0);
+            SetFollowCamera(0, 0, 0, HoloAlpha, HoloBeta, HoloGamma, ZoomPlanet);
+            SetLightVector(HoloAlpha, HoloBeta, HoloGamma);
+            ComputeGlobeProj();
+            DrawHolomap();
+            AffReticule();
+            DrawListHoloGlobe(1);
+            OldObjectif = NumObjectif;
+            put(NumObjectif);
+            fwrite(canvas, 1, ModeDesiredX * ModeDesiredY, stdout);
+        }
+    }
+
+    size(640, 480);
+    Switch_Fillers(FILL_POLY_TEXTURES);
+    for (int plan = 0; plan < 12; plan++) {
+        if (!holo.count(18 + plan * 2)) continue;
+        ZoomedIsland = plan, FlagMap = 1;
+        InitHoloPlan();
+        unmark();
+        std::vector<int> places;
+        for (int i = 50; i < MAX_OBJECTIF + MAX_CUBE; i++) {
+            if (all[i].Island != plan) continue;
+            LongWorldRotatePoint(all[i].X, all[i].Y, all[i].Z);
+            if (LongProjectPoint(X0, Y0, Z0)) places.push_back(i), TabArrow[i].FlagHolo = 1;
+        }
+        for (int i : places) for (int dir : {1, 2, 4, 8}) {
+            LongWorldRotatePoint(all[i].X, all[i].Y, all[i].Z);
+            LongProjectPoint(X0, Y0, Z0);
+            NumObjectif = i, XpObjectif = Xp, YpObjectif = Yp;
+            SearchObjectifIsland(dir);
+            put(NumObjectif);
+        }
+        if (plan != 0 && plan != 4) continue;
+        // InitAngleArrow() leaves out the last places, whose arrows then come to their rest once, the first time.
+        for (auto &d : DecalTimerRef) d = 3072;
+        growing = true, FlagHoloEnd = 0;
+        HoloPlan(plan);
+        growing = false;
+    }
+}
+// Each picture of a plan that grows ends here, and so does the first, of all of the screen.
+void BoxStaticAdd(S32 x0, S32 y0, S32 x1, S32 y1) {
+    if (!growing) return;
+    for (S32 n : {x0, y0, x1, y1}) put(n);
+    for (int y = y0; y <= y1; y++) fwrite(canvas + y * 640 + x0, 1, x1 - x0 + 1, stdout);
+}
+
 namespace lba1 {
 typedef S32 LONG;
 typedef U16 UWORD;
@@ -213,6 +329,7 @@ static void texts(const std::string &path, int game) {
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: hqr-cpp-holomap LBA2DIR | LBA1DIR old | TEXT.HQR 1|2\n"); return 2; }
     if (argc == 2) holo = load(std::string(argv[1]) + "/HOLOMAP.HQR"), holomap();
+    else if (!strcmp(argv[2], "roam")) holo = load(std::string(argv[1]) + "/HOLOMAP.HQR"), roam();
     else if (!strcmp(argv[2], "old")) lba1::holomap(argv[1]);
     else texts(argv[1], atoi(argv[2]));
 }

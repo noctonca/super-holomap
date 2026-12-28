@@ -88,7 +88,7 @@ also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-stric
     -DLBA_GAME -DLZ_CPP="\"$lz\"" -DHOLOGLOB_CPP="\"$room/HOLOGLOB.CPP\"" -DHOLOPLAN_CPP="\"$PWD/build/HOLOPLAN.CPP\"" \
     -DHOLOBODY_CPP="\"$PWD/build/HOLOBODY.CPP\"" -DLBA1_INC="\"$PWD/build/lba1-holomap.inc\"" \
     -DLBA2_INC="\"$PWD/build/lba2cc-text.inc\"" cpp/holomap.cpp "$lib"/OBJECT/AFF_OBJ.CPP "$lib"/3D/*.CPP build/POLYTEXT.CPP \
-    $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) "$lib"/SVGA/CLIP.CPP \
+    $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) "$lib"/SVGA/CLIP.CPP "$lib"/SVGA/SCALEBOX.CPP \
     "$lib"/SVGA/SCREENXY.CPP "$lib"/SYSTEM/UTILS.CPP -Wl,-dead_strip -o build/hqr-cpp-holomap
 # lba2cc's WAV reader and ADPCM decoder are part of its mixer, which needs SDL. The two parts are cut
 # out by their headings.
