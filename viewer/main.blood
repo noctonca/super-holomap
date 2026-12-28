@@ -93,6 +93,8 @@ pub struct State {
     pub tab: u64 = 0
     pub picked: u64 = 0
     pub playing: bool = false
+    /// The large picture moves once it has been there for a moment.
+    pub lively: bool = true
     pub run: u64 = 0
     /// The first and last frame of the animation the choice belongs to.
     pub loop_first: u64 = 0
@@ -804,6 +806,9 @@ struct Stage {
     ticked: Option<u64> = .None
     /// The chosen sound, how much of it is drawn as played, and what the speaker is playing.
     wave: Option<viewer.wave.Shown> = .None
+    /// The large picture's own movement, and since when it has been there.
+    life: viewer.life.Life = .Still
+    lives_from: u64 = 0
     played: u64 = 0
     heard: Option<viewer.wave.Heard> = .None
 }
@@ -879,7 +884,9 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
                 .Err(f) => wrong(mut s, f),
             }
         }
-        let detail = if g.wave is .Some(w) { w.image(0, s.layout.picture()) } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }
+        g.life = viewer.life.begin(sets[s.tab], s.picked)
+        g.lives_from = std.sys.Clock.now()
+        let detail = if g.wave is .Some(w) { w.image(0, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }
         s.detail = send(mut sh, s.detail, detail)
         g.picked = .Some((s.tab, s.picked))
         changed = true
@@ -906,9 +913,28 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
             g.cells += 1
         }
         s.sheet = send(mut sh, s.sheet, g.sheet)
-        changed = true
+        return true
+    }
+    // The page comes first, and what is played by hand moves by itself.
+    if s.lively && !s.playing {
+        let ms = (std.sys.Clock.now() - g.lives_from) / 1_000_000
+        if ms > viewer.life.REST_MS && alive(sets[s.tab], s, mut g, ms - viewer.life.REST_MS) is .Some(next) {
+            s.detail = send(mut sh, s.detail, next)
+            changed = true
+        }
     }
     changed
+}
+
+/// The large picture `ms` after it began to move, if it is a new one.
+priv fn alive(set: hqr.gallery.Set, s: State, mut g: Stage, ms: u64) -> Option<viewer.render.Image> {
+    match try g.life.draw(set, s.picked, ms, s.layout.picture()) {
+        .Ok(image) => image,
+        .Err(_) => {
+            g.life = .Still
+            .None
+        }
+    }
 }
 
 /// The same for the room that is open, or is opening.
@@ -1142,6 +1168,7 @@ fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>
     let stage = Stage.new(move picture)
     // Nothing moves in a picture.
     s.moved_ns = SHOT_NS
+    s.lively = false
     while refresh(mut s, sets, mut sh, mut stage) {}
     plasma(mut s, mut sh, 0.0)
     let kind = w.step_host_text_with(s, mut sh, sh.host_text(), draw)

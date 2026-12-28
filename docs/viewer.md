@@ -7,6 +7,9 @@ there is left out, so LBA2's demo opens too, without its animated sprites.
 With both games, Tab or a click on a title goes to the other one, at the same kind of set where it has
 one. Keys 1 to 9 pick a set of the game you are in, and each set remembers what you chose.
 
+The large picture moves once you stay on something: a model turns, an island is flown around, a room comes apart
+and together again, and an animation plays.
+
 Click a picture or use the arrow keys, Page Up and Page Down, Home and End; drag the slider to leaf
 through. P plays LBA2's animated sprites, at 80 ms a frame, which is a guess and not the game's own
 timing. A picture that can't be read is a red square, with the reason in the band below.

@@ -1,0 +1,28 @@
+/// The camera goes slowly around the place where a chosen island is seen from at first.
+namespace viewer.life_isles
+
+const STEP_MS: u64 = 50
+const ROUND_MS: u64 = 40000
+/// The water has a new picture this often, as in the game.
+const WATER_MS: u64 = 250
+
+pub struct Life { isle: hqr.isle.Isle, palette: Vec<u8>, last: Option<u64> = .None }
+
+pub fn begin(set: hqr.gallery.Set, index: u64) -> Option<Life> {
+    match try set.isle(index) {
+        .Ok(isle) => .Some(Life { isle: move isle, palette: set.colours(index) }),
+        .Err(_) => .None,
+    }
+}
+
+pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> {
+    let step = ms / STEP_MS
+    if l.last == .Some(step) { return .None }
+    l.last = .Some(step)
+    let view = viewer.fly.View.at(set.lands[index].place.start)
+    view.turn += (ms % ROUND_MS * 4096 / ROUND_MS).to_f64()
+    if view.turn >= 4096.0 { view.turn -= 4096.0 }
+    let camera = view.camera(l.isle)
+    if ms >= WATER_MS { l.isle.flow(camera.x, camera.z, ms / WATER_MS) }
+    .Some(viewer.fly.render(l.isle, camera, l.palette, viewer.look.Area { x: 0, y: 0, w: points, h: points }))
+}

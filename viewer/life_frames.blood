@@ -1,0 +1,21 @@
+/// A chosen frame of an animated sprite plays its animation, from that frame on.
+namespace viewer.life_frames
+
+/// A guess; the game's own timing isn't known.
+const FRAME_MS: u64 = 80
+
+pub struct Life { first: u64, count: u64, last: Option<u64> = .None }
+
+pub fn begin(set: hqr.gallery.Set, index: u64) -> Option<Life> {
+    let .Some(a) = set.animation_at(index) else { return .None }
+    let run = set.animations[a]
+    if run.last == run.first { return .None }
+    .Some(Life { first: run.first, count: run.last - run.first + 1 })
+}
+
+pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> fails { hqr.gallery.Fault } {
+    let frame = l.first + (index - l.first + ms / FRAME_MS) % l.count
+    if l.last == .Some(frame) { return .None }
+    l.last = .Some(frame)
+    .Some(viewer.render.detail(set, frame, points)?)
+}

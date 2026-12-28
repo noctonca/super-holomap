@@ -1,0 +1,60 @@
+/// The large picture of what is chosen, once it has been chosen for a moment: a model turns, an island is flown
+/// around, a room comes apart, an animation plays. Each kind has a module of its own.
+///
+/// They all have the same two functions. `begin` takes what it needs of the set. `draw` gives the picture for a moment,
+/// `ms` after it began, or `.None` if it is the last one it gave; at 0 it is what is shown at rest.
+namespace viewer.life
+
+/// A choice stays still this long, so that leafing through isn't held up.
+pub const REST_MS: u64 = 350
+
+pub enum Life {
+    Still
+    Model(viewer.life_models.Life)
+    Isle(viewer.life_isles.Life)
+    Room(viewer.life_rooms.Life)
+    Frames(viewer.life_frames.Life)
+}
+
+/// What can't be read is still, and so is a sound, whose wave has its own way of moving.
+pub fn begin(set: hqr.gallery.Set, index: u64) -> Life {
+    if index >= set.count || set.sounds is .Some(_) { return .Still }
+    if set.cast is .Some(_) { return .Model(viewer.life_models.begin(set, index)) }
+    if index < set.lands.len() { return if viewer.life_isles.begin(set, index) is .Some(l) { .Isle(l) } else { .Still } }
+    if set.rooms is .Some(_) { return if viewer.life_rooms.begin(set, index) is .Some(l) { .Room(l) } else { .Still } }
+    if viewer.life_frames.begin(set, index) is .Some(l) { .Frames(l) } else { .Still }
+}
+
+pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> fails { hqr.gallery.Fault } {
+    // Each is taken out to be changed, and put back.
+    match move l {
+        .Still => {
+            l = .Still
+            .None
+        }
+        .Model(was) => {
+            let one = move was
+            let next = try one.draw(set, index, ms, points)
+            l = .Model(move one)
+            next?
+        }
+        .Isle(was) => {
+            let one = move was
+            let next = one.draw(set, index, ms, points)
+            l = .Isle(move one)
+            next
+        }
+        .Room(was) => {
+            let one = move was
+            let next = one.draw(set, index, ms, points)
+            l = .Room(move one)
+            next
+        }
+        .Frames(was) => {
+            let one = move was
+            let next = try one.draw(set, index, ms, points)
+            l = .Frames(move one)
+            next?
+        }
+    }
+}

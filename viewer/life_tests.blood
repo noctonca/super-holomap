@@ -1,0 +1,17 @@
+namespace viewer.life_rooms
+
+test "a room comes apart to its floor and is put together again" {
+    assert left(5, 0) == 5 && left(5, WHOLE_MS - 1) == 5
+    assert left(5, WHOLE_MS) == 4 && left(5, WHOLE_MS + 3 * LAYER_MS) == 1
+    assert left(5, WHOLE_MS + 4 * LAYER_MS) == 2 && left(5, WHOLE_MS + 8 * LAYER_MS - 1) == 5
+    assert left(1, 99999) == 1
+}
+
+test "it always has a layer that is there" {
+    for most in 1..26u64 {
+        for i in 0..2000u64 {
+            let l = left(most, i * 37)
+            assert l >= 1 && l <= most
+        }
+    }
+}

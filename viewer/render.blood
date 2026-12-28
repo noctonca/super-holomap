@@ -100,6 +100,17 @@ priv fn unreadable() -> hqr.sprite.Sprite {
     hqr.sprite.Sprite { width: 1, height: 1, hot_x: 0, hot_y: 0, pixels: [0], solid: [1] }
 }
 
+/// A room, or another picture that is larger than its box, shrunk to fit in `points` squared.
+pub fn boxed(s: hqr.sprite.Sprite, palette: [u8], points: u64) -> Image {
+    let out = viewer.look.clear(points, points)
+    let side = points * viewer.look.DENSITY - 2 * MARGIN
+    if std.num.max(s.width, s.height) > side { shrink(mut out, s, palette, MARGIN, MARGIN, side) } else {
+        let scale = fit(s.width, s.height, side, DETAIL_SCALE_MAX)
+        blit(mut out, s, palette, (out.width - s.width * scale) / 2, (out.height - s.height * scale) / 2, scale)
+    }
+    out
+}
+
 /// Picture `index`, as large as fits in a box of `points` squared. A frame of an animation is placed by its hotspot, at a
 /// scale that suits all the frames, so the animation holds still while it plays.
 pub fn detail(set: hqr.gallery.Set, index: u64, points: u64) -> Image fails { hqr.gallery.Fault } {

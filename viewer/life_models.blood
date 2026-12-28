@@ -1,0 +1,23 @@
+/// A chosen model turns around, doing the first of its animations.
+namespace viewer.life_models
+
+const STEP_MS: u64 = 33
+/// Once around.
+const ROUND_MS: u64 = 9000
+
+@derive(Copy)
+pub struct Life { doing: Option<hqr.gallery.Motion>, last: Option<u64> = .None }
+
+pub fn begin(set: hqr.gallery.Set, index: u64) -> Life {
+    let motions = set.motions(index)
+    Life { doing: if motions.is_empty() { .None } else { .Some(motions[0]) } }
+}
+
+pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> fails { hqr.gallery.Fault } {
+    let step = ms / STEP_MS
+    if l.last == .Some(step) { return .None }
+    l.last = .Some(step)
+    let view = viewer.turn.View { turn: (hqr.gallery.TURN + (ms % ROUND_MS * 4096 / ROUND_MS).to_i64()) & 4095 }
+    let doing: Option<(hqr.gallery.Motion, u64)> = if l.doing is .Some(m) { .Some((m, ms)) } else { .None }
+    .Some(view.render(set, index, doing, viewer.look.Area { x: 0, y: 0, w: points, h: points })?)
+}

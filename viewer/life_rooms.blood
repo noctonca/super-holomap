@@ -1,0 +1,32 @@
+/// A chosen room is taken apart from the top, and put together again.
+namespace viewer.life_rooms
+
+const LAYER_MS: u64 = 160
+/// It stays whole this long.
+const WHOLE_MS: u64 = 2500
+
+pub struct Life { room: hqr.gallery.Room, top: u64, last: Option<u64> = .None }
+
+pub fn begin(set: hqr.gallery.Set, index: u64) -> Option<Life> {
+    match try set.room(index) {
+        .Ok(room) => { let top = room.layers(); .Some(Life { room: move room, top }) },
+        .Err(_) => .None,
+    }
+}
+
+pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> {
+    let layers = left(l.top, ms)
+    if l.last == .Some(layers) { return .None }
+    l.last = .Some(layers)
+    .Some(viewer.render.boxed(l.room.draw(layers), set.colours(index), points))
+}
+
+/// How many layers there are after `ms`, down to one and up again.
+fn left(top: u64, ms: u64) -> u64 {
+    if top < 2 { return top }
+    let off = top - 1
+    let at = ms % (WHOLE_MS + 2 * off * LAYER_MS)
+    if at < WHOLE_MS { return top }
+    let step = (at - WHOLE_MS) / LAYER_MS + 1
+    if step <= off { top - step } else { top - (2 * off - step) }
+}
