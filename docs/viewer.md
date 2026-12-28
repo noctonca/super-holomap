@@ -25,12 +25,17 @@ Each of LBA2's animated sprites is one picture that plays when it is chosen, and
 lets it go on. A frame takes 80 ms, which is a guess and not the game's own timing. A picture that can't be
 read is a red square, with the reason in the band below.
 `build/viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window, and `--explore` does
-the same for an open room, model or island. SET counts from 0 in the order of the rows, LBA1's first.
+the same for an open room, model, screen or island. SET counts from 0 in the order of the rows, LBA1's first.
 `--size 1728x1080` before either makes the picture as large as such a window.
 
 F goes to full screen and back. A larger window shows more pictures, somewhat larger, and more of the room
 or island that is open; it can't be made smaller than 1024 by 710 points. In a window wider than about 1540
 points an island is drawn at half the display's resolution, to keep flying smooth.
+
+The full-screen pictures are under Pictures, as Screens. Each is in its own palette, which the facts give the slot of;
+LBA1's menu is in the game's main one. A picture has a name if the game's source has a constant for it. In LBA2 that
+leaves 22 without. Slot 2 of the GOG release says "DEMO", and is what the source calls the title. One opens like a
+room, in one piece, and nothing moves in it.
 
 Click a chosen room again, or press Enter, to open it. Drag, scroll or use the arrow keys to move, as far as
 the room goes; a mouse wheel or + and - zoom in whole steps. A room too large for the window has one step
@@ -41,7 +46,7 @@ Page Up does the same, for keyboards without those keys. Home brings back the wh
 and End leaves only its lowest layer. Escape goes back. LBA1's outdoor places are rooms too. The people
 and objects in a room aren't here, nor the pieces a game swaps in, such as a roof that opens.
 
-In an open room, model or island, . goes to the next one and , to the one before. A model keeps the angle and
+In an open room, model, screen or island, . goes to the next one and , to the one before. A model keeps the angle and
 the size. One that can't be read is said to be, and what was open stays; the same key again goes past it.
 
 LBA2's outdoors is under Islands, and opens the same way. Up and Down fly ahead and back, Left and Right
@@ -68,6 +73,11 @@ All 469 of LBA2's models are here. Coloured glass tints what is behind it; with 
 drawn as over a black screen, so it comes out nearly black. LBA1's 132 have
 another format, older drawing code (`old.blood`, `oldfill.blood`) and no textures. They are lit as
 in the game's menus.
+
+Objects, the second set of the models, are what Twinsen carries, and open and turn the same way, without animations.
+Their names come from the inventory's texts in your `TEXT.HQR`, in English; LBA1's are the start of a description. In
+LBA2 the first 54 slots are the inventory. The other 45 objects are things thrown or flying about, which the game
+never asks for a name of.
 
 Sounds and voices show their shape, from first sample to last, so a short one looks as wide as a long
 one. Under a sound is its name, if it has one, or else its length; under a voice are the first words it says.

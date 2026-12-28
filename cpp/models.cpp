@@ -1,5 +1,5 @@
-// Draws LBA2 models with lba2cc's own code (ObjectDisplay and the fillers under it), for comparison
-// with `hqr-blood models`: 32 views at rest, then 32 in the first picture of animation 0. Drawn over
+// Draws LBA2 models or objects with lba2cc's own code (ObjectDisplay and the fillers under it), for comparison
+// with `hqr-blood models` or `objects`: 32 views at rest, then 32 in the first picture of animation 0. Drawn over
 // 0s and over 255s, to tell solid pixels from see-through ones. The GPL-2.0 sources come from a
 // checkout.
 #include <3D/CAMERA.H>
@@ -82,9 +82,9 @@ static void draw(U32 slot, S32 reach, std::vector<U8> body, const std::vector<U8
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "usage: hqr-cpp-models LBA2DIR SLOT,REACH...\n"); return 2; }
+    if (argc < 4) { fprintf(stderr, "usage: hqr-cpp-models LBA2DIR BODY|OBJFIX SLOT,REACH...\n"); return 2; }
     std::string dir = argv[1];
-    auto bodies = read_file((dir + "/BODY.HQR").c_str());
+    auto bodies = read_file((dir + "/" + argv[2] + ".HQR").c_str());
     auto anim = unpack(read_file((dir + "/ANIM.HQR").c_str()), 0);
     auto ress = read_file((dir + "/RESS.HQR").c_str());
     auto page = unpack(ress, 6), look = unpack(ress, 42);
@@ -96,5 +96,5 @@ int main(int argc, char **argv) {
     Switch_Fillers(FILL_POLY_TEXTURES);
     ObjPtrMap = PtrMap = page.data();
     PtrCLUTFog = PtrCLUTGouraud = look.data() + *(S32 *)&look[12];
-    for (int i = 2; i < argc; i++) draw(atoi(argv[i]), atoi(strchr(argv[i], ',') + 1), unpack(bodies, atoi(argv[i])), anim);
+    for (int i = 3; i < argc; i++) draw(atoi(argv[i]), atoi(strchr(argv[i], ',') + 1), unpack(bodies, atoi(argv[i])), anim);
 }
