@@ -1,0 +1,96 @@
+/// Sprites and bricks: a width, a height and a signed hotspot, one byte each, then the picture as
+/// palette indices. Most are packed as runs, row by row; LBA2's `SPRIRAW.HQR` stores plain bytes.
+namespace hqr.sprite
+
+const HEADER_BYTES: u64 = 4
+
+@derive(Copy, Eq, Show)
+pub enum Layout {
+    /// A `u32` offset table comes first, then runs.
+    Runs
+    /// Runs from the first byte: bricks have no table.
+    Brick
+    /// A table, then one byte per pixel, where 0 is see-through.
+    Plain
+}
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    Truncated { need: u64, have: u64 }
+    /// A row's runs go past the width.
+    RowTooWide { row: u64 }
+}
+
+pub struct Sprite {
+    pub width: u64
+    pub height: u64
+    /// Where the top left corner goes, counted from the point the game draws at.
+    pub hot_x: i64
+    pub hot_y: i64
+    /// Palette indices, row by row. A see-through pixel is 0 here and in `solid`.
+    pub pixels: Vec<u8>
+    /// 1 where the picture covers what is behind it. Runs can hold a solid 0, which is black.
+    pub solid: Vec<u8>
+}
+
+pub fn decode(data: [u8], layout: Layout) -> Sprite fails { Fault } {
+    let at: u64 = 0
+    if layout != Layout.Brick {
+        need(data, 4)?
+        at = std.bytes.load_u32_le(data, 0).to_u64()
+    }
+    need(data, at + HEADER_BYTES)?
+    let width = data[at].to_u64()
+    let height = data[at + 1].to_u64()
+    let s = Sprite {
+        width,
+        height,
+        hot_x: data[at + 2].to_i8().to_i64(),
+        hot_y: data[at + 3].to_i8().to_i64(),
+        pixels: Vec.filled<u8>(width * height, 0),
+        solid: Vec.filled<u8>(width * height, 0),
+    }
+    at += HEADER_BYTES
+    if layout == Layout.Plain {
+        need(data, at + width * height)?
+        for i in 0..width * height {
+            s.pixels[i] = data[at + i]
+            s.solid[i] = if data[at + i] == 0 { 0 } else { 1 }
+        }
+        return s
+    }
+    for row in 0..height { at = decode_row(data, at, row, mut s)? }
+    s
+}
+
+/// One row: a count of runs, then for each a byte with the kind in its top two bits and the length
+/// less one below. Kind 0 skips, 1 copies that many bytes, and 2 or 3 repeats one. Answers where
+/// the next row starts.
+priv fn decode_row(data: [u8], start: u64, row: u64, mut s: Sprite) -> u64 fails { Fault } {
+    need(data, start + 1)?
+    let at = start + 1
+    let x: u64 = 0
+    for _ in 0..data[start].to_u64() {
+        need(data, at + 1)?
+        let kind = data[at] >> 6
+        let length = (data[at] & 63).to_u64() + 1
+        at += 1
+        if x + length > s.width { fail Fault.RowTooWide(row) }
+        if kind != 0 {
+            let bytes = if kind == 1 { length } else { 1 }
+            need(data, at + bytes)?
+            for i in 0..length {
+                let to = row * s.width + x + i
+                s.pixels[to] = data[if kind == 1 { at + i } else { at }]
+                s.solid[to] = 1
+            }
+            at += bytes
+        }
+        x += length
+    }
+    at
+}
+
+priv fn need(data: [u8], end: u64) fails { Fault } {
+    if end > data.len() { fail Fault.Truncated { need: end, have: data.len() } }
+}

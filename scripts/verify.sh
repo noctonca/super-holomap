@@ -12,6 +12,11 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for v in cpp rust blood; do ./build/hqr-$v dump "$@" > "$tmp/$v" & done; wait
 cmp "$tmp/cpp" "$tmp/rust"; cmp "$tmp/cpp" "$tmp/blood"
 echo "same: $(wc -c < "$tmp/blood" | tr -d ' ') bytes from $# archives, C++ = Rust = Blood"
+games="$ASSETS/lba1-gog-dosbox $ASSETS/lba2-gog-dosbox"
+./build/hqr-blood pictures $games > "$tmp/pb" 2> "$tmp/names" & ./build/hqr-cpp-sprites $games > "$tmp/pc" & wait
+cmp "$tmp/pc" "$tmp/pb"
+cat "$tmp/names"
+echo "same: every picture, pixel for pixel, as lba2cc draws it"
 # Small archives, so that many damaged copies fit in a few seconds.
 for f in lba1-gog-dosbox/INVOBJ lba1-gog-dosbox/MIDI_MI lba1-gog-dosbox/TEXT lba2-gog-dosbox/OBJFIX; do
     ./build/hqr-blood fuzz "$CASES" "$ASSETS/$f.HQR" > "$tmp/b" & b=$!

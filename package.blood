@@ -2,6 +2,5 @@ Package {
     name: "hqr"
     version: "0.1.0"
     entry: "hqr.main"
-    toolchain: "0.0.25"
     caps: [.Fs, .Env, .Stdio]
 }

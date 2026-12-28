@@ -1,18 +1,29 @@
 # hqr-blood
 
 An unpacker for HQR, the resource archives of Little Big Adventure 1 and 2, written in
-[Blood](https://github.com/anomalyco/blood) 0.0.25 to test the language's claims on a real job.
+[Blood](https://github.com/anomalyco/blood) 0.0.25 to test the language's claims on a real job, and a
+window for looking through the games' sprites and bricks.
 
 ```sh
 scripts/build.sh          # needs Blood, Rust, Clang and a checkout of lba2-classic-community
 build/hqr-blood list FILE
 build/hqr-blood extract FILE SLOT OUT
+build/viewer ../assets/lba1-gog-dosbox ../assets/lba2-gog-dosbox
 scripts/verify.sh         # tests, lint, every entry against C++, damaged archives against Rust
 scripts/bench.sh          # speed
 ```
 
 The scripts look for the games' archives in `../assets` (`ASSETS`) and for lba2cc in
 `../lba2-classic-community` (`LBA2CC`). No game data belongs in this repository.
+
+## The viewer
+
+Give it a folder for either game or both. Click a picture or use the arrow keys, Page Up and Page
+Down, Home and End; drag the slider to leaf through. P plays an LBA2 animation, at 80 ms a frame,
+which is a guess and not the game's own timing. A picture that can't be read is a red square, with
+the reason beside it. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window.
+
+It uses `ui`, Blood's own GPU toolkit, and needs Xcode to build. It has only been run on macOS.
 
 ## Results, 2026-12-28
 
@@ -21,6 +32,9 @@ C++ is lba2cc's `ExpandLZ` at a51a79d8, which doesn't check its input.
 
 **Correct.** All 33,098 entries in 28 archives (GOG, both games) come out byte for byte the same
 from Blood, Rust and C++.
+
+All 27,455 sprites and bricks also match lba2cc's own drawing code pixel for pixel, including which
+pixels are see-through (`cpp/sprites.cpp`).
 
 **Fast.** 66.9 MB of packed entries unpacked from memory, one thread, 8 turns of 5 rounds:
 
@@ -52,10 +66,10 @@ to its code.
 | Check, nothing changed | 9 ms | |
 
 The two programs and their tests differ, so read the columns separately. After an edit to `main`,
-10 of 12 tests came from the cache. The two property tests ran every time.
+10 of the 12 tests there were then came from the cache. The two property tests ran every time.
 
 ## Where the code comes from
 
 `rust/src/lz.rs` is copied unchanged from opar at 89e4cc3 (MIT OR Apache-2.0, texts in `rust/`).
-`lz.blood` follows it. `cpp/main.cpp` includes lba2cc's GPL-2.0 `LZ.CPP` from a checkout at build
-time; it is not copied here. No licence has been chosen for the rest.
+`lz.blood` follows it. The programs in `cpp/` include lba2cc's GPL-2.0 `LZ.CPP`, `GRAPH.CPP` and
+`SCALESPI.CPP` from a checkout at build time; they are not copied here. No licence has been chosen for the rest.

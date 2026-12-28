@@ -1,0 +1,116 @@
+/// Turns pictures into the two images the window shows: a sheet of small ones and one large one.
+/// Everything is drawn here at whole-number scales in a Retina display's own pixels. On a 1x display
+/// the images are shown at half size, so pixels at odd scales come out uneven.
+namespace viewer.render
+
+pub const COLUMNS: u64 = 7
+pub const ROWS: u64 = 5
+pub const PER_PAGE: u64 = 35
+
+/// Screen pixels to a point, on a Retina display.
+const DENSITY: u64 = 2
+pub const CELL_PT: u64 = 96
+pub const DETAIL_PT: u64 = 288
+
+const MARGIN: u64 = 3
+const SHEET_SCALE_MAX: u64 = 4
+const DETAIL_SCALE_MAX: u64 = 12
+
+/// The two greys of the board behind see-through pixels, and the red of an unreadable picture.
+const DARK: u8 = 38
+const LIGHT: u8 = 46
+const SQUARE: u64 = 16
+
+pub struct Image { pub width: u64, pub height: u64, pub rgba: Vec<u8> }
+
+/// A checkerboard.
+pub fn board(width: u64, height: u64) -> Image {
+    let rgba = Vec.with_capacity<u8>(width * height * 4)
+    for y in 0..height {
+        for x in 0..width {
+            let grey = if (x / SQUARE + y / SQUARE) % 2 == 0 { DARK } else { LIGHT }
+            rgba.push(grey)
+            rgba.push(grey)
+            rgba.push(grey)
+            rgba.push(255)
+        }
+    }
+    Image { width, height, rgba: move rgba }
+}
+
+/// Draws `s` with its top left corner at `(left, top)`. What falls outside the image is left out.
+pub fn blit(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, top: u64, scale: u64) {
+    let right = std.num.min(to.width, left + s.width * scale)
+    let bottom = std.num.min(to.height, top + s.height * scale)
+    for y in top..bottom {
+        let row = (y - top) / scale * s.width
+        for x in left..right {
+            let from = row + (x - left) / scale
+            if s.solid[from] == 1 {
+                let colour = s.pixels[from].to_u64() * 3
+                let at = (y * to.width + x) * 4
+                to.rgba[at] = palette[colour]
+                to.rgba[at + 1] = palette[colour + 1]
+                to.rgba[at + 2] = palette[colour + 2]
+            }
+        }
+    }
+}
+
+/// The largest whole scale, up to `most`, at which `width` by `height` fits in `room` squared.
+pub fn fit(width: u64, height: u64, room: u64, most: u64) -> u64 {
+    let longest = std.num.max(std.num.max(width, height), 1)
+    std.num.clamp(room / longest, 1, most)
+}
+
+/// The page of pictures that starts at `start`. A picture that can't be read is a red square.
+pub fn sheet(set: hqr.gallery.Set, start: u64) -> Image {
+    let cell = CELL_PT * DENSITY
+    let out = board(cell * COLUMNS, cell * ROWS)
+    for i in 0..PER_PAGE {
+        if start + i >= set.count { break }
+        let left = i % COLUMNS * cell
+        let top = i / COLUMNS * cell
+        match try set.picture(start + i) {
+            .Ok(s) => {
+                let scale = fit(s.width, s.height, cell - 2 * MARGIN, SHEET_SCALE_MAX)
+                let in_x = cell.saturating_sub(s.width * scale) / 2
+                let in_y = cell.saturating_sub(s.height * scale) / 2
+                blit(mut out, s, set.palette, left + in_x, top + in_y, scale)
+            }
+            .Err(_) => blit(mut out, unreadable(), [200, 40, 40], left + cell / 4, top + cell / 4, cell / 2),
+        }
+    }
+    out
+}
+
+priv fn unreadable() -> hqr.sprite.Sprite {
+    hqr.sprite.Sprite { width: 1, height: 1, hot_x: 0, hot_y: 0, pixels: [0], solid: [1] }
+}
+
+/// Picture `index`, as large as fits. A frame of an animation is placed by its hotspot, at a
+/// scale that suits all the frames, so the animation holds still while it plays.
+pub fn detail(set: hqr.gallery.Set, index: u64) -> Image fails { hqr.gallery.Fault } {
+    let side = DETAIL_PT * DENSITY
+    let out = board(side, side)
+    let s = set.picture(index)?
+    let (first, last) = match set.animation_at(index) {
+        .Some(a) => (set.animations[a].first, set.animations[a].last),
+        .None => (index, index),
+    }
+    let (x0, y0, x1, y1) = (s.hot_x, s.hot_y, s.hot_x, s.hot_y)
+    for i in first..=last {
+        let f = set.picture(i)?
+        x0 = std.num.min(x0, f.hot_x)
+        y0 = std.num.min(y0, f.hot_y)
+        x1 = std.num.max(x1, f.hot_x + f.width.to_i64())
+        y1 = std.num.max(y1, f.hot_y + f.height.to_i64())
+    }
+    let width = (x1 - x0).to_u64()
+    let height = (y1 - y0).to_u64()
+    let scale = fit(width, height, side - 2 * MARGIN, DETAIL_SCALE_MAX)
+    let left = side.saturating_sub(width * scale) / 2 + (s.hot_x - x0).to_u64() * scale
+    let top = side.saturating_sub(height * scale) / 2 + (s.hot_y - y0).to_u64() * scale
+    blit(mut out, s, set.palette, left, top, scale)
+    out
+}

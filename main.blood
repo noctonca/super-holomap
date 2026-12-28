@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR..."
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -29,6 +29,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n >= 2 && args[0] == "dump" { return dump(args[1..])? }
     if n >= 3 && args[0] == "bench" { return bench(number(args[1])?, args[2..])? }
     if n == 3 && args[0] == "fuzz" { return fuzz(number(args[1])?, args[2])? }
+    if n >= 2 && args[0] == "pictures" { return pictures(args[1..])? }
     fail Refused { text: USAGE }
 }
 
@@ -180,4 +181,29 @@ fn fuzz(cases: u64, path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refus
         }
     }
     std.sys.Stdio.write_out("cases $cases refused $refused unpacked $good not-unpacked $bad digest $digest\n")?
+}
+
+/// Every sprite and brick of the games in `dirs`: its number, width, height and hotspot, then two
+/// bytes a pixel, the palette index and whether it is solid. `cpp/sprites.cpp` writes the same.
+fn pictures(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    for dir in dirs {
+        let sets = hqr.gallery.open(dir) catch {
+            std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+            f => fail Refused { text: f.text() },
+        }
+        for s in sets {
+            let out = std.bytes.Bytes.new()
+            for i in 0..s.count {
+                let p = s.picture(i) catch { f => fail Refused { text: "${s.name}: ${f.text()}" } }
+                out.push_u32_le(i.to_u32())
+                out.push_bytes([p.width.to_u8(), p.height.to_u8(), p.hot_x.to_u8(), p.hot_y.to_u8()])
+                for j in 0..p.pixels.len() {
+                    out.push_byte(p.pixels[j])
+                    out.push_byte(p.solid[j])
+                }
+            }
+            std.sys.Stdio.write_out(out)?
+            std.sys.Stdio.eprintln("${s.name}: ${s.count} pictures, ${s.animations.len()} animations")
+        }
+    }
 }

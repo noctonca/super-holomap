@@ -1,0 +1,29 @@
+namespace hqr.sprite
+
+test "reads skips, copies, repeats and a hotspot" {
+    // 4 by 2, hotspot (-1, 2). Row 0: skip 1, copy 5 and 0, repeat 7 once. Row 1: nothing.
+    let s = decode([4, 2, 0xFF, 2, 3, 0x00, 0x41, 5, 0, 0x80, 7, 0], Layout.Brick)?
+    assert s.width == 4 && s.height == 2 && s.hot_x == -1 && s.hot_y == 2
+    assert s.pixels == [0, 5, 0, 7, 0, 0, 0, 0]
+    assert s.solid == [0, 1, 1, 1, 0, 0, 0, 0]
+}
+
+test "plain pixels treat 0 as see-through" {
+    let s = decode([4, 0, 0, 0, 2, 1, 0, 0, 0, 9], Layout.Plain)?
+    assert s.pixels == [0, 9]
+    assert s.solid == [0, 1]
+}
+
+test "a row wider than the sprite is refused" {
+    assert (try decode([2, 1, 0, 0, 1, 0x82, 7], Layout.Brick)).err() == .Some(Fault.RowTooWide(0))
+}
+
+test "any bytes at all decode or are refused" (seed: u64, mut t: std.Tape) {
+    let data = t.bytes(80)
+    let layout = match t.pick(3) { 0 => Layout.Runs, 1 => Layout.Brick, _ => Layout.Plain }
+    let ok = match try decode(data, layout) {
+        .Ok(s) => s.pixels.len() == s.width * s.height,
+        .Err(_) => true,
+    }
+    assert ok
+}

@@ -1,0 +1,138 @@
+/// The pictures of a game, as sets to leaf through: which archive, which slots, how they are
+/// stored, the palette, and the named animations where there are some.
+namespace hqr.gallery
+
+const PALETTE_BYTES: u64 = 768
+
+/// Frames `first` to `last` of a set, played in a loop by the game.
+pub struct Animation { pub name: str, pub first: u64, pub last: u64 }
+
+pub struct Set {
+    pub name: str
+    pub archive: hqr.archive.Archive
+    pub layout: hqr.sprite.Layout
+    /// The slot of picture 0.
+    pub first: u64
+    pub count: u64
+    pub palette: Vec<u8>
+    pub animations: Vec<Animation>
+}
+
+pub enum Fault {
+    /// The folder holds neither game's archives.
+    NoGame { dir: str }
+    Archive { path: str, fault: hqr.archive.Fault }
+    /// An archive that opens, but doesn't hold what it should.
+    Odd { path: str }
+    Picture { slot: u64, fault: hqr.sprite.Fault }
+}
+
+pub fn Fault.text(f: Fault) -> str {
+    match f {
+        .NoGame(dir) => "$dir: no LBA1 or LBA2 archives here",
+        .Archive { path, fault } => "$path: $fault",
+        .Odd(path) => "$path: not what the game ships",
+        .Picture { slot, fault } => "slot $slot: $fault",
+    }
+}
+
+/// The sets of the game whose archives are in `dir`, told apart by the files only one has.
+pub fn open(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    if std.sys.Fs.exists("$dir/SPRIRAW.HQR")? { return open_lba2(dir)? }
+    if std.sys.Fs.exists("$dir/LBA_BRK.HQR")? { return open_lba1(dir)? }
+    fail Fault.NoGame(dir.clone())
+}
+
+priv fn open_lba1(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let palette = read_palette(dir)?
+    [
+        whole("LBA1 sprites", "$dir/SPRITES.HQR", .Runs, palette)?,
+        whole("LBA1 bricks", "$dir/LBA_BRK.HQR", .Brick, palette)?,
+    ]
+}
+
+priv fn open_lba2(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let palette = read_palette(dir)?
+    let animated = whole("LBA2 animated", "$dir/ANIM3DS.HQR", .Runs, palette)?
+    // The last entry names the animations.
+    if animated.count == 0 { fail Fault.Odd("$dir/ANIM3DS.HQR") }
+    animated.count -= 1
+    let names = read(animated.archive, animated.count, "$dir/ANIM3DS.HQR")?
+    animated.animations = read_animations(names, animated.count)
+    [
+        whole("LBA2 sprites", "$dir/SPRITES.HQR", .Runs, palette)?,
+        whole("LBA2 world", "$dir/SPRIRAW.HQR", .Plain, palette)?,
+        move animated,
+        open_lba2_bricks("$dir/LBA_BKG.HQR", palette)?,
+    ]
+}
+
+/// LBA2 keeps grids, block libraries and bricks in one archive. Entry 0 says where each starts:
+/// the first brick's slot is its fourth `u16`, the number of bricks its fifth.
+priv fn open_lba2_bricks(path: str, palette: Vec<u8>) -> Set needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let s = whole("LBA2 bricks", path, .Brick, palette)?
+    let header = read(s.archive, 0, path)?
+    if header.len() < 10 { fail Fault.Odd(path.clone()) }
+    s.first = std.bytes.load_u16_le(header, 6).to_u64()
+    s.count = std.bytes.load_u16_le(header, 8).to_u64()
+    if s.count == 0 || s.first + s.count > s.archive.slots.len() { fail Fault.Odd(path.clone()) }
+    s
+}
+
+/// A set of every slot up to the end slot.
+priv fn whole(name: str, path: str, layout: hqr.sprite.Layout, palette: Vec<u8>) -> Set needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let archive = open_archive(path)?
+    let count = archive.slots.len()
+    if archive.slots[count - 1] == hqr.archive.Slot.End { count -= 1 }
+    if count == 0 { fail Fault.Odd(path.clone()) }
+    Set { name: name.clone(), archive: move archive, layout, first: 0, count, palette: palette.clone(), animations: [] }
+}
+
+priv fn open_archive(path: str) -> hqr.archive.Archive needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let data = std.sys.Fs.read(path)?
+    hqr.archive.parse(move data) catch {
+        fault => fail Fault.Archive { path: path.clone(), fault },
+    }
+}
+
+priv fn read(a: hqr.archive.Archive, slot: u64, path: str) -> Vec<u8> fails { Fault } {
+    a.get(slot) catch { fault => fail Fault.Archive { path: path.clone(), fault } }
+}
+
+/// The game's main palette: 256 colours of three bytes, entry 0 of `RESS.HQR`.
+priv fn read_palette(dir: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let path = "$dir/RESS.HQR"
+    let palette = read(open_archive(path)?, 0, path)?
+    if palette.len() != PALETTE_BYTES { fail Fault.Odd(move path) }
+    palette
+}
+
+/// Records of a four-letter name and the first and last frame, `u16` each. One that doesn't fit
+/// the set is left out.
+priv fn read_animations(data: [u8], count: u64) -> Vec<Animation> {
+    let out: Vec<Animation> = []
+    for i in 0..data.len() / 8 {
+        let at = i * 8
+        let first = std.bytes.load_u16_le(data, at + 4).to_u64()
+        let last = std.bytes.load_u16_le(data, at + 6).to_u64()
+        if first <= last && last < count {
+            out.push(Animation { name: std.text.from_utf8_lossy(data[at..at + 4]), first, last })
+        }
+    }
+    out
+}
+
+/// Picture `index` of the set.
+pub fn Set.picture(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
+    let slot = s.first + index
+    let data = read(s.archive, slot, s.name)?
+    hqr.sprite.decode(data, s.layout) catch { fault => fail Fault.Picture { slot, fault } }
+}
+
+/// The animation that picture `index` is a frame of.
+pub fn Set.animation_at(s: Set, index: u64) -> Option<u64> {
+    for i in 0..s.animations.len() {
+        if index >= s.animations[i].first && index <= s.animations[i].last { return .Some(i) }
+    }
+    .None
+}
