@@ -144,7 +144,10 @@ test "zooming keeps the point under the mouse, and the view stops at the edges" 
     // 100 points at 2 pixels a point, then at 1.
     assert v.x + 200.0 == closer.x + 100.0
     assert v.y - 100.0 == closer.y - 50.0
-    assert v.pan(1e9, -1e9).x == 3000.0 && v.pan(1e9, -1e9).y == 0.0
+    // The view is 984 by 542 points, so its middle stays that many room pixels from the edges here.
+    assert v.pan(1e9, -1e9).x == 3000.0 - 984.0 && v.pan(1e9, -1e9).y == v.box_h.to_f64()
+    let small = viewer.explore.View.of(900, 500, 5, viewer.layout.Layout {}.view())
+    assert small.pan(1e9, -1e9).x == 450.0 && small.pan(1e9, -1e9).y == 250.0
     let floor = v
     for _ in 0..9 { floor = floor.peel(false) }
     assert floor.layers == 1 && floor.peel(true).layers == 2 && v.peel(true).layers == 5

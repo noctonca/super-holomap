@@ -34,13 +34,15 @@ and there is no music.
 | **1** to **9** | Islands, models, rooms and so on |
 | **Arrows**, **Page Up**, **Page Down** | Choose |
 | **Enter**, **Escape** | Open, and go back |
+| **,** and **.** | With something open, the one before and the next |
 | **P** | Play or stop |
 | **B** | Light or dark behind sprites and bricks |
 | **F** | Full screen |
 
 In something open, drag or use the arrow keys to move, turn or fly, and **+** and **-** to zoom. Page Up and Page
-Down take a room apart by its layers, go through a model's animations, or rise and sink over an island. The mouse does
-all but the layers, animations and flying. [More about each](docs/viewer.md).
+Down take a room apart by its layers, go through a model's animations, or rise and sink over an island. **[** and
+**]** cut a room open from the front. The mouse does all but the layers, cuts, animations and flying.
+[More about each](docs/viewer.md).
 
 ## Building it
 

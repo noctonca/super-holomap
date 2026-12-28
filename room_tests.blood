@@ -59,3 +59,22 @@ test "any bytes at all are placed or refused" (seed: u64, mut t: std.Tape) {
     }
     assert ok
 }
+
+test "the hidden brick uses no layer, and rows are cut from the front walls" {
+    let bank: Vec<Option<hqr.sprite.Sprite>> = [.Some(corner(5)), .Some(corner(6)), .None]
+    // A back corner, a wall along one side, a brick on layer 3, and a hidden one above and in front of all.
+    let placed: Vec<Placed> = [
+        Placed { brick: 0, x: 0, y: 0, layer: 0, east: 1, south: 1 },
+        Placed { brick: 0, x: 10, y: 0, layer: 3, east: 2, south: 3 },
+        Placed { brick: 1, x: 20, y: 0, layer: 0, east: 5, south: 1 },
+        Placed { brick: 1, x: 30, y: 0, layer: 0, east: 1, south: 4 },
+        Placed { brick: 2, x: 40, y: 0, layer: 9, east: 9, south: 9 },
+    ]
+    // The front is at 5 east and 4 south. The back corner is 3 rows behind it, and the one on layer 3 is 1.
+    assert used(placed, bank) == (0b1001, 0b1011)
+    let all = draw(placed, bank, LAYERS)
+    let some = draw(placed, bank, LAYERS, 1)
+    assert some.width == all.width && some.hot_x == all.hot_x
+    assert all.solid[20] == 1 && some.solid[20] == 0 && some.solid[30] == 0 && some.solid[10] == 1 && some.solid[0] == 1
+    assert draw(placed, bank, LAYERS, 2).solid[10] == 0 && draw(placed, bank, LAYERS, 2).solid[0] == 1
+}

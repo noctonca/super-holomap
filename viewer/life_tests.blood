@@ -1,17 +1,10 @@
 namespace viewer.life_rooms
 
-test "a room comes apart to its floor and is put together again" {
-    assert left(5, 0) == 5 && left(5, WHOLE_MS - 1) == 5
-    assert left(5, WHOLE_MS) == 4 && left(5, WHOLE_MS + 3 * LAYER_MS) == 1
-    assert left(5, WHOLE_MS + 4 * LAYER_MS) == 2 && left(5, WHOLE_MS + 8 * LAYER_MS - 1) == 5
-    assert left(1, 99999) == 1
-}
-
-test "it always has a layer that is there" {
-    for most in 1..26u64 {
-        for i in 0..2000u64 {
-            let l = left(most, i * 37)
-            assert l >= 1 && l <= most
-        }
-    }
+test "a room is built from its lowest layer up, and stays whole for a while" {
+    assert steps_of(0b1_0010_0110) == [2, 3, 6, 9]
+    assert step_at(4, 0) == 3 && step_at(4, FIRST_MS - 1) == 3
+    assert step_at(4, FIRST_MS) == 0 && step_at(4, FIRST_MS + LAYER_MS) == 1 && step_at(4, FIRST_MS + 3 * LAYER_MS) == 3
+    assert step_at(4, FIRST_MS + 4 * LAYER_MS + WHOLE_MS - 1) == 3 && step_at(4, FIRST_MS + 4 * LAYER_MS + WHOLE_MS) == 0
+    // One layer has nothing to build.
+    for i in 0..100u64 { assert step_at(1, i * 97) == 0 }
 }

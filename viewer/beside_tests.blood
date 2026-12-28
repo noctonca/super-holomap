@@ -1,0 +1,82 @@
+namespace viewer
+
+/// Three rooms, with the second open.
+priv fn open_room() -> State {
+    let s = State { tabs: [Tab { name: "LBA1 rooms", kind: .Rooms, count: 3 }] }
+    s.picked = 1
+    s.exploring = true
+    s.view = .Some(viewer.explore.View.of(3000, 1800, 10, viewer.layout.Layout {}.view()))
+    s
+}
+
+priv fn press(mut s: State, ch: u32) {
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Key { key: .Char { ch } }, draw, on)
+}
+
+test "comma and full stop ask for the room beside, and stop at the ends" {
+    let s = open_room()
+    press(mut s, '.')
+    assert s.beside == .Some(2) && s.picked == 1
+    press(mut s, ',')
+    assert s.beside == .Some(0)
+    s.beside = .None
+    s.picked = 2
+    press(mut s, '.')
+    assert s.beside is .None
+    // Not from the sheet.
+    s.exploring = false
+    press(mut s, ',')
+    assert s.beside is .None
+}
+
+test "what can't be read is said until the next key, and can be gone past" {
+    let s = open_room()
+    s.picked = 0
+    refuse(mut s, 1)
+    assert s.alert && !s.say("Room 1.") && s.voice.starts_with("Number 2 can't be read.")
+    press(mut s, '.')
+    assert !s.alert && s.beside == .Some(2) && s.say("Room 1.") && !s.say("Room 1.")
+}
+
+test "layers and rows that draw nothing are passed over" {
+    let v = viewer.explore.View.of(3000, 1800, 9, viewer.layout.Layout {}.view())
+    v.used_layers = 0b1_0010_0110
+    v.used_rows = 0b1_0110
+    assert v.peel(true).layers == 9
+    let down = v.peel(false)
+    assert down.layers == 6 && down.peel(false).layers == 3 && down.peel(false).peel(false).layers == 2
+    assert v.floor().layers == 2 && v.floor().peel(false).layers == 2
+    assert v.floor().peel(true).layers == 3 && down.peel(true).layers == 9
+    // The furthest row, 4, stays.
+    assert v.slice(true).cut == 2 && v.slice(true).slice(true).cut == 3 && v.slice(true).slice(true).slice(true).cut == 3
+    assert v.slice(false).cut == 0 && v.slice(true).slice(true).slice(false).cut == 2 && v.slice(true).slice(false).slice(false).cut == 0
+    let home = v.slice(true).peel(false).pan(50.0, 50.0).home()
+    assert home == v
+}
+
+test "a room too large for its box has one step more, with all of it in view" {
+    let box = viewer.layout.Layout {}.view()
+    let v = viewer.explore.View.of(3000, 1800, 5, box)
+    let all = v.step(false, 200.0, 100.0)
+    assert v.percent() == 50 && all.whole && all.percent() < 50 && all.x == 1500.0 && all.y == 900.0
+    assert !all.step(true, 0.0, 0.0).whole && all.step(true, 0.0, 0.0).percent() == 50 && all.step(false, 0.0, 0.0) == all
+    assert !viewer.explore.View.of(900, 500, 5, box).step(false, 0.0, 0.0).whole
+    // The room fits in a larger window.
+    assert !all.within(viewer.layout.Layout.of(2400, 1600).view()).whole
+    let red = hqr.sprite.Sprite { width: 3000, height: 1800, hot_x: 0, hot_y: 0, pixels: Vec.filled<u8>(5_400_000, 1), solid: Vec.filled<u8>(5_400_000, 1) }
+    let image = all.render(red, [0, 0, 0, 200, 10, 20], box)
+    let middle = (image.height / 2 * image.width + image.width / 2) * 4
+    assert image.rgba[middle] == 200 && image.rgba[middle + 3] == 255 && image.rgba[3] == 0
+}
+
+test "a long name of a room ends before the keys" {
+    assert shortened("Tavern", 6) == "Tavern" && shortened("Tavern", 5) == "Tav.." && shortened("Le café noir", 9) == "Le caf.."
+    let s = open_room()
+    s.tabs[0].names = ["", "A house with a name that goes on and on for longer than there is room", ""]
+    let .Some(v) = s.view else { fail Refused { text: "no view" } }
+    let said = s.of_room(v)
+    assert said.starts_with("A house") && said.ends_with(".. 10 of 10 layers, 50%.") && said.len() < 50
+}

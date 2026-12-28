@@ -1,32 +1,70 @@
-/// A chosen room is taken apart from the top, and put together again.
+/// A chosen room is built up from its floor, a layer at a time, and stays whole for a while.
 namespace viewer.life_rooms
 
-const LAYER_MS: u64 = 160
-/// It stays whole this long.
-const WHOLE_MS: u64 = 2500
+const LAYER_MS: u64 = 120
+/// It stays whole this long: before it is built for the first time, and after.
+const FIRST_MS: u64 = 650
+const WHOLE_MS: u64 = 3000
 
-pub struct Life { room: hqr.gallery.Room, top: u64, last: Option<u64> = .None }
+pub struct Life {
+    room: hqr.gallery.Room
+    /// How many layers are drawn at each step, the last with all of them.
+    steps: Vec<u64>
+    /// The step that is shown.
+    shown: Option<u64> = .None
+    /// The last step's picture, which every round ends with.
+    whole: Option<viewer.render.Image> = .None
+    /// The next step, drawn but not yet shrunk. A large room takes too long for both in one frame.
+    ahead: Option<hqr.sprite.Sprite> = .None
+    ahead_step: u64 = 0
+}
 
 pub fn begin(set: hqr.gallery.Set, index: u64) -> Option<Life> {
     match try set.room(index) {
-        .Ok(room) => { let top = room.layers(); .Some(Life { room: move room, top }) },
+        .Ok(room) => {
+            let steps = steps_of(room.used().0)
+            if steps.is_empty() { return .None }
+            .Some(Life { room: move room, steps: move steps })
+        },
         .Err(_) => .None,
     }
 }
 
-pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> {
-    let layers = left(l.top, ms)
-    if l.last == .Some(layers) { return .None }
-    l.last = .Some(layers)
-    .Some(viewer.render.boxed(l.room.draw(layers), set.colours(index), points))
+/// How many layers to draw at each step, passing over those with nothing in them. `used` has a bit for each.
+fn steps_of(used: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for layer in 0..hqr.room.LAYERS { if used >> layer & 1 == 1 { out.push(layer + 1) } }
+    out
 }
 
-/// How many layers there are after `ms`, down to one and up again.
-fn left(top: u64, ms: u64) -> u64 {
-    if top < 2 { return top }
-    let off = top - 1
-    let at = ms % (WHOLE_MS + 2 * off * LAYER_MS)
-    if at < WHOLE_MS { return top }
-    let step = (at - WHOLE_MS) / LAYER_MS + 1
-    if step <= off { top - step } else { top - (2 * off - step) }
+pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> {
+    let last = l.steps.len() - 1
+    if l.whole is .None {
+        let whole = viewer.render.boxed(l.room.draw(l.steps[last]), set.colours(index), points)
+        l.whole = .Some(whole.clone())
+        l.shown = .Some(last)
+        return .Some(move whole)
+    }
+    // What was begun is shown, also if the time for it has gone by.
+    if l.ahead is .Some(picture) {
+        let image = viewer.render.boxed(picture, set.colours(index), points)
+        l.ahead = .None
+        l.shown = .Some(l.ahead_step)
+        return .Some(move image)
+    }
+    let step = step_at(l.steps.len(), ms)
+    if l.shown == .Some(step) { return .None }
+    if step == last {
+        l.shown = .Some(step)
+        return l.whole.clone()
+    }
+    l.ahead = .Some(l.room.draw(l.steps[step]))
+    l.ahead_step = step
+    .None
+}
+
+/// Which of `count` steps it is at after `ms`.
+fn step_at(count: u64, ms: u64) -> u64 {
+    if ms < FIRST_MS { return count - 1 }
+    std.num.min((ms - FIRST_MS) % (count * LAYER_MS + WHOLE_MS) / LAYER_MS, count - 1)
 }
