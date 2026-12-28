@@ -19,6 +19,8 @@ const LIGHT_TILT: i64 = 896
 const LIGHT_TURN: i64 = 950
 const LIGHT: i64 = 59
 const NEAREST: i64 = 16
+/// The holomap adds this to every distance, and to a ball's a second time.
+const EXTRA: i64 = 128
 
 @derive(Copy)
 struct Point { x: i64, y: i64, z: i64 }
@@ -198,6 +200,11 @@ priv fn sine(angle: i64) -> i64 {
     std.f64.round_ties_even(std.f64.sin((angle & 1023).to_f64() * std.f64.TAU / 1024.0) * UNIT.to_f64()).to_i64()
 }
 
+/// `Rotate`: a point `far` along an axis, turned about the middle.
+fn swung(far: i64, turn: i64) -> (i64, i64) {
+    if turn == 0 { (far, 0) } else { ((far * sine(turn + 256)) >> 14, (-far * sine(turn)) >> 14) }
+}
+
 priv fn Matrix.rotate(m: Matrix, p: Point) -> Point {
     Point { x: dot(m.rows[0], p) >> 14, y: dot(m.rows[1], p) >> 14, z: dot(m.rows[2], p) >> 14 }
 }
@@ -257,14 +264,50 @@ pub fn draw(m: Model, pose: Vec<hqr.model.Joint>, turn: i64, lens: hqr.model.Len
             .Camera { zoom, distance, .. } => through_lens(p.x - centre.x, p.y - centre.y, centre.z + distance - p.z, zoom)
         })
     }
+    let radii: Vec<i64> = []
+    for s in m.shapes { radii.push(radius(m, s, seen, lens)) }
+    paint(m, posed.lights, seen, radii)?
+}
 
+/// From where the holomap is seen: a planet's middle is `distance` away.
+pub struct Eye { world: Matrix, light: Point, distance: i64, zoom: i64 }
+
+/// Which way it has been turned: `SetInverseAngleCamera`, with the light from about there.
+pub fn Eye.around(tilt: i64, turn: i64, distance: i64, zoom: i64) -> Eye {
+    let (m, world) = (UPRIGHT.turned(tilt, turn, 0), UPRIGHT)
+    for r in 0..3 { for c in 0..3 { world.rows[r][c] = m.rows[c][r] } }
+    Eye { world, light: world.turned(tilt, turn, 0).rotate(Point { x: 0, y: 0, z: LIGHT }), distance, zoom }
+}
+
+/// A point `far` from the planet's middle, at a place.
+fn over(tilt: i64, turn: i64, far: i64) -> Point { UPRIGHT.turned(tilt, turn, 0).rotate(Point { x: 0, y: 0, z: far }) }
+
+/// The point as it is turned towards the view, nearer with a larger `z`.
+fn Eye.turned(e: Eye, p: Point) -> Point { e.world.rotate(p) }
+
+/// Where a turned point is in the picture, from the middle of the planet.
+fn Eye.see(e: Eye, p: Point) -> Seen { through_lens(p.x, p.y, e.distance - p.z + EXTRA, e.zoom) }
+
+/// Draws the model at a place on a planet, standing on it. The picture's hotspot is from the planet's middle.
+pub fn Eye.draw(e: Eye, m: Model, at: Point, tilt: i64, turn: i64) -> hqr.sprite.Sprite fails { hqr.model.Fault } {
+    let posed = pose_points(m, [], e.world.turned(tilt, turn, 0), e.light)
+    let to = e.turned(at)
+    let seen: Vec<Seen> = []
+    for p in posed.points { seen.push(e.see(Point { x: p.x + to.x, y: p.y + to.y, z: p.z + to.z })) }
+    let radii: Vec<i64> = []
+    for s in m.shapes { radii.push(if s.kind is .Ball(r) { r * e.zoom / (seen[m.corners[s.first].point].z + EXTRA) } else { 0 }) }
+    paint(m, posed.lights, seen, radii)?
+}
+
+/// Draws the shapes that can be seen, the furthest first. `radii` has each ball's in the picture.
+priv fn paint(m: Model, lights: [i64], seen: Vec<Seen>, radii: [i64]) -> hqr.sprite.Sprite fails { hqr.model.Fault } {
     let (x0, y0, x1, y1) = (std.i64.MAX, std.i64.MAX, std.i64.MIN, std.i64.MIN)
     let order: Vec<Entry> = []
     for i in 0..m.shapes.len() {
         let s = m.shapes[i]
         let corners = m.corners[s.first..s.first + s.count]
         if !visible(corners, seen) { continue }
-        let extra = radius(m, s, seen, lens)
+        let extra = radii[i]
         let furthest = std.i64.MIN
         for c in corners {
             let p = seen[c.point]
@@ -287,13 +330,13 @@ pub fn draw(m: Model, pose: Vec<hqr.model.Joint>, turn: i64, lens: hqr.model.Len
         let corners: Vec<hqr.oldfill.Corner> = []
         for k in m.corners[s.first..s.first + s.count] {
             let p = seen[k.point]
-            let light = if s.kind is .Lit { posed.lights[k.normal] + s.colour } else { 0 }
+            let light = if s.kind is .Lit { lights[k.normal] + s.colour } else { 0 }
             corners.push(hqr.oldfill.Corner { x: p.x - x0, y: p.y - y0, light })
         }
         match s.kind {
             .Line => hqr.oldfill.line(mut c, corners[0], corners[1], (s.colour & 255).to_u8())
-            .Ball(_) => hqr.oldfill.disc(mut c, mut rows, corners[0].x, corners[0].y, radius(m, s, seen, lens), s.fill, s.colour)
-            .Flat(normal) => hqr.oldfill.shape(mut c, mut rows, corners, s.fill, s.colour + posed.lights[normal])
+            .Ball(_) => hqr.oldfill.disc(mut c, mut rows, corners[0].x, corners[0].y, radii[o.shape], s.fill, s.colour)
+            .Flat(normal) => hqr.oldfill.shape(mut c, mut rows, corners, s.fill, s.colour + lights[normal])
             _ => hqr.oldfill.shape(mut c, mut rows, corners, s.fill, s.colour)
         }
     }
