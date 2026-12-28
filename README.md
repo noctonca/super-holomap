@@ -31,6 +31,11 @@ through. P plays LBA2's animated sprites, at 80 ms a frame, which is a guess and
 timing. A picture that can't be read is a red square, with the reason in the band below.
 `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window, and `--explore` does
 the same for an open room, model or island. SET counts from 0 in the order of the rows, LBA1's first.
+`--size 1728x1080` before either makes the picture as large as such a window.
+
+F goes to full screen and back. A larger window shows more pictures, somewhat larger, and more of the room
+or island that is open; it can't be made smaller than 1024 by 710 points. In a window wider than about 1540
+points an island is drawn at half the display's resolution, to keep flying smooth.
 
 Click a chosen room again, or press Enter, to open it. Drag, scroll or use the arrow keys to move; a
 mouse wheel or + and - zoom in whole steps; Page Down takes off the highest layer and Page Up puts it

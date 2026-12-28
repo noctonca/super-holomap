@@ -39,9 +39,8 @@ pub fn View.step(v: View, closer: bool) -> View {
 pub fn View.percent(v: View) -> i64 { ZOOMS[v.zoom] * 50 }
 
 /// The model in the middle of the open view's box, `doing` an animation for so many milliseconds.
-pub fn View.render(v: View, set: hqr.gallery.Set, index: u64, doing: Option<(hqr.gallery.Motion, u64)>) -> viewer.render.Image fails { hqr.gallery.Fault } {
-    let a = viewer.explore.VIEW
-    let s = set.turned(index, doing, v.turn, v.tilt, a.h.to_i64() * ZOOMS[v.zoom] / 2)?
+pub fn View.render(v: View, set: hqr.gallery.Set, index: u64, doing: Option<(hqr.gallery.Motion, u64)>, box: viewer.look.Area) -> viewer.render.Image fails { hqr.gallery.Fault } {
+    let s = set.turned(index, doing, v.turn, v.tilt, box.h.to_i64() * ZOOMS[v.zoom] / 2)?
     // Shares the room's way of leaving the frame clear, with the model's middle in the view's.
     let place = viewer.explore.View {
         width: s.width,
@@ -52,5 +51,5 @@ pub fn View.render(v: View, set: hqr.gallery.Set, index: u64, doing: Option<(hqr
         y: (-s.hot_y).to_f64(),
         zoom: GAME_SIZE,
     }
-    place.render(s, set.palette)
+    place.render(s, set.palette, box)
 }

@@ -18,8 +18,11 @@ const PRESS: f64 = 0.4
 const REPEAT: f64 = 0.12
 /// The camera stays this far above the ground.
 const CLEAR: f64 = 500.0
-/// How large things are. The games had 600 for a picture 640 wide.
-const LENS: i64 = 800
+/// How large things are in a picture this wide. The games had 600 for 640.
+const LENS: u64 = 800
+const LENS_WIDTH: u64 = 984
+/// In a window wider than this a drawn pixel is 2 points, which is still finer than the games' full screen.
+const FINE_MAX: u64 = 1500
 
 @derive(Copy, Eq)
 pub enum Way { Ahead, Around, Up }
@@ -130,23 +133,33 @@ pub fn View.camera(v: View, isle: hqr.isle.Isle) -> hqr.isle.View {
     let short = ground + CLEAR - (y + std.f64.sin(tilt) * distance.to_f64())
     hqr.isle.View {
         x: v.x.to_i64(), y: (y + std.num.max(short, 0.0)).to_i64(), z: v.z.to_i64(),
-        turn: v.turn.to_i64(), tilt: v.tilt.to_i64(), distance, zoom: LENS,
+        turn: v.turn.to_i64(), tilt: v.tilt.to_i64(), distance, zoom: LENS.to_i64(),
     }
 }
 
-/// The island in the open view's box, at the size the games drew at: a point to a pixel.
-pub fn render(isle: hqr.isle.Isle, view: hqr.isle.View, palette: [u8]) -> viewer.render.Image {
-    let a = viewer.explore.VIEW
-    let drawn = hqr.isle.draw(isle, view, a.w, a.h)
-    let side = viewer.look.DENSITY
-    let (width, height) = (a.w * side, a.h * side)
+/// The island in a box of this size.
+pub fn render(isle: hqr.isle.Isle, view: hqr.isle.View, palette: [u8], box: viewer.look.Area) -> viewer.render.Image {
+    let side = if box.w > FINE_MAX { viewer.look.DENSITY * 2 } else { viewer.look.DENSITY }
+    let (width, height) = (box.w * viewer.look.DENSITY, box.h * viewer.look.DENSITY)
+    // One more where it doesn't divide, and that one is cut.
+    let (wide, high) = ((width + side - 1) / side, (height + side - 1) / side)
+    let seen = view
+    seen.zoom = view.zoom * wide.to_i64() / LENS_WIDTH.to_i64()
+    let drawn = hqr.isle.draw(isle, seen, wide, high)
     let rgba = Vec.filled<u8>(width * height * 4, 255)
-    for y in 0..a.h {
-        for x in 0..a.w {
-            let c = drawn.pixels[y * a.w + x].to_u64() * 3
-            for i in (y * side * width + x * side) * 4..(y * side * width + x * side) * 4 + 3 {
-                let part = palette[c + i % 4]
-                for j in 0..side { for k in 0..side { rgba[i + (j * width + k) * 4] = part } }
+    for y in 0..height {
+        if y % side != 0 {
+            rgba.copy_within(y * width * 4, (y - 1) * width * 4, width * 4)
+            continue
+        }
+        for x in 0..wide {
+            let c = drawn.pixels[y / side * wide + x].to_u64() * 3
+            let (red, green, blue) = (palette[c], palette[c + 1], palette[c + 2])
+            for k in x * side..std.num.min((x + 1) * side, width) {
+                let at = (y * width + k) * 4
+                rgba[at] = red
+                rgba[at + 1] = green
+                rgba[at + 2] = blue
             }
         }
     }

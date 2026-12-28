@@ -9,7 +9,7 @@ priv fn say(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
 
 test "clicks and keys reach the right picture" {
     let s = state()
-    let w = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
+    let w = ui.Scene.open<Msg>(256, 1024.0, 710.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let cell = ui.key("root").child("cell9").child("box")
@@ -76,7 +76,7 @@ test "scales are one or even" {
 test "playing runs on the window's own timer, and P stops it" {
     let s = state()
     s.loop_last = 6
-    let w = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
+    let w = ui.Scene.open<Msg>(256, 1024.0, 710.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let now: u64 = 1_000_000_000
@@ -95,7 +95,7 @@ test "playing runs on the window's own timer, and P stops it" {
 
 test "dragging the slider turns the pages, and number keys open the sets there are" {
     let s = state()
-    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let .Some(r) = w.rect_of(ui.key("root").child("slider").child("box").child("grip")) else { fail Refused { text: "no slider" } }
@@ -124,7 +124,7 @@ priv fn act(mut s: State, mut w: ui.Scene<Msg>, mut sh: ui.FakeShell, inputs: [u
 test "a second click opens a room, Escape goes back, and Enter opens the choice" {
     let s = state()
     s.tab = 1
-    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let .Some(r) = w.rect_of(ui.key("root").child("cell1").child("box")) else { fail Refused { text: "no such cell" } }
@@ -147,8 +147,8 @@ test "a room follows the mouse, zooms by key and peels" {
     let s = state()
     s.tab = 1
     s.exploring = true
-    s.view = .Some(viewer.explore.View.of(3000, 1800, 10))
-    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    s.view = .Some(viewer.explore.View.of(3000, 1800, 10, viewer.layout.Layout {}.view()))
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     // At the smallest scale a point is 2 room pixels.
@@ -165,7 +165,7 @@ test "a room follows the mouse, zooms by key and peels" {
 }
 
 test "zooming keeps the point under the mouse, and the view stops at the edges" {
-    let v = viewer.explore.View.of(3000, 1800, 5)
+    let v = viewer.explore.View.of(3000, 1800, 5, viewer.layout.Layout {}.view())
     let closer = v.step(true, 100.0, -50.0)
     // 100 points at 2 pixels a point, then at 1.
     assert v.x + 200.0 == closer.x + 100.0
@@ -178,8 +178,8 @@ test "zooming keeps the point under the mouse, and the view stops at the edges" 
 
 test "the part of a room in view is drawn at its scale" {
     let red = hqr.sprite.Sprite { width: 1, height: 1, hot_x: 0, hot_y: 0, pixels: [1], solid: [1] }
-    let v = viewer.explore.View.of(1, 1, 1)
-    let image = v.render(red, [0, 0, 0, 200, 10, 20])
+    let v = viewer.explore.View.of(1, 1, 1, viewer.layout.Layout {}.view())
+    let image = v.render(red, [0, 0, 0, 200, 10, 20], viewer.layout.Layout {}.view())
     let count: u64 = 0
     for i in 0..image.width * image.height { if image.rgba[i * 4 + 3] == 255 { count += 1 } }
     assert v.scale() == 8 && count == 64
@@ -189,7 +189,7 @@ test "a model opens, turns the way it is dragged, and Escape goes back" {
     let s = state()
     s.tabs[1].kind = .Models
     s.tab = 1
-    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     act(mut s, mut w, mut sh, [.Key { key: .Enter }])
@@ -219,7 +219,7 @@ test "Tab goes to the same kind of set in the other game, and back to what was c
     for t in others { s.tabs.push(Tab { game: 2, title: t.0.clone(), name: "LBA2", count: t.1 }) }
     s.tabs[0].title = "Sprites"
     s.picked = 30
-    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     act(mut s, mut w, mut sh, [.Key { key: .Tab }])
@@ -240,7 +240,7 @@ test "Tab goes to the same kind of set in the other game, and back to what was c
 
 test "with one game there is nothing to switch to" {
     let s = state()
-    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     act(mut s, mut w, mut sh, [.Key { key: .Tab }])
@@ -252,7 +252,7 @@ test "an open model plays, P stops it, and Page Down goes round its animations" 
     let s = state()
     s.tabs[1].kind = .Models
     s.tab = 1
-    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     act(mut s, mut w, mut sh, [.Key { key: .Enter }])
@@ -275,7 +275,7 @@ test "keys fly over an open island, and the mouse looks around" {
     let s = state()
     s.tabs[1].kind = .Islands
     s.tab = 1
-    let w = ui.Scene.open<Msg>(512, WIDTH, HEIGHT)
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     act(mut s, mut w, mut sh, [.Key { key: .Enter }])
@@ -292,4 +292,35 @@ test "keys fly over an open island, and the mouse looks around" {
     assert v.turn < first.turn && v.tilt < first.tilt && v.zoom == first.zoom - 1
     act(mut s, mut w, mut sh, [.Key { key: .PageUp }, .Key { key: .Escape }])
     assert !s.exploring && s.fly is .None
+}
+
+test "after resizing, clicks still reach the right picture" {
+    let s = state()
+    s.layout = viewer.layout.Layout.of(1728, 1080)
+    let w = ui.Scene.open<Msg>(2048, 1728.0, 1080.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let c = s.layout.cell(s.layout.columns + 1)
+    let sheet = s.layout.sheet()
+    let (x, y) = ((sheet.x + c.x + 5).to_f32(), (sheet.y + c.y + 5).to_f32())
+    act(mut s, mut w, mut sh, [.Down { x, y }, .Up { x, y }])
+    assert s.picked == s.layout.columns + 1
+    act(mut s, mut w, mut sh, [.Key { key: .Down }])
+    assert s.picked == 2 * s.layout.columns + 1
+    // A page's worth of pictures is more here, so the choice is on another page after shrinking.
+    s.picked = 40
+    assert s.page() == 0
+    s.layout = viewer.layout.Layout {}
+    assert s.page() == 1
+}
+
+test "F asks for full screen, once for each press" {
+    let s = state()
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: 'f' } }])
+    assert sh.fullscreens == 1
+    act(mut s, mut w, mut sh, [.Key { key: .Down }])
+    assert sh.fullscreens == 1
 }

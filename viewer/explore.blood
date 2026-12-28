@@ -1,9 +1,6 @@
 /// Looking around one room: which part of it is in view, how large, and how many of its layers.
 namespace viewer.explore
 
-/// The view's box in the window, in points.
-pub const VIEW: viewer.look.Area = viewer.look.Area { x: 20, y: 96, w: 984, h: 528 }
-
 /// Image pixels to a room pixel. 2 is one point, the size the games drew at.
 const SCALES: [u64; 5] = [1, 2, 4, 6, 8]
 
@@ -23,10 +20,10 @@ pub struct View {
 }
 
 /// The whole room, in the middle, as large as fits.
-pub fn View.of(width: u64, height: u64, top: u64) -> View {
+pub fn View.of(width: u64, height: u64, top: u64, box: viewer.look.Area) -> View {
     let v = View { width, height, top, x: width.to_f64() / 2.0, y: height.to_f64() / 2.0, layers: top }
     for i in 0..SCALES.len() {
-        if width * SCALES[i] <= VIEW.w * viewer.look.DENSITY && height * SCALES[i] <= VIEW.h * viewer.look.DENSITY { v.zoom = i }
+        if width * SCALES[i] <= box.w * viewer.look.DENSITY && height * SCALES[i] <= box.h * viewer.look.DENSITY { v.zoom = i }
     }
     v
 }
@@ -59,9 +56,9 @@ pub fn View.peel(v: View, on: bool) -> View {
     out
 }
 
-/// The part of `room` in view.
-pub fn View.render(v: View, room: hqr.sprite.Sprite, palette: [u8]) -> viewer.render.Image {
-    let out = viewer.look.clear(VIEW.w, VIEW.h)
+/// The part of `room` in view, in a box of this size.
+pub fn View.render(v: View, room: hqr.sprite.Sprite, palette: [u8], box: viewer.look.Area) -> viewer.render.Image {
+    let out = viewer.look.clear(box.w, box.h)
     let scale = v.scale().to_i64()
     // Where the view's corner is, in image pixels from the room's corner.
     let left = (v.x * scale.to_f64()).to_i64() - out.width.to_i64() / 2

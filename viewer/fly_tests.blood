@@ -54,8 +54,8 @@ test "zooming goes nearer or further, and stops" {
 test "the island fills the box but for its frame" {
     let isle = hqr.isle.flat_isle()?
     let palette = Vec.filled<u8>(768, 40)
-    let image = render(isle, middle().camera(isle), palette)
-    assert image.width == viewer.explore.VIEW.w * viewer.look.DENSITY && image.rgba.len() == image.width * image.height * 4
+    let image = render(isle, middle().camera(isle), palette, viewer.layout.Layout {}.view())
+    assert image.width == 984 * viewer.look.DENSITY && image.rgba.len() == image.width * image.height * 4
     let at = (image.height / 2 * image.width + image.width / 2) * 4
     assert image.rgba[at] == 40 && image.rgba[at + 3] == 255
     assert image.rgba[3] == 0 && image.rgba[image.rgba.len() - 1] == 0

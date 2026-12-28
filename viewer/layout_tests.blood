@@ -1,0 +1,25 @@
+namespace viewer.layout
+
+test "the smallest window is what everything was drawn for" {
+    let l = Layout.of(1024, 710)
+    assert l == Layout {}
+    assert Layout.of(300, 200) == l
+    assert l.per_page() == 35 && l.cell(8) == viewer.look.Area { x: 96, y: 96, w: 96, h: 96 }
+}
+
+test "at any size the boxes line up, and stay inside" {
+    for width in [1024u64, 1025, 1280, 1512, 1728, 2560, 3840] {
+        for height in [710u64, 711, 800, 982, 1117, 1440, 2160] {
+            let l = Layout.of(width, height)
+            let (sheet, detail, facts, play, slider, band) = (l.sheet(), l.detail(), l.facts(), l.play(), l.slider(), l.band())
+            assert sheet.x + sheet.w + BESIDE == detail.x && detail.x + detail.w == width - MARGIN
+            assert facts.y + facts.h == sheet.y + sheet.h && facts.h >= FACTS_MIN
+            assert play.y == slider.y && slider.y + slider.h + BESIDE == band.y && band.y + band.h == height - MARGIN
+            assert l.view().y + l.view().h == play.y + play.h
+            // The cells fill the sheet, none smaller than in the smallest window.
+            let last = l.cell(l.per_page() - 1)
+            assert last.x + last.w == sheet.w && last.y + last.h == sheet.h
+            for i in 0..l.per_page() { assert l.cell(i).w >= 95 && l.cell(i).h >= 95 }
+        }
+    }
+}

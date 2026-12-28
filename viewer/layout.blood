@@ -1,0 +1,97 @@
+/// Where everything is in the window, in points, for any size of it. A larger window shows more pictures,
+/// in somewhat larger cells, and gives the rest to what is open.
+namespace viewer.layout
+
+/// The smallest window, which everything still fits in.
+pub const WIDTH: u64 = 1024
+pub const HEIGHT: u64 = 710
+
+const MARGIN: u64 = 20
+/// Between the sheet and what is beside it, and between boxes above each other.
+const BESIDE: u64 = 16
+const BELOW: u64 = 8
+const TOP: u64 = 96
+const ROW: u64 = 40
+/// A cell and the large picture's box in the smallest window.
+const CELL: f64 = 96.0
+const LARGE: f64 = 296.0
+/// How much of the window's growth goes into larger pictures; the rest makes room for more of them.
+const SHARE: f64 = 0.5
+/// The facts need this much under the large picture.
+const FACTS_MIN: u64 = 176
+/// Kept between the large picture and its frame.
+const INSET: u64 = 4
+
+@derive(Copy, Eq)
+pub struct Layout {
+    pub width: u64 = WIDTH
+    pub height: u64 = HEIGHT
+    pub columns: u64 = 7
+    pub rows: u64 = 5
+    /// The large picture's box, squared.
+    pub large: u64 = 296
+}
+
+/// A smaller window is laid out as the smallest, and cut off.
+pub fn Layout.of(width: u64, height: u64) -> Layout {
+    let l = Layout { width: std.num.max(width, WIDTH), height: std.num.max(height, HEIGHT) }
+    let grown = std.num.min(l.width.to_f64() / WIDTH.to_f64(), l.height.to_f64() / HEIGHT.to_f64()) - 1.0
+    l.large = std.num.min((LARGE * (1.0 + grown * SHARE)).to_u64(), l.body() - BELOW - FACTS_MIN)
+    let cell = CELL * (1.0 + grown * SHARE)
+    let sheet = l.sheet()
+    l.columns = std.num.max((sheet.w.to_f64() / cell).to_u64(), 7)
+    l.rows = std.num.max((sheet.h.to_f64() / cell).to_u64(), 5)
+    l
+}
+
+/// How high the boxes are between the sets and the last row.
+priv fn Layout.body(l: Layout) -> u64 { l.height - TOP - BELOW - ROW - BESIDE - 50 - MARGIN }
+
+pub fn Layout.per_page(l: Layout) -> u64 { l.columns * l.rows }
+
+/// The games over the sets: one title, or two with the key that switches between them.
+pub fn Layout.titles(l: Layout) -> viewer.look.Area { viewer.look.Area { x: MARGIN, y: 6, w: l.width - 2 * MARGIN, h: 36 } }
+
+pub fn Layout.switch(l: Layout) -> viewer.look.Area { viewer.look.Area { x: l.width / 2 - 24, y: 14, w: 48, h: 20 } }
+
+pub fn Layout.tabs(l: Layout) -> viewer.look.Area { viewer.look.Area { x: MARGIN, y: 48, w: l.width - 2 * MARGIN, h: ROW } }
+
+pub fn Layout.sheet(l: Layout) -> viewer.look.Area {
+    viewer.look.Area { x: MARGIN, y: TOP, w: l.width - 2 * MARGIN - BESIDE - l.large, h: l.body() }
+}
+
+/// Cell `i` of the sheet, counted in the sheet itself. What doesn't divide is spread over the cells.
+pub fn Layout.cell(l: Layout, i: u64) -> viewer.look.Area {
+    let (sheet, column, row) = (l.sheet(), i % l.columns, i / l.columns)
+    let (x, y) = (column * sheet.w / l.columns, row * sheet.h / l.rows)
+    viewer.look.Area { x, y, w: (column + 1) * sheet.w / l.columns - x, h: (row + 1) * sheet.h / l.rows - y }
+}
+
+pub fn Layout.slider(l: Layout) -> viewer.look.Area {
+    let sheet = l.sheet()
+    viewer.look.Area { x: sheet.x, y: sheet.y + sheet.h + BELOW, w: sheet.w, h: ROW }
+}
+
+pub fn Layout.detail(l: Layout) -> viewer.look.Area {
+    viewer.look.Area { x: l.width - MARGIN - l.large, y: TOP, w: l.large, h: l.large }
+}
+
+/// The large picture itself, squared.
+pub fn Layout.picture(l: Layout) -> u64 { l.large - 2 * INSET }
+
+pub fn Layout.facts(l: Layout) -> viewer.look.Area {
+    viewer.look.Area { x: l.width - MARGIN - l.large, y: TOP + l.large + BELOW, w: l.large, h: l.body() - l.large - BELOW }
+}
+
+pub fn Layout.play(l: Layout) -> viewer.look.Area {
+    viewer.look.Area { x: l.width - MARGIN - l.large, y: TOP + l.body() + BELOW, w: l.large, h: ROW }
+}
+
+/// The room, model or island that is open.
+pub fn Layout.view(l: Layout) -> viewer.look.Area {
+    viewer.look.Area { x: MARGIN, y: TOP, w: l.width - 2 * MARGIN, h: l.body() + BELOW + ROW }
+}
+
+pub fn Layout.band(l: Layout) -> viewer.look.Area {
+    viewer.look.Area { x: MARGIN, y: l.height - MARGIN - 50, w: l.width - 2 * MARGIN, h: 50 }
+}

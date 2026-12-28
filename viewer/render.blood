@@ -4,13 +4,6 @@
 /// pixels, and even ones above 1, so pixels stay square on a 1x display too, where images are halved.
 namespace viewer.render
 
-pub const COLUMNS: u64 = 7
-pub const ROWS: u64 = 5
-pub const PER_PAGE: u64 = 35
-
-pub const CELL_PT: u64 = 96
-pub const DETAIL_PT: u64 = 288
-
 const MARGIN: u64 = 3
 const SHEET_SCALE_MAX: u64 = 4
 const DETAIL_SCALE_MAX: u64 = 12
@@ -80,13 +73,14 @@ priv fn shrink(mut to: Image, s: hqr.sprite.Sprite, palette: [u8], left: u64, to
     }
 }
 
-/// Draws picture `start + i` in cell `i` of a sheet. One that can't be read is a red square.
-pub fn cell(mut out: Image, set: hqr.gallery.Set, start: u64, i: u64) {
+/// Draws picture `start + i` in its cell of a sheet, `at`. One that can't be read is a red square.
+pub fn cell(mut out: Image, set: hqr.gallery.Set, start: u64, i: u64, at: viewer.look.Area) {
     if start + i >= set.count { return }
-    let cell = CELL_PT * viewer.look.DENSITY
+    // The largest square in the middle of the cell.
+    let cell = std.num.min(at.w, at.h) * viewer.look.DENSITY
     let room = cell - 2 * MARGIN
-    let left = i % COLUMNS * cell
-    let top = i / COLUMNS * cell
+    let left = at.x * viewer.look.DENSITY + (at.w * viewer.look.DENSITY - cell) / 2
+    let top = at.y * viewer.look.DENSITY + (at.h * viewer.look.DENSITY - cell) / 2
     match try set.picture(start + i) {
         .Ok(s) => {
             if std.num.max(s.width, s.height) > room {
@@ -106,11 +100,11 @@ priv fn unreadable() -> hqr.sprite.Sprite {
     hqr.sprite.Sprite { width: 1, height: 1, hot_x: 0, hot_y: 0, pixels: [0], solid: [1] }
 }
 
-/// Picture `index`, as large as fits. A frame of an animation is placed by its hotspot, at a
+/// Picture `index`, as large as fits in a box of `points` squared. A frame of an animation is placed by its hotspot, at a
 /// scale that suits all the frames, so the animation holds still while it plays.
-pub fn detail(set: hqr.gallery.Set, index: u64) -> Image fails { hqr.gallery.Fault } {
-    let side = DETAIL_PT * viewer.look.DENSITY
-    let out = viewer.look.clear(DETAIL_PT, DETAIL_PT)
+pub fn detail(set: hqr.gallery.Set, index: u64, points: u64) -> Image fails { hqr.gallery.Fault } {
+    let side = points * viewer.look.DENSITY
+    let out = viewer.look.clear(points, points)
     let s = set.picture(index)?
     if std.num.max(s.width, s.height) > side - 2 * MARGIN {
         shrink(mut out, s, set.colours(index), MARGIN, MARGIN, side - 2 * MARGIN)

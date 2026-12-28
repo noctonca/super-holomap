@@ -65,16 +65,26 @@ pub fn scene(picture: Option<Vec<u8>>, w: u64, h: u64) -> viewer.render.Image {
     let step = std.num.min((PICTURE_W - 2 * PICTURE_EDGE) * 65536 / out.width, PICTURE_H * 65536 / out.height)
     let left = (PICTURE_W * 65536 - step * out.width) / 2
     let top = (PICTURE_H * 65536 - step * out.height) / 2
+    let .Some(p) = picture else {
+        for y in 0..out.height { for x in 0..out.width { put(mut out, x, y, NIGHT, 255) } }
+        return out
+    }
+    let line = out.width * 4
+    let last: Option<u64> = .None
     for y in 0..out.height {
+        let row = (top + y * step) / 65536
+        if last == .Some(row) {
+            out.rgba.copy_within(y * line, (y - 1) * line, line)
+            continue
+        }
+        last = .Some(row)
         for x in 0..out.width {
-            let colour = match picture {
-                .Some(p) => {
-                    let from = ((top + y * step) / 65536 * PICTURE_W + (left + x * step) / 65536) * 3
-                    p[from].to_u32() << 16 | p[from + 1].to_u32() << 8 | p[from + 2].to_u32()
-                }
-                .None => NIGHT,
-            }
-            put(mut out, x, y, colour, 255)
+            let from = (row * PICTURE_W + (left + x * step) / 65536) * 3
+            let at = y * line + x * 4
+            out.rgba[at] = p[from]
+            out.rgba[at + 1] = p[from + 1]
+            out.rgba[at + 2] = p[from + 2]
+            out.rgba[at + 3] = 255
         }
     }
     out
@@ -90,8 +100,20 @@ pub fn frame(mut to: viewer.render.Image, a: Area, fill: Fill) {
         .Value { time, .. } => plasma(w, h, time),
     }
     let across = (w + BLOCK - 1) / BLOCK
+    let darker: Vec<u8> = []
+    if fill is .Shade(alpha) { for c in 0..256u32 { darker.push((c * (255 - alpha.to_u32()) / 255).to_u8()) } }
+    let edge = RADIUS.to_u64()
     for y in 0..h {
-        for x in 0..w {
+        let x: u64 = 0
+        while x < w {
+            // The inside of a dark box over something: most of what there is to draw.
+            if !darker.is_empty() && x == edge && y >= edge && y + edge < h && w > 2 * edge && to.rgba[((a.y * DENSITY + y) * to.width + a.x * DENSITY + x) * 4 + 3] == 255 {
+                let from = ((a.y * DENSITY + y) * to.width + a.x * DENSITY + x) * 4
+                for i in 0..w - 2 * edge {
+                    for j in from + i * 4..from + i * 4 + 3 { to.rgba[j] = darker[to.rgba[j].to_u64()] }
+                }
+                x = w - edge
+            }
             let inside = depth(x, y, w, h)
             if inside > 0.0 {
                 // Light where the top or left edge is nearest, so the corners split on the diagonal.
@@ -107,6 +129,7 @@ pub fn frame(mut to: viewer.render.Image, a: Area, fill: Fill) {
                 }
                 put(mut to, a.x * DENSITY + x, a.y * DENSITY + y, colour, alpha)
             }
+            x += 1
         }
     }
 }
