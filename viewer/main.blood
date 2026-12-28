@@ -989,7 +989,7 @@ priv fn explore(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: St
 /// The same for the model that is open, or is opening. Its animation goes by the clock.
 priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
     if s.turn is .None { s.motions = set.motions(s.picked) }
-    let view = s.turn ?? viewer.turn.View {}
+    let view = s.turn ?? g.life.view()
     let now = std.sys.Clock.now()
     if s.playing && g.ticked is .Some(then) { s.moved_ns += now - then }
     if s.spinning && g.ticked is .Some(then) {

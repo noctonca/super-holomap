@@ -158,6 +158,7 @@ priv fn moves() -> Vec<u8> {
 
 test "an animation passes between its frames, turns the short way and goes round" {
     let m = parse_moves(moves(), .Lba2)?
+    assert m.lasts() == (150, 150)
     assert m.pose(0)[0].x == 4000 && m.pose(100)[0].x == 100 && m.pose(150)[0].x == 2148
     // From 4000 over the top to 100 is 196.
     assert m.pose(50)[0].x == 2 && m.pose(50)[1].moves && m.pose(50)[1].x == 32

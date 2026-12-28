@@ -666,6 +666,12 @@ pub fn Set.motions(s: Set, index: u64) -> Vec<Motion> {
     if s.cast is .Some(c) { c.motions[c.slots[index]].clone() } else { [] }
 }
 
+/// How long an animation takes to its last frame, and then once around.
+pub fn Set.lasts(s: Set, m: Motion) -> (u64, u64) fails { Fault } {
+    let .Some(c) = s.cast else { fail Fault.Odd(s.name.clone()) }
+    c.moves(m.slot)?.lasts()
+}
+
 /// The same model, drawn from a side and at a size at which `side` pixels hold all of it when it stands
 /// still. `doing` is an animation and the milliseconds since it began.
 pub fn Set.turned(s: Set, index: u64, doing: Option<(Motion, u64)>, turn: i64, tilt: i64, side: i64) -> hqr.sprite.Sprite fails { Fault } {

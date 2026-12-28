@@ -1,0 +1,17 @@
+namespace viewer.life_models
+
+test "an animation goes on for two rounds, or some seconds, and stops at its end" {
+    // 3 s to the end, then a round of 2 s; and one of 400 ms all told.
+    assert long(3000, 2000) == 5000 && long(300, 400) == 300 + 10 * 400
+    // One that stays at its end, and one with a single frame.
+    assert long(9000, 0) == 9000 && long(0, 0) == LEAST_MS
+}
+
+test "standing and walking follow each other, and one alone goes on" {
+    let stand = hqr.gallery.Motion { use: 0, slot: 5 }
+    let walk = hqr.gallery.Motion { use: 1, slot: 6 }
+    let both: Vec<(hqr.gallery.Motion, u64)> = [(stand, 5000), (walk, 4000)]
+    assert now(both, 0) == .Some((stand, 0)) && now(both, 4999) == .Some((stand, 4999))
+    assert now(both, 5000) == .Some((walk, 0)) && now(both, 9001) == .Some((stand, 1))
+    assert now([(stand, 5000)], 7000) == .Some((stand, 7000)) && now([], 7) is .None
+}
