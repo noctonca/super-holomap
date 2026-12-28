@@ -3,7 +3,7 @@
 Look through everything in **Little Big Adventure 1 and 2**, from your own copy of the games: fly over the
 islands, open up the rooms, watch the characters move, and play the sounds and voices.
 
-![Flying over Citadel Island, Twinsen walking, his house a layer at a time, and the voices and models of the first game](docs/super-holomap.gif)
+![Flying over Citadel Island, Twinsen turning and walking, his house built up and cut open, and a voice found by its words](docs/super-holomap.gif)
 
 **[Open it in your browser](https://noctonca.github.io/super-holomap/)** and choose your game's folder, the one with
 `RESS.HQR` in it or one above it. Your files stay on your computer: the page reads them there and sends nothing. It
@@ -35,7 +35,10 @@ and there is no music.
 | **Arrows**, **Page Up**, **Page Down** | Choose |
 | **Enter**, **Escape** | Open, and go back |
 | **,** and **.** | With something open, the one before and the next |
-| **P** | Play or stop |
+| **/** | Find a voice by its words, or an island or sound by its name |
+| **P** | Play or stop; over an island, circle |
+| **R** | Turn an open model |
+| **H**, **M** | Over an island, show what the story hides, and hide the map |
 | **B** | Light or dark behind sprites and bricks |
 | **F** | Full screen |
 
