@@ -80,3 +80,12 @@ test "a click on an arrow goes there, and the next one opens it" {
 test "places without a name of the game's have their scene's, or its number" {
     assert place_name("House.", 53, []) == "House." && place_name("", 53, [(3, "Cellar")]) == "Cellar." && place_name("", 54, [(3, "Cellar")]) == "Scene 4."
 }
+
+test "Home goes back to the first place, and never into it" {
+    let s = mapped()
+    begin_at_holomap(mut s)
+    open_page(mut s, 0, .None, false)
+    say(mut s, .All(true))
+    let v = (s.globe ?? viewer.globe.View {}).clone()
+    assert v.chosen == .Some(1) && v.pass(viewer.globe.round(), 2000) is .None
+}

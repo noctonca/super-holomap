@@ -60,6 +60,8 @@ pub enum Tour {
     Upright(bool)
     /// This one was clicked. The second time it opens.
     Stop(u64)
+    /// Back to the first. It never opens.
+    First
 }
 
 fn tour(mut s: State, how: Tour) {
@@ -69,6 +71,7 @@ fn tour(mut s: State, how: Tour) {
         match how {
             .Next(by) => v.next(p, by),
             .Upright(up) => v.upright(p, up),
+            .First => v.go(p, p.first),
             .Stop(i) => if v.chosen == .Some(i) { v.enter(p) } else { v.go(p, i) },
         }
     }
