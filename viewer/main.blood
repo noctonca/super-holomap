@@ -1,7 +1,7 @@
 /// A window over the sprites, bricks, rooms, models and sounds of LBA1 and LBA2: `viewer DIR...`, where each folder
 /// holds one game's archives. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file,
-/// with no window; `--explore` in place of `--shot` draws a room, model or island as it is explored. A folder
-/// can also hold the games' own folders, and without one the viewer asks for it.
+/// with no window; `--explore` in place of `--shot` draws a room, model or island as it is explored. SET is a number
+/// or a title. A folder can also hold the games' own folders, and without one the viewer asks for it.
 namespace viewer
 
 const USAGE: str = "usage: viewer [--size WxH] [DIR...] | viewer [--size WxH] --shot|--explore OUT.png SET PICTURE DIR..."
@@ -26,10 +26,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
         }
         if args.len() >= 5 && (args[0] == "--shot" || args[0] == "--explore") {
             let dirs = find_games(args[4..].to_vec())?
-            let s = open_state(dirs, read_names("${beside()}/names/lba2-scenes.txt"))?
+            let s = provide { player.Player.Live, smacker.Smacker.Live, smacker.Library } { open_state(dirs, read_names("${beside()}/names/lba2-scenes.txt"))? }
             s.0.layout = layout
             let picture = menu_picture(dirs)?
-            s.0.tab = number(args[2], s.0.tabs.len())?
+            s.0.tab = titled(s.0, args[2]) ?? number(args[2], s.0.tabs.len())?
             s.0.split()
             s.0.picked = number(args[3], s.0.tabs[s.0.tab].count)?
             s.0.exploring = args[0] == "--explore" && s.0.opens()
@@ -37,7 +37,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
         } else {
             if !args.is_empty() && args[0].starts_with("-") { fail Refused { text: USAGE } }
             let dirs = find_games(if args.is_empty() { [ask()?] } else { args[..].to_vec() })?
-            let s = open_state(dirs, read_names("${beside()}/names/lba2-scenes.txt"))?
+            let s = provide { player.Player.Live, smacker.Smacker.Live, smacker.Library } { open_state(dirs, read_names("${beside()}/names/lba2-scenes.txt"))? }
             s.0.layout = layout
             let picture = menu_picture(dirs)?
             provide { ui.WindowHost, speaker.Speaker.Live, speaker.Cocoa, player.Player.Live, smacker.Smacker.Live, smacker.Library } {
@@ -64,6 +64,12 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
 priv fn size(text: str) -> viewer.layout.Layout fails { Refused } {
     let cross = text.find("x") catch { _ => fail Refused { text: USAGE } }
     viewer.layout.Layout.of(number(text[..cross], 8000)?, number(text[cross + 1..], 8000)?)
+}
+
+/// The first set with this title, as its row has it.
+priv fn titled(s: State, title: str) -> Option<u64> {
+    for i in 0..s.tabs.len() { if s.tabs[i].title == title { return .Some(i) } }
+    .None
 }
 
 priv fn number(text: str, below: u64) -> u64 fails { Refused } {

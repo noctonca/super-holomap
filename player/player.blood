@@ -38,6 +38,8 @@ pub fn Fault.reason(f: Fault) -> str {
 pub struct Length { pub us: u64, pub whole: u64 }
 
 pub service Player {
+    /// The films of the game whose files are in `dir`, or none.
+    fn find(dir: str, game: u64) -> hqr.reels.Reels;
     /// Opens a film in place of the one that is in this place. If it can't be read, that one stays.
     fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault };
     /// Makes some of the whole film's sound, until the clock is at `until`. Once it is all there, gives it as a WAV
@@ -48,8 +50,12 @@ pub service Player {
     fn close(place: Place);
 }
 
-/// Films are never opened.
+/// There are no films.
 pub layer Player.None: Player {
+    fn find(dir: str, game: u64) -> hqr.reels.Reels {
+        let _ = dir.len() + game
+        hqr.reels.Reels { list: [], bank: .None }
+    }
     fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault } {
         let _ = place
         let _ = reel.slot
@@ -72,6 +78,10 @@ linear struct Kept { whole: Vec<player.strip.Strip>, taste: Vec<player.strip.Str
 pub layer Player.Live: Player needs { smacker.Smacker, std.sys.Fs, std.sys.Clock } {
     let kept: std.sync.Mutex<Kept> = std.sync.Mutex.new(Kept { whole: [], taste: [] })
     defer shut(move kept)
+    fn find(dir: str, game: u64) -> hqr.reels.Reels {
+        let called: Vec<str> = if game == 1 { [] } else { names(dir) }
+        hqr.reels.find(dir, game, called)
+    }
     fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault } {
         let (strip, whole) = read(place, reel, bank)?
         let long = Length { us: strip.long(), whole: if whole > strip.time.len() { strip.long() * whole / strip.time.len() } else { strip.long() } }
@@ -90,6 +100,13 @@ pub layer Player.Live: Player needs { smacker.Smacker, std.sys.Fs, std.sys.Clock
         }
     }
     fn close(place: Place) { kept.with { mut k => put(mut k, place, .None) } }
+}
+
+/// What the game calls LBA2's films. Without the list they have numbers.
+priv fn names(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let all = std.sys.Fs.read("$dir/RESS.HQR") ?? []
+    let .Some(ress) = (try hqr.archive.parse(move all)).ok() else { return [] }
+    hqr.film.lba2_names(ress.get(hqr.film.LBA2_NAMES) ?? [])
 }
 
 priv fn shut(move kept: std.sync.Mutex<Kept>) needs { smacker.Smacker } {

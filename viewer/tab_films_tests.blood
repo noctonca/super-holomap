@@ -8,6 +8,10 @@ struct Tape { at: f64, on: bool }
 /// Films of ten seconds, whose picture is all of the second it is at. That in slot 1 can't be read. The sound takes one
 /// more call than one, unless the film is in slot 2, which has none.
 layer Player.Even: player.Player {
+    fn find(dir: str, game: u64) -> hqr.reels.Reels {
+        let _ = dir.len() + game
+        hqr.reels.Reels { list: [], bank: .None }
+    }
     let asked: std.sync.Mutex<Asked> = std.sync.Mutex.new(Asked { slot: 0, times: 0 })
     fn open(place: player.Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> player.Length fails { player.Fault } {
         let _ = (place, bank is .None)

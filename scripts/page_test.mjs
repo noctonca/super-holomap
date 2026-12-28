@@ -203,6 +203,8 @@ function begin(files) {
 for (const dir of process.argv.slice(2)) {
   const files = await read(pick(under(dir)), () => {})
   const { key, said, wait, view } = begin(files)
+  // The page can't read films, so it has no row for them.
+  if (said().includes('Films')) { failed++; console.log('DIFFERENT: the page has films') }
   // A game with a holomap starts with it open.
   if (said().includes('Holomap')) {
     // LBA1 has no islands to fly over.
@@ -216,13 +218,11 @@ for (const dir of process.argv.slice(2)) {
   const astray = walk(begin(files), groups.indexOf('Rooms'), groups.includes('Islands'))
   if (astray) failed++
   if (astray) console.log(`DIFFERENT: a walk through the rooms: ${astray}`)
-  let set = -1
   for (const [i, tab] of groups.flatMap((group, i) => SETS[group].map(tab => [i, tab]))) {
     // A group's key opens its first set, and in the group already its next one.
     const first = tab === SETS[groups[i]][0]
     if (!first && !said().includes(tab)) continue
     if (i > 0 || !first) key(49 + i)
-    set++
     if (!OPENED.includes(tab)) continue
     // LBA1's holomap has a single page.
     const pick = tab === 'Holomap' && !groups.includes('Islands') ? 0 : 1
@@ -231,7 +231,7 @@ for (const dir of process.argv.slice(2)) {
     wait(tab === 'Holomap' ? RESTED_MS : SHOT_MS)
     const mine = view()
     const to = join(temporary, 'shot.png')
-    execFileSync(join(root, 'build/viewer'), ['--explore', to, String(set), String(pick), dir])
+    execFileSync(join(root, 'build/viewer'), ['--explore', to, tab, String(pick), dir])
     const theirs = png(to)
     let different = mine ? 0 : -1
     if (mine) for (let y = 0; y < mine.h; y++) for (let x = 0; x < mine.w; x++) {

@@ -196,7 +196,6 @@ priv fn open_lba1(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
     if open_planet(dir, palette) is .Some(map) { out.push(move map) }
     add_screens("$dir/RESS.HQR", 1, palette, mut out)?
     add_sounds(dir, 1, palette, mut out)?
-    add_films(dir, 1, palette, mut out)?
     out
 }
 
@@ -215,7 +214,6 @@ priv fn open_lba2(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
     if open_holomap(dir, isles, palette)? is .Some(map) { out.push(move map) }
     if isles.count > 0 { out.push(move isles) }
     add_sounds(dir, 2, palette, mut out)?
-    add_films(dir, 2, palette, mut out)?
     out
 }
 
@@ -230,16 +228,15 @@ priv fn add_screens(path: str, game: u64, palette: Vec<u8>, mut out: Vec<Set>) n
     if s.count > 0 { out.push(move s) }
 }
 
-/// The game's films, where there are files or a CD's image with them. Only where they are is read.
-priv fn add_films(dir: str, game: u64, palette: Vec<u8>, mut out: Vec<Set>) needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
-    let s = whole("LBA$game films", "$dir/RESS.HQR", .Plain, palette)?
-    let names: Vec<str> = if game == 1 { [] } else { hqr.film.lba2_names(s.archive.get(hqr.film.LBA2_NAMES) ?? []) }
-    let films = hqr.reels.find(dir, game, names)
-    s.count = films.list.len()
-    if s.count == 0 { return }
-    for f in films.list { s.names.push(f.name.clone()) }
-    s.films = .Some(move films)
-    out.push(move s)
+/// A set of films that were found for a game: `hqr.reels` finds them, for whoever can play them.
+pub fn film_set(game: u64, move films: hqr.reels.Reels) -> Set fails { Fault } {
+    let archive = hqr.archive.parse([4, 0, 0, 0]) catch { fault => fail Fault.Archive { path: "", fault } }
+    let names: Vec<str> = []
+    for f in films.list { names.push(f.name.clone()) }
+    Set {
+        name: "LBA$game films", archive: move archive, layout: .Plain, first: 0, count: films.list.len(), palette: [], animations: [],
+        rooms: .None, cast: .None, names: move names, films: .Some(move films),
+    }
 }
 
 /// The game's sounds, and its voices.

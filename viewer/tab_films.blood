@@ -7,8 +7,10 @@ namespace viewer
 const FILM_KEYS: [(str, str); 5] = [("Esc", "Back"), ("P", "Pause"), ("<>", "Skip"), (".", "Next"), (",", "")]
 /// How far an arrow key goes.
 const SKIP_US: i64 = 5_000_000
-/// A frame of the window gives this much to reading a film.
+/// A frame of the window gives this much to looking for stills, and this much to the film that is open: there is less
+/// to draw then.
 const READ_NS: u64 = 12_000_000
+const OPEN_READ_NS: u64 = 20_000_000
 /// How far into its film a picture is that is drawn to a file.
 const SHOT_US: u64 = 10_000_000
 /// A film that is this far behind where it was is at its end: the sound went back to its start.
@@ -135,7 +137,7 @@ fn film_keys(mut v: ui.View<Msg>) {
 /// Opens the film that is asked for, makes its sound, and gets the picture for the moment it is at. Without an open one it
 /// makes the stills of the sheet. True if there is more to do at once.
 fn read_films(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage) -> bool needs { player.Player, std.sys.Clock } {
-    let until = std.sys.Clock.now() + READ_NS
+    let until = std.sys.Clock.now() + if s.exploring { OPEN_READ_NS } else { READ_NS }
     let set = sets[s.tab]
     if set.films is .None { return false }
     if !s.exploring { return read_stills(mut s, set, mut g, until) }
