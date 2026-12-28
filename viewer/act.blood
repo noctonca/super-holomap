@@ -99,10 +99,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         }
         .Explore if s.in_sounds() => listen(mut s),
         .Explore if s.in_pictures() => {
-            if s.room_of() is .Some(r) && s.rooms_of() is .Some(rooms) {
-                s.tabs[rooms].picked = r.0
-                open(mut s, rooms)
-            }
+            if s.room_of() is .Some(r) && s.rooms_of() is .Some(rooms) { visit(mut s, rooms, r.0) }
         }
         .Explore if s.globe is .Some(_) => enter_place(mut s),
         .Tour(how) => tour(mut s, how),

@@ -279,7 +279,7 @@ priv fn open(mut s: State, set: u64) {
 /// Opens a thing of any set, from whatever is open now.
 fn visit(mut s: State, set: u64, pick: u64) {
     let from = s.came ?? (s.tab, s.picked)
-    let back = (s.exploring || s.came is .Some(_)) && from.0 != set
+    let back = (s.exploring || s.in_pictures() || s.came is .Some(_)) && from.0 != set
     open(mut s, set)
     s.picked = std.num.min(pick, s.tabs[set].count - 1)
     s.exploring = s.opens()

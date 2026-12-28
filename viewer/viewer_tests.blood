@@ -366,7 +366,7 @@ test "Enter on a brick goes to the first room with it, once that is known" {
     assert s.tab == 0
     s.built = .Some((0, 40, 5, 2))
     say(mut s, .Explore)
-    assert s.tab == 1 && s.picked == 2 && !s.exploring
+    assert s.tab == 1 && s.picked == 2 && s.exploring
     say(mut s, .Open(0))
     assert s.picked == 40
 }
@@ -445,4 +445,15 @@ test "a visit to another set goes back to where it began, however far it went" {
     visit(mut s, 1, 1)
     say(mut s, .Open(0))
     assert s.came is .None && !s.exploring
+}
+
+test "a brick's room opens, and Escape goes back to the brick" {
+    let s = state()
+    s.tabs[0] = Tab { name: "LBA1 bricks", title: "Bricks", count: 100 }
+    say(mut s, .Pick(7))
+    s.built = .Some((0, 7, 4, 2))
+    say(mut s, .Explore)
+    assert s.tab == 1 && s.picked == 2 && s.exploring
+    say(mut s, .Leave)
+    assert s.tab == 0 && s.picked == 7 && !s.exploring && s.came is .None
 }

@@ -44,7 +44,7 @@ the sheet, to leaf through. With Shift, Page Up and Page Down go ten pages.
 
 All bricks of a page are drawn at one scale. Sprites have three, by their own size: 4 times up to 22 pixels,
 twice up to 64, and as they are above that. B puts a light grey behind sprites and bricks, for the dark
-ones. Under a brick is how many of the game's rooms have it, and Enter goes to the first; bricks in none may
+ones. Under a brick is how many of the game's rooms have it. Enter opens the first, and Escape comes back; bricks in none may
 be in the pieces a game swaps in.
 
 Each of LBA2's animated sprites is one picture that plays when it is chosen, and P holds it at a frame or
