@@ -13,7 +13,7 @@ pub const SELECTED: u32 = 0x074753
 pub const LIGHT: u32 = 0x8f8f87
 
 const FRAME_LIGHT: u32 = 0xabffff
-const FRAME_DARK: u32 = 0x136b77
+pub const FRAME_DARK: u32 = 0x136b77
 const NIGHT: u32 = 0x071327
 
 /// The cursor's plasma (palette bank 12) and the slider's (bank 4), dark to light.

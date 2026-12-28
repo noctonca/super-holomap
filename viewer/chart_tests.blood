@@ -1,0 +1,28 @@
+namespace viewer.chart
+
+test "a map has the squares with land and half of one around, and knows what is on it" {
+    let s = sheet(hqr.isle.flat_isle()?)
+    let side = hqr.isle.SQUARE
+    assert s == Sheet { x: 7 * side - side / 2, z: 7 * side - side / 2, across: 64, down: 64, step: 1024 }
+    assert s.cell(7 * side, 7 * side) == .Some((16, 16)) && s.cell(s.x, s.z) == .Some((0, 0))
+    assert s.cell(s.x - 1, s.z) is .None && s.cell(s.x + 2 * side, s.z) is .None && s.cell(0, 0) is .None
+}
+
+/// The colour of a cell. 64 cells and the edges are 72 points: the first cell is at 200 - 10 - 72 + 4 = 122, and 14.
+priv fn seen(to: viewer.render.Image, column: u64, row: u64) -> u32 {
+    let at = ((28 + row * 2) * to.width + 244 + column * 2) * 4
+    to.rgba[at].to_u32() << 16 | to.rgba[at + 1].to_u32() << 8 | to.rgba[at + 2].to_u32()
+}
+
+test "the map shows land, the camera and which way it looks" {
+    let isle = hqr.isle.flat_isle()?
+    let to = viewer.look.clear(200, 150)
+    let view = hqr.isle.View { x: 7 * hqr.isle.SQUARE + 16384, y: 0, z: 7 * hqr.isle.SQUARE + 16384, turn: 0, tilt: 0, distance: 10240, zoom: 1 }
+    draw(mut to, isle, view)
+    assert seen(to, 20, 20) == viewer.look.FRAME_DARK && seen(to, 4, 4) == 0
+    // It looks to a smaller z, so the camera is further down.
+    assert seen(to, 32, 42) == viewer.look.INK && seen(to, 32, 35) == viewer.look.MENU && seen(to, 32, 28) == viewer.look.FRAME_DARK
+    // Out at sea and off the map there is nothing to draw, and no harm.
+    view.x = 0
+    draw(mut to, isle, view)
+}

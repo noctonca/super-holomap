@@ -1,0 +1,77 @@
+/// A small map in the corner of an island that is flown over: its land, where the camera is, and what it looks at.
+namespace viewer.chart
+
+/// Image pixels to a cell of the map, and cells along a square of land: fewer for an island of many squares.
+const CELL: u64 = 2
+const FEW: i64 = 32
+const MANY: i64 = 16
+/// Points from the view's edge, and from the map's own.
+const APART: u64 = 10
+const PAD: u64 = 4
+/// Where land is this high it is drawn lighter.
+const HIGH: i64 = 3000
+
+/// Which part of the world a map shows, and how large.
+@derive(Copy, Eq)
+struct Sheet { x: i64, z: i64, across: u64, down: u64, step: i64 }
+
+/// The squares with land and half of one around them.
+fn sheet(isle: hqr.isle.Isle) -> Sheet {
+    let (x0, z0, x1, z1): (i64, i64, i64, i64) = (16, 16, 0, 0)
+    for at in isle.squares_at() {
+        x0 = std.num.min(x0, at.0)
+        z0 = std.num.min(z0, at.1)
+        x1 = std.num.max(x1, at.0 + 1)
+        z1 = std.num.max(z1, at.1 + 1)
+    }
+    if x1 <= x0 { return Sheet { x: 0, z: 0, across: 0, down: 0, step: 1 } }
+    let cells = if std.num.max(x1 - x0, z1 - z0) > 2 { MANY } else { FEW }
+    Sheet {
+        x: x0 * hqr.isle.SQUARE - hqr.isle.SQUARE / 2, z: z0 * hqr.isle.SQUARE - hqr.isle.SQUARE / 2,
+        across: ((x1 - x0 + 1) * cells).to_u64(), down: ((z1 - z0 + 1) * cells).to_u64(), step: hqr.isle.SQUARE / cells,
+    }
+}
+
+/// Which cell a place in the world is in, if it is on the map.
+fn Sheet.cell(s: Sheet, x: i64, z: i64) -> Option<(u64, u64)> {
+    if x < s.x || z < s.z { return .None }
+    let (column, row) = (((x - s.x) / s.step).to_u64(), ((z - s.z) / s.step).to_u64())
+    if column < s.across && row < s.down { .Some((column, row)) } else { .None }
+}
+
+/// Draws it at the top right of `to`, which has no part of it that can be seen through but its edges.
+pub fn draw(mut to: viewer.render.Image, isle: hqr.isle.Isle, view: hqr.isle.View) {
+    let s = sheet(isle)
+    if s.across == 0 { return }
+    let (w, h) = (s.across * CELL / viewer.look.DENSITY + 2 * PAD, s.down * CELL / viewer.look.DENSITY + 2 * PAD)
+    let left = to.width / viewer.look.DENSITY - APART - w
+    viewer.look.frame(mut to, viewer.look.Area { x: left, y: APART, w, h }, .Shade { alpha: viewer.look.ROW_SHADE })
+    let corner = ((left + PAD) * viewer.look.DENSITY, (APART + PAD) * viewer.look.DENSITY)
+    for row in 0..s.down {
+        for column in 0..s.across {
+            // The middle of the cell.
+            let high = isle.height(s.x + column.to_i64() * s.step + s.step / 2, s.z + row.to_i64() * s.step + s.step / 2)
+            if high > 0 { dot(mut to, corner, (column, row), 0, if high >= HIGH { viewer.look.VOICE } else { viewer.look.FRAME_DARK }) }
+        }
+    }
+    let ((sin, cos), back) = (heading(view.turn), std.f64.cos(view.tilt.to_f64() * std.f64.TAU / 4096.0) * view.distance.to_f64())
+    // From what is looked at to the camera, which is drawn over the line.
+    let steps: u64 = 24
+    for i in 0..=steps {
+        let part = back * i.to_f64() / steps.to_f64()
+        let at = s.cell(view.x - (sin * part).to_i64(), view.z + (cos * part).to_i64())
+        if at is .Some(c) { dot(mut to, corner, c, if i == steps { 1 } else { 0 }, if i == steps { viewer.look.INK } else { viewer.look.MENU }) }
+    }
+}
+
+priv fn heading(turn: i64) -> (f64, f64) {
+    let angle = turn.to_f64() * std.f64.TAU / 4096.0
+    (std.f64.sin(angle), std.f64.cos(angle))
+}
+
+/// Fills a cell, and those up to `around` from it.
+priv fn dot(mut to: viewer.render.Image, corner: (u64, u64), at: (u64, u64), around: u64, colour: u32) {
+    let side = (2 * around + 1) * CELL
+    let (x, y) = (corner.0 + at.0 * CELL - around * CELL, corner.1 + at.1 * CELL - around * CELL)
+    for j in 0..side { for i in 0..side { viewer.look.put(mut to, x + i, y + j, colour, 255) } }
+}

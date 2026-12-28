@@ -61,6 +61,8 @@ pub struct View {
     up: Glide = Glide {}
     /// It goes around the place by itself.
     circles: bool = false
+    /// With the small map.
+    pub mapped: bool = true
     /// Someone has flown it, so that it is worth coming back to.
     pub moved: bool = false
     /// Where it began.
@@ -70,10 +72,17 @@ pub struct View {
 pub fn View.at(start: (i64, i64, i64)) -> View { View { x: start.0.to_f64(), z: start.1.to_f64(), turn: start.2.to_f64(), home: start } }
 
 /// Seen as at first again.
-pub fn View.back(v: View) -> View { View { x: v.home.0.to_f64(), z: v.home.1.to_f64(), turn: v.home.2.to_f64(), home: v.home, moved: true } }
+pub fn View.back(v: View) -> View { View { x: v.home.0.to_f64(), z: v.home.1.to_f64(), turn: v.home.2.to_f64(), home: v.home, mapped: v.mapped, moved: true } }
 
 /// The same place and direction, going nowhere.
-pub fn View.still(v: View) -> View { View { x: v.x, z: v.z, lift: v.lift, turn: v.turn, tilt: v.tilt, zoom: v.zoom, moved: v.moved, home: v.home } }
+pub fn View.still(v: View) -> View { View { x: v.x, z: v.z, lift: v.lift, turn: v.turn, tilt: v.tilt, zoom: v.zoom, mapped: v.mapped, moved: v.moved, home: v.home } }
+
+/// Shows the small map, or takes it away.
+pub fn View.map(v: View) -> View {
+    let out = v.clone()
+    out.mapped = !v.mapped
+    out
+}
 
 /// Where a slow flight around the place, that began here, is after `ms`.
 pub fn View.after(v: View, ms: u64) -> View {
