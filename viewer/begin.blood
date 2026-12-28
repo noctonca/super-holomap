@@ -51,7 +51,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
             f => fail Refused { text: f.text() },
         }
         if open_scenes(dir, more) is .Some(found) { stages.push(move found) }
-        let game: u64 = if more[0].name.starts_with("LBA1") { 1 } else { 2 }
+        let game: u64 = if !more.is_empty() && more[0].name.starts_with("LBA1") { 1 } else { 2 }
         let films = player.Player.find(dir, game)
         sets.append_move(move more)
         if !films.list.is_empty() { sets.push(hqr.gallery.film_set(game, move films) catch { f => fail Refused { text: f.text() } }) }
