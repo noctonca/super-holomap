@@ -75,6 +75,8 @@ build/hqr-blood list FILE
 build/hqr-blood extract FILE SLOT OUT
 ```
 
+`build/hqr-blood tell PATH/TO/YOUR/GAME 0` writes out the scripts of everybody in a scene, in words.
+
 `scripts/build.sh` builds all of it and the programs it is checked against, and `scripts/verify.sh` runs the
 checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`), and checkouts of
 [lba2-classic-community](https://github.com/LBALab/lba2-classic-community) (`LBA2CC`),

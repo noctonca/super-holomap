@@ -1,0 +1,689 @@
+/// Scripts told in plain words, one line for each order that does something. What a text says is in it, and what an
+/// object is called; the files have no names for people, points, sounds or notes, so those keep their numbers.
+namespace hqr.telling
+
+/// What a game's files say about the numbers in its scripts, in English.
+pub struct Teller {
+    units: hqr.model.Units
+    /// The texts of each island.
+    texts: Vec<Vec<(u64, str)>>
+    things: Vec<str>
+}
+
+/// One line. `step` is the order it tells of; only a heading can be without.
+@derive(Eq, Show)
+pub struct Line {
+    pub step: Option<u64>
+    /// How many conditions it is under.
+    pub depth: u64 = 0
+    pub words: str
+    /// What is said, shown under it.
+    pub says: str = ""
+    pub heading: bool = false
+}
+
+/// The place of the first island's texts in `TEXT.HQR`: `START_FILE_ISLAND` of both games.
+const ISLAND_TEXTS: u64 = 3
+const ISLANDS: u64 = 12
+/// `MAX_INVENTORY` of each game: the first flags of the story say what Twinsen carries.
+const CARRIED1: u64 = 28
+const CARRIED2: u64 = 40
+
+/// What the game in `dir` has.
+pub fn open(dir: str, units: hqr.model.Units) -> Teller needs { std.sys.Fs } {
+    let game: u64 = if units == .Lba1 { 1 } else { 2 }
+    let texts: Vec<Vec<(u64, str)>> = []
+    for i in 0..ISLANDS { texts.push(hqr.bank.numbered(dir, ISLAND_TEXTS + i, game, 0)) }
+    let things = hqr.gallery.things(dir, game)
+    things.truncate(if game == 1 { CARRIED1 } else { CARRIED2 })
+    Teller { units, texts: move texts, things: move things }
+}
+
+/// Without a game's texts.
+pub fn plain(units: hqr.model.Units) -> Teller { Teller { units, texts: [], things: [] } }
+
+/// Who tells it: a script of `who` in a scene on `island`.
+@derive(Copy)
+priv struct Tale { units: hqr.model.Units, island: u64, who: u64, sprite: bool, life: bool }
+
+/// One script in words. `sprite` is for something that is a flat picture, which slides where others walk.
+pub fn Teller.tell(t: Teller, all: Vec<hqr.script.Pair>, whose: hqr.script.Whose, island: u64, sprite: bool) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let .Some(steps) = hqr.script.script_of(all, whose) else { return out }
+    let (who, life) = match whose { .Track(n) => (n, false), .Life(n) => (n, true) }
+    let tale = Tale { units: t.units, island, who, sprite, life }
+    let depths = if life { nesting(steps) } else { Vec.filled<u64>(steps.len(), 0) }
+    let starts = if life { parts(all, who) } else { [] }
+    for i in 0..steps.len() {
+        let s = steps[i]
+        if life && starts.len() > 1 {
+            for p in 0..starts.len() { if starts[p] == i { out.push(Line { step: .None, words: "Part ${p + 1}", heading: true }) } }
+        }
+        if !life && s.code == LABEL {
+            out.push(Line { step: .Some(i), words: "Track ${s.args[0]}", heading: true })
+            continue
+        }
+        // At the very end there is nothing left to stop.
+        if s.code == 0 && i + 1 == steps.len() && i > 0 { continue }
+        let words = if life { t.life(all, tale, steps, i, starts) } else { t.track(tale, steps, i) }
+        if words.is_empty() { continue }
+        out.push(Line { step: .Some(i), depth: depths[i], words: first_upper(words), says: t.says(tale, s) })
+    }
+    out
+}
+
+const LABEL: u64 = 9
+const GOTO: u64 = 10
+const OR_IF: u64 = 55
+const AND_IF: u64 = 112
+const SWITCH: u64 = 113
+const OR_CASE: u64 = 114
+const DEFAULT: u64 = 116
+const END_SWITCH: u64 = 118
+const ELSE: u64 = 15
+const END_PART: u64 = 35
+
+/// How many conditions each step of a life is under. What a condition skips is under it.
+priv fn nesting(steps: Vec<hqr.script.Step>) -> Vec<u64> {
+    let out = Vec.filled<u64>(steps.len(), 0)
+    // Where each switch that is still open began.
+    let open: Vec<u64> = []
+    for i in 0..steps.len() {
+        let s = steps[i]
+        if s.code == SWITCH { open.push(i) }
+        if s.code == END_SWITCH && !open.is_empty() {
+            for k in open[open.len() - 1] + 1..i { out[k] += 1 }
+            open.truncate(open.len() - 1)
+        }
+        let to = if s.jump is .Some(j) { j.step ?? 0 } else { 0 }
+        if s.code == DEFAULT {
+            to = i + 1
+            let deep: u64 = 0
+            while to < steps.len() && (steps[to].code != END_SWITCH || deep > 0) {
+                if steps[to].code == SWITCH { deep += 1 }
+                if steps[to].code == END_SWITCH { deep -= 1 }
+                to += 1
+            }
+        } else if s.code == ELSE {} else if s.asked is .None || s.jump is .None || s.code == OR_IF || s.code == AND_IF || s.code == OR_CASE { continue }
+        if to <= i { continue }
+        if s.code != ELSE && steps[to - 1].code == ELSE { to -= 1 }
+        for k in i + 1..to { out[k] += 1 }
+    }
+    out
+}
+
+/// Where each part of somebody's life starts: at the beginning, after the end of another, and where a script sends it.
+pub fn parts(all: Vec<hqr.script.Pair>, who: u64) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    let steps = all[who].life
+    let sent = Vec.filled<bool>(steps.len(), false)
+    for p in all {
+        for s in p.life {
+            let .Some(j) = s.jump else { continue }
+            if j.to == hqr.script.Whose.Life(who) && s.asked is .None && !within(s.code) && j.step is .Some(to) { sent[to] = true }
+        }
+    }
+    for i in 1..steps.len() {
+        let ended = steps[i - 1].code == END_PART
+        // Nothing but the end of the script isn't a part.
+        if sent[i] || ended && !(steps[i].code == 0 && i + 1 == steps.len()) { out.push(i) }
+    }
+    out
+}
+
+/// A jump of a life to elsewhere in it, that starts nothing.
+priv fn within(code: u64) -> bool { code == 3 || code == ELSE || code == 117 }
+
+priv fn first_upper(text: str) -> str {
+    if text.is_empty() || text.byte(0) < 'a' || text.byte(0) > 'z' { return text.clone() }
+    "${text[..1].upper()}${text[1..]}"
+}
+
+/// In quotes, unless the text has its own.
+pub fn quoted(text: str) -> str { if text.starts_with("\"") { text.clone() } else { "\"$text\"" } }
+
+/// 12500 as "12 500".
+pub fn number(n: i64) -> str {
+    let digits = "${if n < 0 { -n } else { n }}"
+    let out = if n < 0 { "-" } else { "" }
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 && digits.len() > 3 { out.push(" ") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+/// Tenths as "1.5".
+priv fn tenths(n: i64) -> str { if n % 10 == 0 { "${n / 10}" } else { "${n / 10}.${n % 10}" } }
+
+priv fn seconds(text: str) -> str { if text == "1" { "1 second" } else { "$text seconds" } }
+
+priv fn Tale.degrees(t: Tale, angle: i64) -> str {
+    let turn: i64 = if t.units == .Lba1 { 1024 } else { 4096 }
+    "${((angle & (turn - 1)) * 360 + turn / 2) / turn}°"
+}
+
+priv fn Tale.person(t: Tale, who: i64) -> str {
+    if who == 0 { "Twinsen" } else if who == t.who.to_i64() { "it" } else { "no. $who" }
+}
+
+/// Whose thing it is: "its", "Twinsen's".
+priv fn Tale.owner(t: Tale, who: Option<i64>) -> str {
+    let n = who ?? t.who.to_i64()
+    if n != 0 && n == t.who.to_i64() { "its" } else { "${t.person(n)}'s" }
+}
+
+/// Who does it: "it", "Twinsen".
+priv fn Tale.doer(t: Tale, who: Option<i64>) -> str {
+    let n = who ?? t.who.to_i64()
+    if n != 0 && n == t.who.to_i64() { "it" } else { t.person(n) }
+}
+
+/// What an animation is for, in the middle of a sentence.
+priv fn Tale.moves(t: Tale, use: i64) -> str {
+    let name = hqr.gallery.Motion { use: use.to_u64(), slot: 0, known: t.units == .Lba2 || use < 25 }.name().lower()
+    if use == 13 { "climbing a ladder" } else { name }
+}
+
+/// "no. 3 is walking", or "its animation is 80".
+priv fn Tale.doing(t: Tale, who: Option<i64>, is: str, use: i64) -> str {
+    let name = t.moves(use)
+    if name.starts_with("animation") { return "${t.owner(who)} animation $is $use" }
+    if name.contains("ing") || name.contains("struck") { "${t.doer(who)} $is $name" } else { "${t.owner(who)} animation $is \"$name\"" }
+}
+
+priv fn begin(name: str) -> str { if name.starts_with("animation") || name.contains("ing") { "start $name" } else { "start \"$name\"" } }
+
+priv fn compared(how: u64, than: str) -> str {
+    match how {
+        0 => "is $than",
+        1 => "is more than $than",
+        2 => "is less than $than",
+        3 => "is $than or more",
+        4 => "is $than or less",
+        _ => "isn't $than",
+    }
+}
+
+/// For what is so or isn't: whether the test wants it to be.
+priv fn wanted(q: hqr.script.Test) -> Option<bool> {
+    match q.how ?? 0 {
+        0 => if q.than == 1 { .Some(true) } else if q.than == 0 { .Some(false) } else { .None }
+        5 => if q.than == 1 { .Some(false) } else if q.than == 0 { .Some(true) } else { .None }
+        1 => if q.than == 0 { .Some(true) } else { .None }
+        3 => if q.than == 1 { .Some(true) } else { .None }
+        2 => if q.than == 1 { .Some(false) } else { .None }
+        _ => if q.than == 0 { .Some(false) } else { .None }
+    }
+}
+
+priv fn either(t: hqr.script.Test, yes: str, no: str, number: str) -> str {
+    let how = t.how ?? 0
+    match wanted(t) {
+        .Some(true) => yes.clone(),
+        .Some(false) => no.clone(),
+        .None => "$number ${compared(how, "${t.than}")}",
+    }
+}
+
+/// Words for an answer that is somebody: `does` and `doesnt` go before their name.
+priv struct Whom { does: str, doesnt: str, nobody: str, somebody: str }
+
+priv fn Tale.whom(t: Tale, q: hqr.script.Test, w: Whom) -> str {
+    let how = q.how ?? 0
+    if q.than < 0 { return if how == 0 || how == 4 { w.nobody.clone() } else { w.somebody.clone() } }
+    if how == 3 && q.than == 0 || how == 1 && q.than == -1 { return w.somebody.clone() }
+    if how == 0 { return "${w.does} ${t.person(q.than)}" }
+    if how == 5 { return "${w.doesnt} ${t.person(q.than)}" }
+    "${w.does} somebody whose number ${compared(how, "${q.than}")}"
+}
+
+priv fn far(q: hqr.script.Test, near: str, not_near: str) -> str {
+    let than = number(q.than)
+    match q.how ?? 0 {
+        1 => "$not_near farther than $than",
+        2 => "$near nearer than $than",
+        3 => "$not_near $than or farther",
+        4 => "$near $than or nearer",
+        0 => "$near exactly $than away",
+        _ => "$near not $than away",
+    }
+}
+
+/// What is asked, as what follows "if".
+priv fn Teller.asks(t: Teller, tale: Tale, q: hqr.script.Test) -> str {
+    let of = q.of ?? 0
+    let (doer, owner) = (tale.doer(q.of), tale.owner(q.of))
+    let than = compared(q.how ?? 0, number(q.than))
+    match q.ask {
+        0 | 1 => tale.whom(q, Whom { does: "$doer touches", doesnt: "$doer doesn't touch", nobody: "$doer touches nobody", somebody: "$doer touches somebody" })
+        2 | 22 | 37 => far(q, "${tale.doer(q.of)} is", "${tale.doer(q.of)} is")
+        3 | 4 => match q.how ?? 0 {
+            0 => if q.than < 0 { "$doer is in no zone" } else { "$doer is in zone ${q.than}" }
+            5 => if q.than < 0 { "$doer is in a zone" } else { "$doer isn't in zone ${q.than}" }
+            _ => "$owner zone $than"
+        }
+        5 | 6 => "$owner look $than"
+        7 | 8 => match q.how ?? 0 {
+            0 => tale.doing(q.of, "is", q.than)
+            5 => tale.doing(q.of, "isn't", q.than)
+            _ => "$owner animation $than"
+        }
+        9 | 10 => "$owner track $than"
+        11 => "the scene's note $of $than"
+        12 => far(q, "${tale.doer(.None)} sees ${tale.person(of)}", "${tale.doer(.None)} sees nothing of ${tale.person(of)}, or only")
+        13 | 38 => tale.whom(q, Whom { does: "$doer was hit by", doesnt: "$doer wasn't hit by", nobody: "nobody hit $doer", somebody: "somebody hit $doer" })
+        14 => either(q, "the action key is pressed", "the action key isn't pressed", "the action key")
+        15 => {
+            let name = t.thing(of)
+            if name.is_empty() { "the story's note $of $than" } else { either(q, "Twinsen has: $name", "Twinsen doesn't have: $name", "the story's note on $name") }
+        }
+        16 | 17 => "$owner life $than"
+        18 => either(q, "Twinsen has one key", "Twinsen has no keys", "the number of keys")
+        19 => "Twinsen's money $than"
+        20 => match q.how ?? 0 {
+            0 => "Twinsen is in the mood ${mood(q.than)}"
+            5 => "Twinsen isn't in the mood ${mood(q.than)}"
+            _ => "Twinsen's mood $than"
+        }
+        21 => "the story's chapter $than"
+        23 => "Twinsen's magic level $than"
+        24 => "Twinsen's magic $than"
+        25 => {
+            let name = t.thing(of)
+            let what = if name.is_empty() { "object $of" } else { name }
+            either(q, "Twinsen uses: $what", "Twinsen doesn't use: $what", "the use of $what")
+        }
+        26 => {
+            let said = t.text(tale.island, q.than)
+            if said.is_empty() { "the answer to the question $than" } else { "the answer ${if (q.how ?? 0) == 5 { "isn't" } else { "is" }} \"$said\"" }
+        }
+        27 => "the fuel $than"
+        28 | 35 => tale.whom(q, Whom { does: "$doer is carried by", doesnt: "$doer isn't carried by", nobody: "$doer is carried by nobody", somebody: "$doer is carried" })
+        29 => either(q, "the CD is in the drive", "the CD isn't in the drive", "the CD")
+        30 => either(q, "ladder $of can be climbed", "ladder $of can't be climbed", "ladder $of")
+        31 => "${drawn(of)} $than"
+        32 => either(q, "the points $of are switched", "the points $of aren't switched", "the switch of the points $of")
+        33 | 34 => "$owner direction ${compared(q.how ?? 0, tale.degrees(q.than))}"
+        36 => "the angle at which ${tale.doer(.None)} sees ${tale.person(of)} ${compared(q.how ?? 0, tale.degrees(q.than))}"
+        39 => "the angle, less than 0 on one side, at which ${tale.doer(.None)} sees ${tale.person(of)} ${compared(q.how ?? 0, tale.degrees(q.than))}"
+        45 => "the angle at which ${tale.person(of)} sees ${tale.doer(.None)} ${compared(q.how ?? 0, tale.degrees(q.than))}"
+        40 => either(q, "this is the demo", "this isn't the demo", "the kind of demo")
+        41 | 42 => either(q, "$doer touches the scenery", "$doer doesn't touch the scenery", "$owner touching the scenery")
+        43 => either(q, "the computer is slow", "the computer is fast", "the kind of computer")
+        44 => either(q, "$doer can be seen on the screen", "$doer can't be seen on the screen", "$owner being on the screen")
+        _ => "answer ${q.ask} $than"
+    }
+}
+
+priv fn mood(n: i64) -> str {
+    if n >= 0 && n.to_u64() < hqr.gallery.MOODS.len() { hqr.gallery.MOODS[n.to_u64()].clone() } else { "$n" }
+}
+
+priv fn Teller.thing(t: Teller, flag: i64) -> str {
+    if flag >= 0 && flag.to_u64() < t.things.len() { t.things[flag.to_u64()].clone() } else { "" }
+}
+
+priv fn Teller.text(t: Teller, island: u64, wanted: i64) -> str {
+    if island >= t.texts.len() || wanted < 0 { return "" }
+    for line in t.texts[island] { if line.0 == wanted.to_u64() { return line.1.clone() } }
+    ""
+}
+
+/// What an order says, if it says something.
+priv fn Teller.says(t: Teller, tale: Tale, s: hqr.script.Step) -> str {
+    if !tale.life { return "" }
+    let index: u64 = match s.code {
+        25 | 68 | 69 | 70 | 77 | 78 | 88 => 0
+        44 | 91 | 104 => 1
+        154 => 3
+        _ => return "",
+    }
+    // The same number can be something else in the other game.
+    if tale.units == .Lba2 && (s.code == 70 || s.code == 77) || tale.units == .Lba1 && s.code == 88 { return "" }
+    // In LBA1 78 is somebody else's.
+    if tale.units == .Lba1 && s.code == 78 { index = 1 }
+    if index < s.args.len() { t.text(tale.island, s.args[index]) } else { "" }
+}
+
+priv fn Teller.track(t: Teller, tale: Tale, steps: Vec<hqr.script.Step>, i: u64) -> str {
+    let s = steps[i]
+    let n = if s.args.is_empty() { 0 } else { s.args[0] }
+    let old = tale.units == .Lba1
+    match s.code {
+        0 => "the end of the track"
+        2 => "change to look $n"
+        3 => begin(tale.moves(n))
+        4 => "${if tale.sprite { "slide" } else { "walk" }} to point $n"
+        5 => "wait until the movement is over"
+        6 if old => "begin again"
+        6 => "${there(steps, s)}, until that was done $n ${if n == 1 { "time" } else { "times" }}"
+        7 => "turn to ${tale.degrees(n)}"
+        8 => "be at point $n at once"
+        10 => there(steps, s)
+        11 => "stop"
+        12 => "walk backwards to point $n"
+        13 => if n == 1 { "wait until the movement is over" } else { "wait until the movement was done $n times" }
+        14 => "play sound $n"
+        15 => "move to point $n, up or down too"
+        16 => if tale.sprite { "from now on, slide at speed ${number(n)}" } else { "from now on, turn at speed ${number(n)}" }
+        17 => if n == 0 { "stand out from the room again" } else { "become part of the room" }
+        18 => "wait ${seconds("$n")}"
+        19 => "disappear"
+        20 => "face ${tale.degrees(n)} at once"
+        21 => "slide open to the left by ${number(n)}"
+        22 => "slide open to the right by ${number(n)}"
+        23 => "slide open to the back by ${number(n)}"
+        24 => "slide open to the front by ${number(n)}"
+        25 => "slide shut"
+        26 => "wait until the door has stopped"
+        27 => "play sound $n, a little different each time"
+        28 => "play sound $n over and over"
+        29 => "stop sound $n"
+        30 => "show the film ${s.words}"
+        31 => "play the next sound $n times"
+        32 => "play sound $n, as loud everywhere"
+        33 => "turn to Twinsen"
+        34 => "turn by chance, by up to ${tale.degrees(n)}"
+        36 => "wait ${seconds(tenths(n))}"
+        38 => "become picture $n"
+        39 => "wait a while, less than ${seconds("$n")}"
+        40 => "show the time"
+        41 => "go to frame $n of the movement"
+        42 => "show picture $n of the animation"
+        43 => "let the animation start at picture $n"
+        44 => "let the animation end at picture $n"
+        45 => "play the animation, $n pictures a second"
+        46 => "stop the animation"
+        47 => "wait until the animation is over"
+        48 => "wait for picture $n of the animation"
+        49 => "wait a while, less than ${seconds(tenths(n))}"
+        50 => "from now on, vary sounds by ${number(n)}"
+        51 => "from now on, play sounds at pitch ${number(n)}"
+        52 => "from now on, play sounds at volume $n"
+        _ => ""
+    }
+}
+
+/// A jump inside a track.
+priv fn there(steps: Vec<hqr.script.Step>, s: hqr.script.Step) -> str {
+    let .Some(j) = s.jump else { return "stop" }
+    let .Some(to) = j.step else { return "stop" }
+    let way = if j.offset <= s.at.to_i64() { "back" } else { "on" }
+    if steps[to].code == LABEL { "go $way to track ${steps[to].args[0]}" } else { "go $way to line ${to + 1}" }
+}
+
+/// Which track, or which part of a life, an order starts.
+priv fn started(all: Vec<hqr.script.Pair>, s: hqr.script.Step) -> str {
+    let .Some(j) = s.jump else { return "" }
+    let .Some(to) = j.step else { return "" }
+    match j.to {
+        .Track(who) => {
+            let there = all[who].track[to]
+            if there.code == LABEL { "track ${there.args[0]}" } else { "the track at line ${to + 1}" }
+        }
+        .Life(who) => {
+            let starts = parts(all, who)
+            for p in 0..starts.len() { if starts[p] == to { return "part ${p + 1}" } }
+            "line ${to + 1}"
+        }
+    }
+}
+
+priv fn on_off(on: i64, yes: str, no: str) -> str { if on == 0 { no.clone() } else { yes.clone() } }
+
+priv fn Teller.life(t: Teller, all: Vec<hqr.script.Pair>, tale: Tale, steps: Vec<hqr.script.Step>, i: u64, starts: Vec<u64>) -> str {
+    let s = steps[i]
+    let arg: [i64; 5] = [0; 5]
+    for k in 0..std.num.min(s.args.len(), 5) { arg[k] = s.args[k] }
+    let n = arg[0]
+    let person = tale.person(n)
+    let back = if person == "it" { "itself" } else { person.clone() }
+    // Whether an order for somebody is for another.
+    let other = n != tale.who.to_i64()
+    if s.asked is .Some(q) {
+        if s.code == SWITCH { return "depending on ${t.subject(tale, q)}" }
+        if s.code == 114 || s.code == 115 {
+            let last = if s.code == OR_CASE { ", or" } else { "" }
+            if q.ask == 31 { return "if it ${compared(q.how ?? 0, number(q.than))}$last" }
+            return "if ${t.asks(tale, q)}$last"
+        }
+        let asked = t.asks(tale, q)
+        return match s.code {
+            OR_IF => "if $asked, or"
+            AND_IF => "if $asked, and"
+            13 => "each time $asked"
+            2 => "once it is no longer so that $asked"
+            14 => "the first time that $asked"
+            4 => "never again if $asked"
+            _ => "if $asked"
+        }
+    }
+    let old = tale.units == .Lba1
+    match s.code {
+        0 | 41 => "do nothing ever again"
+        3 => if s.jump is .Some(j) && j.step is .Some(to) { "go on at line ${to + 1}" } else { "stop" }
+        ELSE | DEFAULT => "otherwise"
+        11 => "that is all for now"
+        17 => "change to look $n"
+        18 => "change $person to look ${arg[1]}"
+        19 => begin(tale.moves(n))
+        20 => if other { "let $person ${begin(tale.moves(arg[1]))}" } else { begin(tale.moves(arg[1])) }
+        21 | 33 if old || s.code == 33 => if s.jump is .Some(j) && j.offset == -1 { "do nothing ever again" } else { "from now on, live ${started(all, s)}" }
+        22 | 34 if old || s.code == 34 => if other { "from now on, let $person live ${started(all, s)}" } else { "from now on, live ${started(all, s)}" }
+        21 => "switch camera $n ${on_off(arg[1], "on", "off")}"
+        22 => "put the camera behind Twinsen, turned by ${n * 90}°"
+        10 => "take palette $n"
+        23 => if s.jump is .Some(j) && j.offset == -1 { "stop walking" } else { "start ${started(all, s)}" }
+        24 => if other { "let $person start ${started(all, s)}" } else { "start ${started(all, s)}" }
+        25 => "say"
+        26 => on_off(n, "from now on, fall when nothing is underfoot", "from now on, never fall")
+        27 => "from now on, ${going(tale, arg[0], arg[1])}"
+        28 => "from now on, let $person ${going(tale, arg[1], arg[2])}"
+        29 => "let the camera follow ${tale.doer(.Some(n))}"
+        30 => "put Twinsen in the mood ${mood(n)}"
+        31 => "set the scene's note $n to ${arg[1]}"
+        36 => t.note(n, arg[1])
+        37 => if other { "remove $person" } else { "leave the scene" }
+        38 => "leave the scene"
+        39 => "use up one key"
+        40 => "take ${number(n)} of Twinsen's money"
+        42 => "stop walking, and remember where"
+        43 => "walk on from where it stopped"
+        44 => "let $person say"
+        45 => "begin the story's next chapter"
+        46 => {
+            let name = t.thing(n)
+            if name.is_empty() { "let Twinsen find object $n" } else { "let Twinsen find: $name" }
+        }
+        47 => "stand open to the left by ${number(n)}"
+        48 => "stand open to the right by ${number(n)}"
+        49 => "stand open to the back by ${number(n)}"
+        50 => "stand open to the front by ${number(n)}"
+        // The games count this the other way round.
+        51 => "leave a bonus${if (n != 0) == old { ", the last one" } else { "" }}"
+        52 => "take Twinsen to scene $n"
+        53 => on_off(n, "from now on, bump into others", "from now on, pass through others")
+        54 => on_off(n, if n == 2 { "from now on, bump into walls, but not with the head" } else { "from now on, bump into walls" }, "from now on, pass through walls")
+        56 => on_off(n, "become invisible", "become visible")
+        57 if old => on_off(n, "show the scene from close by", "show the scene from afar again")
+        57 => on_off(arg[1], "give $back a shadow", "take ${tale.owner(.Some(n))} shadow away")
+        58 => "be at point $n at once"
+        59 => "set Twinsen's magic level to $n"
+        60 => "take $n of Twinsen's magic"
+        61 => "set ${tale.owner(.Some(n))} life to ${arg[1]}"
+        62 => "take ${arg[1]} of ${tale.owner(.Some(n))} life"
+        63 => "hit $back with force ${arg[1]}"
+        64 => "show the film ${s.words}"
+        65 if old => "play music $n"
+        65 => "let lightning strike for ${seconds(tenths(n))}"
+        66 => "give Twinsen another clover box"
+        67 => {
+            let name = t.thing(n)
+            "mark as used: ${if name.is_empty() { "object $n" } else { name }}"
+        }
+        68 => "offer the answer"
+        69 => "ask"
+        70 if old => "say, on the whole screen"
+        70 => "set up the buggy"
+        71 if old => "make no. $n the mechanical penguin"
+        71 => "note picture $n on the slate"
+        72 => "mark place $n on the holomap"
+        73 => "clear place $n on the holomap"
+        74 => "add $n fuel"
+        75 => "take $n fuel"
+        76 if old => "change the room by its extra piece $n"
+        76 => on_off(arg[1], "add the extra pieces $n to the room", "take the extra pieces $n out of the room")
+        77 if old => "say in passing"
+        77 => on_off(arg[1], "open the way out no. $n", "close the way out no. $n")
+        78 if old => "let $person say in passing"
+        78 => "let Zoe say, in Twinsen's head"
+        79 => "give Twinsen all his life and magic back"
+        80 => "face ${tale.degrees(n)} at once"
+        81 if old => "put the room back as it was"
+        81 => "fade to palette $n"
+        82 if old => "fade to red"
+        82 => "press the action key"
+        83 if old => "fade from red to the room's colours"
+        83 => "go to frame $n of the movement"
+        84 if old => "fade to the room's colours"
+        84 => "become picture $n"
+        85 if old => "fade to black"
+        85 => "show picture $n of the animation"
+        86 if old => "fade from the dark colours to the room's"
+        86 => "let blast ${arg[1]} go off at $person"
+        87 if old => "turn red at once"
+        87 => "let blast ${arg[1]} go off at point $n"
+        88 if old => "blow $back up"
+        88 => "say as well"
+        89 if old => "show bubbles over who speaks"
+        89 => on_off(n, "show bubbles over who speaks", "show no bubbles over who speaks")
+        90 if old => "show no bubbles over who speaks"
+        90 => on_off(n, "from now on, not be hurt by blows", "from now on, be hurt by blows again")
+        91 => "let $person ask"
+        92 if old => "take the dark colours"
+        92 => on_off(n, "show it like a film, between black bars", "end the black bars")
+        93 if old => "take the usual colours again"
+        93 => "remember Twinsen's mood and clothes"
+        94 if old => "show Sendell's message"
+        94 => "give Twinsen back the remembered mood and clothes"
+        95 => "${begin(tale.moves(n))} at once"
+        96 if old => "show journey $n on the holomap"
+        96 => "let it rain for ${seconds(tenths(n))}"
+        97 => "end the game: Twinsen has lost"
+        98 => "end the game: Twinsen has won"
+        99 if old => "stop the music"
+        99 => on_off(arg[1], "start escalator $n", "stop escalator $n")
+        100 if old => "play CD track $n"
+        100 => "play music $n"
+        101 if !old => "write its track into the story's note $n"
+        102 if !old => "start the track that the story's note $n has"
+        103 if old => "write on the screen: text $n"
+        103 => on_off(n, "let the scenery's textures move", "hold the scenery's textures still")
+        104 if old => "clear the writing"
+        104 => "let $person say as well"
+        105 => "leave the game"
+        107 => on_off(arg[1], "let ladder $n be climbed", "let ladder $n no longer be climbed")
+        108 => "set its armour to $n"
+        109 => "set ${tale.owner(.Some(n))} armour to ${arg[1]}"
+        110 => "give $person ${arg[1]} life"
+        111 => {
+            let name = t.thing(n)
+            "show ${if name.is_empty() { "object $n" } else { name }} with look ${arg[1]} in the inventory"
+        }
+        119 => on_off(arg[1], "let zone $n hurt, with force ${arg[1]}", "let zone $n no longer hurt")
+        120 => "remember this part"
+        121 => "go back to the remembered part"
+        122 => "play sound $n"
+        123 => "play sound $n, a little different each time"
+        124 => "play sound $n over and over"
+        125 => "stop sound $n"
+        126 => "play sound $n, ${arg[1]} times"
+        127 => on_off(n, "become part of the room", "stand out from the room again")
+        128 => "add ${number(arg[1])} to ${t.noted(n)}"
+        129 => "take ${number(arg[1])} from ${t.noted(n)}"
+        130 => "add ${arg[1]} to the scene's note $n"
+        131 => "take ${arg[1]} from the scene's note $n"
+        133 => on_off(arg[1], "switch the points $n", "switch the points $n back")
+        134 => "turn round at once"
+        135 => "disappear"
+        136 => "give Twinsen ${number(n)} money"
+        137 => "stop ${tale.owner(.Some(n))} walk, and remember where"
+        138 => "let $person walk on from where that stopped"
+        139 => "remember ${tale.owner(.Some(n))} part"
+        140 => "let $person go back to the remembered part"
+        145 => "let the sparks ${arg[1]} fly at point $n"
+        146 => "let the sparks ${arg[1]} fly at $person"
+        147 => "when talking, move like: ${tale.moves(n)}"
+        148 => "show picture $n of the screens"
+        149 => "end what is being said"
+        150 => "end what $person is saying"
+        151 => "from now on, play sounds at pitch ${number(n)}, volume ${arg[1]}, varied by ${number(arg[2])}"
+        152 => "play sound $n at pitch ${number(arg[2])}, volume ${arg[3]}"
+        153 => "put $person beside ${tale.person(arg[1])}"
+        154 => "show picture $n of the screens, and let ${tale.person(arg[2])} say"
+        _ => ""
+    }
+}
+
+/// `MyRnd`.
+priv fn drawn(below: i64) -> str { "a number drawn from 0 to ${below - 1}" }
+
+/// What a switch looks at.
+priv fn Teller.subject(t: Teller, tale: Tale, q: hqr.script.Test) -> str {
+    let of = q.of ?? 0
+    let owner = tale.owner(q.of)
+    match q.ask {
+        11 => "the scene's note $of"
+        15 => t.noted(of)
+        9 | 10 => "$owner track"
+        3 | 4 => "$owner zone"
+        7 | 8 => "$owner animation"
+        5 | 6 => "$owner look"
+        21 => "the story's chapter"
+        20 => "Twinsen's mood"
+        26 => "the answer"
+        31 => drawn(of)
+        0 | 1 => "whom ${tale.doer(q.of)} touches"
+        2 | 22 | 37 => "how far ${tale.doer(q.of)} is"
+        13 | 38 => "who hit ${tale.doer(q.of)}"
+        16 | 17 => "$owner life"
+        33 | 34 => "$owner direction"
+        36 | 39 => "the angle at which ${tale.doer(.None)} sees ${tale.person(of)}"
+        _ => "the answer to question ${q.ask}"
+    }
+}
+
+/// A flag of the story that is a thing Twinsen carries is called by it.
+priv fn Teller.noted(t: Teller, flag: i64) -> str {
+    let name = t.thing(flag)
+    if name.is_empty() { "the story's note $flag" } else { "the story's note on $name" }
+}
+
+priv fn Teller.note(t: Teller, flag: i64, value: i64) -> str {
+    let name = t.thing(flag)
+    if name.is_empty() || value != 0 && value != 1 { return "set ${t.noted(flag)} to ${number(value)}" }
+    if value == 1 { "Twinsen has now: $name" } else { "Twinsen has no longer: $name" }
+}
+
+/// A way of going about, `COMMON.H`'s `MOVE_`.
+priv fn going(tale: Tale, way: i64, of: i64) -> str {
+    let old = tale.units == .Lba1
+    match way {
+        // LBA's 4 and 5 were given names, but nothing is done for them.
+        0 | 4 | 5 => "move only as told"
+        1 => "obey the player's keys"
+        2 => "follow ${tale.person(of)}"
+        3 => "keep to the tracks"
+        6 => "stay right over or under ${tale.person(of)}"
+        7 if old => "wander about"
+        7 => "go as the mechanical penguin goes"
+        8 => "run on rails"
+        9 => "circle point $of"
+        10 => "circle point $of, facing it"
+        11 => "stay right over or under ${tale.person(of)} and turn along"
+        12 => "stand as the buggy"
+        13 => "drive as the buggy"
+        _ => "go in way $way"
+    }
+}
