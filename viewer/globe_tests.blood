@@ -123,3 +123,10 @@ test "another page is the next of the same kind" {
     let pages = [round(), round(), flat(), flat(), flat()]
     assert turned(pages, 0, 1) == 1 && turned(pages, 0, -1) == 1 && turned(pages, 4, 1) == 2 && turned(pages, 2, -1) == 4
 }
+
+test "a plan is drawn in a window that is higher than it is wide" {
+    let pixels = Vec.filled<u8>(hqr.holomap.PLAN_WIDTH * hqr.holomap.PLAN_HEIGHT, 1)
+    let v = View.of(flat())
+    let out = v.spread(flat(), pixels, Vec.filled<u8>(768, 9), .None, viewer.look.Area { x: 0, y: 0, w: 700, h: 900 })
+    assert (out.width, out.height) == (1400, 1800) && v.spots.len() == 3
+}
