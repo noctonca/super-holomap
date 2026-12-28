@@ -116,7 +116,10 @@ pub fn press(mut s: viewer.State, key: Key) {
         }
         s.find = .Some(move f)
     }
-    if s.picked != was { s.playing = false }
+    if s.picked != was {
+        s.playing = false
+        s.paused = false
+    }
 }
 
 /// Looks through all of them, and gives the first at or after where it began, or before that if there is none.
