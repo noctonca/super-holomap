@@ -27,7 +27,7 @@ const GROUND: hqr.depth.Patch = hqr.depth.Patch { at: 0, mask: 0xFFFF }
 const SEA_PARTS: i64 = 4
 const SEA_LEVEL: i64 = -50
 /// Nearer than this, nothing is drawn.
-const NEAREST: i64 = 3000
+pub const NEAREST: i64 = 3000
 /// For squares that don't say.
 const FOG_NEAR: i64 = 12000
 const FOG_FAR: i64 = 48000
@@ -81,9 +81,10 @@ pub struct Isle {
 }
 
 /// The view: `x`, `y` and `z` are what it looks at, counted from the map's corner; `turn` and `tilt` are
-/// in 4096ths of a turn.
+/// in 4096ths of a turn. `skirt` is whether ground that is cut off right before the view is filled up below, as the
+/// game does. Looking nearly straight down that can cover the whole picture.
 @derive(Copy, Eq)
-pub struct View { pub x: i64, pub y: i64, pub z: i64, pub turn: i64, pub tilt: i64, pub distance: i64, pub zoom: i64 }
+pub struct View { pub x: i64, pub y: i64, pub z: i64, pub turn: i64, pub tilt: i64, pub distance: i64, pub zoom: i64, pub skirt: bool = true }
 
 /// Puts an island together from the parts of its `.ILE` file and of its `.OBL` file, the page of waves
 /// and clouds, and the file with its palette and shades.
@@ -218,6 +219,27 @@ pub fn Isle.ground_at(isle: Isle, x: f64, z: f64) -> f64 {
     near * (1.0 - down) + far * down
 }
 
+/// How far `Isle.above` looks for high ground, in tiles. The highest of the games' cliffs, 20400, matters no further.
+const REACH: i64 = 48
+
+/// As `ground_at`, but over a cloth that is laid on the ground and hangs down from every height at 45 degrees, so
+/// that what follows it climbs before a cliff comes. It is level for `flat` around each height.
+pub fn Isle.above(isle: Isle, x: f64, z: f64, flat: f64) -> f64 {
+    let out = isle.ground_at(x, z)
+    let (col, row) = ((x / TILE.to_f64()).to_i64(), (z / TILE.to_f64()).to_i64())
+    for j in row - REACH..=row + REACH {
+        let down = (j * TILE).to_f64() - z
+        for i in col - REACH..=col + REACH {
+            let high = isle.height(i * TILE, j * TILE).to_f64()
+            // Too low to matter, wherever it is.
+            if high <= out { continue }
+            let right = (i * TILE).to_f64() - x
+            out = std.num.max(out, high - std.num.max(std.f64.sqrt(right * right + down * down) - flat, 0.0))
+        }
+    }
+    out
+}
+
 /// How many things stand on it, and how many models those use.
 pub fn Isle.things_len(isle: Isle) -> (u64, u64) {
     let (things, models): (u64, u64) = (0, 0)
@@ -235,7 +257,7 @@ pub fn Isle.height(isle: Isle, x: i64, z: i64) -> i64 {
 }
 
 /// How the view stands to one square: `rows` turn a point, and the view's own place is taken away.
-struct Eye { rows: [[i64; 3]; 3], x: i64, y: i64, z: i64, zoom: i64, wide: i64, high: i64 }
+struct Eye { rows: [[i64; 3]; 3], x: i64, y: i64, z: i64, zoom: i64, wide: i64, high: i64, skirt: bool = true }
 
 /// Turned in whole numbers, 16384 being 1, as the game did on most computers: then the squares meet
 /// without gaps.
@@ -321,6 +343,7 @@ pub fn draw(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen
         if dx == 0 && dz == 0 { continue }
         let n = isle.at(mid_x + dx, mid_z + dz)
         let e = eye(rows, [at[0] - dx * SQUARE, at[1], at[2] - dz * SQUARE], view.zoom, width, height)
+        e.skirt = view.skirt
         if n > 0 {
             fog = isle.squares[n - 1].fog
             let from = hqr.model.Point { x: stand.x - dx * SQUARE, y: stand.y, z: stand.z - dz * SQUARE }
@@ -333,6 +356,7 @@ pub fn draw(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen
     }
     fog = isle.squares[main].fog
     let e = eye(rows, at, view.zoom, width, height)
+    e.skirt = view.skirt
     if own > 0 {
         let row = things_on(mut screen, isle, isle.squares[own - 1], hqr.standing.Eye.new(view.tilt, view.turn, stand, light, view.zoom, NEAREST))
         ground(mut screen, isle, isle.squares[own - 1], e, row)
@@ -444,7 +468,7 @@ priv fn ground(mut screen: hqr.depth.Screen, isle: Isle, s: Square, e: Eye, firs
             if past != 0 || (s.halves[tile * 2] | s.halves[tile * 2 + 1]) & 0xF0 == 0 { continue }
             row = s.fog.step(spots[i].away).to_u64() * 16 + isle.level
             tiled(mut screen, isle, s, tile, around, spots)
-        } else if near { skirt(mut screen, isle, s, row, around, spots, e) }
+        } else if near && e.skirt { skirt(mut screen, isle, s, row, around, spots, e) }
     }
 }
 

@@ -1014,7 +1014,7 @@ priv fn fly(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage)
         }
     }
     g.ticked = .Some(now)
-    let camera = view.camera(g.isle[0])
+    let camera = view.camera(g.isle[0], s.layout.view())
     let step = s.moved_ns / WATER_NS
     if g.flown == .Some((camera, step)) { return false }
     g.flown = .Some((camera, step))

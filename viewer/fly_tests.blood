@@ -1,5 +1,7 @@
 namespace viewer.fly
 
+const BOX: viewer.look.Area = viewer.look.Area { x: 20, y: 96, w: 984, h: 526 }
+
 priv fn middle() -> View { View.at((7 * 32768 + 16000, 7 * 32768 + 16000, 0)) }
 
 test "a press glides for a while, and a repeat keeps it going" {
@@ -36,11 +38,11 @@ test "it stops half a square out at sea, and the camera stays above the ground" 
     let v = middle()
     for _ in 0..50 { v = v.push(.Ahead, 1.0).push(.Up, -1.0).glide(1.0, isle) }
     assert v.z == 6.5 * 32768.0 && v.lift == 0.0
-    // Level, right on the ground: lifted by what it is short.
+    // Level, right on the ground: lifted by what the lower edge falls until things are drawn.
     let low = middle().pan(0.0, -1e6)
     low.lift = 0.0
-    assert low.camera(isle).y == 768 + 500
-    assert middle().camera(isle).y == 768 + 1200
+    assert low.camera(isle, BOX).y == 768 + 1224
+    assert middle().camera(isle, BOX).y == 768 + 1200
 }
 
 test "zooming goes nearer or further, and stops" {
@@ -54,9 +56,37 @@ test "zooming goes nearer or further, and stops" {
 test "the island fills the box but for its frame" {
     let isle = hqr.isle.flat_isle()?
     let palette = Vec.filled<u8>(768, 40)
-    let image = render(isle, middle().camera(isle), palette, viewer.layout.Layout {}.view())
+    let image = render(isle, middle().camera(isle, BOX), palette, viewer.layout.Layout {}.view())
     assert image.width == 984 * viewer.look.DENSITY && image.rgba.len() == image.width * image.height * 4
     let at = (image.height / 2 * image.width + image.width / 2) * 4
     assert image.rgba[at] == 40 && image.rgba[at + 3] == 255
     assert image.rgba[3] == 0 && image.rgba[image.rgba.len() - 1] == 0
+}
+
+test "it climbs before a cliff comes, and never looks into the ground" {
+    let isle = hqr.isle.flat_isle()?
+    isle.cliff(30, 9000)
+    let palette = Vec.filled<u8>(768, 40)
+    // What is cut off right before the view is filled in black, colour 0.
+    for i in 0..3 { palette[i] = 0 }
+    let small = viewer.look.Area { x: 0, y: 0, w: 98, h: 52 }
+    // Towards it, and then the other way, with the camera over the high ground behind.
+    for back in [0.0f64, 2048.0] {
+        let v = middle()
+        v.z += 14000.0
+        v.turn = back
+        let last = v.camera(isle, BOX).y
+        for step in 0..100 {
+            v.z -= 300.0
+            v.turn = back + (step % 8 * 20).to_f64()
+            let camera = v.camera(isle, BOX)
+            assert std.i64.abs(camera.y - last) <= 1400
+            last = camera.y
+            assert !camera.skirt
+            camera.skirt = true
+            let image = render(isle, camera, palette, small)
+            for i in 0..image.rgba.len() / 4 { assert image.rgba[i * 4] != 0 || image.rgba[i * 4 + 3] == 0 }
+        }
+        assert last > 9000
+    }
 }

@@ -16,8 +16,8 @@ const LIFT_MAX: f64 = 16000.0
 /// How many seconds a first press lasts, until its repeats come, and how many a repeat.
 const PRESS: f64 = 0.4
 const REPEAT: f64 = 0.12
-/// The camera stays this far above the ground.
-const CLEAR: f64 = 500.0
+/// A tile is left out if any corner is too near, so its others may be this much further.
+const TILE: i64 = 725
 /// How large things are in a picture this wide. The games had 600 for 640.
 const LENS: u64 = 800
 const LENS_WIDTH: u64 = 984
@@ -123,17 +123,24 @@ priv fn bounds(isle: hqr.isle.Isle) -> ((f64, f64), (f64, f64)) {
     ((std.num.max(x0.to_f64() * side - side / 2.0, 0.0), std.num.max(z0.to_f64() * side - side / 2.0, 0.0)), (std.num.min(x1.to_f64() * side + side / 2.0, edge), std.num.min(z1.to_f64() * side + side / 2.0, edge)))
 }
 
-/// Where that puts the game's camera. It is lifted over the ground it would otherwise be under.
-pub fn View.camera(v: View, isle: hqr.isle.Isle) -> hqr.isle.View {
+/// Where that puts the game's camera, for a picture in this box. Nothing is drawn near the camera, so ground there
+/// would be a black hole: the camera stays so high that the picture's lower edge meets the ground further away.
+/// Both the camera and what it looks at rise before a cliff comes, not at it.
+pub fn View.camera(v: View, isle: hqr.isle.Isle, box: viewer.look.Area) -> hqr.isle.View {
     let distance = DISTANCES[v.zoom]
     let (tilt, turn) = (v.tilt * TURN, v.turn * TURN)
-    let y = isle.ground_at(v.x, v.z) + v.lift
-    let back = std.f64.cos(tilt) * distance.to_f64()
-    let ground = isle.ground_at(v.x - std.f64.sin(turn) * back, v.z + std.f64.cos(turn) * back)
-    let short = ground + CLEAR - (y + std.f64.sin(tilt) * distance.to_f64())
+    let (down, level) = (std.f64.sin(tilt), std.f64.cos(tilt))
+    let near = (hqr.isle.NEAREST + TILE).to_f64()
+    // From the middle of the picture to its side, for each step away from the camera.
+    let side = LENS_WIDTH.to_f64() / (2.0 * LENS.to_f64())
+    let clear = near * (down + level * side * box.h.to_f64() / box.w.to_f64())
+    let y = isle.above(v.x, v.z, 0.0) + v.lift
+    let back = level * distance.to_f64()
+    let ground = isle.above(v.x - std.f64.sin(turn) * back, v.z + std.f64.cos(turn) * back, near * std.f64.sqrt(1.0 + side * side))
+    let short = ground + clear - (y + down * distance.to_f64())
     hqr.isle.View {
         x: v.x.to_i64(), y: (y + std.num.max(short, 0.0)).to_i64(), z: v.z.to_i64(),
-        turn: v.turn.to_i64(), tilt: v.tilt.to_i64(), distance, zoom: LENS.to_i64(),
+        turn: v.turn.to_i64(), tilt: v.tilt.to_i64(), distance, zoom: LENS.to_i64(), skirt: false,
     }
 }
 

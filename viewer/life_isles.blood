@@ -22,7 +22,8 @@ pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points:
     let view = viewer.fly.View.at(set.lands[index].place.start)
     view.turn += (ms % ROUND_MS * 4096 / ROUND_MS).to_f64()
     if view.turn >= 4096.0 { view.turn -= 4096.0 }
-    let camera = view.camera(l.isle)
+    let box = viewer.look.Area { x: 0, y: 0, w: points, h: points }
+    let camera = view.camera(l.isle, box)
     if ms >= WATER_MS { l.isle.flow(camera.x, camera.z, ms / WATER_MS) }
-    .Some(viewer.fly.render(l.isle, camera, l.palette, viewer.look.Area { x: 0, y: 0, w: points, h: points }))
+    .Some(viewer.fly.render(l.isle, camera, l.palette, box))
 }
