@@ -519,6 +519,9 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
         v.key(.PageDown, none, .Peel(false))
         v.key(.Char { ch: ']' }, none, .Cut(true))
         v.key(.Char { ch: '[' }, none, .Cut(false))
+        // Many keyboards have the brackets behind Alt.
+        v.key(.PageDown, ui.Mods { shift: true }, .Cut(true))
+        v.key(.PageUp, ui.Mods { shift: true }, .Cut(false))
         v.key(.Home, none, .All(true))
         v.key(.End, none, .All(false))
         v.key(.Char { ch: '.' }, none, .Beside(1))
