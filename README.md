@@ -69,7 +69,8 @@ build/hqr-blood extract FILE SLOT OUT
 
 `scripts/build.sh` builds all of it and the programs it is checked against, and `scripts/verify.sh` runs the
 checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`), and checkouts of
-[lba2-classic-community](https://github.com/LBALab/lba2-classic-community) (`LBA2CC`) and
+[lba2-classic-community](https://github.com/LBALab/lba2-classic-community) (`LBA2CC`),
+[lba1-classic](https://github.com/LBALab/lba1-classic) (`LBA1CLASSIC`) and
 [flade](https://github.com/noctonca/flade) (`FLADE`) beside this one.
 
 - [Using the viewer](docs/viewer.md)
@@ -81,7 +82,7 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 [GPL-2.0](LICENSE). To be exact to the pixel, the drawing code (`model.blood`, `fill.blood`, `chop.blood`,
 `old.blood`, `oldfill.blood`) closely follows the games' own, which has been released under the GPL-2.0, and
 [LBA2 Classic Community](https://github.com/LBALab/lba2-classic-community), which looks after it. The programs in
-`cpp/` include files of lba2cc and flade from checkouts when they are built; none are copied here.
+`cpp/` include files of lba2cc, lba1-classic and flade from checkouts when they are built; none are copied here.
 
 Under licences of their own: `rust/src/lz.rs`, from opar (MIT or Apache-2.0, texts in `rust/`), and Zilla Slab in
 `viewer/fonts/` (SIL Open Font License).

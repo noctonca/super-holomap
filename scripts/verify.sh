@@ -93,6 +93,16 @@ sounds() {
     awk '{ n += $2; s += $4 } END { printf "same: %d sounds and voices, %d seconds, sample for sample, as flade and lba2cc decode them\n", n, s }' "$tmp/snames.blood"
     [ "$(grep -c ' sounds, ' "$tmp/snames.blood")" = $# ]
 }
+scenes() {
+    ./build/hqr-c-scenes1 "$ASSETS/lba1-gog-dosbox" > "$tmp/scenes.1c" & ./build/hqr-cpp-scenes "$ASSETS/lba2-gog-dosbox" > "$tmp/scenes.2c" &
+    for g in 1 2; do ./build/hqr-blood scenes "$ASSETS/lba$g-gog-dosbox" > "$tmp/scenes.${g}b" 2> "$tmp/scenes.$g"; done
+    wait
+    for g in 1 2; do cmp "$tmp/scenes.${g}c" "$tmp/scenes.${g}b"; cat "$tmp/scenes.$g"; done
+    grep -q "LBA1: 120 scenes, 1118 actors" "$tmp/scenes.1"
+    grep -q "LBA2: 222 scenes, 2893 actors" "$tmp/scenes.2"
+    echo "same: every scene, number for number, as the games' own loaders read and start it"
+    for g in 1 2; do ./build/hqr-blood hurt-scenes 100 "$ASSETS/lba$g-gog-dosbox"; done
+}
 page() {
     [ -f build/page/viewer.wasm ] || { echo "SKIPPED: the web page, not built"; return 0; }
     node scripts/page_test.mjs $games
@@ -121,7 +131,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures rooms moves isles hurt old sounds page damage"
+short="entries pictures rooms moves isles hurt old sounds scenes page damage"
 start seeds tests $short
 finish $short
 start models

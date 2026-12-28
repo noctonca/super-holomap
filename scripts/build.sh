@@ -71,4 +71,27 @@ FLADE=$(cd "${FLADE:-../flade}/src" && pwd)
 awk '/^\/\* ── / { on = /IMA ADPCM|WAV parser/ } on' "$lib/AIL/SDL/SAMPLE.CPP" > build/lba2cc-sample.inc
 grep -q DecodeImaAdpcm build/lba2cc-sample.inc && grep -q SkipWavHeaderIfPresent build/lba2cc-sample.inc
 also sounds
+# The scenes, by each game's own loader. What the loaders ask of files that need the rest of the game is cut
+# out of those files.
+one=$(cd "${LBA1CLASSIC:-../lba1-classic}" && pwd)
+awk '/^const char \*IleLst|^(void PtrProjectSprite|S32 PtrProjectPoint|S32 Search(Anim|Body))\(/ { on = 1 }
+    on; /^}$/ { on = 0 }' \
+    "$room/EXTFUNC.CPP" "$room/INTEXT.CPP" "$room/FICHE.CPP" > build/lba2cc-scenes.inc
+LC_ALL=C awk '/^WORD\tSearch(Anim|Body)\(/ { on = 1 } /^\/\*\342/ { on = 0 } on' "$one/SOURCES/FICHE.C" > build/lba1-search.inc
+for f in InitGrilleExt PtrProjectSprite PtrProjectPoint SearchAnim SearchBody; do grep -q "$f(" build/lba2cc-scenes.inc; done
+[ "$(grep -c '^WORD' build/lba1-search.inc)" = 2 ]
+# LBA1's sources ask for headers of a DOS compiler that these parts of them don't use.
+for h in dos direct conio io i86; do : > build/empty/$h.h; done
+scenes1() {
+    clang++ -std=c++17 -O2 -w -I"$lib/H" -DLZ_CPP="\"$lz\"" -c cpp/entry.cpp -o build/entry.o
+    clang -x c -std=gnu89 -O1 -w -fno-strict-aliasing -Dmain=game_main -Dcdecl= -Dfar= -D__far= -D__loadds= -D__interrupt= -D__cdecl= \
+        -D_MAX_PATH=256 -D_MAX_DRIVE=4 -D_MAX_DIR=256 -D_MAX_FNAME=256 -D_MAX_EXT=256 -Ibuild/empty -I"$one/LIB386" -I"$one/SOURCES" \
+        -DSEARCH_INC="\"$PWD/build/lba1-search.inc\"" cpp/scenes1.c "$one"/SOURCES/DISKFUNC.C "$one"/SOURCES/OBJECT.C \
+        "$one"/SOURCES/GLOBAL.C "$one"/SOURCES/GRILLE.C "$one"/SOURCES/GRILLE_A.C -x none build/entry.o -lc++ -Wl,-dead_strip -o build/hqr-c-scenes1
+}
+also scenes1
+also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -I"$lib/H" -I"$room" -I"$ext" -Ibuild/empty -DLZ_CPP="\"$lz\"" \
+    -DGRILLE_CPP="\"$room/GRILLE.CPP\"" -DSCENES_INC="\"$PWD/build/lba2cc-scenes.inc\"" cpp/scenes.cpp "$room"/DISKFUNC.CPP \
+    "$room"/OBJECT.CPP "$room"/GLOBAL.CPP "$room"/GRILLE_A.CPP "$lib"/3D/*.CPP "$lib"/ANIM/CLEAR.CPP "$lib"/ANIM/BODY.CPP \
+    -Wl,-dead_strip -o build/hqr-cpp-scenes
 for j in $jobs; do wait "$j"; done
