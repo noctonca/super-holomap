@@ -60,11 +60,19 @@ another format, older drawing code (`old.blood`, `oldfill.blood`) and no texture
 in the game's menus.
 
 Sounds and voices show their shape, from first sample to last, so a short one looks as wide as a long
-one; the length is under it. Enter, P or a click on the chosen one plays it, and again stops it. Under a
-voice are the first words it says, and beside it the rest, as far as they fit: voice 7 of a file is text 7
+one. Under a sound is its name, if it has one, or else its length; under a voice are the first words it says.
+Enter, P or a click on the chosen one plays it, and again stops it. A line goes along the wave as it plays,
+and under a sound is what is heard at that moment, 20 thousandths of a second of it. The words of a long
+voice come in pieces and move on as it plays, by a guess: the files don't say when a word is said, so each letter is given the
+same time, and the words can be ahead or behind. They come from the games' texts: voice 7 of a file is text 7
 of the same place in `TEXT.HQR`. The voices are those of the first language there is, English before
 French, German, Spanish, Italian and Portuguese. LBA2's older GOG release has its voices inside a disc
 image, which the viewer doesn't open; its newer one has them in `VOX`.
+
+Press / to find a voice by its words, and type some of them: "funfrock" or "book of bu". Capitals, accents
+and punctuation don't matter. Enter or an arrow goes to the next that has them, and Escape ends it and stays
+there; meanwhile every letter is part of the words, P and F too. It works for whatever else has a name here: islands,
+LBA2's named sounds, and its rooms where they have names.
 
 Only 22 of LBA2's 607 sounds have a name here, after what lba2cc's source calls the ones that the program
 plays by itself. The rest, and all 230 of LBA1's, have only a number, and the viewer says so. Music isn't here.
