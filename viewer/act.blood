@@ -51,6 +51,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let last = s.tabs[s.tab].count - 1
+    if !s.notices.is_empty() && msg.is_done() { let _ = s.notices.remove(0) ?? "" }
     // What couldn't be opened is said until the next key.
     if s.exploring { s.alert = false }
     match msg {

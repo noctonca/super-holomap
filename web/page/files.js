@@ -19,7 +19,7 @@ export function pick(chosen) {
     // Of several copies of a game, the one with the most of its files, and then with voices.
     let best = null, most = 0
     for (const [dir, has] of dirs) {
-      if (!has.has(sign) || !has.has('RESS.HQR')) continue
+      if (!has.has(sign)) continue
       const count = files.filter(f => has.has(f)).length * 2 + (dirs.has(`${dir}VOX/`) ? 1 : 0)
       if (count > most) { best = dir; most = count }
     }

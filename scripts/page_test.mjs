@@ -218,6 +218,19 @@ function begin(files) {
 for (const dir of process.argv.slice(2)) {
   const files = await read(pick(under(dir)), () => {})
   const { key, said, wait, view, resize } = begin(files)
+  const before = failed
+  // With one file cut short the rest still opens, and the page names the file until a key is pressed.
+  for (const [path, bytes] of files) {
+    if (!path.endsWith('.HQR')) continue
+    const cut = begin(new Map(files).set(path, bytes.slice(0, bytes.length >> 1)))
+    const name = path.slice(3), told = () => cut.said().some(t => t.startsWith(`${name} can't be read`))
+    // Without LBA2's voices nothing needs its texts but names.
+    if (!told() && name !== 'TEXT.HQR') { failed++; console.log(`DIFFERENT: nothing is said of a damaged ${name}`) }
+    // The first group's key.
+    cut.key(49)
+    if (told() || !cut.said().length) { failed++; console.log(`DIFFERENT: ${name} is still named`) }
+  }
+  if (failed === before) console.log('same: whichever file is cut short, the rest opens and that file is named')
   // The page can't read films, so it has no row for them.
   if (said().includes('Films')) { failed++; console.log('DIFFERENT: the page has films') }
   // A game with a holomap starts with it open.

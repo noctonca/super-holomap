@@ -159,6 +159,10 @@ pub struct State {
     pub voice: str = ""
     /// The voice is saying what is wrong.
     pub alert: bool = false
+    /// What is said once at the start, one after the other: which files can't be read.
+    pub notices: Vec<str> = []
+    /// What was wrong with what couldn't be read, for the terminal.
+    pub whys: Vec<str> = []
     /// The words of the chosen voice, and those under the sounds of the page, as far as it is drawn.
     pub spoken: str = ""
     pub labels: Vec<str> = []
@@ -321,5 +325,6 @@ priv fn leave(mut s: State) {
 
 priv fn wrong(mut s: State, f: hqr.gallery.Fault) {
     s.alert = true
-    s.voice = "Can't be read. ${f.reason()}"
+    s.voice = "This ${s.tabs[s.tab].one()} can't be read."
+    s.whys = ["${s.tabs[s.tab].name}, ${s.picked + 1}: ${f.text()}"]
 }

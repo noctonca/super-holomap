@@ -70,9 +70,11 @@ pub fn start() {
 
 priv fn show() needs { Page, ui.WindowHost, std.sys.Fs, std.sys.Clock, speaker.Speaker, player.Player } fails { viewer.Refused, std.sys.IoError } {
     let dirs: Vec<str> = []
-    for dir in ["/1", "/2"] { if std.sys.Fs.exists("$dir/RESS.HQR")? { dirs.push(dir.clone()) } }
+    // The file that tells each game.
+    if std.sys.Fs.exists("/1/LBA_GRI.HQR")? { dirs.push("/1") }
+    if std.sys.Fs.exists("/2/LBA_BKG.HQR")? { dirs.push("/2") }
     let opened = viewer.open_state(dirs, [])?
-    let picture = viewer.menu_picture(dirs)?
+    let picture = viewer.menu_picture(dirs)
     let show = viewer.Show.open(move opened.0, move opened.1, move picture, "Zilla Slab")?
     let _ = Page.stay { count =>
         let next: [i32; 4] = [0, 0, 0, 0]

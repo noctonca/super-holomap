@@ -14,10 +14,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         let groups = s.groups()
         for i in 0..groups.len() { tab(s, mut v, i, groups[i]) }
         if s.exploring && s.in_films() { film(s, mut v) } else if s.exploring { room(s, mut v) } else { browse(s, mut v) }
-        let voice = if s.alert { viewer.look.ALERT } else { viewer.look.VOICE }
-        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
-        // Its keys are in what the band says.
-        if s.find is .None { legend(s, mut v) }
+        let noticed = !s.notices.is_empty()
+        let voice = if s.alert || noticed { viewer.look.ALERT } else { viewer.look.VOICE }
+        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if noticed { s.notices[0].clone() } else if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
+        // Its keys are in what the band says, and a notice needs their room.
+        if s.find is .None && !noticed { legend(s, mut v) }
         if s.exploring { panel(s, mut v) }
     }
     // Under the pictures' own boxes, which only take clicks.
