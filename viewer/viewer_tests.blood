@@ -27,11 +27,11 @@ test "clicks and keys reach the right picture" {
 
 test "the choice stops at both ends" {
     let s = state()
-    say(mut s, .Move(-1))
+    say(mut s, .Move(1, -1))
     assert s.picked == 0
     say(mut s, .Pick(std.u64.MAX))
     assert s.picked == 99 && s.page() == 2 && s.pages() == 3
-    say(mut s, .Move(35))
+    say(mut s, .Move(35, 1))
     assert s.picked == 99
     say(mut s, .Open(1))
     assert s.tab == 1 && s.picked == 0 && s.pages() == 1

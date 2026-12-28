@@ -31,8 +31,6 @@ const TURN_NS: u64 = 25_000_000
 const PAN: f64 = 48.0
 
 /// The keys in the band, right to left: each chip's text, and the words after the group.
-const PICTURE_KEYS: [(str, str); 5] = [("P", "Play"), ("PgDn", "Page"), ("PgUp", ""), ("<>", "Move"), ("1-9", "Set")]
-const ROOM_KEYS: [(str, str); 5] = [("Enter", "Open"), ("PgDn", "Page"), ("PgUp", ""), ("<>", "Move"), ("1-9", "Set")]
 const EXPLORE_KEYS: [(str, str); 6] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Move")]
 const TURN_KEYS: [(str, str); 7] = [("Esc", "Back"), ("P", "Play"), ("PgDn", "Action"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Turn")]
 const FLY_KEYS: [(str, str); 6] = [("Esc", "Back"), ("PgDn", "Lift"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Fly")]
@@ -44,8 +42,8 @@ pub enum Msg {
     /// The other game, at the same kind of set if it has one.
     Switch
     Pick(u64)
-    /// Moves the choice this many pictures on, stopping at either end.
-    Move(i64)
+    /// Moves the choice this many steps on, each of so many pictures: 1, a row or a page.
+    Move(u64, i64)
     /// Goes to this page, from 0.
     Page(u64)
     Play
@@ -82,6 +80,8 @@ pub struct Tab {
     pub picked: u64 = 0
     pub count: u64
     pub kind: Kind = .Pictures
+    /// The pictures are animations.
+    pub animated: bool = false
     /// What each picture is called, for those that have a name.
     pub names: Vec<str> = []
 }
@@ -127,8 +127,7 @@ pub struct State {
     pub detail: ui.ImageId = ui.ImageId.none()
     pub room_back: ui.ImageId = ui.ImageId.none()
     pub room: ui.ImageId = ui.ImageId.none()
-    pub picture_chips: ui.ImageId = ui.ImageId.none()
-    pub room_chips: ui.ImageId = ui.ImageId.none()
+    pub leaf_chips: ui.ImageId = ui.ImageId.none()
     pub explore_chips: ui.ImageId = ui.ImageId.none()
     pub turn_chips: ui.ImageId = ui.ImageId.none()
     pub fly_chips: ui.ImageId = ui.ImageId.none()
@@ -153,7 +152,14 @@ fn State.opens(s: State) -> bool { s.has_inside() && !s.alert }
 
 fn State.legend(s: State) -> Vec<(str, str)> {
     if s.exploring { return if s.in_isles() { FLY_KEYS[..].to_vec() } else if s.in_models() { TURN_KEYS[..].to_vec() } else { EXPLORE_KEYS[..].to_vec() } }
-    if s.has_inside() { ROOM_KEYS[..].to_vec() } else { PICTURE_KEYS[..].to_vec() }
+    let out: Vec<(str, str)> = []
+    if s.has_inside() { out.push(("Enter", "Open")) }
+    if s.tabs[s.tab].animated || s.in_sounds() { out.push(("P", "Play")) }
+    out.push(("PgDn", "Page"))
+    out.push(("PgUp", ""))
+    out.push(("<>", "Move"))
+    out.push(("1-${s.shown().len()}", "Set"))
+    out
 }
 
 fn State.page(s: State) -> u64 { s.picked / s.layout.per_page() }
@@ -378,7 +384,7 @@ priv fn legend(s: State, mut v: ui.View<Msg>) {
     let legend = s.legend()
     let chips = if s.exploring {
         if s.in_isles() { s.fly_chips } else if s.in_models() { s.turn_chips } else { s.explore_chips }
-    } else if s.has_inside() { s.room_chips } else { s.picture_chips }
+    } else { s.leaf_chips }
     at(mut v, "chips", s.layout.band().x, s.layout.band().y) { mut v => v.image("image", ui.Size { w: s.layout.band().w.to_f32(), h: s.layout.band().h.to_f32() }, chips) }
     for i in 0..legend.len() {
         let (keys, word) = legend[i]
@@ -438,14 +444,14 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: '-' }, none, .Zoom(false, 0.0, 0.0))
         return
     }
-    let row = s.layout.columns.to_i64()
-    let page = s.layout.per_page().to_i64()
-    v.key(.Left, none, .Move(-1))
-    v.key(.Right, none, .Move(1))
-    v.key(.Up, none, .Move(-row))
-    v.key(.Down, none, .Move(row))
-    v.key(.PageUp, none, .Move(-page))
-    v.key(.PageDown, none, .Move(page))
+    let row = s.layout.columns
+    let page = s.layout.per_page()
+    v.key(.Left, none, .Move(1, -1))
+    v.key(.Right, none, .Move(1, 1))
+    v.key(.Up, none, .Move(row, -1))
+    v.key(.Down, none, .Move(row, 1))
+    v.key(.PageUp, none, .Move(page, -1))
+    v.key(.PageDown, none, .Move(page, 1))
     v.key(.Home, none, .Pick(0))
     v.key(.End, none, .Pick(std.u64.MAX))
     v.key(.Char { ch: 'p' }, none, .Play)
@@ -498,9 +504,12 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             s.picked = std.num.min(i, last)
             stop(mut s)
         }
-        .Move(by) => {
-            s.picked = std.num.clamp(s.picked.to_i64() + by, 0, last.to_i64()).to_u64()
-            stop(mut s)
+        .Move(step, by) => {
+            let to = viewer.layout.moved(s.picked, step, by, last)
+            if to != s.picked {
+                s.picked = to
+                stop(mut s)
+            }
         }
         .Page(page) => {
             if page != s.page() {
@@ -727,7 +736,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
         let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
         // "LBA2 bricks" is "Bricks" under its game's title.
         let title = "${std.text.ascii_upper_str(set.name[5..6].clone())}${set.name[6..]}"
-        let tab = Tab { game, title, name: set.name.clone(), count: set.count, kind }
+        let tab = Tab { game, title, name: set.name.clone(), count: set.count, kind, animated: !set.animations.is_empty() }
         if kind == .Rooms && tab.name.starts_with("LBA2") {
             for i in 0..set.count { tab.names.push(name_of(scenes, set.scene(i))) }
         }
@@ -791,6 +800,8 @@ struct Stage {
     page: Option<(u64, u64)> = .None
     sheet: viewer.render.Image
     cells: u64 = 0
+    /// The set whose keys the band has.
+    leaf: Option<u64> = .None
     picked: Option<(u64, u64)> = .None
     room: Option<hqr.gallery.Room> = .None
     /// The room drawn with this many layers.
@@ -825,8 +836,6 @@ priv fn dress(mut s: State, mut sh: ui.Window, picture: Option<Vec<u8>>) needs {
     let l = s.layout
     s.back = send(mut sh, s.back, backdrop(s, picture, [l.sheet(), l.detail(), l.facts(), l.band()]))
     s.room_back = send(mut sh, s.room_back, backdrop(s, picture, [l.view(), l.band()]))
-    s.picture_chips = send(mut sh, s.picture_chips, chips(s.layout.band(), PICTURE_KEYS[..]))
-    s.room_chips = send(mut sh, s.room_chips, chips(s.layout.band(), ROOM_KEYS[..]))
     s.explore_chips = send(mut sh, s.explore_chips, chips(s.layout.band(), EXPLORE_KEYS[..]))
     s.turn_chips = send(mut sh, s.turn_chips, chips(s.layout.band(), TURN_KEYS[..]))
     s.fly_chips = send(mut sh, s.fly_chips, chips(s.layout.band(), FLY_KEYS[..]))
@@ -874,6 +883,11 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         g.picked = .None
     }
     let changed = false
+    if g.leaf != .Some(s.tab) {
+        g.leaf = .Some(s.tab)
+        s.leaf_chips = send(mut sh, s.leaf_chips, chips(s.layout.band(), s.legend()))
+        changed = true
+    }
     if g.picked != .Some((s.tab, s.picked)) {
         describe(mut s, sets[s.tab])
         g.wave = .None
@@ -1080,6 +1094,7 @@ pub fn describe(mut s: State, set: hqr.gallery.Set) {
         .Ok(p) => {
             s.facts.push(("Size", "${p.width} x ${p.height}"))
             s.facts.push(("Hotspot", "${p.hot_x}, ${p.hot_y}"))
+            if p.is_empty() { s.voice = "${s.called()} It's empty." }
         }
         .Err(f) => wrong(mut s, f),
     }

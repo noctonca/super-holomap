@@ -95,3 +95,11 @@ pub fn Layout.view(l: Layout) -> viewer.look.Area {
 pub fn Layout.band(l: Layout) -> viewer.look.Area {
     viewer.look.Area { x: MARGIN, y: l.height - MARGIN - 50, w: l.width - 2 * MARGIN, h: 50 }
 }
+
+/// Where a choice goes, `by` steps of `step` pictures on. At either edge it stays where it is, or as far as it
+/// gets: a row or page that isn't full ends at the `last` picture.
+pub fn moved(from: u64, step: u64, by: i64, last: u64) -> u64 {
+    let here = from / step
+    if by < 0 { return from - std.num.min(by.unsigned_abs(), here) * step }
+    std.num.min(from + std.num.min(by.to_u64(), last / step - here) * step, last)
+}

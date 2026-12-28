@@ -178,7 +178,7 @@ priv fn open_lba2(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
     if has(dir, ["SPRITES.HQR"])? { out.push(whole("LBA2 sprites", "$dir/SPRITES.HQR", .Runs, palette)?) }
     if has(dir, ["SPRIRAW.HQR"])? { out.push(whole("LBA2 world", "$dir/SPRIRAW.HQR", .Plain, palette)?) }
     if has(dir, ["ANIM3DS.HQR"])? { out.push(open_lba2_animated("$dir/ANIM3DS.HQR", palette)?) }
-    out.push(open_lba2_bricks("$dir/LBA_BKG.HQR", palette)?)
+    out.push(open_lba2_bricks("$dir/LBA_BKG.HQR", read_room_palette(dir)?)?)
     out.push(open_lba2_rooms(dir)?)
     if has(dir, ["BODY.HQR", "ANIM.HQR"])? { out.push(open_lba2_models(dir)?) }
     let isles = open_lba2_isles(dir)?
