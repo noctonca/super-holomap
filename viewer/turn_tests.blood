@@ -1,0 +1,36 @@
+namespace viewer.turn
+
+test "a model that leaves the view is followed, by no more than it takes" {
+    // The view shows from -96 to 96.
+    assert follow(-50, 100, 200) == 0 && follow(-96, 192, 200) == 0
+    assert follow(20, 100, 200) == 24 && follow(-130, 100, 200) == -34
+    // Too long to fit: it only has to leave no gap.
+    assert follow(-150, 300, 200) == 0 && follow(-90, 300, 200) == 6 && follow(-300, 300, 200) == -96
+}
+
+test "following never jumps" {
+    for size in 1..500u64 {
+        for from in -400i64..400 {
+            let by = follow(from + 1, size, 200) - follow(from, size, 200)
+            assert by == 0 || by == 1
+        }
+    }
+}
+
+test "zooming keeps what is under the mouse there, up to the model's edge" {
+    let v = View { zoom: 2 }.step(true, 0.1, -0.2)
+    // From 200% to 300%: what was 0.1 to the right is now 0.15 from the model's middle.
+    assert std.f64.abs(v.x - 0.05) < 1e-9 && std.f64.abs(v.y + 0.1) < 1e-9
+    assert v.step(false, 0.1, -0.2).percent() == 200
+    // At the edge it stops, and with the whole model in view there is nothing to move to.
+    assert v.slide(0.0, -9.0).y == -1.0 && v.slide(0.0, -9.0).step(false, 0.0, 0.0).y == -0.5
+    assert View {}.slide(3.0, 3.0) == View {} && v.step(false, 0.0, 0.0).step(false, 0.0, 0.0).step(false, 0.0, 0.0) == View {}
+}
+
+test "a model turns by itself, once around in its time, however often it is drawn" {
+    let first = View { turn: 4000 }
+    let v = first
+    for i in 0..1100u64 { v = v.spin(i * 12, i * 12 + 12) }
+    assert v == first.spin(0, 1100 * 12) && first.spin(0, 6000).turn > 1900 && first.spin(0, 6000).turn < 1960
+    assert first.spin(0, 20) == first && first.spin(5, 5) == first
+}

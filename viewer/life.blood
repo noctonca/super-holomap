@@ -25,6 +25,9 @@ pub fn begin(set: hqr.gallery.Set, index: u64) -> Life {
     if viewer.life_frames.begin(set, index) is .Some(l) { .Frames(l) } else { .Still }
 }
 
+/// From where a model is seen now, if it is one.
+pub fn Life.view(l: Life) -> viewer.turn.View { if l is .Model(m) { m.view } else { viewer.turn.View {} } }
+
 pub fn Life.draw(mut l: Life, set: hqr.gallery.Set, index: u64, ms: u64, points: u64) -> Option<viewer.render.Image> fails { hqr.gallery.Fault } {
     // Each is taken out to be changed, and put back.
     match move l {

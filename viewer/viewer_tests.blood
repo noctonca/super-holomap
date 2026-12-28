@@ -177,8 +177,13 @@ test "a model opens, turns the way it is dragged, and Escape goes back" {
     act(mut s, mut w, mut sh, [.Key { key: .Left }, .Key { key: .Char { ch: '=' } }])
     let .Some(v) = s.turn else { fail Refused { text: "no view" } }
     assert v.turn < dragged.turn && v.percent() == 150
+    act(mut s, mut w, mut sh, [.Key { key: .Up, mods: ui.Mods { shift: true } }])
+    let .Some(up) = s.turn else { fail Refused { text: "no view" } }
+    assert up.y < 0.0 && up.tilt == v.tilt
+    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: 'r' } }])
+    assert s.spinning
     act(mut s, mut w, mut sh, [.Key { key: .Escape }])
-    assert !s.exploring && s.turn is .None
+    assert !s.exploring && !s.spinning && s.turn is .None
 }
 
 test "a model turns all the way round, but not over" {
