@@ -1092,7 +1092,7 @@ pub struct Show {
 
 /// Opens the window. `font` is where its font is; without it the system's font is used.
 pub fn Show.open(move s: State, move sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, font: str) -> Show needs { ui.WindowHost, std.sys.Clock } fails { Refused } {
-    let sh = ui.Window.open(s.layout.width.to_f32(), s.layout.height.to_f32(), "Little Big Adventure", .Dark, .Standard { min_w_pt: viewer.layout.WIDTH.to_f32(), min_h_pt: viewer.layout.HEIGHT.to_f32() })
+    let sh = ui.Window.open(s.layout.width.to_f32(), s.layout.height.to_f32(), "Super Holomap", .Dark, .Standard { min_w_pt: viewer.layout.WIDTH.to_f32(), min_h_pt: viewer.layout.HEIGHT.to_f32() })
     if !sh.is_open() { fail Refused { text: "no window could be opened" } }
     let _ = sh.font(FONT, font, 3)
     let w = ui.Scene.open<Msg>(1024, s.layout.width.to_f32(), s.layout.height.to_f32())
@@ -1135,7 +1135,7 @@ pub fn Show.close(mut p: Show) needs { ui.WindowHost, speaker.Speaker } {
 }
 
 fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str) needs { ui.WindowHost, std.sys.Env, std.sys.Clock } fails { Refused } {
-    let sh = ui.Window.open(s.layout.width.to_f32(), s.layout.height.to_f32(), "Little Big Adventure", .Dark, .Headless {})
+    let sh = ui.Window.open(s.layout.width.to_f32(), s.layout.height.to_f32(), "Super Holomap", .Dark, .Headless {})
     if !sh.is_open() { fail Refused { text: "no GPU surface could be opened" } }
     let _ = sh.font(FONT, "${beside()}/$FONT_FILE", 3)
     let w = ui.Scene.open<Msg>(1024, s.layout.width.to_f32(), s.layout.height.to_f32())

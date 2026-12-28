@@ -18,6 +18,20 @@ function size() {
   return { width: Math.round(innerWidth / small), height: Math.round(innerHeight / small), small, scale: devicePixelRatio * small }
 }
 
+/** `text` in lines no wider than `width`, in the font that is set. */
+function wrap(text, width) {
+  const lines = []
+  for (const part of text.split('\n')) {
+    let line = ''
+    for (const word of part.split(' ')) {
+      const longer = line ? `${line} ${word}` : word
+      if (line && ink.measureText(longer).width > width) { lines.push(line); line = word } else line = longer
+    }
+    lines.push(line)
+  }
+  return lines
+}
+
 const pictures = new Map()
 let last = 0
 const screen = {
@@ -65,7 +79,10 @@ const screen = {
         ink.fillStyle = t.fill
         const [up, down] = screen.metrics(t.size)
         ink.textAlign = ['left', 'center', 'right'][t.align] ?? 'left'
-        ink.fillText(t.text, x + tw * [0, 0.5, 1][t.align], y + (th - up - down) / 2 + up)
+        // A box with room for several lines holds words to wrap, from the top.
+        const lines = th >= 2 * (up + down) ? wrap(t.text, tw) : [t.text]
+        const top = th >= 2 * (up + down) ? y : y + (th - up - down) / 2
+        lines.forEach((line, i) => ink.fillText(line, x + tw * [0, 0.5, 1][t.align], top + up + i * (up + down)))
       }
       ink.restore()
     }

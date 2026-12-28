@@ -94,11 +94,11 @@ pub fn cell(mut out: viewer.render.Image, set: hqr.gallery.Set, start: u64, i: u
     }
 }
 
-/// At most `most` letters of `text`, up to the end of a word if there is one, and a sign that it goes on.
+/// At most `most` letters of `text`, where a capital counts as one and a half, up to the end of a word if there is one, and a sign that it goes on.
 fn cut(text: str, most: u64) -> str {
-    let (letters, at, space): (u64, u64, u64) = (0, 0, 0)
+    let (halves, at, space): (u64, u64, u64) = (0, 0, 0)
     for c in std.text.chars(text) {
-        if letters == most {
+        if halves >= most * 2 {
             let end = if space > most / 2 { space } else { at }
             while end > 0 && (text.byte(end - 1) == ' ' || text.byte(end - 1) == ',' || text.byte(end - 1) == '.') { end -= 1 }
             return "${text[..end]}..."
@@ -106,7 +106,7 @@ fn cut(text: str, most: u64) -> str {
         let one = ""
         std.text.push_char(mut one, c)
         if one == " " { space = at }
-        letters += 1
+        halves += if one >= "A" && one <= "Z" { 3 } else { 2 }
         at += one.len()
     }
     text.clone()

@@ -1,0 +1,63 @@
+# Using the viewer
+
+Give it the folder of either game, both, or one that holds them, up to two folders down; with none, it
+asks. Of several copies of a game it takes the one with the most of its files. A set whose files aren't
+there is left out, so LBA2's demo opens too, without its animated sprites.
+
+With both games, Tab or a click on a title goes to the other one, at the same kind of set where it has
+one. Keys 1 to 9 pick a set of the game you are in, and each set remembers what you chose.
+
+Click a picture or use the arrow keys, Page Up and Page Down, Home and End; drag the slider to leaf
+through. P plays LBA2's animated sprites, at 80 ms a frame, which is a guess and not the game's own
+timing. A picture that can't be read is a red square, with the reason in the band below.
+`build/viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window, and `--explore` does
+the same for an open room, model or island. SET counts from 0 in the order of the rows, LBA1's first.
+`--size 1728x1080` before either makes the picture as large as such a window.
+
+F goes to full screen and back. A larger window shows more pictures, somewhat larger, and more of the room
+or island that is open; it can't be made smaller than 1024 by 710 points. In a window wider than about 1540
+points an island is drawn at half the display's resolution, to keep flying smooth.
+
+Click a chosen room again, or press Enter, to open it. Drag, scroll or use the arrow keys to move; a
+mouse wheel or + and - zoom in whole steps; Page Down takes off the highest layer and Page Up puts it
+back; Escape goes back. LBA1's outdoor places are rooms too. The people
+and objects in a room aren't here, nor the pieces a game swaps in, such as a roof that opens.
+
+LBA2's outdoors is under Islands, and opens the same way. Up and Down fly ahead and back, Left and Right
+turn, Page Up and Page Down rise and sink. Drag or scroll to look around; a mouse wheel or + and - go
+closer and further. The water moves as in the game. People, vehicles, rain and what the story hides at
+its start aren't there, and the fog ends the view where the game's does.
+
+A chosen model opens the same way. Drag, scroll or use the arrow keys to turn it, and a mouse wheel or
++ and - to zoom. It plays its animations, at the game's own speed: Page Down and Page Up go to the next
+and the one before, and P stops and starts. The game's character table says which go with which, and
+what for, up to its number 47; past that they are just "Animation". A model that several characters
+share has the animations of all of them. It stays in place: the steps that an animation takes through
+the world, and turns of the whole body, are left out.
+
+All 469 of LBA2's models are here. Coloured glass tints what is behind it; with nothing behind, it is
+drawn as over a black screen, so it comes out nearly black. LBA1's 132 have
+another format, older drawing code (`old.blood`, `oldfill.blood`) and no textures. They are lit as
+in the game's menus.
+
+Sounds and voices show their shape, from first sample to last, so a short one looks as wide as a long
+one; the length is under it. Enter, P or a click on the chosen one plays it, and again stops it. Under a
+voice are the first words it says, and beside it the rest, as far as they fit: voice 7 of a file is text 7
+of the same place in `TEXT.HQR`. The voices are those of the first language there is, English before
+French, German, Spanish, Italian and Portuguese. LBA2's older GOG release has its voices inside a disc
+image, which the viewer doesn't open; its newer one has them in `VOX`.
+
+Only 22 of LBA2's 607 sounds have a name here, after what lba2cc's source calls the ones that the program
+plays by itself. The rest, and all 230 of LBA1's, have only a number, and the viewer says so. Music isn't here.
+
+LBA2's rooms have names when `scripts/build.sh` finds lba2cc's `docs/SCENES.md`; it writes them to
+`build/names`, not into this repository, as the list they come from has no licence. LBA1's have only
+numbers.
+
+It looks like the games' menus, after the LBA2 menu prototype and the "LBA Classic UI" design system:
+colours from LBA2's menu palette, one bevelled frame, plasma on the chosen row and red plasma on the
+slider. The sea behind is LBA2's menu picture, read from your `SCREEN.HQR`; with LBA1 alone it is
+dark blue. The plasma and the letters on the keys were made for this, not taken from lba2cc.
+
+It uses `ui`, Blood's own GPU toolkit, and needs Xcode to build. Sounds play from memory through macOS's
+`NSSound`, called from Blood in `speaker/`: Blood's `audio` package makes and reads sound files but has no way to play them. It has only been run on macOS.

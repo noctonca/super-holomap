@@ -87,6 +87,7 @@ test "the chosen sound's facts, and as much of its wave as has played" {
 
 test "words are cut at a space, and lengths are read out" {
     assert cut("Good day, stranger", 13) == "Good day..."
+    assert cut("ANNOUNCEMENT TO ALL", 13) == "ANNOUNCEM..."
     assert cut("Hégésipppppppppp", 4) == "Hégé..." && cut("Halt!", 13) == "Halt!"
     assert seconds(1050) == "1.05 s" && seconds(125_900) == "2 min 05 s"
 }
