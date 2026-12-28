@@ -168,6 +168,9 @@ pub fn Film.back(mut f: Film) {
     f.palette = Vec.filled<u8>(768, 0)
 }
 
+/// How many frames a film says it has, by its first bytes.
+pub fn count(data: [u8]) -> u64 { if data.len() < HEADER_BYTES { 0 } else { std.bytes.load_u32_le(data, 6).to_u64() } }
+
 /// The film that the first bytes of one hold: as many of its frames as are there whole. `.None` without any.
 pub fn cut(move data: Vec<u8>) -> Option<Vec<u8>> {
     let len = data.len()

@@ -55,6 +55,9 @@ pub struct Header {
 
 priv fn u32_at(data: [u8], at: u64) -> u64 { std.bytes.load_u32_le(data, at).to_u64() }
 
+/// How many frames a film says it has, by its first bytes.
+pub fn count(data: [u8]) -> u64 { if data.len() < HEADER_BYTES { 0 } else { u32_at(data, 12) } }
+
 /// The film that the first bytes of one hold: as many of its frames as are there whole. `.None` without any.
 /// It has still to be checked.
 pub fn cut(data: [u8]) -> Option<Vec<u8>> {

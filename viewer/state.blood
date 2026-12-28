@@ -56,14 +56,17 @@ pub enum Msg {
     Folk
     /// About the ways out of a room.
     Way(Way)
+    /// Goes on in a film, or back, or to this part of it.
+    Skip(i64)
+    Seek(f64)
 }
 
 @derive(Copy, Eq)
-pub enum Kind { Pictures, Screens, Rooms, Models, Sounds, Islands, Holomap }
+pub enum Kind { Pictures, Screens, Rooms, Models, Sounds, Islands, Holomap, Films }
 
 /// Sets that share a row, in the order of the rows.
 @derive(Copy, Eq)
-pub enum Group { Holomap, Islands, Models, Rooms, Pictures, Sounds }
+pub enum Group { Holomap, Islands, Models, Rooms, Films, Pictures, Sounds }
 
 pub struct Tab {
     /// 1 or 2.
@@ -129,6 +132,8 @@ pub struct State {
     /// The globe or plan that is open, in the same way, and how each was left.
     pub globe: Option<viewer.globe.View> = .None
     pub toured: Vec<(u64, viewer.globe.View)> = []
+    /// The film that is open, in the same way.
+    pub film: Option<Film> = .None
     /// The scenes of each game that has the files for them.
     pub stages: Vec<Scenes> = []
     pub exploring: bool = false
@@ -301,6 +306,7 @@ priv fn leave(mut s: State) {
     s.turn = .None
     s.fly = .None
     s.globe = .None
+    s.film = .None
 }
 
 priv fn wrong(mut s: State, f: hqr.gallery.Fault) {

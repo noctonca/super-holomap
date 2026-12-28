@@ -168,7 +168,7 @@ fn play(game: u64, dir: str, to: str, names: [str]) needs { std.sys.Fs, std.sys.
         if !names.is_empty() && !names.any({ n => n == reel.name }) { continue }
         played += 1
         let start = std.sys.Clock.now()
-        let long = player.Player.open(.Whole, reel, films.bank) catch { f => fail Refused { text: "${reel.name}: ${f.reason()}" } }
+        let long = (player.Player.open(.Whole, reel, films.bank) catch { f => fail Refused { text: "${reel.name}: ${f.reason()}" } }).us
         let opened = std.sys.Clock.now() - start
         let sound: Option<Vec<u8>> = .None
         let turns: u64 = 0

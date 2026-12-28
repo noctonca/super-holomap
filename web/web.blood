@@ -51,13 +51,16 @@ layer Speaker.Page: speaker.Speaker needs { Page } {
         let seconds = Page.heard(p.handle.to_u32())
         if seconds < 0.0 { .None } else { .Some(seconds) }
     }
+    /// Only films ask for these, and the page has none.
+    fn hold(p: speaker.Playing) { let _ = p.handle }
+    fn go(p: speaker.Playing, seconds: f64) { let _ = (p.handle, seconds) }
     fn stop(p: speaker.Playing) { Page.hush(p.handle.to_u32()) }
 }
 
 /// Opens the games that the page has files of and shows them, for as long as the page is there.
 @export("web_start")
 pub fn start() {
-    provide { Page, ui.WindowHost, std.sys.MemFs, Files.Page, std.sys.Clock.Fixed, Clock.Page, Speaker.Page } {
+    provide { Page, ui.WindowHost, std.sys.MemFs, Files.Page, std.sys.Clock.Fixed, Clock.Page, Speaker.Page, player.Player.None } {
         try { show()? } catch {
             viewer.Refused { text } => Page.failed(text[..]),
             std.sys.IoError { path, .. } => Page.failed(("$path could not be read")[..]),
@@ -65,7 +68,7 @@ pub fn start() {
     }
 }
 
-priv fn show() needs { Page, ui.WindowHost, std.sys.Fs, std.sys.Clock, speaker.Speaker } fails { viewer.Refused, std.sys.IoError } {
+priv fn show() needs { Page, ui.WindowHost, std.sys.Fs, std.sys.Clock, speaker.Speaker, player.Player } fails { viewer.Refused, std.sys.IoError } {
     let dirs: Vec<str> = []
     for dir in ["/1", "/2"] { if std.sys.Fs.exists("$dir/RESS.HQR")? { dirs.push(dir.clone()) } }
     let opened = viewer.open_state(dirs, [])?

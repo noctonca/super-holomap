@@ -1,0 +1,504 @@
+/// What is special about films: playing one with its sound, and a still of each for the sheet.
+///
+/// `player` reads them, and gives the picture for a moment. While a film plays, the moment is where its sound is, so the
+/// two can't drift apart. All that takes long is done for a few milliseconds at a time.
+namespace viewer
+
+const FILM_KEYS: [(str, str); 5] = [("Esc", "Back"), ("P", "Pause"), ("<>", "Skip"), (".", "Next"), (",", "")]
+/// How far an arrow key goes.
+const SKIP_US: i64 = 5_000_000
+/// A frame of the window gives this much to reading a film.
+const READ_NS: u64 = 12_000_000
+/// How far into its film a picture is that is drawn to a file.
+const SHOT_US: u64 = 10_000_000
+/// A film that is this far behind where it was is at its end: the sound went back to its start.
+const BACK_US: u64 = 1_000_000
+
+const FILM_W: u64 = 320
+const FILM_H: u64 = 200
+/// Under an open film, in points: room for the bar, and the bar.
+const BAR_ROOM: u64 = 24
+const BAR_H: u64 = 10
+
+/// A still is the first picture from here on with enough on it, looked for so often and so far.
+const STILL_FROM_US: u64 = 2_000_000
+const STILL_STEP_US: u64 = 500_000
+const STILL_TO_US: u64 = 9_000_000
+/// What is enough: the mean of the light of its pixels, of 255, and how far they are from that.
+const STILL_LIGHT: u64 = 40
+const STILL_SPREAD: u64 = 24
+/// The name under a still, and the space beside it.
+const STILL_SIDE: u64 = 4
+const STILL_FOOT: u64 = 20
+
+/// The film that is open.
+@derive(Copy)
+pub struct Film {
+    pub us: u64 = 0
+    pub long: u64
+    /// Its sound is there, and a picture of it has been drawn.
+    pub ready: bool = false
+    pub lit: bool = false
+    /// Where to go on.
+    pub to: Option<u64> = .None
+}
+
+/// What the open film is and what the speaker does with it.
+struct Roll {
+    set: u64
+    index: u64
+    /// Its sound, until the speaker has it.
+    wav: Option<Vec<u8>> = .None
+    playing: Option<speaker.Playing> = .None
+    /// That of the film before.
+    over: Option<speaker.Playing> = .None
+    /// The time goes on, or will once the speaker has gone where it was sent.
+    on: bool = false
+    sent: bool = false
+    /// Without a sound the system's clock says where it is: there at that time.
+    base: u64 = 0
+    since: u64 = 0
+    fresh: Option<(Vec<u8>, Vec<u8>)> = .None
+    /// How far the bar is drawn, in image pixels.
+    bar: Option<u64> = .None
+}
+
+/// What the sheet shows of a film.
+struct Still {
+    set: u64
+    index: u64
+    pixels: Vec<u8>
+    palette: Vec<u8>
+    /// When it is in the film, and how long the whole film is.
+    at: u64 = 0
+    long: u64 = 0
+    /// Why there is none.
+    wrong: str = ""
+}
+
+/// The stills there are, and the one that is being looked for: in which film, where next, and the best so far.
+struct Stills {
+    all: Vec<Still> = []
+    film: Option<(u64, u64)> = .None
+    length: player.Length = player.Length { us: 0, whole: 0 }
+    next: u64 = 0
+    best: Option<(u64, u64, Vec<u8>, Vec<u8>)> = .None
+    /// The small one's next picture, and since when it has played.
+    fresh: Option<(Vec<u8>, Vec<u8>)> = .None
+    from: Option<u64> = .None
+}
+
+fn State.in_films(s: State) -> bool { s.tabs[s.tab].kind == .Films }
+
+/// The open film's picture and bar in its view.
+fn film_area(view: viewer.look.Area) -> (viewer.look.Area, viewer.look.Area) {
+    // Image pixels to one of the film's: a point is 2.
+    let side = std.num.max(std.num.min(view.w * viewer.look.DENSITY / FILM_W, (view.h - BAR_ROOM) * viewer.look.DENSITY / FILM_H), 1)
+    let (w, h) = (FILM_W * side / viewer.look.DENSITY, FILM_H * side / viewer.look.DENSITY)
+    let (x, y) = (view.x + (view.w - w) / 2, view.y + (view.h - BAR_ROOM - h) / 2)
+    (viewer.look.Area { x, y, w, h }, viewer.look.Area { x, y: view.y + view.h - BAR_ROOM + (BAR_ROOM - BAR_H) / 2, w, h: BAR_H })
+}
+
+// What the user does.
+
+/// Goes this many skips on, or back.
+fn skip(mut s: State, by: i64) {
+    let .Some(f) = s.film else { return }
+    let to = std.num.clamp((f.to ?? f.us).to_i64() + by * SKIP_US, 0, f.long.to_i64())
+    f.to = .Some(to.to_u64())
+    s.film = .Some(f)
+}
+
+/// Goes to this part of the film, of 1.
+fn seek(mut s: State, part: f64) {
+    let .Some(f) = s.film else { return }
+    f.to = .Some((std.num.clamp(part, 0.0, 1.0) * f.long.to_f64()).to_u64())
+    s.film = .Some(f)
+}
+
+/// Holds the film or goes on. At its end it begins again.
+fn play_film(mut s: State) {
+    s.playing = !s.playing
+    if s.film is .Some(f) && s.playing && (f.to ?? f.us) >= f.long { s.film = .Some(Film { us: f.us, long: f.long, ready: f.ready, lit: f.lit, to: .Some(0) }) }
+}
+
+fn film_keys(mut v: ui.View<Msg>) {
+    let none = ui.Mods {}
+    v.key(.Left, none, .Skip(-1))
+    v.key(.Right, none, .Skip(1))
+    v.key(.Home, none, .Seek(0.0))
+    v.key(.Space, none, .Play)
+}
+
+// Playing.
+
+/// Opens the film that is asked for, makes its sound, and gets the picture for the moment it is at. Without an open one it
+/// makes the stills of the sheet. True if there is more to do at once.
+fn read_films(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage) -> bool needs { player.Player, std.sys.Clock } {
+    let until = std.sys.Clock.now() + READ_NS
+    let set = sets[s.tab]
+    if set.films is .None { return false }
+    if !s.exploring { return read_stills(mut s, set, mut g, until) }
+    if s.film is .None || g.roll.is_empty() || (g.roll[0].set, g.roll[0].index) != (s.tab, s.picked) {
+        open_film(mut s, set, mut g)
+        if s.film is .None { return false }
+    }
+    let .Some(f) = s.film else { return false }
+    if !f.ready {
+        let .Some(wav) = player.Player.sound(until) else { return true }
+        g.roll[0].wav = .Some(move wav)
+        f.ready = true
+    }
+    let more = false
+    match player.Player.show(.Whole, f.to ?? f.us, until) {
+        .Coming => {
+            s.film = .Some(f)
+            return true
+        }
+        .Same => {}
+        .Picture { pixels, palette } => {
+            g.roll[0].fresh = .Some((move pixels, move palette))
+            f.lit = true
+            more = true
+        }
+    }
+    // The sound goes there once the picture has.
+    if f.to is .Some(to) {
+        f.us = to
+        f.to = .None
+        g.roll[0].sent = true
+    }
+    s.film = .Some(f)
+    more
+}
+
+/// Opens the chosen film. If it can't be read, the one before stays open, or the sheet says why.
+priv fn open_film(mut s: State, set: hqr.gallery.Set, mut g: Stage) needs { player.Player } {
+    let .Some(films) = set.films else { return }
+    let length = player.Player.open(.Whole, films.list[s.picked], films.bank) catch {
+        f => {
+            if s.film is .Some(_) && !g.roll.is_empty() {
+                let to = s.picked
+                s.picked = g.roll[0].index
+                refuse(mut s, to)
+            } else {
+                leave(mut s)
+                s.alert = true
+                s.voice = "Can't be played. ${f.reason()}"
+            }
+            return
+        }
+    }
+    let was: Option<speaker.Playing> = if g.roll.is_empty() { .None } else { g.roll[0].playing }
+    g.roll = [Roll { set: s.tab, index: s.picked, over: was }]
+    s.film = .Some(Film { us: if s.lively { 0 } else { std.num.min(SHOT_US, length.us) }, long: length.us })
+    s.playing = true
+}
+
+/// Has the speaker do what the state asks, and moves the state on with it. Once no film is open, both forget the last.
+fn hear_film(mut s: State, mut g: Stage) needs { speaker.Speaker, player.Player, std.sys.Clock } {
+    if g.roll.is_empty() { return }
+    if g.roll[0].over is .Some(p) {
+        speaker.Speaker.stop(p)
+        g.roll[0].over = .None
+    }
+    let .Some(f) = s.film else {
+        close_film(mut g)
+        return
+    }
+    if !f.ready { return }
+    let now = std.sys.Clock.now()
+    if std.mem.replace(mut g.roll[0].wav, .None) is .Some(wav) {
+        // Without a speaker it plays all the same.
+        if !wav.is_empty() { g.roll[0].playing = speaker.Speaker.start(wav) }
+        g.roll[0].on = true
+        g.roll[0].base = f.us
+        g.roll[0].since = now
+    }
+    let sent = g.roll[0].sent
+    if s.playing && (sent || !g.roll[0].on) {
+        if g.roll[0].playing is .Some(p) { speaker.Speaker.go(p, f.us.to_f64() / 1e6) }
+        g.roll[0].on = true
+        g.roll[0].base = f.us
+        g.roll[0].since = now
+    } else if !s.playing && g.roll[0].on {
+        if g.roll[0].playing is .Some(p) { speaker.Speaker.hold(p) }
+        g.roll[0].on = false
+    }
+    g.roll[0].sent = false
+    if !g.roll[0].on { return }
+    let at = if g.roll[0].playing is .Some(p) {
+        let heard = (std.num.max(speaker.Speaker.at(p) ?? f.long.to_f64() / 1e6, 0.0) * 1e6).to_u64()
+        if heard + BACK_US < f.us { f.long } else { heard }
+    } else { g.roll[0].base + (now - g.roll[0].since) / 1000 }
+    // After a jump the speaker can be a little before it for a moment.
+    f.us = std.num.clamp(at, f.us, f.long)
+    if f.us == f.long && f.to is .None {
+        s.playing = false
+        g.roll[0].on = false
+    }
+    s.film = .Some(f)
+}
+
+pub fn close_film(mut g: Stage) needs { speaker.Speaker, player.Player } {
+    if g.roll.is_empty() { return }
+    if g.roll[0].playing is .Some(p) { speaker.Speaker.stop(p) }
+    g.roll = []
+    player.Player.close(.Whole)
+}
+
+/// "1:05".
+fn clock(us: u64) -> str {
+    let s = us / 1_000_000
+    "${s / 60}:${s % 60 / 10}${s % 10}"
+}
+
+/// Draws what is new of the open film.
+priv fn show_film(mut s: State, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost } {
+    let .Some(f) = s.film else { return false }
+    if g.roll.is_empty() { return false }
+    let held = if s.playing { "" } else if f.us >= f.long { " The end." } else { " Paused." }
+    let changed = s.say("${s.called()} ${clock(f.to ?? f.us)} of ${clock(f.long)}.$held")
+    let (area, bar) = film_area(s.layout.view())
+    if std.mem.replace(mut g.roll[0].fresh, .None) is .Some(picture) {
+        s.room = send(mut sh, s.room, enlarged(picture.0, picture.1, area.w * viewer.look.DENSITY / FILM_W))
+        changed = true
+    }
+    let to = bar.w * viewer.look.DENSITY * (f.to ?? f.us) / std.num.max(f.long, 1)
+    if g.roll[0].bar != .Some(to) {
+        g.roll[0].bar = .Some(to)
+        let image = viewer.look.clear(bar.w, bar.h)
+        viewer.look.frame(mut image, viewer.look.Area { x: 0, y: 0, w: bar.w, h: bar.h }, .Value { to, time: f.us.to_f64() / 1e6 })
+        s.slider = send(mut sh, s.slider, image)
+        changed = true
+    }
+    changed
+}
+
+/// A film's picture, each of its pixels this many squared.
+fn enlarged(pixels: [u8], palette: [u8], side: u64) -> viewer.render.Image {
+    let (width, height) = (FILM_W * side, FILM_H * side)
+    let rgba = Vec.filled<u8>(width * height * 4, 255)
+    for y in 0..FILM_H {
+        let line = y * side * width * 4
+        let at = line
+        for x in 0..FILM_W {
+            let c = pixels[y * FILM_W + x].to_u64() * 3
+            let (red, green, blue) = (palette[c], palette[c + 1], palette[c + 2])
+            for _ in 0..side {
+                rgba[at] = red
+                rgba[at + 1] = green
+                rgba[at + 2] = blue
+                at += 4
+            }
+        }
+        for i in 1..side { rgba.copy_within(line + i * width * 4, line, width * 4) }
+    }
+    viewer.render.Image { width, height, rgba: move rgba }
+}
+
+/// The open film. A click holds it or goes on, and the bar takes it anywhere.
+priv fn film(s: State, mut v: ui.View<Msg>) {
+    let a = s.layout.view()
+    let black = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 1.0)), radius: 4.0 })
+    at(mut v, "dark", a.x + 1, a.y + 1) { mut v => v.rect("fill", ui.Box { w: .Fixed((a.w - 2).to_f32()), h: .Fixed((a.h - 2).to_f32()), style: black }) }
+    let .Some(f) = s.film else { return }
+    let (picture, bar) = film_area(a)
+    if f.lit { at(mut v, "film", picture.x, picture.y) { mut v => v.image("image", ui.Size { w: picture.w.to_f32(), h: picture.h.to_f32() }, s.room) } }
+    at(mut v, "hold", a.x, a.y) { mut v =>
+        v.rect("box", ui.Box.fixed(a.w.to_f32(), (a.h - BAR_ROOM).to_f32()))
+        v.on_click(.Play)
+        v.describe(0, if s.playing { "Pause the film" } else { "Play the film" })
+    }
+    at(mut v, "bar", bar.x, a.y + a.h - BAR_ROOM) { mut v =>
+        v.stack("box", ui.Box.fixed(bar.w.to_f32(), BAR_ROOM.to_f32())) { mut v =>
+            at(mut v, "at", 0, bar.y - (a.y + a.h - BAR_ROOM)) { mut v => v.image("image", ui.Size { w: bar.w.to_f32(), h: bar.h.to_f32() }, s.slider) }
+            v.rect("grip", ui.Box.fixed(bar.w.to_f32(), BAR_ROOM.to_f32()))
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                match ev.kind {
+                    .Start | .Move => .Some(Msg.Seek(ev.ratio_x().to_f64()))
+                    _ => .None
+                }
+            })
+            v.describe(0, "${clock(f.us)} of ${clock(f.long)}")
+        }
+    }
+}
+
+// The sheet.
+
+fn Stills.of(t: Stills, set: u64, index: u64) -> Option<u64> {
+    for i in 0..t.all.len() { if t.all[i].set == set && t.all[i].index == index { return .Some(i) } }
+    .None
+}
+
+/// Looks for the still that is wanted most: that of the chosen film, and then the page's others. Once there are all, the
+/// chosen film plays, small and silent.
+priv fn read_stills(mut s: State, set: hqr.gallery.Set, mut g: Stage, until: u64) -> bool needs { player.Player, std.sys.Clock } {
+    let want: Option<u64> = if g.stills.of(s.tab, s.picked) is .None { .Some(s.picked) } else { .None }
+    let first = s.page() * s.layout.per_page()
+    for i in first..std.num.min(first + s.layout.per_page(), set.count) {
+        if want is .None && g.stills.of(s.tab, i) is .None { want = .Some(i) }
+    }
+    if want is .Some(i) {
+        while std.sys.Clock.now() < until {
+            if look_for_still(s.tab, i, set, mut g.stills, until) {
+                // The large picture is of it.
+                if i == s.picked { g.picked = .None }
+                break
+            }
+        }
+        return true
+    }
+    if s.lively && !s.alert { sample_film(s, set, mut g, until) }
+    false
+}
+
+/// Looks at one more picture of a film. True once its still is there.
+fn look_for_still(tab: u64, index: u64, set: hqr.gallery.Set, mut t: Stills, until: u64) -> bool needs { player.Player } {
+    let .Some(films) = set.films else { return true }
+    if t.film != .Some((tab, index)) {
+        t.film = .Some((tab, index))
+        t.best = .None
+        t.from = .None
+        t.length = player.Player.open(.Taste, films.list[index], .None) catch {
+            f => {
+                t.film = .None
+                t.all.push(Still { set: tab, index, pixels: [], palette: [], wrong: f.reason() })
+                return true
+            }
+        }
+        t.next = std.num.min(STILL_FROM_US, t.length.us / 2)
+        return false
+    }
+    let enough = false
+    match player.Player.show(.Taste, t.next, until) {
+        .Coming => return false,
+        .Same => {}
+        .Picture { pixels, palette } => {
+            let (light, spread) = lights(pixels, palette)
+            enough = light >= STILL_LIGHT && spread >= STILL_SPREAD
+            let good = light + spread
+            if enough || t.best is .None || (t.best is .Some(b) && good > b.0) { t.best = .Some((good, t.next, move pixels, move palette)) }
+        }
+    }
+    t.next += STILL_STEP_US
+    if !enough && t.next < std.num.min(t.length.us, STILL_TO_US) { return false }
+    let still = Still { set: tab, index, pixels: [], palette: [], long: t.length.whole, wrong: "It has no pictures." }
+    if std.mem.replace(mut t.best, .None) is .Some(b) {
+        still.wrong = ""
+        still.at = b.1
+        still.pixels = b.2.clone()
+        still.palette = b.3.clone()
+    }
+    t.all.push(move still)
+    true
+}
+
+/// How light a picture is, and how much its pixels differ in that, both of 255.
+fn lights(pixels: [u8], palette: [u8]) -> (u64, u64) {
+    let count = Vec.filled<u64>(256, 0)
+    for p in pixels { count[p.to_u64()] += 1 }
+    let light = Vec.with_capacity<u64>(256)
+    for c in 0..256u64 { light.push((palette[c * 3].to_u64() * 3 + palette[c * 3 + 1].to_u64() * 6 + palette[c * 3 + 2].to_u64()) / 10) }
+    let (all, far): (u64, u64) = (0, 0)
+    for c in 0..256u64 { all += count[c] * light[c] }
+    let mean = all / pixels.len()
+    for c in 0..256u64 { far += count[c] * (std.num.max(light[c], mean) - std.num.min(light[c], mean)) }
+    (mean, far / pixels.len())
+}
+
+/// The chosen film's beginning, over and over from where its still is, once it has been chosen for a moment.
+priv fn sample_film(s: State, set: hqr.gallery.Set, mut g: Stage, until: u64) needs { player.Player, std.sys.Clock } {
+    let .Some(films) = set.films else { return }
+    let .Some(i) = g.stills.of(s.tab, s.picked) else { return }
+    let now = std.sys.Clock.now()
+    if g.picked != .Some((s.tab, s.picked)) || now < g.lives_from + viewer.life.REST_MS * 1_000_000 { return }
+    if g.stills.film != .Some((s.tab, s.picked)) {
+        g.stills.film = .None
+        g.stills.from = .None
+        g.stills.length = player.Player.open(.Taste, films.list[s.picked], .None) catch { _ => return }
+        g.stills.film = .Some((s.tab, s.picked))
+    }
+    let start = g.stills.all[i].at
+    if g.stills.length.us <= start { return }
+    if g.stills.from is .None || g.lives_from > (g.stills.from ?? 0) { g.stills.from = .Some(now) }
+    let gone = (now - (g.stills.from ?? now)) / 1000
+    if player.Player.show(.Taste, start + gone % (g.stills.length.us - start), until) is .Picture { pixels, palette } {
+        g.stills.fresh = .Some((pixels.clone(), palette.clone()))
+    }
+}
+
+/// Draws the stills that have been found since, and the chosen film's next small picture. True if anything changed.
+priv fn show_stills(mut s: State, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+    let changed = false
+    if std.mem.replace(mut g.stills.fresh, .None) is .Some(picture) {
+        s.detail = send(mut sh, s.detail, fitted_film(picture.0, picture.1, s.layout.picture()))
+        changed = true
+    }
+    let (start, before) = (s.page() * s.layout.per_page(), g.cells)
+    let until = std.sys.Clock.now() + READ_NS
+    while g.cells < s.layout.per_page() && std.sys.Clock.now() < until {
+        let i = start + g.cells
+        if i < s.tabs[s.tab].count {
+            let .Some(found) = g.stills.of(s.tab, i) else { break }
+            still_cell(mut g.sheet, g.stills.all[found], s.layout.cell(g.cells))
+            s.labels.push(s.tabs[s.tab].names[i].clone())
+        }
+        g.cells += 1
+    }
+    if g.cells != before {
+        s.sheet = send(mut sh, s.sheet, g.sheet)
+        changed = true
+    }
+    changed
+}
+
+priv fn still_cell(mut out: viewer.render.Image, still: Still, at: viewer.look.Area) {
+    let d = viewer.look.DENSITY
+    let (w, high) = ((at.w - 2 * STILL_SIDE) * d, (at.h - STILL_FOOT) * d)
+    let h = w * FILM_H / FILM_W
+    let (left, top) = ((at.x + STILL_SIDE) * d, at.y * d + high.saturating_sub(h) / 2)
+    if still.pixels.is_empty() {
+        for y in top + h / 4..top + h * 3 / 4 { for x in left + w / 4..left + w * 3 / 4 { viewer.look.put(mut out, x, y, 0xb32b27, 255) } }
+        return
+    }
+    viewer.render.shrink_to(mut out, opaque(still.pixels, FILM_W, FILM_H), still.palette, left, top, w, h)
+}
+
+priv fn opaque(pixels: [u8], width: u64, height: u64) -> hqr.sprite.Sprite { hqr.sprite.Sprite { width, height, hot_x: 0, hot_y: 0, pixels: pixels.to_vec(), solid: Vec.filled<u8>(width * height, 1) } }
+
+/// A film's picture in a box of `points` squared, as wide as fits. Shrunk from a larger one, so that it is even.
+fn fitted_film(pixels: [u8], palette: [u8], points: u64) -> viewer.render.Image {
+    let side = std.num.max((points * viewer.look.DENSITY + FILM_W - 1) / FILM_W, 1)
+    let large = Vec.with_capacity<u8>(FILM_W * FILM_H * side * side)
+    for y in 0..FILM_H * side { for x in 0..FILM_W * side { large.push(pixels[y / side * FILM_W + x / side]) } }
+    viewer.render.boxed(opaque(large, FILM_W * side, FILM_H * side), palette, points)
+}
+
+/// The chosen film's still, as the large picture, if it is there yet.
+priv fn film_large(s: State, g: Stage) -> viewer.render.Image {
+    let .Some(i) = g.stills.of(s.tab, s.picked) else { return viewer.look.clear(1, 1) }
+    if g.stills.all[i].pixels.is_empty() { return viewer.look.clear(1, 1) }
+    fitted_film(g.stills.all[i].pixels, g.stills.all[i].palette, s.layout.picture())
+}
+
+/// What there is to say about a film. How long it is comes with its still.
+priv fn film_facts(mut s: State, set: hqr.gallery.Set) {
+    let .Some(films) = set.films else { return }
+    let reel = films.list[s.picked]
+    // LBA1's are files of their own.
+    if reel.old { s.facts = [] }
+    let tenths = reel.span.size / 100_000
+    s.facts.push(("Size", if tenths == 0 { "${reel.span.size / 1000} KB" } else { "${tenths / 10}.${tenths % 10} MB" }))
+}
+
+priv fn film_length(mut s: State, g: Stage) {
+    let .Some(i) = g.stills.of(s.tab, s.picked) else { return }
+    if g.stills.all[i].wrong.is_empty() {
+        s.facts.push(("Length", clock(g.stills.all[i].long)))
+    } else {
+        s.alert = true
+        s.voice = "Can't be played. ${g.stills.all[i].wrong}"
+    }
+}

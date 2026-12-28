@@ -31,9 +31,13 @@ pub fn Fault.reason(f: Fault) -> str {
     }
 }
 
+/// How long what was opened is, and the film that it is of, in millionths of a second.
+@derive(Copy, Eq, Show)
+pub struct Length { pub us: u64, pub whole: u64 }
+
 pub service Player {
-    /// Opens a film in place of the one that is in this place, and gives how long it is, in millionths of a second.
-    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> u64 fails { Fault };
+    /// Opens a film in place of the one that is in this place. If it can't be read, that one stays.
+    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault };
     /// Makes some of the whole film's sound, until the clock is at `until`. Once it is all there, gives it as a WAV
     /// file, which is empty for a film without sound. Before that nothing can be shown of it.
     fn sound(until: u64) -> Option<Vec<u8>>;
@@ -44,7 +48,7 @@ pub service Player {
 
 /// Films are never opened.
 pub layer Player.None: Player {
-    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> u64 fails { Fault } {
+    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault } {
         let _ = place
         let _ = reel.slot
         let _ = bank is .None
@@ -66,9 +70,9 @@ linear struct Kept { whole: Vec<player.strip.Strip>, taste: Vec<player.strip.Str
 pub layer Player.Live: Player needs { smacker.Smacker, std.sys.Fs, std.sys.Clock } {
     let kept: std.sync.Mutex<Kept> = std.sync.Mutex.new(Kept { whole: [], taste: [] })
     defer shut(move kept)
-    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> u64 fails { Fault } {
-        let strip = read(place, reel, bank)?
-        let long = strip.long()
+    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault } {
+        let (strip, whole) = read(place, reel, bank)?
+        let long = Length { us: strip.long(), whole: if whole > strip.time.len() { strip.long() * whole / strip.time.len() } else { strip.long() } }
         kept.with { mut k => put(mut k, place, .Some(move strip)) }
         long
     }
@@ -99,20 +103,23 @@ priv fn put(mut k: Kept, place: Place, move next: Option<player.strip.Strip>) ne
     for s in move was { player.strip.close(move s) }
 }
 
-priv fn read(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> player.strip.Strip needs { smacker.Smacker, std.sys.Fs } fails { Fault } {
-    let data = bytes(place, reel) catch { fault => fail Fault.Io(fault) }
+priv fn read(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> (player.strip.Strip, u64) needs { smacker.Smacker, std.sys.Fs } fails { Fault } {
+    let (data, frames) = bytes(place, reel) catch { fault => fail Fault.Io(fault) }
     let sounds: Option<hqr.archive.Archive> = .None
     if place == .Whole && reel.old && bank is .Some(b) {
         let all = b.read() catch { fault => fail Fault.Io(fault) }
         sounds = .Some(hqr.archive.parse(move all) catch { fault => fail Fault.Bank(fault) })
     }
-    player.strip.open(reel.name, reel.old, move data, sounds) catch { fault => fail Fault.Film(fault) }
+    let strip = player.strip.open(reel.name, reel.old, move data, sounds) catch { fault => fail Fault.Film(fault) }
+    (move strip, frames)
 }
 
-/// A film, or its beginning as a film: all of a short one.
-priv fn bytes(place: Place, reel: hqr.reels.Reel) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
-    if place == .Whole { return reel.span.read()? }
-    let first = reel.span.part(0, std.num.min(reel.span.size, TASTE_BYTES)) catch { _ => return [] }
+/// A film, or its beginning as a film: all of a short one. And how many frames the film says it has.
+priv fn bytes(place: Place, reel: hqr.reels.Reel) -> (Vec<u8>, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if place == .Whole { return (reel.span.read()?, 0) }
+    // Never past its end.
+    let first = (try reel.span.part(0, std.num.min(reel.span.size, TASTE_BYTES))).ok() ?? reel.span.clone()
     let data = first.read()?
-    (if reel.old { hqr.film.cut(move data) } else { smacker.guard.cut(data) }) ?? []
+    let frames = if reel.old { hqr.film.count(data) } else { smacker.guard.count(data) }
+    ((if reel.old { hqr.film.cut(move data) } else { smacker.guard.cut(data) }) ?? [], frames)
 }
