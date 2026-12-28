@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Super Holomap</title>
-<meta name="description" content="Look through the islands, rooms, models, sprites and sounds of Little Big Adventure 1 and 2, from your own copy of the games.">
+<meta name="description" content="Look through the islands, rooms, models, films, sprites and sounds of Little Big Adventure 1 and 2, from your own copy of the games.">
 <link rel="icon" href="data:,">
 <style>
   @font-face { font-family: 'Zilla Slab'; font-weight: 700; src: url(ZillaSlab-Bold.ttf); }
@@ -29,12 +29,12 @@
 <canvas id="window" tabindex="0" aria-label="The viewer"></canvas>
 <main>
   <h1>Super Holomap</h1>
-  <p>Fly over the islands of Little Big Adventure 2, and look through the rooms, models, sprites and sounds of both games.</p>
-  <p>You need your own copy. Choose the folder it is in, the one with <code>RESS.HQR</code> or one above it. Your files stay on this computer: the page reads them here and sends nothing.</p>
+  <p>Fly over the islands of Little Big Adventure 2, and look through the rooms, models, films, sprites and sounds of both games.</p>
+  <p>You need your own copy. Choose the folder it is in, the one with <code>RESS.HQR</code> or one above it. Your files stay on this computer: the page reads them here and sends nothing. The films are in <code>LBA.DOT</code> and <code>LBA2.GOG</code> or <code>VIDEO.HQR</code>, and are there if those are.</p>
   <input type="file" id="folder" webkitdirectory multiple>
   <label for="folder">Choose your game's folder</label>
   <p id="said" role="status">Or drop the folder anywhere on this page.</p>
-  <p id="about"><a href="https://github.com/noctonca/super-holomap">How it works, and its source</a>, under the GPL-2.0. A fan project, not connected with the games' owners.</p>
+  <p id="about"><a href="https://github.com/noctonca/super-holomap">How it works, and its source</a>, under the GPL-2.0. LBA2's films are read by libsmacker, under the <a href="LIBSMACKER-LICENSE.txt">LGPL 2.1</a>; its source is there too. A fan project, not connected with the games' owners.</p>
 </main>
 <script type="module" src="viewer.js"></script>
 </html>

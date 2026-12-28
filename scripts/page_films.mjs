@@ -31,8 +31,9 @@ export function fnv(bytes) {
 /** Both sides of the films without a thread: `run` does all there is to do. `files` have the `at` they are at. */
 export function reels(files) {
   const module = new WebAssembly.Module(readFileSync(join(root, 'build/page/films.wasm')))
-  const open = new Map(), read = { bytes: 0, largest: 0 }
+  const open = new Map(), read = { bytes: 0, largest: 0, gone: false }
   const piece = (file, from, to) => {
+    if (read.gone) throw Error('gone')
     if (!open.has(file.at)) open.set(file.at, openSync(file.at))
     const out = new Uint8Array(to - from)
     read.bytes += out.length
@@ -79,6 +80,15 @@ export function compare(game, dir, files) {
         count++
       }
     }
+    // One whose file has gone since is refused, and the last one is still there.
+    read.gone = true
+    films.open(0, game, list[0][1])
+    run()
+    const refused = films.open(0, game, list[0][1])
+    if (refused.state !== 2 || !films.why().includes('could not be read')) return `a file that is gone gave ${JSON.stringify(refused)}, ${films.why()}`
+    films.show(0, 0)
+    run()
+    if (films.show(0, 0).state !== 2) return 'the film before was gone too'
     if (read.largest > PIECE_BYTES) return `${read.largest} bytes were read at once`
     if (memory() > MEMORY) return `${memory()} bytes of memory`
     console.log(`same: ${count} pictures of ${played.length} LBA${game} films, and all ${sound} moments of their sound; ${list.length} films found, the slowest open in ${Math.round(slowest)} ms, and at most ${memory() >> 20} MB of memory`)

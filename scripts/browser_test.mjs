@@ -1,6 +1,6 @@
 // Opens the web page in Firefox without a window, gives it a game's files, presses keys and saves what
 // is on screen. Usage: browser_test.mjs OUT_DIR GAME_DIR WIDTHxHEIGHT [--films] [KEY...]
-// In place of a key, =500 waits so many ms, @NAME saves a picture, and % counts frames for three seconds.
+// In place of a key, =500 waits so many ms, @NAME saves a picture, % counts frames for three seconds, and !KEY isn't waited for.
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withPage, wait } from './firefox.mjs'
@@ -18,13 +18,14 @@ await withPage({ game, shape, films, limit: 120000 }, async ({ ask, run, context
   await wait(1500)
   await picture('page-sheet')
   const CODES = { Enter: '\uE007', Escape: '\uE00C', Right: '\uE014', Left: '\uE012', Down: '\uE015', Home: '\uE011', Space: ' ', Up: '\uE013', Tab: '\uE004', PageDown: '\uE00F' }
-  for (const [i, key] of keys.entries()) {
+  for (const [i, arg] of keys.entries()) {
+    const quick = arg[0] === '!' && arg.length > 1, key = quick ? arg.slice(1) : arg
     if (key[0] === '=' && key.length > 1) { await wait(Number(key.slice(1))); continue }
     if (key[0] === '@') { await picture(key.slice(1)); continue }
     if (key === '%') { await count(); continue }
     const value = CODES[key] ?? key
     await ask('input.performActions', { context, actions: [{ type: 'key', id: 'k', actions: [{ type: 'keyDown', value }, { type: 'keyUp', value }] }] })
-    await wait(700)
+    if (!quick) await wait(700)
     if (i === keys.length - 1) await picture('page-keys')
   }
   await count()
