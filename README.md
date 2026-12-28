@@ -10,6 +10,7 @@ scripts/build.sh          # needs Blood, Rust, Clang and a checkout of lba2-clas
 build/hqr-blood list FILE
 build/hqr-blood extract FILE SLOT OUT
 build/viewer ../assets    # or no folder, and it asks
+scripts/page.sh           # the viewer as a web page, in build/page
 scripts/verify.sh         # tests, lint, every entry against C++, damaged archives against Rust
 scripts/bench.sh          # speed
 ```
@@ -80,6 +81,27 @@ dark blue. The plasma and the letters on the keys were made for this, not taken 
 
 It uses `ui`, Blood's own GPU toolkit, and needs Xcode to build. Sounds play from memory through macOS's
 `NSSound`, called from Blood in `speaker/`: Blood's `audio` package makes and reads sound files but has no way to play them. It has only been run on macOS.
+
+## The web page
+
+`build/page` is the same viewer in WebAssembly, 1.3 MB, for any plain web server. Choose or drop the folder
+of your games: the page reads the files on your computer and sends nothing anywhere. Building it needs
+LLVM's `wasm-ld`, which emscripten brings along; without it `scripts/build.sh` leaves the page out.
+
+Blood's toolkit asks a "window" for everything it does, and here the window is `web/page/core.js`: it takes
+the frames, `viewer.js` draws them on a canvas, and `web/web.blood` hands the program its files, clock and
+sounds. The program is entered once and never returns. The page keeps the function it is given and calls
+that for each frame. Of voices only the first language is read. In a window under 1024 by 710 points
+everything is drawn smaller. Rooms have no names there, for the reason above.
+
+`scripts/page_test.mjs` runs the page's program in Node and compares an open island, room and model of each
+game with the desktop viewer, to the pixel; `verify.sh` includes it. `scripts/browser_test.mjs` opens the real
+page in Firefox without a window and saves what it shows; Firefox is the only browser it has been run in. An
+island held about 56 frames a second there.
+
+Two things in Blood 0.0.25 got in the way. Its wasm build refers to a callback of the toolkit's waiting poll
+as data where it is a function, and `wasm-ld` crashes on that, so the page hands over events by another way.
+And it has no flag to export the table of functions, so `scripts/wasm-ld.sh` adds it.
 
 ## Results, 2026-12-28
 

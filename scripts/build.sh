@@ -13,6 +13,7 @@ also() { "$@" & jobs="$jobs $!"; }
 blood() {
     "${BLOOD:-$HOME/.blood/bin/blood}" build hqr.main -o build/hqr-blood
     "${BLOOD:-$HOME/.blood/bin/blood}" build viewer.main -o build/viewer
+    scripts/page.sh
 }
 rust() {
     cargo build -q --manifest-path rust/Cargo.toml --release

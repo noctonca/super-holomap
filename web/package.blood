@@ -1,0 +1,14 @@
+/// The viewer as a web page: the page is its window, its speaker and its files.
+Package {
+    name: "web"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["page_*", "web_start"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+    deps: [
+        Dep { name: "speaker", allow_ffi: true }
+        Dep { name: "viewer", caps: [.Fs, .Env, .Stdio, .Clock, .Process], allow_ffi: true }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

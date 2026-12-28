@@ -7,6 +7,8 @@ namespace viewer
 const USAGE: str = "usage: viewer [--size WxH] [DIR...] | viewer [--size WxH] --shot|--explore OUT.png SET PICTURE DIR..."
 const NOTHING: str = "No archives of Little Big Adventure 1 or 2 in"
 const FONT: u8 = ui.FACE_USER
+/// Beside the program.
+const FONT_FILE: str = "fonts/ZillaSlab-Bold.ttf"
 
 const GAP: u64 = 6
 
@@ -605,7 +607,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
         }
         if args.len() >= 5 && (args[0] == "--shot" || args[0] == "--explore") {
             let dirs = find_games(args[4..].to_vec())?
-            let s = open_state(dirs)?
+            let s = open_state(dirs, read_names("${beside()}/names/lba2-scenes.txt"))?
             s.0.layout = layout
             let picture = menu_picture(dirs)?
             s.0.tab = number(args[2], s.0.tabs.len())?
@@ -615,10 +617,15 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
         } else {
             if !args.is_empty() && args[0].starts_with("-") { fail Refused { text: USAGE } }
             let dirs = find_games(if args.is_empty() { [ask()?] } else { args[..].to_vec() })?
-            let s = open_state(dirs)?
+            let s = open_state(dirs, read_names("${beside()}/names/lba2-scenes.txt"))?
             s.0.layout = layout
             let picture = menu_picture(dirs)?
-            provide { ui.WindowHost, speaker.Speaker.Live, speaker.Cocoa } { run(move s.0, s.1, move picture)? }
+            provide { ui.WindowHost, speaker.Speaker.Live, speaker.Cocoa } {
+                let show = Show.open(move s.0, move s.1, move picture, "${beside()}/$FONT_FILE")?
+                show.frame()
+                while show.wait() { show.frame() }
+                show.close()
+            }
         }
         0
     } catch {
@@ -666,7 +673,7 @@ const DEEP: u64 = 2
 
 /// The folder of each game in `dirs` or their folders. Of several copies of a game, the one with the
 /// most of its files is taken, so a demo loses to the whole game.
-priv fn find_games(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+pub fn find_games(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
     let best: Vec<(u64, u64, str)> = []
     let level = dirs.clone()
     for _ in 0..=DEEP {
@@ -701,7 +708,8 @@ priv fn keep(mut best: Vec<(u64, u64, str)>, game: u64, count: u64, dir: str) {
     best.push((game, count, dir.clone()))
 }
 
-priv fn open_state(dirs: [str]) -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs, std.sys.Env } fails { Refused, std.sys.IoError } {
+/// The sets of the games in these folders. `scenes` has names for LBA2's rooms.
+pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
     let sets: Vec<hqr.gallery.Set> = []
     for dir in dirs {
         let more = hqr.gallery.open(dir) catch {
@@ -712,7 +720,6 @@ priv fn open_state(dirs: [str]) -> (State, Vec<hqr.gallery.Set>) needs { std.sys
     }
     sets.sort_by { a, b => rank(a).cmp(rank(b)) }
     let tabs: Vec<Tab> = []
-    let scenes = read_names("${beside()}/names/lba2-scenes.txt")
     for set in sets {
         let kind = if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else { Kind.Pictures }
         let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
@@ -761,7 +768,7 @@ priv fn name_of(scenes: Vec<(u64, str)>, scene: Option<u64>) -> str {
 }
 
 /// The first menu picture any of the folders has.
-priv fn menu_picture(dirs: [str]) -> Option<Vec<u8>> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+pub fn menu_picture(dirs: [str]) -> Option<Vec<u8>> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
     for dir in dirs {
         let picture = hqr.gallery.menu_picture(dir) catch {
             std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
@@ -801,7 +808,6 @@ struct Stage {
     heard: Option<viewer.wave.Heard> = .None
 }
 
-/// The font's file is beside the program; without it the system's font is used.
 fn Stage.new(move behind: Option<Vec<u8>>) -> Stage { Stage { picture_behind: move behind, sheet: viewer.look.clear(1, 1) } }
 
 /// Uploads `image` in place of `old`.
@@ -1071,39 +1077,67 @@ priv fn fitted(sh: ui.Window, was: viewer.layout.Layout) -> viewer.layout.Layout
     viewer.layout.Layout.of((size.w.to_f32() / display.scale + 0.5).to_u64(), (size.h.to_f32() / display.scale + 0.5).to_u64())
 }
 
-fn run(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>) needs { ui.WindowHost, std.sys.Env, std.sys.Clock, speaker.Speaker } fails { Refused } {
+/// The open viewer. Whoever owns the window draws one frame after another: the program below until its
+/// window closes, or a web page.
+pub struct Show {
+    s: State
+    sets: Vec<hqr.gallery.Set>
+    sh: ui.Window
+    w: ui.Scene<Msg>
+    events: Vec<ui.engine.HostEvent>
+    stage: Stage
+    start: u64
+    drawn: Option<u64> = .None
+}
+
+/// Opens the window. `font` is where its font is; without it the system's font is used.
+pub fn Show.open(move s: State, move sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, font: str) -> Show needs { ui.WindowHost, std.sys.Clock } fails { Refused } {
     let sh = ui.Window.open(s.layout.width.to_f32(), s.layout.height.to_f32(), "Little Big Adventure", .Dark, .Standard { min_w_pt: viewer.layout.WIDTH.to_f32(), min_h_pt: viewer.layout.HEIGHT.to_f32() })
     if !sh.is_open() { fail Refused { text: "no window could be opened" } }
-    let _ = sh.font(FONT, "${beside()}/fonts/ZillaSlab-Bold.ttf", 3)
+    let _ = sh.font(FONT, font, 3)
     let w = ui.Scene.open<Msg>(1024, s.layout.width.to_f32(), s.layout.height.to_f32())
     let events: Vec<ui.engine.HostEvent> = Vec.filled(16, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
-    let text = ui.OutlineText {}
-    let stage = Stage.new(move picture)
-    let start = std.sys.Clock.now()
-    let drawn: u64 = 0
-    let open = true
-    while open {
-        let now = std.sys.Clock.now() - start
-        viewer.wave.follow(mut s, sets[s.tab], mut stage.heard)
-        let changed = refresh(mut s, sets, mut sh, mut stage)
-        if changed || drawn == 0 || now - drawn >= PLASMA_NS {
-            plasma(mut s, mut sh, now.to_f64() / 1e9)
-            drawn = std.num.max(now, 1)
-            w.invalidate()
-        }
-        let kind = w.step_host_text_with(s, mut sh, sh.host_text(), draw)
-        if !(kind is .Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
-        open = sh.poll_inputs_with(if s.gliding() { GLIDE_WAIT_MS } else { WAIT_MS }, mut events, mut w, mut s, text, draw, on)
-        s.layout = fitted(sh, s.layout)
+    Show { s: move s, sets: move sets, sh: move sh, w: move w, events: move events, stage: Stage.new(move picture), start: std.sys.Clock.now() }
+}
+
+/// Draws what has changed.
+pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Speaker } {
+    p.s.layout = fitted(p.sh, p.s.layout)
+    let now = std.sys.Clock.now() - p.start
+    viewer.wave.follow(mut p.s, p.sets[p.s.tab], mut p.stage.heard)
+    let changed = refresh(mut p.s, p.sets, mut p.sh, mut p.stage)
+    if changed || p.drawn is .None || now >= (p.drawn ?? 0) + PLASMA_NS {
+        plasma(mut p.s, mut p.sh, now.to_f64() / 1e9)
+        p.drawn = .Some(now)
+        p.w.invalidate()
     }
-    viewer.wave.hush(mut stage.heard)
-    sh.close()
+    let text = p.sh.host_text()
+    let kind = p.w.step_host_text_with(p.s, mut p.sh, text, draw)
+    if !(kind is .Idle) {
+        let more = p.w.wants_frame()
+        let _ = p.sh.present(mut p.w, kind, more)
+    }
+}
+
+/// Waits a little for what the user does, and takes it. False once the window should close.
+fn Show.wait(mut p: Show) -> bool needs { ui.WindowHost } {
+    p.sh.poll_inputs_with(if p.s.gliding() { GLIDE_WAIT_MS } else { WAIT_MS }, mut p.events, mut p.w, mut p.s, ui.OutlineText {}, draw, on)
+}
+
+/// Takes one thing the user did, or that time went by, from a host that doesn't wait.
+pub fn Show.take(mut p: Show, ev: ui.engine.HostEvent) {
+    if ui.engine.route_event_tick_with(ev, mut p.w, mut p.s, draw, on) { let _ = ui.engine.dispatch_host_event_with(ev, mut p.w, mut p.s, draw, on) }
+}
+
+pub fn Show.close(mut p: Show) needs { ui.WindowHost, speaker.Speaker } {
+    viewer.wave.hush(mut p.stage.heard)
+    p.sh.close()
 }
 
 fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str) needs { ui.WindowHost, std.sys.Env, std.sys.Clock } fails { Refused } {
     let sh = ui.Window.open(s.layout.width.to_f32(), s.layout.height.to_f32(), "Little Big Adventure", .Dark, .Headless {})
     if !sh.is_open() { fail Refused { text: "no GPU surface could be opened" } }
-    let _ = sh.font(FONT, "${beside()}/fonts/ZillaSlab-Bold.ttf", 3)
+    let _ = sh.font(FONT, "${beside()}/$FONT_FILE", 3)
     let w = ui.Scene.open<Msg>(1024, s.layout.width.to_f32(), s.layout.height.to_f32())
     let stage = Stage.new(move picture)
     // Nothing moves in a picture.

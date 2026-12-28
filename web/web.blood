@@ -1,0 +1,82 @@
+/// The viewer as a web page. `page/viewer.js` is the other side of `Page`, and of the calls that the
+/// toolkit makes to a window. Nothing here waits: the page asks for each frame.
+namespace web
+
+/// What the page does for the viewer. A path is a game's number and a file's name, "/2/VOX/EN_GAM.VOX".
+pub shareable extern service Page {
+    /// How large a file is, or -1 without it.
+    fn size(path: [u8]) -> i64 = "page_size"
+    fn read(path: [u8], mut into: [u8]) = "page_read"
+    /// Nanoseconds that only go up.
+    fn now() -> u64 = "page_now"
+    /// Starts a WAV file and gives its number, or 0.
+    fn play(wav: [u8]) -> u32 = "page_play"
+    /// How many seconds in it is, or -1 once it is over.
+    fn heard(sound: u32) -> f64 = "page_heard"
+    fn hush(sound: u32) = "page_hush"
+    /// The next thing the user did, as the toolkit's kind, keys held, and two numbers. False without one.
+    fn event(mut into: [i32]) -> bool = "page_event"
+    /// Why nothing can be shown.
+    fn failed(text: [u8]) = "page_failed"
+    /// Keeps `frame`, to call it for every frame, and never returns: the viewer lives on this call's stack.
+    fn stay(frame: |u32| -> u32) -> u32 = "page_stay"
+}
+
+priv fn missing(path: str) -> std.sys.IoError { std.sys.IoError { kind: .NotFound, path: path.clone() } }
+
+/// The files that the user gave the page. Nothing else is asked of a file system here.
+layer Files.Page: std.sys.Fs needs { std.sys.Fs, Page } {
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } {
+        let size = Page.size(path[..])
+        if size < 0 { fail missing(path) }
+        let out = Vec.filled<u8>(size.to_u64(), 0)
+        Page.read(path[..], mut out)
+        out
+    }
+    fn exists(path: str) -> bool fails { std.sys.IoError } { Page.size(path[..]) >= 0 }
+    ..
+}
+
+layer Clock.Page: std.sys.Clock needs { std.sys.Clock, Page } {
+    fn now() -> u64 { Page.now() }
+    ..
+}
+
+layer Speaker.Page: speaker.Speaker needs { Page } {
+    fn start(wav: [u8]) -> Option<speaker.Playing> {
+        let sound = Page.play(wav)
+        if sound == 0 { .None } else { .Some(speaker.Playing { handle: sound.to_u64() }) }
+    }
+    fn at(p: speaker.Playing) -> Option<f64> {
+        let seconds = Page.heard(p.handle.to_u32())
+        if seconds < 0.0 { .None } else { .Some(seconds) }
+    }
+    fn stop(p: speaker.Playing) { Page.hush(p.handle.to_u32()) }
+}
+
+/// Opens the games that the page has files of and shows them, for as long as the page is there.
+@export("web_start")
+pub fn start() {
+    provide { Page, ui.WindowHost, std.sys.MemFs, Files.Page, std.sys.Clock.Fixed, Clock.Page, Speaker.Page } {
+        try { show()? } catch {
+            viewer.Refused { text } => Page.failed(text[..]),
+            std.sys.IoError { path, .. } => Page.failed(("$path could not be read")[..]),
+        }
+    }
+}
+
+priv fn show() needs { Page, ui.WindowHost, std.sys.Fs, std.sys.Clock, speaker.Speaker } fails { viewer.Refused, std.sys.IoError } {
+    let dirs: Vec<str> = []
+    for dir in ["/1", "/2"] { if std.sys.Fs.exists("$dir/RESS.HQR")? { dirs.push(dir.clone()) } }
+    let opened = viewer.open_state(dirs, [])?
+    let picture = viewer.menu_picture(dirs)?
+    let show = viewer.Show.open(move opened.0, move opened.1, move picture, "Zilla Slab")?
+    let _ = Page.stay { count =>
+        let next: [i32; 4] = [0, 0, 0, 0]
+        let t_ns = Page.now()
+        while Page.event(mut next) { show.take(ui.engine.HostEvent { kind: next[0].to_u32(), mods: next[1].to_u32(), a: next[2], b: next[3], t_ns }) }
+        show.take(ui.engine.HostEvent { kind: ui.engine.EV_TICK, mods: 0, a: 0, b: 0, t_ns })
+        show.frame()
+        count
+    }
+}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Little Big Adventure asset viewer</title>
+<meta name="description" content="Look through the islands, rooms, models, sprites and sounds of Little Big Adventure 1 and 2, from your own copy of the games.">
+<link rel="icon" href="data:,">
+<style>
+  @font-face { font-family: 'Zilla Slab'; font-weight: 700; src: url(ZillaSlab-Bold.ttf); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #071327; color: #fff; }
+  body { font: 700 18px/1.5 'Zilla Slab', serif; display: grid; place-items: center; min-height: 100vh; padding: 16px; }
+  main { width: min(640px, 100%); padding: 24px 28px; background: #04090f; border: 1px solid; border-color: #abffff #136b77 #136b77 #abffff; border-radius: 5px; }
+  h1 { margin: 0 0 12px; font-size: 26px; line-height: 1.2; }
+  p { margin: 0 0 14px; color: #83e3e3; }
+  code { font: inherit; color: #fff; }
+  label { display: block; margin: 20px 0 14px; padding: 10px; text-align: center; font-size: 20px; cursor: pointer; background: #17334b; border: 1px solid; border-color: #abffff #136b77 #136b77 #abffff; border-radius: 5px; }
+  label:hover, input:focus-visible + label, .over label { background: #236787; }
+  input { position: absolute; opacity: 0; pointer-events: none; }
+  #said { min-height: 1.5em; margin: 0; color: #67a7cb; }
+  #said.bad { color: #ffb3af; }
+  a { color: #abffff; }
+  #window { display: none; }
+  .open { display: block; padding: 0; overflow: hidden; }
+  .open main { display: none; }
+  .open #window { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; }
+</style>
+<canvas id="window" tabindex="0" aria-label="The viewer"></canvas>
+<main>
+  <h1>Little Big Adventure asset viewer</h1>
+  <p>Fly over the islands, look into the rooms, and see the models, sprites and sounds of both games.</p>
+  <p>You need your own copy. Choose the folder it is in, the one with <code>RESS.HQR</code> or one above it. Your files stay on this computer: the page reads them here and sends nothing.</p>
+  <input type="file" id="folder" webkitdirectory multiple>
+  <label for="folder">Choose your game's folder</label>
+  <p id="said" role="status">Or drop the folder anywhere on this page.</p>
+</main>
+<script type="module" src="viewer.js"></script>
+</html>

@@ -1,0 +1,147 @@
+// The viewer's program in WebAssembly, and what it asks of a page. Nothing here knows a browser:
+// `screen` does the drawing and `sounds` the playing, so scripts/page_test.mjs can run it as well.
+
+const VIEW = { quad: 80, run: 64, image: 64, clip: 32 }
+const BANDED = 8, RUN_CLIP_INDEX = 64, CLIP_INDEX = 32
+const text = new TextDecoder()
+
+/** What the toolkit's window tells the program. Positions are in sixteenths of a point. */
+export const EVENT = { resize: 2, move: 3, down: 4, up: 5, scroll: 6, key: 7, blur: 12 }
+export const WHEEL_PRECISE = 0x00400000
+
+class Stay {}
+
+/** A half-precision number. */
+function half(bits) {
+  const sign = bits & 0x8000 ? -1 : 1, power = bits >> 10 & 31, part = bits & 1023
+  if (power === 0) return sign * part * 2 ** -24
+  return sign * (1 + part / 1024) * 2 ** (power - 15)
+}
+
+/** The toolkit's colours are linear and multiplied by their alpha; a canvas wants neither. */
+function css(view, at) {
+  const alpha = half(view.getUint16(at + 6, true))
+  if (alpha <= 0) return null
+  const part = i => {
+    const v = Math.min(1, half(view.getUint16(at + i * 2, true)) / alpha)
+    return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055))
+  }
+  return `rgba(${part(0)},${part(1)},${part(2)},${alpha})`
+}
+
+const rect = (view, at) => [0, 4, 8, 12].map(i => view.getFloat32(at + i, true))
+
+/**
+ * Starts the program with the user's files, a Map from "/1/RESS.HQR" and the like to bytes.
+ * Gives `frame()`, which takes what was posted and draws, and `post(kind, mods, a, b)`.
+ */
+export function open(module, files, screen, sounds, now) {
+  let e, call = null, failure = null
+  const events = []
+  const bytes = (at, size) => new Uint8Array(e.memory.buffer, at >>> 0, size >>> 0)
+  const say = (at, size) => text.decode(bytes(at, size))
+  const nanoseconds = () => BigInt(Math.round(now() * 1e6))
+
+  function present(...a) {
+    const view = new DataView(e.memory.buffer)
+    const [quads, quadCount, , , , , runs, runCount, words, , , , images, imageCount, clips] = a.map(v => v >>> 0)
+    const clipOf = (at, indexed) => {
+      if (!indexed) {
+        const r = rect(view, at)
+        return r.every(v => v === 0) ? null : r
+      }
+      const slot = view.getUint32(at, true)
+      return slot === 0xffffffff ? null : rect(view, clips + slot * VIEW.clip)
+    }
+    // Everything has a band; what is in a later one lies over what is in an earlier one.
+    const things = []
+    for (let i = 0; i < quadCount; i++) {
+      const at = quads + i * VIEW.quad, flags = view.getUint32(at + 36, true)
+      const fill = css(view, at + 56)
+      if (fill) things.push({ band: flags >> 8 & 255, order: 0, kind: 'box', rect: rect(view, at), clip: clipOf(at + 16, flags & CLIP_INDEX), radius: half(view.getUint16(at + 40, true)), fill })
+    }
+    for (let i = 0; i < imageCount; i++) {
+      const at = images + i * VIEW.image, flags = view.getUint32(at + 60, true)
+      things.push({ band: flags >> 8 & 255, order: 1, kind: 'image', rect: rect(view, at), clip: clipOf(at + 16, flags & CLIP_INDEX), id: view.getUint32(at + 56, true) })
+    }
+    for (let i = 0; i < runCount; i++) {
+      const at = runs + i * VIEW.run, align = view.getUint8(at + 43), size = view.getUint32(at + 36, true)
+      if (!size) continue
+      const [r, g, b, alpha] = bytes(at + 44, 4)
+      things.push({
+        band: align & BANDED ? view.getUint32(at + 20, true) & 255 : 0, order: 2, kind: 'text',
+        rect: rect(view, at), clip: clipOf(at + 16, align & RUN_CLIP_INDEX), align: align & 3,
+        text: say(words + view.getUint32(at + 32, true), size), size: view.getUint16(at + 40, true) / 16,
+        fill: `rgba(${r},${g},${b},${alpha / 255})`,
+      })
+    }
+    things.sort((x, y) => x.band - y.band || x.order - y.order)
+    screen.present(things)
+    return 1n
+  }
+
+  const file = (at, size) => files.get(say(at, size))
+  const env = {
+    page_size: (at, size) => BigInt(file(at, size)?.length ?? -1),
+    page_read(at, size, to, room) { bytes(to, room).set(file(at, size)) },
+    page_now: nanoseconds,
+    page_play: (at, size) => sounds.play(bytes(at, size).slice()),
+    page_heard: id => sounds.heard(id),
+    page_hush: id => sounds.hush(id),
+    page_event(at) {
+      const next = events.shift()
+      if (!next) return 0
+      new Int32Array(e.memory.buffer, at >>> 0, 4).set(next)
+      return 1
+    },
+    page_failed(at, size) { failure = say(at, size) },
+    page_stay(frame) {
+      call = e.__indirect_function_table.get(frame)
+      // The program's state is on this call's stack, so the call is left without being unwound.
+      throw new Stay()
+    },
+    blood_ui_now_ns: nanoseconds,
+    blood_ui_open: () => 1n,
+    blood_ui_font: () => 1n,
+    blood_ui_set_visible: () => 1n,
+    blood_ui_set_min_size: () => 1n,
+    blood_ui_close: () => 1n,
+    blood_ui_present_frame: (host, ...rest) => present(...rest.slice(0, 16).map(Number)),
+    blood_ui_measure_text: (host, at, size, points) => screen.measure(say(at, size), points),
+    blood_ui_font_metrics(host, points, face, at, room) {
+      new Float32Array(e.memory.buffer, at >>> 0, room).set(screen.metrics(points).slice(0, room))
+      return 1n
+    },
+    blood_ui_image(host, id, at, size, w, h) { return BigInt(screen.image(Number(id), bytes(at, size), Number(w), Number(h))) },
+    blood_ui_read_pixels() {
+      const { width, height, scale } = screen.size()
+      return BigInt(Math.round(width * scale)) << 32n | BigInt(Math.round(height * scale))
+    },
+    blood_ui_window_display(host, at) {
+      const { width, height, scale } = screen.size()
+      const out = new Float32Array(e.memory.buffer, at >>> 0, 16).fill(0)
+      out.set([0, 0, width, height, 0, 0, width, height])
+      out[14] = scale
+      return 1n
+    },
+    blood_ui_toggle_fullscreen() { screen.fullscreen(); return 1n },
+  }
+  // What the program can do without: focus rings, a clipboard, a menu bar and so on.
+  for (const { name } of WebAssembly.Module.imports(module)) env[name] ??= name.startsWith('blood_ui_') ? () => 0n : undefined
+  e = new WebAssembly.Instance(module, { env }).exports
+  e.__wasm_call_ctors?.()
+  try { e.web_start() } catch (x) { if (!(x instanceof Stay)) throw x }
+  if (failure) throw Error(failure)
+  if (!call) throw Error('The viewer stopped before it showed anything.')
+  /** Where the program stopped, which it writes down before it does. */
+  const place = () => {
+    const at = e.__blood_last_trap_ptr?.() >>> 0
+    if (!at) return ''
+    const [kind, where, name, size] = new Uint32Array(e.memory.buffer, at, 4)
+    return `trap ${kind} at ${where} in ${size && name + size < e.memory.buffer.byteLength ? say(name, size) : name}`
+  }
+  const frame = () => {
+    try { call(0) } catch (x) { throw Error(`The viewer stopped on something it did not expect (${place() || x.message}).`, { cause: x }) }
+  }
+  return { frame, post: (...event) => { events.push(event) } }
+}

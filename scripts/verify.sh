@@ -93,6 +93,10 @@ sounds() {
     awk '{ n += $2; s += $4 } END { printf "same: %d sounds and voices, %d seconds, sample for sample, as flade and lba2cc decode them\n", n, s }' "$tmp/snames.blood"
     [ "$(grep -c ' sounds, ' "$tmp/snames.blood")" = $# ]
 }
+page() {
+    [ -f build/page/viewer.wasm ] || { echo "SKIPPED: the web page, not built"; return 0; }
+    node scripts/page_test.mjs $games
+}
 damage() {
     # Small archives, so that many damaged copies fit in a few seconds.
     for f in lba1-gog-dosbox/INVOBJ lba1-gog-dosbox/MIDI_MI lba1-gog-dosbox/TEXT lba2-gog-dosbox/OBJFIX; do
@@ -117,7 +121,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures rooms moves isles hurt old sounds damage"
+short="entries pictures rooms moves isles hurt old sounds page damage"
 start seeds tests $short
 finish $short
 start models
