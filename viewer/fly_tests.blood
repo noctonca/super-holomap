@@ -117,3 +117,15 @@ test "an island that was flown over is remembered as it was left" {
     let home = back.back()
     assert home.turn == 0.0 && home.lift == middle().lift && home.x == middle().x && home.moved
 }
+
+test "it goes around by itself until it is flown" {
+    let isle = hqr.isle.flat_isle()?
+    let v = middle().circle()
+    let on = v.glide(ROUND_MS.to_f64() / 4000.0, isle)
+    assert on.glides() && on.turn == 1024.0 && on.x == v.x && on.z == v.z
+    assert on.pan(10.0, 0.0).glides() && on.step(true).glides() && !on.circle().glides()
+    // A turn all the way round stays within one, however long the frame took.
+    assert v.glide(39.0, isle).turn < 4096.0
+    let flown = on.push(.Up, 1.0).glide(5.0, isle)
+    assert !flown.glides() && flown.turn == on.turn
+}

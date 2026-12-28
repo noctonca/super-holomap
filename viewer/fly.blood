@@ -59,6 +59,8 @@ pub struct View {
     ahead: Glide = Glide {}
     around: Glide = Glide {}
     up: Glide = Glide {}
+    /// It goes around the place by itself.
+    circles: bool = false
     /// Someone has flown it, so that it is worth coming back to.
     pub moved: bool = false
     /// Where it began.
@@ -117,8 +119,17 @@ pub fn View.step(v: View, closer: bool) -> View {
     out
 }
 
+/// Starts to go around by itself, or stops. So does flying it.
+pub fn View.circle(v: View) -> View {
+    let out = v.still()
+    out.circles = !v.circles
+    out.moved = true
+    out
+}
+
 pub fn View.push(v: View, way: Way, by: f64) -> View {
     let out = v.clone()
+    out.circles = false
     match way {
         .Ahead => out.ahead = v.ahead.push(by)
         .Around => out.around = v.around.push(by)
@@ -129,7 +140,7 @@ pub fn View.push(v: View, way: Way, by: f64) -> View {
 }
 
 /// Whether it is going anywhere by itself.
-pub fn View.glides(v: View) -> bool { v.ahead.left > 0.0 || v.around.left > 0.0 || v.up.left > 0.0 }
+pub fn View.glides(v: View) -> bool { v.circles || v.ahead.left > 0.0 || v.around.left > 0.0 || v.up.left > 0.0 }
 
 /// Glides on for so many seconds. It stops at the edge of the squares around the island's.
 pub fn View.glide(v: View, seconds: f64, isle: hqr.isle.Isle) -> View {
@@ -140,7 +151,7 @@ pub fn View.glide(v: View, seconds: f64, isle: hqr.isle.Isle) -> View {
     out.ahead = ahead
     out.around = around
     out.up = up
-    out.turn = round(v.turn + wide * AROUND)
+    out.turn = round(v.turn + wide * AROUND + (if v.circles { seconds * 4096000.0 / ROUND_MS.to_f64() } else { 0.0 }))
     out.lift = std.num.clamp(v.lift + high * UP, 0.0, LIFT_MAX)
     let angle = out.turn * TURN
     let ((x0, z0), (x1, z1)) = bounds(isle)

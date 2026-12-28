@@ -34,7 +34,7 @@ const PAN: f64 = 48.0
 /// The keys in the band, right to left: each chip's text, and the words after the group.
 const EXPLORE_KEYS: [(str, str); 9] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("]", "Cut"), ("[", ""), ("-", "Zoom"), ("+", ""), (".", "Next"), (",", "")]
 const TURN_KEYS: [(str, str); 9] = [("Esc", "Back"), ("P", "Play"), ("PgDn", "Action"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Turn"), (".", "Next"), (",", "")]
-const FLY_KEYS: [(str, str); 8] = [("Esc", "Back"), ("PgDn", "Lift"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Fly"), (".", "Next"), (",", "")]
+const FLY_KEYS: [(str, str); 9] = [("Esc", "Back"), ("P", "Circle"), ("PgDn", "Lift"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Fly"), (".", "Next"), (",", "")]
 /// Pages at a time with Shift.
 const LEAP: i64 = 10
 /// A trackpad turns a page after this many points.
@@ -702,7 +702,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Beside(by) => ask_beside(mut s, by),
         .Play if s.in_sounds() => listen(mut s),
         .Play => {
-            if s.exploring { s.playing = s.in_models() && !s.playing } else if s.animated() { s.paused = !s.paused }
+            if s.fly is .Some(fly) { s.fly = .Some(fly.circle()) } else if s.exploring { s.playing = s.in_models() && !s.playing } else if s.animated() { s.paused = !s.paused }
         }
     }
     move cmds
