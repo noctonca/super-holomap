@@ -44,8 +44,11 @@ another format, older drawing code (`old.blood`, `oldfill.blood`) and no texture
 in the game's menus.
 
 Sounds and voices show their shape, from first sample to last, so a short one looks as wide as a long
-one; the length is under it. Enter, P or a click on the chosen one plays it, and again stops it. Under a
-voice are the first words it says, and under a sound its name, if it has one. Beside a voice is the rest, as far as it fits: voice 7 of a file is text 7
+one; the length is under it. Enter, P or a click on the chosen one plays it, and again stops it. A line goes along the wave as
+it plays, and under a sound is what is heard at that moment, 20 thousandths of a second of it. Under a
+voice are the first words it says, and under a sound its name, if it has one. Under a
+voice's large wave are its words. Long ones come in pieces and move on as it plays, by a guess: the files don't say when a
+word is said, so each letter is given the same time, and the words can be ahead or behind. What a voice says comes from the texts: voice 7 of a file is text 7
 of the same place in `TEXT.HQR`. The voices are those of the first language there is, English before
 French, German, Spanish, Italian and Portuguese. LBA2's older GOG release has its voices inside a disc
 image, which the viewer doesn't open; its newer one has them in `VOX`.

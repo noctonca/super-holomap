@@ -44,6 +44,9 @@ fn fold(text: str) -> str {
     out
 }
 
+/// Whether what `text` says has what is looked for. Not before there is something to look for.
+pub fn Find.has(f: Find, text: str) -> bool { !f.text.is_empty() && fold(text).contains(f.text) }
+
 /// What the band says meanwhile.
 pub fn Find.says(f: Find, picked: u64) -> str {
     if f.text.is_empty() { return "Find: type some of the words. Esc ends." }

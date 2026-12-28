@@ -131,6 +131,8 @@ pub struct State {
     pub row: ui.ImageId = ui.ImageId.none()
     pub sheet: ui.ImageId = ui.ImageId.none()
     pub detail: ui.ImageId = ui.ImageId.none()
+    /// What of the chosen sound's cell has been played.
+    pub filled: ui.ImageId = ui.ImageId.none()
     pub room_back: ui.ImageId = ui.ImageId.none()
     pub room: ui.ImageId = ui.ImageId.none()
     pub picture_chips: ui.ImageId = ui.ImageId.none()
@@ -486,6 +488,9 @@ priv fn sheet(s: State, mut v: ui.View<Msg>) {
     at(mut v, "sheet", s.layout.sheet().x, s.layout.sheet().y) { mut v =>
         v.image("image", ui.Size { w: s.layout.sheet().w.to_f32(), h: s.layout.sheet().h.to_f32() }, s.sheet)
     }
+    if s.in_sounds() && s.playing {
+        at(mut v, "filled", sheet.x + c.x, sheet.y + c.y) { mut v => v.image("image", ui.Size { w: c.w.to_f32(), h: c.h.to_f32() }, s.filled) }
+    }
     for i in 0..s.layout.per_page() {
         if start + i < s.tabs[s.tab].count {
             let c = s.layout.cell(i)
@@ -835,7 +840,7 @@ struct Stage {
     flown: Option<(hqr.isle.View, u64)> = .None
     /// When the time of the open model or island was last counted.
     ticked: Option<u64> = .None
-    /// The chosen sound, how much of it is drawn as played, and what the speaker is playing.
+    /// The chosen sound, which of its pictures is drawn, and what the speaker is playing.
     wave: Option<viewer.wave.Shown> = .None
     /// The large picture's own movement, and since when it has been there.
     life: viewer.life.Life = .Still
@@ -917,18 +922,20 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         }
         g.life = viewer.life.begin(sets[s.tab], s.picked)
         g.lives_from = std.sys.Clock.now()
-        let detail = if g.wave is .Some(w) { w.image(0, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }
+        let detail = if g.wave is .Some(w) { w.image(s, s.layout.picture()) } else if alive(sets[s.tab], s, mut g, 0) is .Some(first) { move first } else { viewer.render.detail(sets[s.tab], s.picked, s.layout.picture()) ?? viewer.look.clear(1, 1) }
         s.detail = send(mut sh, s.detail, detail)
         g.picked = .Some((s.tab, s.picked))
         changed = true
     }
     if g.wave is .Some(w) {
-        let played = w.played(s)
+        let played = w.step(s)
         if played != g.played {
             g.played = played
-            s.detail = send(mut sh, s.detail, w.image(played, s.layout.picture()))
+            s.detail = send(mut sh, s.detail, w.image(s, s.layout.picture()))
+            s.filled = send(mut sh, s.filled, w.filled(s))
             changed = true
         }
+        s.spoken = w.says(s)
     }
     let start = s.page() * s.layout.per_page()
     if g.page != .Some((s.tab, start)) {

@@ -22,6 +22,7 @@ test "typing goes to the first that has the words, and Enter round the rest" {
     assert s.picked == 3 && !s.playing
     let .Some(f) = s.find else { fail viewer.Refused { text: "not finding" } }
     assert f.says(3) == "Find \"funfrock\": 1 of 2. Enter goes to the next, Esc ends."
+    assert f.has("FUNFROCK!") && !f.has("Fun frock")
     press(mut s, .Step(1))
     assert s.picked == 5
     press(mut s, .Step(1))

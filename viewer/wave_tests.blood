@@ -78,11 +78,19 @@ test "the chosen sound's facts, and as much of its wave as has played" {
     assert s.facts[0].1 == "1.00 s" && s.facts[1].1 == "4 a second"
     assert s.voice.ends_with("It has no known name.")
     s.moved_ns = 500_000_000
-    assert w.played(s) == 0
+    assert w.played(s, 40) == 0 && w.step(s) == 0
+    let still = w.image(s, 288)
     s.playing = true
-    assert w.played(s) == w.peaks.len() / 2
+    assert w.played(s, 40) == 20 && w.step(s) > 0
+    // The line is in the middle, in white, over the wave; at rest there is none, nor a trace.
+    let moving = w.image(s, 288)
+    let (at, low): (u64, u64) = ((170 * 576 + 288) * 4, (504 * 576 + 300) * 4)
+    assert still.rgba[at + 3] == 0 && moving.rgba[at + 3] == 255 && moving.rgba[at] == 255
+    assert still.rgba[low + 3] == 0 && moving.rgba[low + 3] == 255
     s.moved_ns = 9_000_000_000
-    assert w.played(s) == w.peaks.len()
+    assert w.played(s, 40) == 40
+    // Nothing is left to hear, and that is drawn too.
+    assert w.now(s) == [0, 0] && w.image(s, 288).width == 576 && w.filled(s).width == s.layout.cell(0).w * 2
 }
 
 test "words are cut at a space, and lengths are read out" {
@@ -124,4 +132,39 @@ test "a sound with a name shows it, and says it to those who can't see" {
     assert s.cell_label(0) == "Sound 1: Magic Ball" && s.cell_label(1) == "Sound 2"
     s.tabs[0].title = "Voices"
     assert s.cell_label(0) == "Voice 1: Magic Ball"
+}
+
+test "a long voice's words come in pieces, all of them, and move on as it plays" {
+    let text = "One two three. Four five six seven eight nine! Ten eleven"
+    let parts = pieces(text, 24)
+    assert parts == ["One two three.", "Four five six seven", "eight nine! Ten eleven"]
+    assert pieces("", 9).is_empty() && pieces("Bùùùùùùù", 3).len() == 3
+    let s = state()
+    let w = show(mut s, sounds()?)?
+    w.parts = move parts
+    assert w.says(s) == "One two three. ..."
+    s.playing = true
+    s.moved_ns = 500_000_000
+    assert w.says(s) == "...Four five six seven..."
+    s.moved_ns = 1_000_000_000
+    assert w.says(s) == "...eight nine! Ten eleven"
+    s.playing = false
+    s.tabs[0].words = [text]
+    say(mut s, .Find(.Begin))
+    say(mut s, .Find(.Letter('x')))
+    say(mut s, .Find(.Rub))
+    for c in "nine".chars() { say(mut s, .Find(.Letter(c))) }
+    assert w.says(s) == "...eight nine! Ten eleven"
+}
+
+test "what is heard now starts where it comes up through silence" {
+    let samples: Vec<i16> = []
+    for i in 0..1000 { samples.push(if i % 10 < 5 { -100 } else { 100 }) }
+    let w = Shown { sound: hqr.sound.Sound { rate: 1000, channels: 1, form: .Wav, samples: move samples }, peaks: [], small: [], spoken: false, parts: [], ns: 1_000_000_000 }
+    let s = state()
+    for ms in [100u64, 103, 108] {
+        s.moved_ns = ms * 1_000_000
+        let now = w.now(s)
+        assert now.len() == 20 && now[0] == 100 && now[5] == -100
+    }
 }
