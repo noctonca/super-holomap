@@ -1,0 +1,266 @@
+/// The films of Little Big Adventure 1: a header, the samples it plays, then frames of blocks that change
+/// one picture of 320 by 200 and its 256 colours, and say when a sound starts or the screen goes dark.
+/// Nothing is stored whole, so a frame can only be reached through those before it.
+namespace hqr.film
+
+pub const WIDTH: u64 = 320
+pub const HEIGHT: u64 = 200
+
+const MAGIC: str = "V1.3"
+const HEADER_BYTES: u64 = 20
+const CUE_BYTES: u64 = 4
+/// A frame starts with the number of its blocks, a byte unused, and the length of them all.
+const FRAME_BYTES: u64 = 6
+/// A block starts with its kind, a byte unused, and its length.
+const BLOCK_BYTES: u64 = 4
+/// The game counts in 50ths of a second.
+const TICKS: u64 = 50
+
+/// A sample of `FLASAMP.HQR` that the film uses, and how many times.
+@derive(Copy, Eq, Show)
+pub struct Cue {
+    pub sample: u64
+    pub times: u64
+}
+
+/// What a frame does beside changing the picture, in the order it does it. Volumes go up to 255, and most
+/// are 90. `pitch` is 4096 for a sample as it was recorded.
+@derive(Copy, Eq, Show)
+pub enum Event {
+    Palette
+    /// Plays a sample `times` over, 0 for without end.
+    Play { sample: i64, pitch: i64, times: i64, left: u64, right: u64 }
+    /// Changes the volume of a sample that is playing.
+    Volume { sample: i64, left: u64, right: u64 }
+    /// Stops a sample, or all with -1.
+    Stop { sample: i64 }
+    /// Starts tune 26 of the game's MIDI music, a flute.
+    Music
+    MusicFades
+    /// The screen goes dark, from the colours it has.
+    Dark
+    /// The picture comes up from the dark, with the colours it has after this frame.
+    Light
+}
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    NotFilm
+    Size { width: u64, height: u64 }
+    Speed
+    /// A part goes on past the end of what holds it.
+    Short { at: u64 }
+    Colours { from: i64, count: i64 }
+    Block { kind: u8 }
+    /// A line or the picture is painted past its end.
+    Outside { line: u64 }
+}
+
+pub struct Film {
+    pub data: Vec<u8>
+    pub cues: Vec<Cue>
+    /// How long a frame stays, in milliseconds.
+    pub ms: u64
+    /// Where each frame starts.
+    pub frames: Vec<u64>
+    /// How many frames have been read: the picture is that of the last one.
+    pub at: u64
+    pub pixels: Vec<u8>
+    /// Red, green and blue of each colour, all multiples of 4.
+    pub palette: Vec<u8>
+}
+
+/// Opens a film, and checks that every frame it counts is there. Its picture is black until `step`.
+pub fn open(move data: Vec<u8>) -> Film fails { Fault } {
+    let len = data.len()
+    if len < HEADER_BYTES || data[..4] != std.bytes.of_str(MAGIC) { fail .NotFilm }
+    let count = std.bytes.load_u32_le(data, 6).to_u64()
+    let speed = data[10].to_u64()
+    let (width, height) = (u16_at(data, 12), u16_at(data, 14))
+    if (width, height) != (WIDTH, HEIGHT) { fail Fault.Size { width, height } }
+    if speed == 0 || speed > TICKS { fail .Speed }
+    let cues: Vec<Cue> = []
+    let at = HEADER_BYTES
+    for _ in 0..u16_at(data, 16) {
+        if at + CUE_BYTES > len { fail Fault.Short(at) }
+        cues.push(Cue { sample: u16_at(data, at), times: u16_at(data, at + 2) })
+        at += CUE_BYTES
+    }
+    let frames: Vec<u64> = []
+    for _ in 0..count {
+        if at + FRAME_BYTES > len { fail Fault.Short(at) }
+        frames.push(at)
+        at += FRAME_BYTES + std.bytes.load_u32_le(data, at + 2).to_u64()
+        if at > len { fail Fault.Short(at) }
+    }
+    Film {
+        data: move data, cues: move cues, ms: TICKS / speed * (1000 / TICKS), frames: move frames, at: 0,
+        pixels: Vec.filled<u8>(WIDTH * HEIGHT, 0), palette: Vec.filled<u8>(768, 0),
+    }
+}
+
+priv fn u16_at(data: [u8], at: u64) -> u64 { std.bytes.load_u16_le(data, at).to_u64() }
+
+/// The same 16 bits, read as a number that can be below 0.
+priv fn i16_at(data: [u8], at: u64) -> i64 {
+    let n = u16_at(data, at).to_i64()
+    if n >= 32768 { n - 65536 } else { n }
+}
+
+/// Reads the next frame into the picture, and tells what else it does. `.None` after the last. One that is
+/// refused can have changed a part of the picture, and is passed over.
+pub fn Film.step(mut f: Film) -> Option<Vec<Event>> fails { Fault } {
+    if f.at >= f.frames.len() { return .None }
+    let start = f.frames[f.at]
+    f.at += 1
+    let at = start + FRAME_BYTES
+    let end = at + std.bytes.load_u32_le(f.data, start + 2).to_u64()
+    let events: Vec<Event> = []
+    for _ in 0..f.data[start] {
+        if at + BLOCK_BYTES > end { fail Fault.Short(at) }
+        let kind = f.data[at]
+        let from = at + BLOCK_BYTES
+        let to = from + u16_at(f.data, at + 2)
+        if to > end { fail Fault.Short(at) }
+        let block = f.data[from..to]
+        match kind {
+            1 => {
+                colours(block, mut f.palette)?
+                events.push(.Palette)
+            }
+            6 => changed(block, mut f.pixels)?,
+            8 => whole(block, mut f.pixels)?,
+            _ => if event(kind, block)? is .Some(e) { events.push(e) },
+        }
+        at = to
+    }
+    .Some(events)
+}
+
+/// What a block that doesn't paint asks for. Of the kinds the game knows, 7 (black) and 9 (a picture as it
+/// is) are in no film.
+priv fn event(kind: u8, block: [u8]) -> Option<Event> fails { Fault } {
+    let need: u64 = match kind {
+        2 | 5 => 2,
+        3 => 9,
+        4 => 8,
+        _ => fail Fault.Block(kind),
+    }
+    if block.len() < need { fail Fault.Short(block.len()) }
+    let first = i16_at(block, 0)
+    match kind {
+        2 => match first {
+            1 => .Some(Event.Music),
+            2 => .Some(Event.Dark),
+            3 => .Some(Event.Light),
+            4 => .Some(Event.MusicFades),
+            _ => .None,
+        },
+        3 => .Some(Event.Play {
+            sample: first, pitch: i16_at(block, 2), times: i16_at(block, 4), left: block[7].to_u64(), right: block[8].to_u64(),
+        }),
+        4 => .Some(Event.Volume { sample: first, left: block[6].to_u64(), right: block[7].to_u64() }),
+        _ => .Some(Event.Stop(first)),
+    }
+}
+
+/// How many colours, the first one's number, and then the colours.
+priv fn colours(block: [u8], mut palette: Vec<u8>) fails { Fault } {
+    if block.len() < 4 { fail Fault.Short(block.len()) }
+    let (count, from) = (i16_at(block, 0), i16_at(block, 2))
+    if count < 0 || from < 0 || from + count > 256 { fail Fault.Colours { from, count } }
+    let bytes = count.to_u64() * 3
+    if 4 + bytes > block.len() { fail Fault.Short(block.len()) }
+    palette.copy_from_slice(from.to_u64() * 3, block, 4, bytes)
+}
+
+priv fn fill(mut pixels: Vec<u8>, from: u64, count: u64, colour: u8) {
+    for i in from..from + count { pixels[i] = colour }
+}
+
+/// A whole picture. Each line has a number of runs: a count below 0 is followed by as many pixels, any other
+/// by the one colour of them all.
+priv fn whole(block: [u8], mut pixels: Vec<u8>) fails { Fault } {
+    let at: u64 = 0
+    for line in 0..HEIGHT {
+        if at >= block.len() { fail Fault.Short(at) }
+        let x: u64 = 0
+        let runs = block[at]
+        at += 1
+        for _ in 0..runs {
+            if at + 2 > block.len() { fail Fault.Short(at) }
+            let n = block[at].to_u64()
+            at += 1
+            let count = if n > 127 { 256 - n } else { n }
+            if x + count > WIDTH { fail Fault.Outside(line) }
+            if n > 127 {
+                if at + count > block.len() { fail Fault.Short(at) }
+                pixels.copy_from_slice(line * WIDTH + x, block, at, count)
+                at += count
+            } else {
+                fill(mut pixels, line * WIDTH + x, count, block[at])
+                at += 1
+            }
+            x += count
+        }
+    }
+}
+
+/// What changed since the picture before: the first line and how many, then for each its runs. A run starts
+/// with how many pixels to pass over; its count means the opposite of what it does in `whole`.
+priv fn changed(block: [u8], mut pixels: Vec<u8>) fails { Fault } {
+    if block.len() < 4 { fail Fault.Short(block.len()) }
+    let first = u16_at(block, 0)
+    let lines = u16_at(block, 2)
+    if first + lines > HEIGHT { fail Fault.Outside(first + lines) }
+    let at: u64 = 4
+    for line in first..first + lines {
+        if at >= block.len() { fail Fault.Short(at) }
+        let x: u64 = 0
+        let runs = block[at]
+        at += 1
+        for _ in 0..runs {
+            if at + 2 > block.len() { fail Fault.Short(at) }
+            x += block[at].to_u64()
+            let n = block[at + 1].to_u64()
+            at += 2
+            let count = if n > 127 { 256 - n } else { n }
+            if x + count > WIDTH { fail Fault.Outside(line) }
+            if n > 127 {
+                if at >= block.len() { fail Fault.Short(at) }
+                fill(mut pixels, line * WIDTH + x, count, block[at])
+                at += 1
+            } else {
+                if at + count > block.len() { fail Fault.Short(at) }
+                pixels.copy_from_slice(line * WIDTH + x, block, at, count)
+                at += count
+            }
+            x += count
+        }
+    }
+}
+
+/// The sound in `slot` of `FLASAMP.HQR`.
+pub fn sample(bank: hqr.archive.Archive, slot: u64) -> hqr.sound.Sound fails { hqr.sound.Fault } {
+    let data = bank.get(slot) catch { fault => fail hqr.sound.Fault.Archive(fault) }
+    hqr.sound.decode(data)?
+}
+
+/// Where `RESS.HQR` of LBA2 has the names of its films.
+pub const LBA2_NAMES: u64 = 48
+
+/// The names of LBA2's films, in the order they have in `VIDEO.HQR`: a word each, up to a byte 26.
+pub fn lba2_names(list: [u8]) -> Vec<str> {
+    let names: Vec<str> = []
+    let word = ""
+    for b in list {
+        if b > 32 && b < 127 {
+            word.push_byte(b)
+            continue
+        }
+        if !word.is_empty() { names.push(std.mem.take(mut word)) }
+        if b == 26 { return names }
+    }
+    if !word.is_empty() { names.push(move word) }
+    names
+}

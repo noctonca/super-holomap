@@ -1,0 +1,111 @@
+namespace hqr.film
+
+/// A film with one sample cue and these frames, each a list of blocks of a kind and its bytes.
+priv fn film_of(frames: [Vec<(u8, Vec<u8>)>]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("V1.3\x00\x00")
+    out.push_u32_le(frames.len().to_u32())
+    // Speed 12, a byte of anything, the size, and the count and length of the samples it plays.
+    out.push_bytes([12, 77, 64, 1, 200, 0, 1, 0, 4, 0, 40, 0, 5, 0])
+    for blocks in frames {
+        let body = std.bytes.Bytes.new()
+        for b in blocks {
+            body.push_bytes([b.0, 0])
+            body.push_u16_le(b.1.len().to_u16())
+            body.push_bytes(b.1)
+        }
+        out.push_bytes([blocks.len().to_u8(), 0])
+        out.push_u32_le(body.len().to_u32())
+        out.push_bytes(body)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// A whole picture of one colour but for its first line, which starts with 1, 2, 3.
+priv fn picture(colour: u8) -> Vec<u8> {
+    let out: Vec<u8> = [4, 253, 1, 2, 3, 127, colour, 127, colour, 63, colour]
+    for _ in 1..HEIGHT { for b in [3u8, 127, colour, 127, colour, 66, colour] { out.push(b) } }
+    out
+}
+
+test "a picture, what changes in it, and its colours" {
+    // The second frame passes over two pixels of line 199, paints two of 9, passes over one and puts 5, 6.
+    let f = open(film_of([
+        [(1, [2, 0, 254, 0, 4, 8, 12, 16, 20, 24]), (8, picture(7))],
+        [(6, [199, 0, 1, 0, 2, 2, 254, 9, 1, 2, 5, 6])],
+    ]))?
+    assert f.cues == [Cue { sample: 40, times: 5 }] && f.ms == 80 && f.frames.len() == 2
+    assert f.step()? == .Some([Event.Palette])
+    assert f.pixels[..5] == [1, 2, 3, 7, 7] && f.pixels[WIDTH * HEIGHT - 1] == 7
+    assert f.palette[254 * 3..] == [4, 8, 12, 16, 20, 24]
+    assert f.step()? == .Some([])
+    assert f.pixels[199 * WIDTH..199 * WIDTH + 8] == [7, 7, 9, 9, 7, 5, 6, 7]
+    assert f.step()? is .None
+}
+
+test "sounds, music and light, in the order they come" {
+    let f = open(film_of([[
+        (2, [3, 0]), (3, [40, 0, 0, 16, 1, 0, 128, 90, 91]), (5, [255, 255]), (4, [38, 0, 0, 0, 255, 255, 80, 70]),
+        (2, [1, 0]), (2, [2, 0]), (2, [4, 0]), (2, [9, 0]),
+    ]]))?
+    assert f.step()? == .Some([
+        Event.Light, Event.Play { sample: 40, pitch: 4096, times: 1, left: 90, right: 91 }, Event.Stop(-1),
+        Event.Volume { sample: 38, left: 80, right: 70 }, Event.Music, Event.Dark, Event.MusicFades,
+    ])
+}
+
+priv fn first(move blocks: Vec<(u8, Vec<u8>)>) -> Option<Fault> {
+    match try open(film_of([move blocks])) {
+        .Err(f) => .Some(f),
+        .Ok(f) => (try f.step()).err(),
+    }
+}
+
+test "what makes no sense is refused, by name" {
+    assert (try open(b"V1.2")).err() == .Some(.NotFilm)
+    let small = film_of([])
+    small[12] = 0
+    assert (try open(small)).err() == .Some(Fault.Size { width: 256, height: 200 })
+    let still = film_of([])
+    still[10] = 0
+    assert (try open(still)).err() == .Some(.Speed)
+    // A frame count that the file has no room for.
+    let many = film_of([])
+    many[9] = 255
+    assert (try open(many)).err() == .Some(Fault.Short(24))
+    assert first([(7, [])]) == .Some(Fault.Block(7))
+    assert first([(1, [2, 0, 255, 0, 0, 0, 0, 0, 0, 0])]) == .Some(Fault.Colours { from: 255, count: 2 })
+    assert first([(6, [199, 0, 2, 0])]) == .Some(Fault.Outside(201))
+    assert first([(6, [3, 0, 1, 0, 3, 100, 127, 0])]) == .Some(Fault.Short(7))
+    assert first([(6, [3, 0, 1, 0, 2, 200, 129, 0, 0, 129, 0])]) == .Some(Fault.Outside(3))
+    assert first([(8, [1, 5])]) == .Some(Fault.Short(1))
+    assert first([(5, [1])]) == .Some(Fault.Short(1))
+}
+
+test "a damaged film is read or refused" (seed: u64, mut t: std.Tape) {
+    let data = film_of([
+        [(1, [1, 0, 0, 0, 4, 8, 12]), (8, picture(3))],
+        [(6, [198, 0, 2, 0, 1, 2, 254, 9, 1, 0, 3, 5, 6, 7]), (3, [40, 0, 0, 16, 1, 0, 128, 90, 91])],
+        [(6, t.bytes(60)), (8, t.bytes(60))],
+    ])
+    let flips = t.bytes(8)
+    // Among the lengths at the start, or at the end where the later frames are.
+    for i in 0..flips.len() / 2 {
+        let at = flips[i * 2].to_u64() / 2
+        data[if flips[i * 2] % 2 == 0 { at } else { data.len() - 1 - at }] = flips[i * 2 + 1]
+    }
+    let f = open(data[..data.len() - seed % 4 * 9].to_vec()) catch {
+        fault => {
+            assert fault != Fault.Block(1)
+            return
+        }
+    }
+    assert f.frames.len() <= data.len() / FRAME_BYTES
+    for _ in 0..f.frames.len() { let _ = try f.step() }
+    assert f.pixels.len() == WIDTH * HEIGHT && f.palette.len() == 768 && f.at == f.frames.len()
+}
+
+test "the names of LBA2's films are words up to a byte 26" {
+    assert lba2_names(b"INTRO.SMK \r\nEND.SMK\r\n\x1ANONE.SMK") == ["INTRO.SMK", "END.SMK"]
+    assert lba2_names(b"BABY.SMK") == ["BABY.SMK"]
+}

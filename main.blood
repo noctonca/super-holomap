@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE..."
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | films IMAGE [NAME...]"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -36,6 +36,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 3 && args[0] == "hurt-isles" { return hurt_isles(args[2], number(args[1])?)? }
     if n == 4 && args[0] == "isles" { return isles(args[3], args[1], number(args[2])?)? }
     if n >= 2 && args[0] == "sounds" { return sounds(args[1..])? }
+    if n >= 2 && args[0] == "films" { return films(args[1], args[2..])? }
     if n == 2 && args[0] == "moves" { return moves(args[1])? }
     fail Refused { text: USAGE }
 }
@@ -511,4 +512,66 @@ fn write_box(p: hqr.sprite.Sprite, number: u64, from_x: i64, from_y: i64, mut ou
             out.push_byte(p.solid[y * p.width + x])
         }
     }
+}
+
+/// Without names, every file on a disc and every sound that LBA1's films play. With names, each of those
+/// films: its samples, then for each frame the FNV-1a of its picture and of its colours, and what else it
+/// does. `cpp/films.cpp` writes the same.
+fn films(image: str, names: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let disc = hqr.disc.open(image) catch {
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+        f => fail Refused { text: "$image: $f" },
+    }
+    if names.is_empty() {
+        let out = ""
+        for f in disc.files { out.push("${f.path} ${f.size}\n") }
+        if disc.find("FLASAMP.HQR") is .None { return std.sys.Stdio.write_out(out)? }
+        let data = on_disc(disc, "FLASAMP.HQR")?
+        let bank = hqr.archive.parse(move data) catch { f => fail Refused { text: "FLASAMP.HQR: $f" } }
+        for slot in 0..bank.slots.len() {
+            if !(bank.slots[slot] is .Entry(_)) { continue }
+            let s = hqr.film.sample(bank, slot) catch { f => fail Refused { text: "FLASAMP.HQR, slot $slot: $f" } }
+            let pcm = std.bytes.Bytes.new()
+            for v in s.samples { pcm.push_u16_le((v.to_i64() & 65535).to_u16()) }
+            out.push("sample $slot ${s.rate} ${s.samples.len()} ${std.hash.fnv1a(pcm)}\n")
+        }
+        return std.sys.Stdio.write_out(out)?
+    }
+    for name in names {
+        let data = on_disc(disc, name)?
+        let film = hqr.film.open(move data) catch { f => fail Refused { text: "$name: $f" } }
+        let out = "$name ${film.frames.len()}"
+        for c in film.cues { out.push(" ${c.sample}x${c.times}") }
+        for _ in 0..film.frames.len() {
+            let .Some(events) = film.step() catch { f => fail Refused { text: "$name, frame ${film.at - 1}: $f" } } else { break }
+            out.push("\n${film.at - 1} ${std.hash.fnv1a(film.pixels)} ${std.hash.fnv1a(film.palette)}${in_order(events)}")
+        }
+        out.push("\n")
+        std.sys.Stdio.write_out(out)?
+    }
+}
+
+priv fn on_disc(disc: hqr.disc.Disc, name: str) -> Vec<u8> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    disc.read(name) catch {
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+        f => fail Refused { text: "$name: $f" },
+    }
+}
+
+/// A frame's events by kind, as flade keeps them.
+priv fn in_order(events: [hqr.film.Event]) -> str {
+    let parts: [str; 8] = ["", "", "", "", "", "", "", ""]
+    for e in events {
+        match e {
+            .Palette => parts[0] = " palette",
+            .Dark => parts[1] = " dark",
+            .Music => parts[2] = " music",
+            .MusicFades => parts[3] = " fades",
+            .Play { sample, pitch, times, left, right } => parts[4].push(" play $sample,$pitch,$times,$left,$right"),
+            .Stop(sample) => parts[5].push(" stop $sample"),
+            .Light => parts[6] = " light",
+            .Volume { sample, left, right } => parts[7].push(" volume $sample,$left,$right"),
+        }
+    }
+    std.text.join(parts[..].to_vec(), "")
 }

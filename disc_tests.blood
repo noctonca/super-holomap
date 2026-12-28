@@ -1,0 +1,97 @@
+namespace hqr.disc
+
+/// An entry of a folder: its name, whether it is a folder, where it is and how large.
+priv fn entry(name: str, folder: bool, sector: u8, size: u8) -> Vec<u8> {
+    let out = Vec.filled<u8>(ENTRY_BYTES, 0)
+    let len = (ENTRY_BYTES + name.len() + 1) / 2 * 2
+    out[0] = len.to_u8()
+    out[2] = sector
+    if folder { out[11] = size } else { out[10] = size }
+    out[25] = if folder { 2 } else { 0 }
+    out[32] = name.len().to_u8()
+    for i in 0..name.len() { out.push(name.byte(i)) }
+    while out.len() < len { out.push(0) }
+    out
+}
+
+/// 22 sectors: the volume in 16, the first folder in 17 and 18, LBA in 19, a file in 20 and 21. A folder's
+/// size is given in 256 bytes.
+priv fn image(raw: bool) -> Vec<u8> {
+    let sectors: Vec<Vec<u8>> = []
+    for _ in 0..22 { sectors.push(Vec.filled<u8>(SECTOR, 0)) }
+    sectors[16] = b"\x01CD001".to_vec()
+    while sectors[16].len() < 156 { sectors[16].push(0) }
+    sectors[16].append_cloned(entry("\x00", true, 17, 16))
+    sectors[17] = entry("\x00", true, 17, 16)
+    sectors[17].append_cloned(entry("LBA", true, 19, 8))
+    // The rest of the first folder's first sector is empty, and it goes on in its second.
+    sectors[18] = entry("READ.ME;1", false, 20, 3)
+    sectors[19] = entry("A.FLA;1", false, 21, 5)
+    sectors[20] = b"zoe".to_vec()
+    sectors[21] = b"films".to_vec()
+    let out = std.bytes.Bytes.new()
+    for s in sectors {
+        if raw { for _ in 0..16 { out.push_byte(0xEE) } }
+        out.push_bytes(s)
+        for _ in s.len()..SECTOR { out.push_byte(0) }
+        if raw { for _ in 0..288 { out.push_byte(0xEE) } }
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+test "files are listed and read, from both kinds of image" {
+    provide { std.sys.MemFs } {
+        for raw in [true, false] {
+            std.sys.Fs.write("/CD", image(raw))?
+            let d = open("/CD")?
+            assert d.files.len() == 2
+            assert d.files[0] == File { path: "/READ.ME", sector: 20, size: 3 }
+            assert d.files[1].path == "/LBA/A.FLA"
+            assert d.read("A.FLA")? == b"films" && d.read("/READ.ME")? == b"zoe"
+            assert d.find("FLA") is .None && d.find("/A.FLA") is .None
+        }
+    }
+}
+
+/// `.None` for one that is refused.
+priv fn opened() -> Option<Disc> needs { std.sys.Fs } fails { std.sys.IoError } {
+    .Some(open("/CD") catch {
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+        Fault.NotDisc | Fault.TooManyFolders | Fault.NoFile | Fault.PastEnd { .. } | Fault.Folder { .. } => return .None,
+    })
+}
+
+test "an image that makes no sense is refused" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/CD", b"CD001".to_vec())?
+        assert opened()? is .None
+        // A file past the end, a folder that holds itself, an entry shorter than can be.
+        for change in [(20u64, 2u64, 200u8), (19, 2, 17), (17, 0, 9)] {
+            let data = image(false)
+            let at = match change.0 {
+                20 => 18 * SECTOR + change.1,
+                19 => 17 * SECTOR + 34 + change.1,
+                _ => 17 * SECTOR,
+            }
+            data[at] = change.2
+            std.sys.Fs.write("/CD", data)?
+            assert opened()? is .None
+        }
+    }
+}
+
+test "a damaged image is read or refused" (seed: u64) {
+    provide { std.sys.MemFs } {
+        let r = std.rand.seeded(seed)
+        for _ in 0..40 {
+            let data = image(false)
+            for _ in 0..4 {
+                let at = [156u64, SECTOR, 2 * SECTOR, 3 * SECTOR][r.below(4)] + r.below(80)
+                data[16 * SECTOR + at] = r.below(256).to_u8()
+            }
+            std.sys.Fs.write("/CD", data)?
+            let .Some(d) = opened()? else { continue }
+            for f in d.files { assert d.read(f.path)?.len() <= data.len() }
+        }
+    }
+}
