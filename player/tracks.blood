@@ -1,0 +1,50 @@
+/// The sound that comes with one frame of an LBA2 film. The music, and with it a voice in the one film that has some,
+/// are mixed as lba2cc does (`PushCurrentFrameVideoAudio` in its `SOURCES/PLAYACF.CPP`).
+namespace player.tracks
+
+/// The numbers of the tracks: the music, and the English voice. French is 1 and German 2.
+const MUSIC: u64 = 0
+const ENGLISH: u64 = 3
+/// Only films with a name that starts so have voices.
+const SPOKEN: str = "INTRO"
+
+/// Which of a film's tracks, with these numbers, are played.
+pub fn chosen(name: str, numbers: [u64]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..numbers.len() {
+        if numbers[i] == MUSIC || numbers[i] == ENGLISH && name.starts_with(SPOKEN) { out.push(i) }
+    }
+    out
+}
+
+/// Adds what is in `parts` to `out` in two channels, which the music has. The voice has one, and is drawn out over
+/// both, so that right is halfway to its next sample.
+pub fn mix(parts: [Vec<i16>], mut out: Vec<i16>) {
+    if parts.len() < 2 {
+        for p in parts { out.append_cloned(p) }
+        return
+    }
+    both(parts[0], parts[1], mut out)
+}
+
+priv fn both(music: Vec<i16>, voice: Vec<i16>, mut out: Vec<i16>) {
+    let count = std.num.max(music.len(), voice.len() * 2)
+    let two = !music.is_empty() && !voice.is_empty()
+    for k in 0..count {
+        let sum = (if k < music.len() { music[k].to_i64() } else { 0 }) + drawn_out(voice, k, count)
+        sum = std.num.clamp(sum, -32_768, 32_767)
+        // Half of it, away from 0.
+        if two { sum = if sum >= 0 { (sum + 1) / 2 } else { (sum - 1) / 2 } }
+        out.push(sum.to_i16())
+    }
+}
+
+/// Sample `k` of `count`, between two of the voice's own.
+priv fn drawn_out(voice: Vec<i16>, k: u64, count: u64) -> i64 {
+    if voice.is_empty() { return 0 }
+    let at = k.to_f64() * voice.len().to_f64() / count.to_f64()
+    let i = std.num.min(at.to_u64(), voice.len() - 1)
+    let next = std.num.min(i + 1, voice.len() - 1)
+    let part = at - i.to_f64()
+    ((1.0 - part) * voice[i].to_f64() + part * voice[next].to_f64()).to_i64()
+}

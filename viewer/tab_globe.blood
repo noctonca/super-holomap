@@ -3,6 +3,7 @@ namespace viewer
 
 const GLOBE_KEYS: [(str, str); 7] = [("Esc", "Back"), ("Enter", "Go"), ("PgDn", "Planet"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), ("<>", "Next")]
 const PLAN_KEYS: [(str, str); 5] = [("Esc", "Back"), ("Enter", "Go"), ("PgDn", "Island"), ("PgUp", ""), ("<>", "Next")]
+const OLD_KEYS: [(str, str); 5] = [("Esc", "Back"), ("Enter", "Go"), ("-", "Zoom"), ("+", ""), ("<>", "Next")]
 /// A click this near to an arrow, in points, is for it.
 const NEAR: u64 = 15
 
@@ -11,9 +12,15 @@ fn State.in_holomap(s: State) -> bool { s.tabs[s.tab].kind == .Holomap }
 /// The holomap's page that is chosen or open, if this is the holomap.
 fn State.page_here(s: State) -> Option<view viewer.globe.Page> { s.tabs[s.tab].pages.get_view(s.picked) }
 
-/// The first game with a holomap opens with it.
+/// By what number a page is remembered: LBA1's globe isn't LBA2's first one.
+fn State.leaf(s: State, index: u64) -> u64 { if s.tabs[s.tab].pages.get_view(index) is .Some(p) && p.old { OLD_LEAF + index } else { index } }
+
+const OLD_LEAF: u64 = 1000
+
+/// A game with a holomap opens with it, and with both games LBA2's, which is after LBA1's.
 fn begin_at_holomap(mut s: State) {
-    for i in 0..s.tabs.len() {
+    for k in 0..s.tabs.len() {
+        let i = s.tabs.len() - 1 - k
         if s.tabs[i].kind == .Holomap {
             s.tab = i
             s.split()
@@ -26,7 +33,7 @@ fn begin_at_holomap(mut s: State) {
 /// Opens a page as it was left, or as the game does. Escape goes to the page `above`, if there is one.
 fn open_page(mut s: State, index: u64, above: Option<u64>, grows: bool) {
     if index >= s.tabs[s.tab].pages.len() { return }
-    let v = viewer.globe.left_at(s.toured, index) ?? viewer.globe.View.of(s.tabs[s.tab].pages[index])
+    let v = viewer.globe.left_at(s.toured, s.leaf(index)) ?? viewer.globe.View.of(s.tabs[s.tab].pages[index])
     v.above = above
     if grows { v.grow() }
     s.picked = index
@@ -109,9 +116,9 @@ struct Toured {
 
 /// The same for the globe or plan that is open, or is opening. All of it goes by the clock.
 priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
-    let .Some(atlas) = set.atlas else { return false }
+    if set.atlas is .None && set.planet is .None { return false }
     if s.globe is .None {
-        open_page(mut s, s.picked, if viewer.globe.left_at(s.toured, s.picked) is .Some(l) { l.above } else { .None }, false)
+        open_page(mut s, s.picked, if viewer.globe.left_at(s.toured, s.leaf(s.picked)) is .Some(l) { l.above } else { .None }, false)
         g.ticked = .None
         g.toured = Toured {}
     }
@@ -126,9 +133,9 @@ priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g:
     let ms = if s.lively { s.moved_ns / 1_000_000 - from } else { viewer.globe.RESTED_MS.saturating_sub(v.now) }
     let page = s.tabs[s.tab].pages[index].clone()
     let way = v.pass(page, ms)
-    v.find(atlas, page, box)
+    if set.atlas is .Some(atlas) { v.find(atlas, page, box) } else if set.planet is .Some(planet) { v.find_old(planet, page, box) }
     s.globe = .Some(v.clone())
-    viewer.globe.keep(mut s.toured, index, v)
+    viewer.globe.keep(mut s.toured, s.leaf(index), v)
     match way {
         .Some(.Page(to)) => {
             open_page(mut s, to, .Some(index), true)
@@ -145,10 +152,10 @@ priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g:
     let seen = (index, (v.tilt, v.turn, v.zoom), v.chosen, (v.hurries(), v.tick()))
     if g.toured.last == .Some(seen) { return changed || way is .Some(_) }
     g.toured.last = .Some(seen)
-    let image = draw_page(atlas, page, mut v, set.colours(index), box, mut g.toured, index, s) catch {
+    let image = draw_page(set, page, mut v, box, mut g.toured, index, s) catch {
         fault => {
             leave(mut s)
-            wrong(mut s, hqr.gallery.Fault.Holomap(fault))
+            wrong(mut s, fault)
             return true
         }
     }
@@ -157,7 +164,13 @@ priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g:
     true
 }
 
-priv fn draw_page(atlas: hqr.atlas.Atlas, page: viewer.globe.Page, mut v: viewer.globe.View, palette: Vec<u8>, box: viewer.look.Area, mut kept: Toured, index: u64, s: State) -> viewer.render.Image fails { hqr.holomap.Fault } {
+priv fn draw_page(set: hqr.gallery.Set, page: viewer.globe.Page, mut v: viewer.globe.View, box: viewer.look.Area, mut kept: Toured, index: u64, s: State) -> viewer.render.Image fails { hqr.gallery.Fault } {
+    if set.planet is .Some(g) { return v.old_globe(g, page, box, true) catch { fault => fail hqr.gallery.Fault.Planet(fault) } }
+    let .Some(atlas) = set.atlas else { fail hqr.gallery.Fault.Odd(set.name.clone()) }
+    draw_leaf(atlas, page, mut v, set.colours(index), box, mut kept, index, s) catch { fault => fail hqr.gallery.Fault.Holomap(fault) }
+}
+
+priv fn draw_leaf(atlas: hqr.atlas.Atlas, page: viewer.globe.Page, mut v: viewer.globe.View, palette: Vec<u8>, box: viewer.look.Area, mut kept: Toured, index: u64, s: State) -> viewer.render.Image fails { hqr.holomap.Fault } {
     match atlas.pages[index].sheet {
         .Globe(planet) => v.globe(atlas, page, planet, palette, box, true)?,
         .Plan(number) => {
@@ -178,8 +191,10 @@ priv fn draw_page(atlas: hqr.atlas.Atlas, page: viewer.globe.Page, mut v: viewer
 
 /// The page's name, and which of the places at one spot is chosen: they share an arrow.
 priv fn State.of_page(s: State, page: viewer.globe.Page, chosen: Option<u64>) -> str {
-    if chosen is .Some(c) && c < page.stops.len() && page.planet is .None {
+    if chosen is .Some(c) && c < page.stops.len() && (page.planet is .None || page.old) {
         let (first, count) = page.here(c)
+        // Many places of LBA1 have the same name.
+        if page.stops[c].to is .Scene(scene, _) && page.old { return "${s.called()} Room ${scene + 1}${if count > 1 { ", ${c - first + 1} of $count here" } else { "" }}." }
         if count > 1 { return "${s.called()} ${c - first + 1} of $count here." }
     }
     s.called()
@@ -189,7 +204,7 @@ priv fn globe_facts(mut s: State) {
     let .Some(p) = s.tabs[s.tab].pages.get_cloned(s.picked) else { return }
     let named: u64 = 0
     for stop in p.stops { if !stop.small { named += 1 } }
-    s.facts.push((if p.planet is .Some(_) { "Islands" } else { "Places" }, "${p.stops.len()}"))
+    s.facts.push((if p.planet is .Some(_) && !p.old { "Islands" } else { "Places" }, "${p.stops.len()}"))
     if p.planet is .None { s.facts.push(("With a name", "$named")) }
 }
 

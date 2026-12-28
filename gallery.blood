@@ -94,10 +94,14 @@ pub struct Set {
     pub names: Vec<str> = []
     /// The holomap's globes and plans.
     pub atlas: Option<hqr.atlas.Atlas> = .None
+    /// Set when they are films, which have no pictures here: `player` reads them.
+    pub films: Option<hqr.reels.Reels> = .None
+    /// LBA1's holomap, which is one globe.
+    pub planet: Option<hqr.oldglobe.Globe> = .None
 }
 
 /// Its pictures are the bricks that rooms are built of.
-pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() && s.atlas is .None }
+pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() && s.atlas is .None && s.planet is .None && s.films is .None }
 
 pub struct Land { pub place: Place, opened: Opened }
 
@@ -116,6 +120,7 @@ pub enum Fault {
     Sound { slot: u64, fault: hqr.sound.Fault }
     Screen { slot: u64, fault: hqr.screen.Fault }
     Holomap { fault: hqr.holomap.Fault }
+    Planet { fault: hqr.oldmap.Fault }
 }
 
 pub fn Fault.text(f: Fault) -> str {
@@ -130,6 +135,7 @@ pub fn Fault.text(f: Fault) -> str {
         .Sound { slot, fault } => "slot $slot: $fault",
         .Screen { slot, fault } => "slot $slot: $fault",
         .Holomap(fault) => "HOLOMAP.HQR: $fault",
+        .Planet(fault) => "RESS.HQR: $fault",
     }
 }
 
@@ -145,6 +151,7 @@ pub fn Fault.reason(f: Fault) -> str {
         .Sound { fault, .. } => "$fault",
         .Screen { fault, .. } => "$fault",
         .Holomap(fault) => "$fault",
+        .Planet(fault) => "$fault",
         _ => f.text(),
     }
 }
@@ -186,6 +193,7 @@ priv fn open_lba1(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.
     if has(dir, ["LBA_BRK.HQR", "LBA_BLL.HQR"])? { out.push(open_lba1_rooms(dir, palette)?) }
     if has(dir, ["BODY.HQR", "ANIM.HQR", "FILE3D.HQR"])? { out.push(open_lba1_models(dir, palette)?) }
     if has(dir, ["INVOBJ.HQR"])? { out.push(open_object_set(dir, 1, palette)?) }
+    if open_planet(dir, palette) is .Some(map) { out.push(move map) }
     add_screens("$dir/RESS.HQR", 1, palette, mut out)?
     add_sounds(dir, 1, palette, mut out)?
     out
@@ -218,6 +226,17 @@ priv fn add_screens(path: str, game: u64, palette: Vec<u8>, mut out: Vec<Set>) n
     }
     s.count = s.screens.len()
     if s.count > 0 { out.push(move s) }
+}
+
+/// A set of films that were found for a game: `hqr.reels` finds them, for whoever can play them.
+pub fn film_set(game: u64, move films: hqr.reels.Reels) -> Set fails { Fault } {
+    let archive = hqr.archive.parse([4, 0, 0, 0]) catch { fault => fail Fault.Archive { path: "", fault } }
+    let names: Vec<str> = []
+    for f in films.list { names.push(f.name.clone()) }
+    Set {
+        name: "LBA$game films", archive: move archive, layout: .Plain, first: 0, count: films.list.len(), palette: [], animations: [],
+        rooms: .None, cast: .None, names: move names, films: .Some(move films),
+    }
 }
 
 /// The game's sounds, and its voices.
@@ -272,6 +291,16 @@ priv fn open_holomap(dir: str, isles: Set, palette: Vec<u8>) -> Option<Set> need
     .Some(move s)
 }
 
+/// LBA1's holomap, if it is there: a demo may have none.
+priv fn open_planet(dir: str, palette: Vec<u8>) -> Option<Set> needs { std.sys.Fs } {
+    let .Some(s) = (try whole("LBA1 holomap", "$dir/RESS.HQR", .Brick, palette)).ok() else { return .None }
+    let .Some(map) = (try hqr.oldmap.read(s.archive)).ok() else { return .None }
+    s.planet = .Some(hqr.oldglobe.Globe.new(move map, hqr.bank.numbered(dir, hqr.bank.PLACE_NAMES, 1, 0)))
+    s.names = ["Twinsun"]
+    s.count = 1
+    .Some(move s)
+}
+
 /// Island `index` of a set of islands.
 pub fn Set.isle(s: Set, index: u64) -> hqr.isle.Isle fails { Fault } {
     match s.lands[index].opened {
@@ -284,6 +313,7 @@ pub fn Set.isle(s: Set, index: u64) -> hqr.isle.Isle fails { Fault } {
 pub fn Set.colours(s: Set, index: u64) -> Vec<u8> {
     if index < s.lands.len() && s.lands[index].opened is .Ready { palette, .. } { return palette.clone() }
     if s.atlas is .Some(a) { return a.pages[index].palette.clone() }
+    if s.planet is .Some(g) { return g.map.palette.clone() }
     if index < s.screens.len() && !s.screens[index].1.is_empty() { return s.screens[index].1.clone() }
     s.palette.clone()
 }
@@ -767,6 +797,7 @@ pub fn Set.picture(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
     if index < s.lands.len() { return s.lands[index].picture()? }
     if s.cast is .Some(_) { return s.turned(index, .None, TURN, TILT, MODEL_SIDE)? }
     if s.atlas is .Some(a) { return a.picture(index) catch { fault => fail Fault.Holomap(fault) } }
+    if s.planet is .Some(g) { return g.picture() catch { fault => fail Fault.Planet(fault) } }
     s.frame(if s.animations.is_empty() { index } else { s.animations[index].first })?
 }
 
@@ -785,8 +816,10 @@ pub fn Set.frame(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
 
 pub fn Set.slot(s: Set, index: u64) -> u64 {
     if s.sounds is .Some(b) { return b.slot(index) }
+    if s.films is .Some(f) { return f.list[index].slot }
     if index < s.screens.len() { return s.screens[index].0.slot }
     if s.atlas is .Some(a) { return a.slot(index) }
+    if s.planet is .Some(_) { return hqr.oldmap.TEXTURE_SLOT }
     if s.cast is .Some(c) { c.slots[index] } else if s.animations.is_empty() { s.first + index } else { s.animations[index].first }
 }
 

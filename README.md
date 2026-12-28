@@ -15,12 +15,13 @@ No game files are included. You need either game, or both; the GOG releases and 
 
 | | LBA1 | LBA2 |
 |---|---|---|
-| **Holomap** | not yet | the globes and the islands' plans, to go to a place from |
+| **Holomap** | the globe, to go to a room from | the globes and the islands' plans, to go to a place from |
 | **Islands** | as rooms | 14, with their water moving |
 | **Rooms** | 120 | 148 |
 | **Models** | 132, with their animations | 469, with their animations |
 | **Objects** | 28, from the inventory | 99, the inventory and more |
 | **Sprites and bricks** | all | all, and the animated ones |
+| **Films** | 23, in the program for macOS | 34, in the program for macOS |
 | **Full-screen pictures** | 9 | 39 |
 | **Sounds** | 230 | 607 |
 | **Voices** | with the words they say | with the words they say |
@@ -34,13 +35,14 @@ things in it, and its ways out lead on to the next. Nobody is on the islands yet
 | | |
 |---|---|
 | **Tab** | The other game |
-| **1** to **6** | The holomap, islands, models, rooms and so on; again for the next kind of models, pictures or sounds |
+| **1** to **7** | The holomap, islands, models, rooms, films and so on; again for the next kind of models, pictures or sounds |
 | **Arrows**, **Page Up**, **Page Down** | Choose |
 | **Enter**, **Escape** | Open, and go back |
 | **,** and **.** | With something open, the one before and the next |
 | **/** | Find a voice by its words, or an island or sound by its name |
 | **P** | Play or stop; over an island, circle |
-| **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another planet or island |
+| **Left**, **Right**, **Space** | In a film, 5 seconds back or on, and pause |
+| **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another of LBA2's planets or islands |
 | **R** | Turn an open model |
 | **H**, **M** | Over an island, show what the story hides, and hide the map |
 | **B** | Light or dark behind sprites and bricks |
@@ -73,6 +75,8 @@ build/hqr-blood list FILE
 build/hqr-blood extract FILE SLOT OUT
 ```
 
+`build/hqr-blood tell PATH/TO/YOUR/GAME 0` writes out the scripts of everybody in a scene, in words.
+
 `scripts/build.sh` builds all of it and the programs it is checked against, and `scripts/verify.sh` runs the
 checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`), and checkouts of
 [lba2-classic-community](https://github.com/LBALab/lba2-classic-community) (`LBA2CC`),
@@ -91,7 +95,8 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 `cpp/` include files of lba2cc, lba1-classic and flade from checkouts when they are built; none are copied here.
 
 Under licences of their own: `rust/src/lz.rs`, from opar (MIT or Apache-2.0, texts in `rust/`), and Zilla Slab in
-`viewer/fonts/` (SIL Open Font License), and libsmacker in `smacker/libsmacker/` (LGPL 2.1 or later), which reads LBA2's films.
+`viewer/fonts/` (SIL Open Font License), and libsmacker in `smacker/libsmacker/` (LGPL 2.1 or later), which reads LBA2's films
+and is in the program for macOS: pass `smacker/libsmacker/COPYING.txt` on with it.
 
 Little Big Adventure was made by Adeline Software. This is a fan project, not connected with the games' owners. The
 pictures in the GIF are the games' own.

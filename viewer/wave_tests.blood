@@ -4,6 +4,8 @@ namespace viewer.wave
 layer Speaker.Silent: speaker.Speaker {
     fn start(wav: [u8]) -> Option<speaker.Playing> { if wav.len() > 44 { .Some(speaker.Playing { handle: 7 }) } else { .None } }
     fn at(p: speaker.Playing) -> Option<f64> { if p.handle == 9 { .None } else { .Some(0.5) } }
+    fn hold(_p: speaker.Playing) {}
+    fn go(_p: speaker.Playing, _seconds: f64) {}
     fn stop(_p: speaker.Playing) {}
 }
 

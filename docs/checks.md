@@ -62,9 +62,13 @@ view the game finds for each place, 240 globes with up to 8 arrows each (four pl
 three sizes of picture) and the 13 plans, each eight times with all its arrows. The arrows are put over places
 chosen here, not by a story. Not compared: the models of the buggy and the Dino-Fly, which are only read, and Twinsen, who is
 left out. The depths of a globe follow the fog of the island the game was last on; one fixed fog is used on both
-sides. LBA1's holomap is read and not drawn: its journeys are found by the game's own function, but its
-places, palette, relief and texture are only compared as raw bytes and numbers, and its models are just read.
+sides. LBA1's journeys are found by the game's own function, but aren't drawn, and their vehicles are just read.
 `hurt-holomap` damages LBA2's in 2,000 ways, and each is drawn or refused.
+LBA1's holomap is compared with the game itself: `scripts/lba1_globe.py` runs the whole `HoloMap` of `RELENT.EXE` in an
+emulator, on 12 visits with from 2 to all 120 arrows and Twinsen in a different place each time. Keys are pressed at given times: to the next
+arrow, back before it is there, and turning by hand. All 480 pictures that it copies to the screen are the same to the pixel, 301 by 281
+each. The screen's hardware, files, texts and the clock are answered by the script. Not compared: the sea's moving
+colours, the names, and what only the viewer does: other sizes and distances, dragging, going the short way, and the square at rest.
 How LBA2's holomap moves (`roam.blood`) is compared with the game's functions too, by `hqr-blood roam`: 200 turns to a
 place, step by step; 600 pictures of the globes while they are turned past their places, with the chosen place, its
 swinging arrow and the frame that closes and blinks around it; the place that each of the four keys goes to from each
@@ -97,6 +101,24 @@ before the library sees it, and nothing it let through crashed: 1,000 copies in 
 an address sanitizer in the C too. Evidence, not proof. A film whose pictures alone are damaged is let through and shows what it can.
 One film is also read in WebAssembly, and four of its frames are the same.
 
+**How films are played.** `reel play` runs whole films through the part that the viewer plays them with (`player/`), on a clock it is given, and
+writes the picture and colours for every thousandth of a second, and the sound. For LBA1 that is compared with the game's own loop,
+its fades and its drawing (`PLAYFLA.C`, `AMBIANCE.C`, `ADFLI_A.C`), compiled into `cpp/player1.c` on a clock that moves only when the game waits: all 6,186 changes on
+the screen in 23 films come at the same thousandth. One line is changed there: the source as it is would stop no sounds where the shipped
+program stops all. The clock itself is ours: a tick of 20 ms, and a screen of 70.086 pictures a second. The sounds that the
+loop starts and stops are then given to `W_SB16.DLL`, the sound driver that LBA1 ships with, run in an emulator
+(`scripts/lba1films.py`), and what it mixes is, but for its loudness, ours: 8,722,560 moments, except 114 just after the driver
+began a new piece, where it can forget the sample before.
+
+For LBA2, `cpp/player2.cpp` takes the pictures from flade's libsmacker and mixes the sound with lba2cc's own code (`PushCurrentFrameVideoAudio`).
+`verify.sh` does four films, among them the introduction with its voice; all 34 were the same by hand. A frame stays for
+the 66.66 ms that the file says; lba2cc drops the part after the point. Four jumps to random times in each film show what playing did.
+That the viewer keeps the picture at the speaker's place is only tested with a made-up speaker (`viewer/tab_films_tests.blood`). Nobody has yet
+compared by ear.
+
+A frame of an open film takes about 5 ms to read, draw and show at 1024 by 710. The introduction, 76 MB, opens in half a second, with no
+frame of the window longer than 70 ms; LBA1's longest in 45 ms.
+
 Every scene of both games, 120 and 222 of them, is read as the games' own loaders read it (`cpp/scenes.cpp`,
 `cpp/scenes1.c`): `LoadScene` of lba2cc and of lba1-classic runs on the same files, and every light, sound, actor,
 zone, point and patch is compared as text, with where each script starts and where the scene ends. The bytes
@@ -107,7 +129,7 @@ All of them are in the files. LBA2's loader changes a few values as it reads (a 
 Where an actor goes in a room is compared with lba2cc's projection for LBA2. LBA1's is assembly, so `cpp/scenes1.c` has it
 written again, and `scripts/lba1.py` runs the original in `RELENT.EXE` for the 729 models. How the corner of a sprite and
 the window of a sliding door follow from that is written again on both sides, from the drawing code, for LBA1, and so is that of
-windows and animated sprites for LBA2. Places on islands are only checked to be on squares with land. What scripts do is not looked into: an actor
+windows and animated sprites for LBA2. Places on islands are only checked to be on squares with land. An actor
 that the story hides or changes as soon as the scene runs is still shown as the scene starts it.
 
 **Rooms with their people.** All 148 rooms of LBA2 with the 1,413 people and things in them are the same to the pixel as lba2cc
@@ -123,6 +145,18 @@ In Node, a step of a room with everybody moving takes about 3 ms at 1024 by 710 
 1728 by 1080 that is 5 and 17 ms. Opening one takes 16 to 24 ms, 45 at most.
 
 `hurt-scenes` damages every scene 100 times; each copy has to be read or refused.
+
+**Scripts.** All 76,564 orders in the tracks and 123,930 in the lives of both games' scenes are gone through one by one by the games'
+own `DoTrack` and `DoLife`, compiled from lba2cc and lba1-classic (`cpp/scripts.cpp`, `cpp/scripts1.c`, `cpp/walk.h`). For each, where
+the game reads the next one is the same as in `script.blood`, whichever way a question is answered, and so is which script it starts
+elsewhere and where. What an order waits for is made to happen, and what it does to models and pictures is left out. So the lengths of all orders,
+the jumps and the last byte of every script are the game's; that a value means what the words say (`telling.blood`) was read in
+the source, not run. `hurt-scripts` damages every scene's scripts 100 times.
+
+Three things came up. LBA2 keeps one place for what a switch asked, and scene 197 has a switch inside a
+case of another: the outer switch's second case is then compared with two bytes where one was
+written, so it can never be true. LBA1 jumps to -1 to stop a script. And LBA1's order to write on the screen skips its own number only
+while there is room for a line, so on a full screen the script would go on in the middle of it.
 
 **Fast.** 66.9 MB of packed entries unpacked from memory, one thread, 8 turns of 5 rounds:
 

@@ -37,10 +37,16 @@ films() {
     # flade's copy of libsmacker, not the one in smacker/.
     for f in smacker smk_bitstream smk_hufftree; do clang -O2 -w -c "$FLADE/libsmacker/$f.c" -o "build/flade-$f.o"; done
     clang++ -std=c++17 -O2 -w -I"$FLADE/libsmacker" cpp/smacker.cpp build/flade-smacker.o build/flade-smk_*.o -o build/hqr-cpp-smacker
+    clang -std=gnu89 -O2 -w -I"$FLADE" -DADFLI_INC="\"$PWD/build/lba1-adfli.inc\"" -DPLAYFLA_INC="\"$PWD/build/lba1-playfla.inc\"" \
+        -DFADES_INC="\"$PWD/build/lba1-fades.inc\"" cpp/player1.c build/film-iso9660.o -o build/hqr-c-player1
+    clang++ -std=c++17 -O2 -w -I"$FLADE/libsmacker" -I"$lib/H" -DPLAYACF_INC="\"$PWD/build/lba2cc-playacf.inc\"" cpp/player2.cpp \
+        "$lib/VIDEO_AUDIO_RESAMPLE/VIDEO_AUDIO_RESAMPLE.CPP" build/flade-smacker.o build/flade-smk_*.o -o build/hqr-cpp-player2
 }
 also blood
 mkdir -p build/fonts
 cp viewer/fonts/ZillaSlab-Bold.ttf build/fonts/
+# The viewer has this library in it.
+cp smacker/libsmacker/COPYING.txt build/LIBSMACKER-LICENSE.txt
 mkdir -p build/names build/empty
 # The rooms' names are lba2cc's: the first two columns of its tables of scenes. A row can be for
 # several scenes, "151-166"; a table whose second column is a number is about something else.
@@ -177,5 +183,17 @@ scripts() {
     clang++ build/scripts2/*.o -o build/hqr-cpp-scripts
 }
 also scripts
+# The loop that plays a film in LBA1, with what it calls, up to its last fade. The shipped program stops all sounds
+# where this source, whose number has no sign, would stop none.
+LC_ALL=C awk '/^\/\/ Define pour les fichiers format FLA/ { on = 1 } /^\/\/ \*\*\*/ { on = 0 }
+    /^(void|WORD)[\t ]+(LoadNextFrameFla|DrawNextFrameFla|InitFla|GestionPalette|PlayAnimFla) *\(/ { on = last = 1 } /PlayAnimFla *\(/ { loop = 1 }
+    on && !(loop && /FadeToBlack/); /^}/ && last { on = last = loop = 0 }' "$one/PLAYFLA.C" |
+    sed 's/HeaderSampleStopFlaNew.Numero == -1/(WORD)&/; s/cadence = TimerRef/cadence = Ticks()/; s/NbTip = TimerRef/NbTip = Wait()/' > build/lba1-playfla.inc
+LC_ALL=C awk '/^void Fade(Pal|ToBlack|ToPal)\(/ { on = 1 } on; /^}/ { on = 0 }' "$one/AMBIANCE.C" > build/lba1-fades.inc
+for f in InitFla GestionPalette 'Ticks()' 'Wait()'; do grep -qF "$f" build/lba1-playfla.inc; done
+[ "$(grep -c '^void Fade' build/lba1-fades.inc)" = 3 ]
+# And what lba2cc plays with each frame of a film.
+awk '/^static void PushCurrentFrameVideoAudio\(/ { on = 1 } on; /^}/ { on = 0 }' "$room/PLAYACF.CPP" > build/lba2cc-playacf.inc
+grep -q PushVideoAudio build/lba2cc-playacf.inc
 also films
 for j in $jobs; do wait "$j"; done

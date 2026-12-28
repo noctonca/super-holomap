@@ -177,7 +177,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if on && s.globe is .Some(_) && s.page_here() is .Some(p) { tour(mut s, .Stop(p.first)) }
         }
         .Beside(by) => ask_beside(mut s, by),
+        .Skip(by) => skip(mut s, by),
+        .Seek(part) => seek(mut s, part),
         .Play if s.in_sounds() => listen(mut s),
+        .Play if s.film is .Some(_) => play_film(mut s),
         .Play => {
             if s.fly is .Some(fly) { s.fly = .Some(fly.circle()) } else if s.exploring { s.playing = s.in_models() && !s.playing } else if s.animated() { s.paused = !s.paused }
         }

@@ -1,0 +1,144 @@
+/// Playing the games' films. The viewer asks for one at a time, and for a small one that shows what a film is like.
+/// What is read of a film stays here, so that whoever asks holds nothing that has to be given back.
+namespace player
+
+/// How much of a film is read to show what it is like: its first ten seconds, or most of them.
+const TASTE_BYTES: u64 = 4_194_304
+
+@derive(Copy, Eq)
+pub enum Place {
+    /// All of a film.
+    Whole
+    /// Only its beginning, without sound.
+    Taste
+}
+
+pub enum Fault {
+    Io { fault: std.sys.IoError }
+    Film { fault: player.strip.Fault }
+    Bank { fault: hqr.archive.Fault }
+    /// Films aren't played here.
+    Nowhere
+}
+
+pub fn Fault.reason(f: Fault) -> str {
+    match f {
+        .Io { fault } => "${fault.path}: could not be read",
+        .Film { fault: .Old { fault } } => "$fault",
+        .Film { fault: .New { fault } } => "$fault",
+        .Film { fault: .Empty } => "It has no pictures",
+        .Film { fault: .Size { width, height } } => "Its pictures are $width x $height",
+        .Bank { fault } => "$fault",
+        .Nowhere => "Films can't be played here",
+    }
+}
+
+/// How long what was opened is, and the film that it is of, in millionths of a second.
+@derive(Copy, Eq, Show)
+pub struct Length { pub us: u64, pub whole: u64 }
+
+pub service Player {
+    /// The films of the game whose files are in `dir`, or none.
+    fn find(dir: str, game: u64) -> hqr.reels.Reels;
+    /// Opens a film in place of the one that is in this place. If it can't be read, that one stays.
+    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault };
+    /// Makes some of the whole film's sound, until the clock is at `until`. Once it is all there, gives it as a WAV
+    /// file, which is empty for a film without sound. Before that nothing can be shown of it.
+    fn sound(until: u64) -> Option<Vec<u8>>;
+    /// The picture for a moment, or what there is to say in place of one.
+    fn show(place: Place, us: u64, until: u64) -> player.strip.Shown;
+    fn close(place: Place);
+}
+
+/// There are no films.
+pub layer Player.None: Player {
+    fn find(dir: str, game: u64) -> hqr.reels.Reels {
+        let _ = dir.len() + game
+        hqr.reels.Reels { list: [], bank: .None }
+    }
+    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault } {
+        let _ = place
+        let _ = reel.slot
+        let _ = bank is .None
+        fail .Nowhere
+    }
+    fn sound(until: u64) -> Option<Vec<u8>> {
+        let _ = until
+        .Some([])
+    }
+    fn show(place: Place, us: u64, until: u64) -> player.strip.Shown {
+        let _ = (place, us, until)
+        .Same
+    }
+    fn close(place: Place) { let _ = place }
+}
+
+linear struct Kept { whole: Vec<player.strip.Strip>, taste: Vec<player.strip.Strip> }
+
+pub layer Player.Live: Player needs { smacker.Smacker, std.sys.Fs, std.sys.Clock } {
+    let kept: std.sync.Mutex<Kept> = std.sync.Mutex.new(Kept { whole: [], taste: [] })
+    defer shut(move kept)
+    fn find(dir: str, game: u64) -> hqr.reels.Reels {
+        let called: Vec<str> = if game == 1 { [] } else { names(dir) }
+        hqr.reels.find(dir, game, called)
+    }
+    fn open(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Length fails { Fault } {
+        let (strip, whole) = read(place, reel, bank)?
+        let long = Length { us: strip.long(), whole: if whole > strip.time.len() { strip.long() * whole / strip.time.len() } else { strip.long() } }
+        kept.with { mut k => put(mut k, place, .Some(move strip)) }
+        long
+    }
+    fn sound(until: u64) -> Option<Vec<u8>> {
+        kept.with { mut k =>
+            if k.whole.is_empty() { return .Some([]) }
+            if k.whole[0].hear(until) { .Some(k.whole[0].take()) } else { .None }
+        }
+    }
+    fn show(place: Place, us: u64, until: u64) -> player.strip.Shown {
+        kept.with { mut k =>
+            if place == .Whole { if k.whole.is_empty() { .Same } else { k.whole[0].show(us, until) } } else if k.taste.is_empty() { .Same } else { k.taste[0].show(us, until) }
+        }
+    }
+    fn close(place: Place) { kept.with { mut k => put(mut k, place, .None) } }
+}
+
+/// What the game calls LBA2's films. Without the list they have numbers.
+priv fn names(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let all = std.sys.Fs.read("$dir/RESS.HQR") ?? []
+    let .Some(ress) = (try hqr.archive.parse(move all)).ok() else { return [] }
+    hqr.film.lba2_names(ress.get(hqr.film.LBA2_NAMES) ?? [])
+}
+
+priv fn shut(move kept: std.sync.Mutex<Kept>) needs { smacker.Smacker } {
+    let Kept { whole, taste } = std.sync.Mutex.into_inner(move kept)
+    for s in move whole { player.strip.close(move s) }
+    for s in move taste { player.strip.close(move s) }
+}
+
+priv fn put(mut k: Kept, place: Place, move next: Option<player.strip.Strip>) needs { smacker.Smacker } {
+    let made: Vec<player.strip.Strip> = []
+    if move next is .Some(s) { made.push(move s) }
+    let was = if place == .Whole { std.mem.replace(mut k.whole, move made) } else { std.mem.replace(mut k.taste, move made) }
+    for s in move was { player.strip.close(move s) }
+}
+
+priv fn read(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> (player.strip.Strip, u64) needs { smacker.Smacker, std.sys.Fs } fails { Fault } {
+    let (data, frames) = bytes(place, reel) catch { fault => fail Fault.Io(fault) }
+    let sounds: Option<hqr.archive.Archive> = .None
+    if place == .Whole && reel.old && bank is .Some(b) {
+        let all = b.read() catch { fault => fail Fault.Io(fault) }
+        sounds = .Some(hqr.archive.parse(move all) catch { fault => fail Fault.Bank(fault) })
+    }
+    let strip = player.strip.open(reel.name, reel.old, move data, sounds) catch { fault => fail Fault.Film(fault) }
+    (move strip, frames)
+}
+
+/// A film, or its beginning as a film: all of a short one. And how many frames the film says it has.
+priv fn bytes(place: Place, reel: hqr.reels.Reel) -> (Vec<u8>, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if place == .Whole { return (reel.span.read()?, 0) }
+    // Never past its end.
+    let first = (try reel.span.part(0, std.num.min(reel.span.size, TASTE_BYTES))).ok() ?? reel.span.clone()
+    let data = first.read()?
+    let frames = if reel.old { hqr.film.count(data) } else { smacker.guard.count(data) }
+    ((if reel.old { hqr.film.cut(move data) } else { smacker.guard.cut(data) }) ?? [], frames)
+}

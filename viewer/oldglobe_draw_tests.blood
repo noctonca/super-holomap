@@ -1,0 +1,20 @@
+namespace viewer.globe
+
+/// LBA1's globe, with two of its three places at one spot.
+fn old_round() -> Page { Page { planet: .Some(0), old: true, stops: [stop(4, (0, 400), .Scene(4, false)), stop(9, (0, 400), .Scene(9, false)), stop(5, (0, 4000), .Scene(5, false))], first: 0 } }
+
+test "LBA1's globe turns evenly for a second and a half, the short way, and opens a room" {
+    let (p, v) = (old_round(), View.of(old_round()))
+    assert v.chosen == .Some(0) && v.turn == 400 && v.came is .None
+    v.next(p, -1)
+    v.enter(p)
+    assert v.pass(p, 760) is .None && v.turn == 400 - 62 * 4 && v.hurries()
+    assert v.pass(p, 700) is .None
+    assert v.pass(p, 60) == .Some(.Scene(5, false)) && v.turn == 4000
+}
+
+test "those at one spot of LBA1's globe share an arrow" {
+    let p = old_round()
+    assert p.shown_at(0, .Some(1)) == 1 && p.shown_at(1, .Some(2)) == 0 && p.here(1) == (0, 2)
+    assert round().shown_at(1, .Some(0)) == 1
+}

@@ -1,0 +1,131 @@
+/// The sound of an LBA1 film: samples that its frames start and stop, mixed the way the game's own driver mixes them
+/// (`MixSample` and `UpdateBuffer` in LBA1's `LIB386/LIB_SAMP/WAVE_A.ASM`), 22,000 moments a second in two channels.
+/// Any part of it can be made without what comes before.
+///
+/// The driver works in pieces of 1,024 moments, and where one ends it can forget a sample that it smooths
+/// between; that isn't done here.
+namespace hqr.tune
+
+pub const RATE: u64 = 22_000
+/// How far the driver turns a volume down, in bits.
+const QUIETER: u8 = 2
+/// The game plays a sample `times` over, and 0 goes all the way round its 16 bits.
+const ENDLESS: u64 = 65_536
+/// A film's own volumes are low, and nothing else plays with it here, so all of it is made louder.
+pub const LOUDER: i64 = 4
+
+/// A sample in the form that the game plays: numbers from 0 to 255, with 128 for silence.
+pub struct Sample {
+    pub slot: u64
+    data: Vec<u8>
+    /// Samples a second.
+    rate: u64
+    /// Whether what is between two samples is worked out, or is the first of them.
+    smooth: bool
+}
+
+/// The sample in an entry of `FLASAMP.HQR`, if it is of the only kind that the driver plays.
+pub fn sample(slot: u64, entry: [u8]) -> Option<Sample> {
+    if entry.len() < 26 { return .None }
+    let at = std.bytes.load_u16_le(entry, 20).to_u64()
+    if at + 6 > entry.len() || entry[at] != 1 || entry[at + 5] != 0 { return .None }
+    let size = entry[at + 1].to_u64() + entry[at + 2].to_u64() * 256 + entry[at + 3].to_u64() * 65_536
+    if size <= 2 || at + 4 + size > entry.len() { return .None }
+    // The first byte is a letter, or says this.
+    let smooth = entry[0] < 9 || entry[0] == 255
+    .Some(Sample { slot, data: entry[at + 6..at + 4 + size].to_vec(), rate: 1_000_000 / (256 - entry[at + 4].to_u64()), smooth })
+}
+
+/// One sample as it is played: from which moment to which, and how.
+@derive(Copy)
+struct Voice {
+    sample: u64
+    from: u64
+    to: u64
+    /// How far it goes in the sample for each moment, in 65,536ths, and how many moments it takes to its end.
+    step: u64
+    once: u64
+    left: i64
+    right: i64
+}
+
+pub struct Tune { samples: Vec<Sample>, voices: Vec<Voice> }
+
+pub fn Tune.new() -> Tune { Tune { samples: [], voices: [] } }
+
+pub fn Tune.has(t: Tune, slot: u64) -> bool { t.samples.any { s => s.slot == slot } }
+
+pub fn Tune.add(mut t: Tune, move s: Sample) { t.samples.push(move s) }
+
+/// What a film asks for at this moment. Changes of volume do nothing, as in the game.
+pub fn Tune.take(mut t: Tune, e: hqr.film.Event, at: u64) {
+    match e {
+        .Play { sample, pitch, times, left, right } => {
+            let .Some(i) = t.samples.find_index { s => s.slot.to_i64() == sample } else { return }
+            let s = t.samples[i]
+            let bent = (s.rate * (pitch * 16).cast_unsigned() + 32_768) / 65_536
+            let step = std.num.min(bent * 65_536 / RATE, 65_535)
+            if step == 0 { return }
+            let once = (s.data.len() * 65_536 + step - 1) / step
+            let passes = if times <= 0 { ENDLESS } else { times.to_u64() }
+            t.voices.push(Voice { sample: i, from: at, to: at + once * passes, step, once, left: (left >> QUIETER).to_i64(), right: (right >> QUIETER).to_i64() })
+        }
+        .Stop(which) => {
+            for i in 0..t.voices.len() {
+                if which == -1 || t.samples[t.voices[i].sample].slot.to_i64() == which { t.voices[i].to = std.num.max(std.num.min(t.voices[i].to, at), t.voices[i].from) }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The moments `from` to `to`, left and right of each, added to `out`.
+pub fn Tune.mix(t: Tune, from: u64, to: u64, mut out: Vec<i16>) {
+    // Left is in the low half and right in the high one, and a sum that is below 0 on the left takes 1 from the right.
+    let sums = Vec.filled<u32>(to - from, 0)
+    for v in t.voices { v.play(t.samples[v.sample], from, mut sums) }
+    for sum in sums {
+        out.push(louder(sum & 0xFFFF))
+        out.push(louder(sum >> 16))
+    }
+}
+
+priv fn louder(half: u32) -> i16 {
+    let n = half.to_i64()
+    std.num.clamp((if n >= 32_768 { n - 65_536 } else { n }) * LOUDER, -32_768, 32_767).to_i16()
+}
+
+priv fn Voice.play(v: Voice, s: Sample, from: u64, mut sums: Vec<u32>) {
+    let start = std.num.max(from, v.from)
+    let end = std.num.min(from + sums.len(), v.to)
+    if start >= end { return }
+    let passes = (start - v.from) / v.once
+    let turn = (start - v.from) % v.once
+    let at = turn * v.step
+    // What was before the first sample: silence, and later on what the last moment of the pass before came from.
+    let last = (v.once - 1) * v.step / 65_536
+    let before: i64 = if last == 0 { 0 } else { s.data[last - 1].to_i64() - 128 }
+    for i in start - from..end - from {
+        let k = at / 65_536
+        let now = s.data[k].to_i64() - 128
+        let word = if !s.smooth {
+            pair(now * v.right * 65_536 + now * v.left, now * v.left)
+        } else {
+            let was = if k > 0 { s.data[k - 1].to_i64() - 128 } else if passes > 0 { before } else { 0 }
+            let part = (at % 65_536).to_i64()
+            let sum = was * (65_536 - part) + now * part
+            pair(sum * v.right, (sum * v.left) >> 16)
+        }
+        sums[i] = sums[i].wrapping_add(word)
+        at += v.step
+        turn += 1
+        if turn == v.once {
+            turn = 0
+            at = 0
+            passes += 1
+        }
+    }
+}
+
+/// The high half of one number and the low half of another.
+priv fn pair(high: i64, low: i64) -> u32 { ((high & 0xFFFF_0000) | (low & 0xFFFF)).to_u32() }

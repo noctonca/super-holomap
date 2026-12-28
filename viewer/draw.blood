@@ -11,7 +11,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         titles(s, mut v)
         let groups = s.groups()
         for i in 0..groups.len() { tab(s, mut v, i, groups[i]) }
-        if s.exploring { room(s, mut v) } else { browse(s, mut v) }
+        if s.exploring && s.in_films() { film(s, mut v) } else if s.exploring { room(s, mut v) } else { browse(s, mut v) }
         let voice = if s.alert { viewer.look.ALERT } else { viewer.look.VOICE }
         at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
         // Its keys are in what the band says.
@@ -190,7 +190,7 @@ priv fn sheet(s: State, mut v: ui.View<Msg>) {
             // A second click on a room or model opens it.
             let msg = if i == chosen && s.opens() { Msg.Explore } else if i == chosen && s.in_sounds() { Msg.Play } else { Msg.Pick(start + i) }
             target(mut v, "cell$i", a, s.cell_label(start + i), i == chosen, msg)
-            if s.in_sounds() && i < s.labels.len() {
+            if i < s.labels.len() {
                 let style = v.style(ui.Style { font: ui.Font.sized(13.0, FONT), color: .Some(ui.Color.from_rgb(viewer.look.MENU, 1.0)) })
                 if !s.in_voices() {
                     at(mut v, "label$i", a.x + 6, a.y + a.h - 21) { mut v => v.text("text", s.labels[i], style) }
@@ -208,6 +208,7 @@ fn State.cell_label(s: State, index: u64) -> str {
     let tab = s.tabs[s.tab]
     let kind = if !s.in_sounds() { "Picture" } else if s.in_voices() { "Voice" } else { "Sound" }
     let said = tab.says(index)
+    if s.in_films() { return "Film ${index + 1}: $said" }
     if s.in_sounds() && !said.is_empty() { "$kind ${index + 1}: $said" } else { "$kind ${index + 1}" }
 }
 

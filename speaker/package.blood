@@ -3,7 +3,7 @@ Package {
     name: "speaker"
     version: "0.1.0"
     ffi: Ffi {
-        symbols: ["NSSound", "NSData", "alloc", "initWithBytes:length:", "initWithData:", "play", "stop", "isPlaying", "currentTime", "release"]
+        symbols: ["NSSound", "NSData", "alloc", "initWithBytes:length:", "initWithData:", "play", "stop", "isPlaying", "currentTime", "setCurrentTime:", "pause", "resume", "release"]
         macos: Link { frameworks: ["AppKit"] }
     }
 }
