@@ -63,6 +63,10 @@ pub enum Msg {
     Full
     /// Moves over the room, or around the model, by this many points.
     Pan(f64, f64)
+    /// Lets the open model turn by itself, or stops it.
+    Spin
+    /// Moves over a model that is seen from close by, by this many points.
+    Slide(f64, f64)
     /// Starts to fly this way over the island, 1 or -1, or goes on.
     Fly(viewer.fly.Way, i64)
     /// The mouse took hold of what is open here, or has dragged it here.
@@ -129,6 +133,9 @@ pub struct State {
     pub motions: Vec<hqr.gallery.Motion> = []
     pub motion: u64 = 0
     pub moved_ns: u64 = 0
+    /// The open model turns by itself, and for how long it has.
+    pub spinning: bool = false
+    pub spun_ns: u64 = 0
     pub grab_x: f32 = 0.0
     pub grab_y: f32 = 0.0
     pub voice: str = ""
@@ -487,6 +494,14 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
             v.key(.Up, none, .Pan(0.0, -way))
             v.key(.Down, none, .Pan(0.0, way))
         }
+        if s.in_models() {
+            v.key(.Char { ch: 'r' }, none, .Spin)
+            let shift = ui.Mods { shift: true }
+            v.key(.Left, shift, .Slide(-PAN, 0.0))
+            v.key(.Right, shift, .Slide(PAN, 0.0))
+            v.key(.Up, shift, .Slide(0.0, -PAN))
+            v.key(.Down, shift, .Slide(0.0, PAN))
+        }
         v.key(.Char { ch: 'p' }, none, .Play)
         v.key(.PageUp, none, .Peel(true))
         v.key(.PageDown, none, .Peel(false))
@@ -609,6 +624,11 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Leave => leave(mut s),
         .Full => cmds.fullscreen(),
         .Pan(x, y) => pan(mut s, x, y),
+        .Spin => s.spinning = !s.spinning,
+        .Slide(x, y) => {
+            let high = s.layout.view().h.to_f64()
+            if s.turn is .Some(turn) { s.turn = .Some(turn.slide(x / high, y / high)) }
+        }
         .Fly(way, by) => {
             if s.fly is .Some(fly) { s.fly = .Some(fly.push(way, by.to_f64())) }
         }
@@ -624,7 +644,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         }
         .Zoom(closer, x, y) => {
             if s.view is .Some(view) { s.view = .Some(view.step(closer, x, y)) }
-            if s.turn is .Some(turn) { s.turn = .Some(turn.step(closer)) }
+            if s.turn is .Some(turn) { s.turn = .Some(turn.step(closer, x / s.layout.view().h.to_f64(), y / s.layout.view().h.to_f64())) }
             if s.fly is .Some(fly) { s.fly = .Some(fly.step(closer)) }
         }
         .Peel(on) => {
@@ -676,6 +696,7 @@ priv fn open(mut s: State, set: u64) {
 priv fn leave(mut s: State) {
     if s.exploring { stop(mut s) }
     s.exploring = false
+    s.spinning = false
     s.motions = []
     s.beside = .None
     s.refused = .None
@@ -1089,15 +1110,19 @@ priv fn explore(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: St
 /// The same for the model that is open, or is opening. Its animation goes by the clock.
 priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
     if s.turn is .None { s.motions = set.motions(s.picked) }
-    let view = s.turn ?? viewer.turn.View {}
-    s.turn = .Some(view)
+    let view = s.turn ?? g.life.view()
     let now = std.sys.Clock.now()
     if s.playing && g.ticked is .Some(then) { s.moved_ns += now - then }
+    if s.spinning && g.ticked is .Some(then) {
+        view = view.spin(s.spun_ns / 1_000_000, (s.spun_ns + now - then) / 1_000_000)
+        s.spun_ns += now - then
+    }
+    s.turn = .Some(view)
     g.ticked = .Some(now)
     let seen = (view, s.motion, s.moved_ns / MODEL_NS)
     let doing: Option<(hqr.gallery.Motion, u64)> = if s.motion < s.motions.len() { .Some((s.motions[s.motion], s.moved_ns / 1_000_000)) } else { .None }
     let said = if doing is .Some(d) { "${d.0.name()}, ${s.motion + 1} of ${s.motions.len()}." } else { s.called() }
-    let changed = s.say("$said ${view.percent()}%.")
+    let changed = s.say(if view.percent() == 100 { said } else { "$said ${view.percent()}%." })
     if g.turned == .Some(seen) { return changed }
     g.turned = .Some(seen)
     let image = view.render(set, s.picked, doing, s.layout.view()) catch {

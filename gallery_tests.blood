@@ -8,17 +8,19 @@ test "each model gets the animations of every character that looks like it, once
         1, 0, 4, 1, 0, 0, 3, 1, 0, 4, 7, 0, 0, 3, 2, 0, 4, 8, 0, 0, 255,
     ]
     let m = read_motions(t, 3)
-    assert m[0] == [Motion { use: 1, slot: 7 }, Motion { use: 300, slot: 9 }]
+    assert m[0] == [Motion { use: 1, slot: 7, mood: .Some(0) }, Motion { use: 300, slot: 9, known: false, mood: .Some(0) }]
     assert m[1].len() == 3 && m[1][2].slot == 8 && m[2].is_empty()
-    assert m[0][0].name() == "Walking" && m[0][1].name() == "Animation"
+    assert m[0][0].name() == "Walking, Normal" && m[0][1].name() == "Animation 300, Normal"
+    // Both characters have the first, so it says nothing about how he behaves.
+    assert m[1][0].name() == "Walking" && m[1][2].name() == "Backing up, Sporty"
 }
 
 test "LBA1 has one byte for an animation's number, and fewer with a meaning" {
     let t: Vec<u8> = [1, 0, 4, 1, 0, 0, 3, 1, 3, 7, 0, 3, 40, 3, 9, 0, 255]
     let out: Vec<Vec<Motion>> = [[], []]
-    read_character(t, 0, .Lba1, mut out)
+    read_character(t, 0, .Lba1, 4, mut out)
     assert out[0].is_empty() && out[1].len() == 2 && out[1][0] == Motion { use: 1, slot: 7 }
-    assert out[1][1].slot == 9 && out[1][1].name() == "Animation"
+    assert out[1][1].slot == 9 && out[1][1].name() == "Animation 40"
 }
 
 test "any bytes at all make a table" (seed: u64, mut t: std.Tape) {

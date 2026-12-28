@@ -7,8 +7,9 @@ there is left out, so LBA2's demo opens too, without its animated sprites.
 With both games, Tab or a click on a title goes to the other one, at the same kind of set where it has
 one. Keys 1 to 9 pick a set of the game you are in, and each set remembers what you chose.
 
-The large picture moves once you stay on something: a model turns, an island is flown around, a room is built up
-from its lowest layer, and an animation plays.
+The large picture moves once you stay on something: a model turns, doing its first animation and then walking if it
+can, an island is flown around, a room is built up from its lowest layer, and an animation plays. A model opens as
+it was turned.
 
 Click a picture or use the arrow keys, Page Up and Page Down, Home and End; drag the slider, or scroll over
 the sheet, to leaf through. With Shift, Page Up and Page Down go ten pages.
@@ -45,12 +46,13 @@ turn, Page Up and Page Down rise and sink. Drag or scroll to look around; a mous
 closer and further. The water moves as in the game. People, vehicles, rain and what the story hides at
 its start aren't there, and the fog ends the view where the game's does.
 
-A chosen model opens the same way. Drag, scroll or use the arrow keys to turn it, and a mouse wheel or
-+ and - to zoom. It plays its animations, at the game's own speed: Page Down and Page Up go to the next
+A chosen model opens the same way. Drag, scroll or use the arrow keys to turn it. A mouse wheel zooms to where the
+mouse is, + and - to the middle, and Shift with the arrow keys then moves over the model, to its face for one. R lets it turn by itself, and stops it. It plays its animations, at the game's own speed: Page Down and Page Up go to the next
 and the one before, and P stops and starts. The game's character table says which go with which, and
-what for, up to its number 47; past that they are just "Animation". A model that several characters
-share has the animations of all of them. It stays in place: the steps that an animation takes through
-the world, and turns of the whole body, are left out.
+what for, up to its number 47 (24 in LBA1); past that they have only their number, as in "Animation 212". Both
+games have a character for each way Twinsen can behave, so "Walking, Sporty" is his walk in that one; one that he
+has in several says none. A model that several characters share has the animations of all of them. It stays in place: the steps that an animation takes through
+the world, and turns of the whole body, are left out. Seen whole, a model whose pose reaches out of view is followed.
 
 All 469 of LBA2's models are here. Coloured glass tints what is behind it; with nothing behind, it is
 drawn as over a black screen, so it comes out nearly black. LBA1's 132 have

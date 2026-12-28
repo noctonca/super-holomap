@@ -14,13 +14,16 @@ fn ask_beside(mut s: State, by: i64) {
 fn go_beside(mut s: State, set: hqr.gallery.Set, mut g: Stage, to: u64) {
     s.beside = .None
     if s.in_models() {
-        // The angle and the size stay, so the next model is seen as this one was.
-        let view = s.turn ?? viewer.turn.View {}
+        // The angle and the size stay, and its middle is in the middle again.
+        let view = s.turn ?? g.life.view()
+        view.x = 0.0
+        view.y = 0.0
         if (try view.render(set, to, .None, s.layout.view())).err() is .Some(_) {
             refuse(mut s, to)
             return
         }
         s.picked = to
+        s.turn = .Some(view)
         s.motions = set.motions(to)
         s.motion = 0
         s.moved_ns = 0
