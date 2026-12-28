@@ -172,7 +172,7 @@ What the releases have:
   Notes need instruments. The game's own, for the Sound Blaster's FM chip, are in `SAMPLE.AD` and `SAMPLE.OPL`, so it would take that chip, and what the
   sound driver does with it, written again and checked against the driver.
 - **LBA2** in GOG's and Steam's newer release has a folder `Music` of 25 Ogg Vorbis files. GOG's older one has the theme as `LBA2.OGG`, and the
-  other 24 as WAV files in the image `LBA2.GOG`. The demo has a folder of WAV files, which nobody has tried here.
+  other 24 as WAV files in the image `LBA2.GOG`. The demo has nine of them in a folder.
 
 The page for the browser has no music yet. It would need the names of these files in `web/page/files.js`, the reading in a worker as the films have it, and a way to give the browser
 sound bit by bit.

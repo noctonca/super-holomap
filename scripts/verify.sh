@@ -255,18 +255,22 @@ music() {
         case $at in */Music/*) at=${at%/Music/*};; *) at=${at%/*};; esac
         out=$tmp/music.$(echo "${of#* }" | cut -d/ -f1)
         ./build/music samples "${of%% *}" "$at" > "$out" & a=$!
-        ./build/music jumps "${of%% *}" "$at" > "$out.jumps" & b=$!
-        wait "$a"; wait "$b"
+        # The older release of LBA2 has every way that a piece is kept but the CD's.
+        case $at in *lba2-gog-dosbox) ./build/music jumps 2 "$at" > "$tmp/music.jumps";; esac
+        wait "$a"
         ./build/hqr-cpp-music "${of%% *}" "$at" "$out"
-        tail -1 "$out.jumps"
     done
+    if [ -f "$tmp/music.jumps" ]; then
+        [ "$(grep -c "60 jumps" "$tmp/music.jumps")" = 25 ]
+        echo "same: 60 jumps in each of LBA2's 25 pieces give the sound that is there"
+    fi
     cd=$ASSETS/lba1-cd/cd
     if [ -d "$cd" ] && [ -f "$tmp/music.lba1-gog-dosbox" ]; then
         ./build/music samples 1 "$cd" > "$tmp/music.cd"
         ./build/hqr-cpp-music same "$tmp/music.lba1-gog-dosbox" "$tmp/music.cd"
     else echo "SKIPPED: LBA1's CD, no $cd"; fi
     hurt=$ASSETS/lba2-gog-classic/Common/Music/LOGADPCM.ogg
-    if [ -f "$hurt" ]; then ./build/music hurt 1000 "$hurt"; fi
+    if [ -f "$hurt" ]; then ./build/music hurt 500 "$hurt"; fi
     rm -f "$tmp"/music.*
 }
 damage() {

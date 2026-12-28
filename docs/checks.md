@@ -123,8 +123,8 @@ frame of the window longer than 70 ms; LBA1's longest in 45 ms.
 **Music.** The Ogg Vorbis reader is written in Blood (`vorbis.blood`). All 25 files of LBA2's newer release and the one of the older are
 decoded beside stb_vorbis, in the copy that lba2cc has (`cpp/music.cpp`): of 157,709,332 samples 89,865 are off by 1, the rest are the same, as
 the last rounding may differ. libvorbis agreed by hand, also to within 1. LBA2's 24 WAV files are the same as by lba2cc's
-decoder, 116,886,996 samples. LBA1's nine tracks are the bytes of the disc's image. 60 jumps in each piece give the same sound as reading up to there.
-Damaged Vorbis files are played or refused: 1,000 copies in `verify.sh`, 80,150 by hand. Evidence, not proof.
+decoder, 116,886,996 samples. LBA1's nine tracks are the bytes of the disc's image. 60 jumps in each piece give the same sound as reading up to there; `verify.sh` does those of LBA2's older release.
+Damaged Vorbis files are played or refused: 500 copies in `verify.sh`, 80,150 by hand. Evidence, not proof.
 
 In GOG's LBA1 the cue sheet is 2 seconds late from track 3 on, so by the sheet each piece would lose its start and end with the next one's.
 The viewer starts them where the sound does. The first three sectors there are broken, a gap and a loud click,
