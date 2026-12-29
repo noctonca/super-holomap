@@ -16,6 +16,13 @@ const AROUND: f64 = 700.0
 const ROUND_MS: u64 = 40000
 const ROUND_LIFT: f64 = 2700.0
 const ROUND_TILT: f64 = 431.0
+/// How somebody is looked at: from how far over the ground they are on, and tilted how much.
+const NEAR_LIFT: f64 = 500.0
+const NEAR_TILT: f64 = 260.0
+/// From so many sides, past what stands at every so many units of the way to a head this high.
+const SIDES: i64 = 16
+const SIGHT: i64 = 200
+const HEAD: i64 = 900
 const UP: f64 = 6000.0
 const LIFT_MAX: f64 = 16000.0
 /// How many seconds a first press lasts, until its repeats come, and how many a repeat.
@@ -60,7 +67,7 @@ pub struct View {
     around: Glide = Glide {}
     up: Glide = Glide {}
     /// It goes around the place by itself.
-    circles: bool = false
+    pub circles: bool = false
     /// With what the story hides at its start.
     pub secrets: bool = false
     /// With the small map.
@@ -87,10 +94,10 @@ pub fn View.reveal(v: View) -> View {
     out
 }
 
-/// What the band says instead of the island's name while hidden things are shown.
-pub fn View.says(v: View, isle: hqr.isle.Isle) -> Option<str> {
+/// What the band says instead of the island's name while hidden things are shown, and so many hidden people.
+pub fn View.says(v: View, isle: hqr.isle.Isle, people: u64 = 0) -> Option<str> {
     if !v.secrets { return .None }
-    let hidden = isle.things_len().1
+    let hidden = isle.things_len().1 + people
     .Some(if hidden == 0 { "Nothing is hidden here." } else if hidden == 1 { "1 hidden thing shown." } else { "$hidden hidden things shown." })
 }
 
@@ -165,6 +172,61 @@ pub fn View.push(v: View, way: Way, by: f64) -> View {
     out
 }
 
+/// Close by whoever is at this spot, and going nowhere: from the side it is on or the next to it from where nothing is
+/// in the way. `land` is that of their square, which begins at `corner`.
+pub fn View.near(v: View, isle: hqr.isle.Isle, box: viewer.look.Area, land: hqr.walk.Land, corner: (i64, i64), at: hqr.scene.Spot) -> View {
+    let (x, y, z) = ((corner.0 + at.x).to_f64(), at.y.to_f64() + NEAR_LIFT, (corner.1 + at.z).to_f64())
+    let start = v.still()
+    start.x = x
+    start.z = z
+    start.lift = y - isle.above(x, z, 0.0)
+    start.zoom = 0
+    start.moved = true
+    let (best, least) = (start.clone(), std.f64.MAX)
+    for tilt in [NEAR_TILT, ROUND_TILT] {
+        for k in 0..SIDES {
+            let out = start.clone()
+            out.tilt = tilt
+            // By turns to the one hand and the other.
+            out.turn += (if k % 2 == 0 { k / 2 } else { -(k + 1) / 2 }).to_f64() * 4096.0 / SIDES.to_f64()
+            let hidden = out.hidden(land, at)
+            // Over a cliff behind it the view has to rise.
+            let worse = if hidden > 0 { hidden.to_f64() * UP } else { out.camera(isle, box).y.to_f64() - y }
+            if worse >= least { continue }
+            best = move out
+            least = worse
+            if least < NEAR_LIFT { return best }
+        }
+    }
+    best
+}
+
+/// How much is in the way from the camera to somebody's head.
+priv fn View.hidden(v: View, land: hqr.walk.Land, at: hqr.scene.Spot) -> u64 {
+    let (tilt, turn) = (v.tilt * TURN, v.turn * TURN)
+    let (out, far): (u64, i64) = (0, 2 * SIGHT)
+    while far < DISTANCES[v.zoom] - hqr.isle.NEAREST {
+        let level = std.f64.cos(tilt) * far.to_f64()
+        let (x, y, z) = (at.x - (std.f64.sin(turn) * level).to_i64(), at.y + HEAD + (std.f64.sin(tilt) * far.to_f64()).to_i64(), at.z + (std.f64.cos(turn) * level).to_i64())
+        if land.height(x, z, 0) > y || land.blocks.any({ b => b.has(x, y, z) }) { out += 1 }
+        far += SIGHT
+    }
+    out
+}
+
+/// This much further, as whom it looks at.
+pub fn View.along(v: View, isle: hqr.isle.Isle, x: i64, y: i64, z: i64) -> View {
+    if x == 0 && y == 0 && z == 0 { return v.clone() }
+    let out = v.clone()
+    out.x += x.to_f64()
+    out.z += z.to_f64()
+    out.lift += y.to_f64() + isle.above(v.x, v.z, 0.0) - isle.above(out.x, out.z, 0.0)
+    out
+}
+
+/// Whether it is being flown elsewhere.
+pub fn View.leaves(v: View) -> bool { v.ahead.left > 0.0 }
+
 /// Whether it is going anywhere by itself.
 pub fn View.glides(v: View) -> bool { v.circles || v.ahead.left > 0.0 || v.around.left > 0.0 || v.up.left > 0.0 }
 
@@ -228,13 +290,27 @@ pub fn View.camera(v: View, isle: hqr.isle.Isle, box: viewer.look.Area) -> hqr.i
 }
 
 /// The island in a box of this size.
-pub fn render(isle: hqr.isle.Isle, view: hqr.isle.View, palette: [u8], box: viewer.look.Area) -> viewer.render.Image {
+pub fn render(isle: hqr.isle.Isle, view: hqr.isle.View, palette: [u8], box: viewer.look.Area) -> viewer.render.Image { peopled(bare(isle, view, box), isle, view, palette, box, [], 0).0 }
+
+/// How wide a pixel of an island is, in the image's, and the view for a picture of so many of them.
+priv fn sized(view: hqr.isle.View, box: viewer.look.Area) -> (u64, hqr.isle.View, u64, u64) {
     let side = if box.w > FINE_MAX { viewer.look.DENSITY * 2 } else { viewer.look.DENSITY }
-    let (width, height) = (box.w * viewer.look.DENSITY, box.h * viewer.look.DENSITY)
     // One more where it doesn't divide, and that one is cut.
-    let (wide, high) = ((width + side - 1) / side, (height + side - 1) / side)
+    let (wide, high) = ((box.w * viewer.look.DENSITY + side - 1) / side, (box.h * viewer.look.DENSITY + side - 1) / side)
     let seen = view
     seen.zoom = view.zoom * wide.to_i64() / LENS_WIDTH.to_i64()
-    let drawn = hqr.isle.draw(isle, seen, wide, high)
-    viewer.render.framed(drawn.pixels, wide, side, palette, width, height)
+    (side, seen, wide, high)
+}
+
+/// The land alone, for `peopled`.
+pub fn bare(isle: hqr.isle.Isle, view: hqr.isle.View, box: viewer.look.Area) -> hqr.depth.Screen {
+    let (_, seen, wide, high) = sized(view, box)
+    hqr.isle.draw(isle, seen, wide, high)
+}
+
+/// The land with everybody there, `ms` after they began to move: whom it has, and how many points a pixel of theirs is.
+pub fn peopled(move land: hqr.depth.Screen, isle: hqr.isle.Isle, view: hqr.isle.View, palette: [u8], box: viewer.look.Area, places: Vec<hqr.outdoors.Place>, ms: u64) -> (viewer.render.Image, Vec<hqr.outdoors.Seen>, u64) {
+    let (side, seen, wide, _) = sized(view, box)
+    let met: Vec<hqr.outdoors.Seen> = if places.is_empty() { [] } else { hqr.outdoors.draw(mut land, isle, seen, places, ms, hqr.outdoors.Part { hidden: view.secrets }) }
+    (viewer.render.framed(land.pixels, wide, side, palette, box.w * viewer.look.DENSITY, box.h * viewer.look.DENSITY), met, side / viewer.look.DENSITY)
 }

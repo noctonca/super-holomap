@@ -164,6 +164,14 @@ pub struct State {
     pub words: Vec<Spoken> = []
     pub voiced: bool = false
     pub palette: Vec<u8> = []
+    /// Over an island: its scenes with everybody in them, whose `cast` is open, whom the picture has, and whoever is under
+    /// the mouse, by scene and number. The view goes to whom the panel is about, and then along with them.
+    pub hosts: Vec<Host> = []
+    pub host: u64 = 0
+    pub met: Vec<Met> = []
+    pub under: Option<(u64, u64)> = .None
+    pub seeks: bool = false
+    pub follows: bool = false
     /// Where the mouse went down in it, until it is dragged.
     pub press: Option<(f32, f32)> = .None
     pub trail: Vec<Step> = []

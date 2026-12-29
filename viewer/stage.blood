@@ -19,7 +19,7 @@ struct Stage {
     sheet: viewer.render.Image
     cells: u64 = 0
     /// The set whose keys the band has, and that for whose open things it has them.
-    leaf: Option<(u64, bool)> = .None
+    leaf: Option<(u64, Option<str>)> = .None
     open_leaf: Vec<(str, str)> = []
     picked: Option<(u64, u64)> = .None
     room: Option<hqr.gallery.Room> = .None
@@ -34,10 +34,11 @@ struct Stage {
     view: Vec<viewer.render.Image> = []
     /// How the open model was last drawn: from where, and at which step of which animation.
     turned: Option<(viewer.turn.View, u64, u64)> = .None
-    /// The open island, if there is one; its water moves. And how it was last drawn: from where, at which step, and
-    /// whether with the map.
+    /// The open island, if there is one; its water moves. And how it was last drawn: from where and with whom.
     isle: Vec<hqr.isle.Isle> = []
-    flown: Option<(hqr.isle.View, u64, bool)> = .None
+    flown: Option<Flown> = .None
+    bare: Option<Bare> = .None
+    crowd: Crowd = Crowd { waiting: [] }
     toured: Toured = Toured {}
     /// When the time of the open model or island was last counted.
     ticked: Option<u64> = .None
@@ -108,7 +109,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
     if g.game != s.game() || g.layout != s.layout || g.sets != s.sets_shown() {
         // All that has been drawn has another size now.
         let was = move g
-        g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sets: s.sets_shown(), sheet: viewer.look.clear(1, 1), room: move was.room, picture: move was.picture, folk: move was.folk, isle: move was.isle, ticked: was.ticked, heard: was.heard, uses: move was.uses, roll: move was.roll, opening: was.opening, stills: move was.stills, music: move was.music }
+        g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sets: s.sets_shown(), sheet: viewer.look.clear(1, 1), room: move was.room, picture: move was.picture, folk: move was.folk, isle: move was.isle, crowd: move was.crowd, ticked: was.ticked, heard: was.heard, uses: move was.uses, roll: move was.roll, opening: was.opening, stills: move was.stills, music: move was.music }
         if !g.roll.is_empty() { g.roll[0].bar = .None }
         g.stills.fresh = .None
         g.music.waved = .None
@@ -127,6 +128,10 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         g.room = .None
         g.turned = .None
         g.isle = []
+        g.crowd = Crowd { waiting: [] }
+        g.bare = .None
+        s.hosts = []
+        s.met = []
         g.toured = Toured {}
         g.flown = .None
         g.ticked = .None
@@ -137,8 +142,8 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
     }
     let changed = false
     // One voice is said somewhere, and the next may not be.
-    let keys = (s.tab, s.said_next() is .Some(_))
-    if g.leaf != .Some(keys) {
+    let keys = (s.tab, s.said_where())
+    if g.leaf != .Some(keys.clone()) {
         g.leaf = .Some(keys)
         s.leaf_chips = send(mut sh, s.leaf_chips, chips(s.layout.band(), s.legend()))
         changed = true

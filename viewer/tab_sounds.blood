@@ -11,7 +11,7 @@ pub struct Saying { pub scene: u64, pub who: u64, pub step: u64 }
 struct Noted {
     /// The scenes that play each piece of music, as they begin or in what their people do. By the piece's number.
     heard: Vec<Vec<u64>>
-    /// What is said in the rooms that can be opened: the place of the texts, the number there, and by whom.
+    /// What is said in the rooms and on the islands that can be opened: the place of the texts, the number there, and by whom.
     said: Map<(u64, u64), Vec<Saying>>
 }
 
@@ -26,10 +26,11 @@ fn noted_in(p: Scenes) -> Noted {
     let out = Noted { heard: [], said: Map.new() }
     for _ in 0..256 { out.heard.push([]) }
     let old = p.stage.units == .Lba1
+    let outdoors = [o.0 for o in first_outdoors(p.stage)]
     for n in 0..p.stage.len() {
         let .Some(scene) = (try p.stage.scene(n)).ok() else { continue }
-        // Of several scenes in one room, the first is opened.
-        let opens = if p.stage.room_of(n) is .Some(room) { p.stage.scenes_in(room)[0] == n } else { false }
+        // Of several scenes in one room, or at one place of an island, the first is opened.
+        let opens = if p.stage.room_of(n) is .Some(room) { p.stage.scenes_in(room)[0] == n } else { outdoors.contains(n) }
         let numbers: Vec<u64> = [scene.music]
         if (try p.stage.bytes(n)).ok() is .Some(data) && (try hqr.script.read(data, scene)).ok() is .Some(all) {
             for who in 0..all.len() {
@@ -208,6 +209,13 @@ fn State.said_next(s: State) -> Option<(Saying, str)> {
         if s.scene_name(a.scene) is .Some(name) { return .Some((a, name)) }
     }
     .None
+}
+
+/// Whether that is in a room or on an island.
+fn State.said_where(s: State) -> Option<str> {
+    let .Some((a, _)) = s.said_next() else { return .None }
+    let .Some(p) = s.scenes() else { return .None }
+    .Some(if p.stage.room_of(a.scene) is .None { "Island" } else { "Room" })
 }
 
 /// Escape comes back, as `visit` has it.

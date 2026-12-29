@@ -90,7 +90,7 @@ fn show_open(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g:
     match s.tabs[s.tab].kind {
         .Rooms => explore(mut s, sets, mut sh, mut g),
         .Models => turn(mut s, set, mut sh, mut g),
-        .Islands => fly(mut s, set, mut sh, mut g),
+        .Islands => fly(mut s, sets, mut sh, mut g),
         .Holomap => show_globe(mut s, set, mut sh, mut g),
         .Screens => show_screen(mut s, set, mut sh, mut g),
         .Films => show_film(mut s, mut sh, mut g),
@@ -127,13 +127,13 @@ fn State.legend(s: State) -> Vec<(str, str)> {
     // A plan has other keys than a globe, and LBA1's is the only one.
     if s.exploring && s.page_here() is .Some(p) && (p.planet is .None || p.old) { return if p.old { OLD_KEYS[..].to_vec() } else { PLAN_KEYS[..].to_vec() } }
     if s.exploring && s.him_keys() is .Some(keys) { return keys }
-    if s.exploring && s.panel is .Some(_) { return s.panel_keys() }
+    if s.exploring && s.panel is .Some(_) { return if s.fly is .Some(_) { s.met_keys() } else { s.panel_keys() } }
     if s.exploring { return s.tabs[s.tab].open_legend() }
     let out: Vec<(str, str)> = []
     if s.has_inside() { out.push(("Enter", "Open")) }
     if s.rooms_of() is .Some(_) { out.push(("Enter", "Room")) }
     if s.tabs[s.tab].animated || s.in_sounds() { out.push(("P", "Play")) }
-    if s.said_next() is .Some(_) { out.push(("R", "Room")) }
+    if s.said_where() is .Some(word) { out.push(("R", word)) }
     if s.in_pictures() { out.push(("B", if s.light { "Dark" } else { "Light" })) }
     out.push(("PgDn", "Page"))
     out.push(("PgUp", ""))

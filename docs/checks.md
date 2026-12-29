@@ -178,6 +178,7 @@ Everybody in those scenes also walks alone for a minute from the start of their 
 and `DoAnimExt` (`hqr-cpp-outdoors LBA2DIR walks`) and by `walk_land.blood`: over slopes, through water one can stand in, along slopes nobody can climb,
 and past, under or onto the boxes of what stands there. All steps are the same. With any one of those rules taken out on purpose between 6 and 583 walks differ, but three
 that no walk meets: which of two blocks one above the other is stood on, the four corners under a thing that falls, and those of one that leaves water.
+`page_test.mjs` flies over an island on the page, takes its people away and back, goes through 12 of them with S, and clicks one.
 
 **Rooms with their people.** All 148 rooms of LBA2 with the 1,413 people and things in them are the same to the pixel as lba2cc
 draws them (`cpp/people.cpp`): its own `LoadScene`, `StartInitAllObjs` and `AffScene`, with shadows off and without the hero.
@@ -230,7 +231,7 @@ elsewhere and where. What an order waits for is made to happen, and what it does
 the jumps and the last byte of every script are the game's; that a value means what the words say (`telling.blood`) was read in
 the source, not run. Which text an order says is compared too, for all 1,697 in LBA1 and 2,535 in LBA2. `hqr-blood lines` then looks up the voice of
 each: its words are those the script shows, for all but one text of LBA1, "¥", and five orders of LBA2 whose text is empty, which have no voice.
-`page_test.mjs --lines` goes from 12 voices of each game to the script that has them said, plays them there, and looks that the sound is the same and that
+`page_test.mjs --lines` goes from 12 voices of each game, in LBA2 some of them outdoors, to the script that has them said, plays them there, and looks that the sound is the same and that
 Escape leads back; by hand it was done for all that are said in a room. `hurt-scripts` damages every scene's scripts 100 times.
 
 Three things came up. LBA2 keeps one place for what a switch asked, and in scenes 197 and 200 a switch stands inside the

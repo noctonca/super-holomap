@@ -35,7 +35,7 @@ struct Before { at: hqr.scene.Spot, on: bool = false, floats: bool = false }
 /// A box, from and to along each way.
 priv fn Walker.box_at(w: Walker, x: i64, y: i64, z: i64) -> [i64; 6] { [x + w.box[0], x + w.box[1], y + w.box[2], y + w.box[3], z + w.box[4], z + w.box[5]] }
 
-priv fn Block.has(b: Block, x: i64, y: i64, z: i64) -> bool {
+fn Block.has(b: Block, x: i64, y: i64, z: i64) -> bool {
     b.low.x <= x && x <= b.high.x && b.low.y <= y && y <= b.high.y && b.low.z <= z && z <= b.high.z
 }
 

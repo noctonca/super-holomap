@@ -1,0 +1,59 @@
+namespace viewer
+
+priv fn nobody(count: u64) -> Cast {
+    let scene = hqr.scene.Scene { units: .Lba2, island: 1, square: (0, 0), over: 0, light: (0, 0), every: (0, 0) }
+    let scripts: Vec<hqr.script.Pair> = []
+    for _ in 0..count { scripts.push(hqr.script.Pair { track: [], life: [] }) }
+    Cast { scene: move scene, scripts: move scripts }
+}
+
+/// Two scenes: in the first no. 2 and 3 can be seen and 4 is hidden, in the other no. 2.
+priv fn peopled_isle() -> State {
+    let s = State { tabs: [Tab { name: "LBA2 islands", kind: .Islands, group: .Islands, count: 1 }], exploring: true }
+    s.fly = .Some(viewer.fly.View.at((0, 0, 0)))
+    s.hosts = [Host { number: 40, square: (1, 1), cast: nobody(5), shown: [2, 3], secret: [4] }, Host { number: 41, square: (2, 1), cast: nobody(3), shown: [2] }]
+    s
+}
+
+priv fn whom(s: State) -> (u64, u64) { (s.host, if s.panel is .Some(p) { p.who } else { 99 }) }
+
+test "the nearest of those under the mouse is meant" {
+    let s = peopled_isle()
+    s.met = [Met { host: 0, who: 2, left: 10.0, top: 10.0, right: 50.0, bottom: 90.0 }, Met { host: 1, who: 2, left: 40.0, top: 10.0, right: 80.0, bottom: 90.0 }]
+    assert s.met_at(20.0, 20.0) == .Some((0, 2)) && s.met_at(45.0, 20.0) == .Some((1, 2))
+    assert s.met_at(80.0, 20.0) is .None && s.met_at(20.0, 90.0) is .None
+}
+
+test "one after the other is asked for, scene by scene, and the hidden only while they are shown" {
+    let s = peopled_isle()
+    let all: Vec<(u64, u64)> = []
+    for _ in 0..5 {
+        s.meet_next(1)
+        all.push(whom(s))
+    }
+    assert all == [(0, 2), (0, 3), (0, 0), (1, 2), (1, 0)]
+    s.meet_next(1)
+    s.meet_next(-1)
+    assert whom(s) == (1, 0) && s.seeks && s.follows
+    if s.fly.take() is .Some(f) { s.fly = .Some(f.reveal()) }
+    s.meet(0, 3, false)
+    s.meet_next(1)
+    assert whom(s) == (0, 4) && s.secrets() == 1
+}
+
+test "with nobody open it begins with whoever is nearest to the middle" {
+    let s = peopled_isle()
+    let box = s.layout.view()
+    let (x, y) = (box.w.to_f64() / 2.0, box.h.to_f64() / 2.0)
+    s.met = [Met { host: 0, who: 3, left: 0.0, top: 0.0, right: 10.0, bottom: 10.0 }, Met { host: 1, who: 2, left: x, top: y, right: x + 10.0, bottom: y + 10.0 }]
+    s.meet_next(1)
+    assert whom(s) == (1, 2)
+}
+
+test "the script of somebody clicked opens beside them" {
+    let s = peopled_isle()
+    let wide = s.layout.view().w.to_f64()
+    s.met = [Met { host: 0, who: 2, left: wide - 60.0, top: 100.0, right: wide - 20.0, bottom: 200.0 }]
+    s.meet(0, 2, false)
+    assert s.panel is .Some(p) && p.left && !s.seeks
+}

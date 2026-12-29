@@ -91,8 +91,15 @@ fn enter(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage, move room: hqr.
 fn land(mut s: State, set: hqr.gallery.Set, mut g: Stage, move isle: hqr.isle.Isle) {
     g.isle = [move isle]
     g.flown = .None
+    g.bare = .None
     g.ticked = .None
-    s.moved_ns = 0
+    s.moved_ns = if s.lively { 0 } else { s.moved_ns }
+    s.empty_room()
+    s.hosts = []
+    s.met = []
+    s.under = .None
+    s.arrive = .None
+    g.crowd = crowd_over(s, set.lands[s.picked].place.file)
     let seen: Option<viewer.fly.View> = if g.picked == .Some((s.tab, s.picked)) { g.life.flight() } else { .None }
     s.fly = .Some(seen ?? viewer.fly.parked_at(s.parked, s.picked) ?? viewer.fly.View.at(set.lands[s.picked].place.start))
     // Coming back from a visit, it is where it was left, and not where the large picture was.

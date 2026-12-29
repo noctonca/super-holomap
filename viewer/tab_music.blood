@@ -570,7 +570,7 @@ priv fn tune_view(s: State, mut v: ui.View<Msg>) {
 /// A way to the open room's music, in a corner of it.
 priv fn own_tune(s: State, mut v: ui.View<Msg>) {
     let .Some(m) = s.own_music() else { return }
-    if s.panel is .Some(_) { return }
+    if s.panel is .Some(_) || s.fly is .Some(_) { return }
     let a = s.layout.view()
     let box = viewer.look.Area { x: a.x + 8, y: a.y + 8, w: 64, h: 26 }
     target(mut v, "tune", box, "The music of this room: ${s.tabs[m.0].names[m.1]}", false, .Tune(.Own))

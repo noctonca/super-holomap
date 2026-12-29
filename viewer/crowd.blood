@@ -1,0 +1,315 @@
+/// The people and things of an open island: those of all its scenes at once, each on its own square, though the game has
+/// one scene at a time. They walk as they would alone, and one of them can be looked at from close by.
+namespace viewer
+
+/// Of an island, scenes come one after the other until this long has gone by in a frame.
+const GATHER_NS: u64 = 12_000_000
+/// How wide the line around somebody is, in image pixels.
+const FRAME: u64 = 3
+/// The keys with somebody's script open over an island.
+const MET_KEYS: [(str, str); 7] = [("Esc", "Close"), ("PgDn", "Read"), ("PgUp", ""), ("L", "Other"), ("S", "Next"), ("V", "Voice"), ("<>", "Fly")]
+
+/// A scene of the open island. Of its people, those that can be seen at the start, and those that the story hides then.
+pub struct Host { pub number: u64, pub square: (i64, i64), pub cast: Cast, pub shown: Vec<u64> = [], pub secret: Vec<u64> = [] }
+
+/// Somebody in the picture of an island: whose scene, who there, and where in the view, in points.
+@derive(Copy, Eq)
+pub struct Met { pub host: u64, pub who: u64, pub left: f64, pub top: f64, pub right: f64, pub bottom: f64 }
+
+struct Crowd {
+    /// Scenes that are still to come.
+    waiting: Vec<u64>
+    /// For each of `State.hosts`: everybody as they are drawn, and as they walk.
+    places: Vec<hqr.outdoors.Place> = []
+    troops: Vec<Troop> = []
+    /// Whom the view goes along with, and where they were.
+    along: Option<(u64, u64)> = .None
+    was: hqr.scene.Spot = hqr.scene.Spot { x: 0, y: 0, z: 0 }
+}
+
+struct Troop { ground: hqr.walk.Ground, walkers: Vec<(u64, hqr.walk.Walker)> = [], walked: u64 }
+
+/// Of LBA2's scenes outdoors, those that are shown: of several at one place the first, which is how it is at the story's
+/// start.
+fn first_outdoors(stage: hqr.stage.Stage) -> Vec<(u64, hqr.scene.Scene)> {
+    let out: Vec<(u64, hqr.scene.Scene)> = []
+    if stage.units == .Lba1 { return out }
+    for n in 0..stage.len() {
+        if stage.room_of(n) is .Some(_) { continue }
+        let .Some(scene) = (try stage.scene(n)).ok() else { continue }
+        let taken = false
+        for o in out { if o.1.island == scene.island && o.1.square == scene.square { taken = true } }
+        if !taken && !hqr.stage.isles_of(scene).is_empty() { out.push((n, move scene)) }
+    }
+    out
+}
+
+/// Nobody is there yet, but it is known whose turn it is: first the scene whose words were asked for.
+fn crowd_over(s: State, file: str) -> Crowd {
+    let waiting: Vec<u64> = []
+    if s.scenes() is .Some(p) {
+        let all = [o.0 for o in first_outdoors(p.stage) if hqr.stage.isles_of(o.1).contains(file)]
+        if s.saying is .Some(a) && all.contains(a.scene) {
+            waiting.push(a.scene)
+            all.retain({ n => n != a.scene })
+        }
+        for n in all { waiting.push(n) }
+    }
+    Crowd { waiting: move waiting }
+}
+
+/// The next of its scenes comes, with everybody at `step` of their walk.
+priv fn Crowd.gathers(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, isle: hqr.isle.Isle, step: u64) {
+    let number = c.waiting.remove(0) catch { std.NotFound { .. } => return }
+    let found: Option<(hqr.outdoors.Place, Host, Troop)> = .None
+    if s.scenes() is .Some(p) {
+        let .Some(scene) = (try p.stage.scene(number)).ok() else { return }
+        let square = (scene.square.0.to_i64(), scene.square.1.to_i64())
+        let .Some(land) = isle.land(square) else { return }
+        let .Some(people) = hqr.people.gather_outdoors(p.stage, number, sets) else { return }
+        let scripts = (try hqr.script.read((try p.stage.bytes(number)).ok() ?? [], scene)).ok() ?? []
+        let ground = hqr.walk.ground(scene.units, scene, [])
+        ground.land = .Some(land)
+        let troop = Troop { ground: move ground, walked: step }
+        let begins = hqr.begins.tracks(scripts, scene)
+        if s.set_of(.Models) is .Some(i) && sets[i].cast is .Some(cast) {
+            // The penguin, no. 1, isn't there.
+            for who in 2..scripts.len() {
+                let track = scripts[who].track
+                let w = troop.ground.somebody(scene.actors[who - 1], track, hqr.walk.kit(p.stage, scene, who - 1, track, cast))
+                if begins[who] is .Some(at) { w.start(at) }
+                troop.walkers.push((who, move w))
+            }
+        }
+        // In a picture they have walked all the time.
+        if !s.lively { troop.walked = 0 }
+        let host = Host { number, square, cast: Cast { scene: move scene, scripts: move scripts } }
+        for who in people.all { if who.hidden { host.secret.push(who.actor + 1) } else { host.shown.push(who.actor + 1) } }
+        found = .Some((hqr.outdoors.Place { people: move people, square }, move host, move troop))
+    }
+    let .Some((place, host, troop)) = move found else { return }
+    c.places.push(move place)
+    c.troops.push(move troop)
+    s.hosts.push(move host)
+}
+
+/// Whoever they go after, and how that one is turned. Twinsen isn't there.
+priv fn Troop.led_by(t: Troop, scene: hqr.scene.Scene, who: u64) -> Option<(hqr.scene.Spot, i64)> {
+    let .Some(number) = hqr.walk.leader(scene.actors[who - 1]) else { return .None }
+    if number <= 0 || number.to_u64() > scene.actors.len() { return .None }
+    for w in t.walkers { if w.0 == number.to_u64() { return .Some((w.1.at, w.1.beta)) } }
+    let a = scene.actors[number.to_u64() - 1]
+    .Some((a.at, a.beta))
+}
+
+/// Everybody walks up to `step`.
+priv fn Troop.walk(mut t: Troop, scene: hqr.scene.Scene, step: u64) {
+    if step < t.walked || step - t.walked > CATCH_UP { t.walked = step }
+    for _ in t.walked..step {
+        t.ground.tick()
+        for i in 0..t.walkers.len() {
+            let other = t.led_by(scene, t.walkers[i].0)
+            t.walkers[i].1.goes(mut t.ground, other)
+        }
+    }
+    t.walked = step
+}
+
+/// Everybody walks up to `step`, and those near the view are put where they are by then.
+priv fn Crowd.walk(mut c: Crowd, s: State, sets: Vec<hqr.gallery.Set>, view: viewer.fly.View, step: u64) {
+    let .Some(p) = s.scenes() else { return }
+    for h in 0..c.troops.len() {
+        let scene = s.hosts[h].cast.scene
+        c.troops[h].walk(scene, step)
+        let (dx, dz) = (s.hosts[h].square.0 - (view.x.to_i64() >> 15), s.hosts[h].square.1 - (view.z.to_i64() >> 15))
+        if std.i64.abs(dx) > 1 || std.i64.abs(dz) > 1 { continue }
+        for w in c.troops[h].walkers {
+            let stood = try c.places[h].people.stand(p.stage, scene, sets, w.0 - 1, hqr.people.standing(w.1, p.stage, scene, w.0 - 1))
+            // Someone whose new look can't be read keeps the last.
+            if stood is .Err(_) { continue }
+        }
+    }
+}
+
+/// Where one of them is, in their own scene.
+priv fn Crowd.spot(c: Crowd, s: State, host: u64, who: u64) -> hqr.scene.Spot {
+    for w in c.troops[host].walkers { if w.0 == who { return w.1.at } }
+    let scene = s.hosts[host].cast.scene
+    if who == 0 { scene.start } else { scene.actors[who - 1].at }
+}
+
+/// Brings everybody up to this moment, and the view to whom it is about. Whether there is anything new to draw.
+fn Crowd.goes_on(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, isle: hqr.isle.Isle, mut view: viewer.fly.View, step: u64) needs { std.sys.Clock } {
+    let until = std.sys.Clock.now() + GATHER_NS
+    while !c.waiting.is_empty() && std.sys.Clock.now() < until {
+        c.gathers(mut s, sets, isle, step)
+        if s.saying is .Some(a) && !s.hosts.is_empty() && s.hosts[s.hosts.len() - 1].number == a.scene {
+            s.saying = .None
+            s.meet(s.hosts.len() - 1, a.who, true)
+            s.open_line(a)
+        }
+    }
+    if s.told is .Some(t) {
+        s.told = .None
+        for w in 0..c.troops[s.host].walkers.len() { if c.troops[s.host].walkers[w].0 == t.0 { c.troops[s.host].walkers[w].1.start(t.1) } }
+    }
+    c.walk(s, sets, view, step)
+    let about: Option<(u64, u64)> = if s.panel is .Some(p) && s.host < c.troops.len() { .Some((s.host, p.who)) } else { .None }
+    s.at_step = .None
+    if about is .Some(a) {
+        let at = c.spot(s, a.0, a.1)
+        for w in c.troops[a.0].walkers { if w.0 == a.1 { s.at_step = w.1.step } }
+        if view.leaves() { s.follows = false }
+        let square = s.hosts[a.0].square
+        if s.seeks {
+            if c.troops[a.0].ground.land is .Some(land) { view = view.near(isle, s.layout.view(), land, (square.0 * hqr.isle.SQUARE, square.1 * hqr.isle.SQUARE), at) }
+        } else if s.follows && c.along == about { view = view.along(isle, at.x - c.was.x, at.y - c.was.y, at.z - c.was.z) }
+        c.was = at
+    }
+    s.seeks = false
+    c.along = about
+}
+
+/// Whether anybody may be in the picture, so that it has to be drawn again as they move.
+fn State.crowded(s: State, view: hqr.isle.View) -> bool {
+    s.folk && s.hosts.any({ h => std.i64.abs(h.square.0 - (view.x >> 15)) <= 1 && std.i64.abs(h.square.1 - (view.z >> 15)) <= 1 })
+}
+
+/// What the picture has of everybody, for the mouse. A pixel of it is so many points wide.
+fn Crowd.met(c: Crowd, seen: Vec<hqr.outdoors.Seen>, points: f64) -> Vec<Met> {
+    let out: Vec<Met> = []
+    for a in seen {
+        out.push(Met {
+            host: a.place, who: c.places[a.place].people.all[a.who].actor + 1, left: a.area.left.to_f64() * points, top: a.area.top.to_f64() * points,
+            right: (a.area.right + 1).to_f64() * points, bottom: (a.area.bottom + 1).to_f64() * points,
+        })
+    }
+    out
+}
+
+/// Opens the script of one of them; `seek` is to go there. The view goes along with them until it is flown elsewhere.
+fn State.meet(mut s: State, host: u64, who: u64, seek: bool) {
+    if host >= s.hosts.len() { return }
+    s.host = host
+    s.cast = .Some(s.hosts[host].cast.clone())
+    s.near = .None
+    s.follows = true
+    s.seeks = seek
+    s.open_panel(who)
+    if seek { return }
+    // Not behind the panel.
+    let .Some(m) = s.met.find({ m => m.host == host && m.who == who }) else { return }
+    let .Some(p) = s.panel.take() else { return }
+    let (view, box) = (s.layout.view(), s.layout.panel(p.left))
+    let middle = (m.left + m.right) / 2.0 + view.x.to_f64()
+    if middle > box.x.to_f64() && middle < (box.x + box.w).to_f64() { p.left = !p.left }
+    s.panel = .Some(move p)
+}
+
+/// The next of all of them, scene by scene, or the one before. With none open, whoever is the nearest to the middle.
+fn State.meet_next(mut s: State, by: i64) {
+    if s.hosts.is_empty() { return }
+    let (host, who) = (s.host, 0u64)
+    if s.panel is .Some(p) { who = p.who } else {
+        let least = std.f64.MAX
+        let found: Option<Met> = .None
+        let box = s.layout.view()
+        for m in s.met {
+            let (x, y) = ((m.left + m.right - box.w.to_f64()) / 2.0, (m.top + m.bottom - box.h.to_f64()) / 2.0)
+            if x * x + y * y >= least { continue }
+            least = x * x + y * y
+            found = .Some(m)
+        }
+        if found is .Some(m) { return s.meet(m.host, m.who, true) }
+        host = s.hosts.len() - 1
+    }
+    // Twinsen comes last in each scene. Whoever isn't to be seen would only be an empty place.
+    let secrets = s.fly is .Some(f) && f.secrets
+    let order: Vec<(u64, u64)> = []
+    for h in 0..s.hosts.len() {
+        for i in 1..s.hosts[h].cast.scripts.len() { if s.hosts[h].shown.contains(i) || secrets && s.hosts[h].secret.contains(i) { order.push((h, i)) } }
+        order.push((h, 0))
+    }
+    let from = (order.find_index({ o => o == (host, who) }) ?? 0).to_i64()
+    let to = order[((from + by + order.len().to_i64()) % order.len().to_i64()).to_u64()]
+    s.meet(to.0, to.1, true)
+}
+
+/// Whom the mouse is on, the nearest of them.
+fn State.met_at(s: State, x: f64, y: f64) -> Option<(u64, u64)> {
+    let out: Option<(u64, u64)> = .None
+    for m in s.met { if x >= m.left && x < m.right && y >= m.top && y < m.bottom { out = .Some((m.host, m.who)) } }
+    out
+}
+
+/// Who has a frame around them: whoever is under the mouse or named by the line there, and whom the panel is about.
+fn State.framed(s: State) -> Vec<Met> {
+    let some: Vec<(u64, u64)> = []
+    if s.under is .Some(u) { some.push(u) }
+    if s.near is .Some(who) { some.push((s.host, who)) }
+    if s.panel is .Some(p) { some.push((s.host, p.who)) }
+    s.met.filter({ m => some.contains((m.host, m.who)) })
+}
+
+fn frame_them(mut to: viewer.render.Image, all: Vec<Met>) {
+    for m in all {
+        let c = (viewer.look.DENSITY.to_f64() * m.left, viewer.look.DENSITY.to_f64() * m.top, viewer.look.DENSITY.to_f64() * m.right, viewer.look.DENSITY.to_f64() * m.bottom)
+        let (x0, y0, x1, y1) = (c.0.to_u64(), c.1.to_u64(), std.num.min(c.2.to_u64(), to.width), std.num.min(c.3.to_u64(), to.height))
+        for y in y0..y1 {
+            for x in x0..x1 {
+                // Only along the sides.
+                if y >= y0 + FRAME && y + FRAME < y1 && x >= x0 + FRAME && x + FRAME < x1 { continue }
+                if !viewer.explore.cut(x, y, to.width, to.height) { viewer.look.put(mut to, x, y, viewer.look.MENU, 255) }
+            }
+        }
+    }
+}
+
+/// What the band says of whoever is under the mouse, or of whom the panel is.
+fn State.says_who(s: State) -> Option<str> {
+    let one: Option<(u64, u64)> = if s.under is .Some(u) { .Some(u) } else if s.near is .Some(who) { .Some((s.host, who)) } else if s.panel is .Some(p) { .Some((s.host, p.who)) } else { .None }
+    let .Some(o) = one else { return .None }
+    if o.0 >= s.hosts.len() { return .None }
+    .Some("${s.called_who(o.1)} of scene ${s.hosts[o.0].number}.")
+}
+
+/// Everybody for those who can't see the island, under its picture.
+priv fn crowd(s: State, mut v: ui.View<Msg>) {
+    let box = s.layout.view()
+    for m in s.met {
+        let (x, y) = ((m.left + m.right) / 2.0, (m.top + m.bottom) / 2.0)
+        if x >= box.w.to_f64() - 24.0 || y >= box.h.to_f64() - 24.0 { continue }
+        let here = s.host == m.host && s.panel is .Some(p) && p.who == m.who
+        target(mut v, "met${m.host}-${m.who}", viewer.look.Area { x: box.x + x.to_u64(), y: box.y + y.to_u64(), w: 24, h: 24 }, "${s.called_who(m.who)} of scene ${s.hosts[m.host].number} and their script", here, .About(.Meet(m.host, m.who)))
+    }
+}
+
+/// The keys while a script is open. V is for who can be heard.
+fn State.met_keys(s: State) -> Vec<(str, str)> { MET_KEYS[..].to_vec().filter({ k => k.0 != "V" || s.speaks() }) }
+
+/// How many people and things the story hides at its start.
+fn State.secrets(s: State) -> u64 {
+    let out: u64 = 0
+    for h in s.hosts { out += h.secret.len() }
+    out
+}
+
+/// Where the two words in the corner are, in the view.
+priv fn flight_box(i: u64) -> viewer.look.Area { viewer.look.Area { x: 8 + i * 72, y: 8, w: 68, h: 26 } }
+
+/// What is behind them, so that they can be read over snow and sand.
+fn back_flight(mut to: viewer.render.Image) { for i in 0..2u64 { viewer.look.frame(mut to, flight_box(i), .Shade { alpha: viewer.look.ROW_SHADE }) } }
+
+/// What has no key in the band, in the corner.
+priv fn own_flight(s: State, mut v: ui.View<Msg>) {
+    let .Some(f) = s.fly else { return }
+    if s.panel is .Some(p) && p.left { return }
+    let a = s.layout.view()
+    for i in 0..2u64 {
+        let (word, long) = if i == 0 { (if f.circles { "Stop" } else { "Circle" }, "Fly around by itself, or stop") } else { (if f.secrets { "Hide" } else { "Hidden" }, "Show what the story hides at its start, or not") }
+        let own = flight_box(i)
+        let box = viewer.look.Area { x: a.x + own.x, y: a.y + own.y, ..own }
+        target(mut v, "flight$i", box, long, false, if i == 0 { Msg.Play } else { Msg.Reveal })
+        centred(mut v, "flight_word$i", word, 16.0, box, viewer.look.MENU)
+    }
+}
