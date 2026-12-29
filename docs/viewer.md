@@ -98,7 +98,7 @@ Each of them has a track, which is where to go, and a life, which is what to dec
 They aren't run yet. So those walk by themselves whose track begins with the scene, or whose life starts one at once at
 the beginning of the story, as long as nobody is there who plays Twinsen: in LBA1 141 go somewhere, in 63 rooms, and in
 LBA2 153, in 70. Whoever goes after somebody does that too. For anybody else, open the panel and click "Start" beside a track: they walk
-it from where they are, and the step they are at is lit. P, or "Stand still" in the corner, puts everybody back; P again lets them walk from the start.
+it from where they are, and the step they are at is lit. P, or "Stand still" in the corner, puts everybody back; P again lets them walk from the start. How it was left holds for the rooms after it.
 They turn, walk, wait, slide, fall and stop at walls as in the games, but pass through each other, aren't carried, make no sound, and what a life
 would do when they arrive doesn't happen.
 

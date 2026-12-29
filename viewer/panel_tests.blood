@@ -30,6 +30,13 @@ priv fn peopled() -> State {
     s
 }
 
+/// The first of them has somewhere to go.
+priv fn give_track(mut s: State) {
+    let .Some(c) = s.cast.take() else { return }
+    c.scripts[1] = hqr.script.Pair { track: [hqr.script.Step { at: 0, code: 1 }, hqr.script.Step { at: 1, code: 0 }], life: [] }
+    s.cast = .Some(move c)
+}
+
 priv fn ask_panel(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
 
 /// What is meant at a pixel of the room.
@@ -157,6 +164,7 @@ test "conditions are further in, what is said is under its line, and a heading h
 
 test "a track is started from its heading, but none of Twinsen's, and the step they are at is lit" {
     let s = peopled()
+    give_track(mut s)
     ask_panel(mut s, .About(.Pick(1)))
     let sh = ui.FakeShell {}
     for who in [1u64, 0] {
@@ -189,4 +197,18 @@ test "a mark that moves is drawn again by itself, unless it is over the edge" {
     assert some is .Some(a) && a.len() == 1 && a[0].left <= -50 + 200 - 40 - LINE_REACH && a[0].within(bounds) == a[0]
     assert marked_areas(bounds, [hexagon(200.0, 150.0, 40.0), hexagon(20.0, 150.0, 10.0)]) is .None
     assert marked_areas(bounds, []) is .Some(none) && none.is_empty()
+}
+
+test "P lets people walk only where somebody does, and the band says what it would do" {
+    let s = peopled()
+    ask_panel(mut s, .Play)
+    assert s.walks && !s.can_walk()
+    s.panel = .Some(Panel { who: 1, life: false, title: "", about: [] })
+    for k in s.legend() { assert k.0 != "P" }
+    give_track(mut s)
+    assert s.can_walk() && s.legend().contains(("P", "Still"))
+    ask_panel(mut s, .Play)
+    assert !s.walks && s.legend().contains(("P", "Walk"))
+    ask_panel(mut s, .Play)
+    assert s.walks
 }

@@ -7,13 +7,23 @@ const EXPLORE_KEYS: [(str, str); 10] = [("Esc", "Back"), ("PgDn", "Layer"), ("Pg
 /// The same with somebody's script open.
 const PANEL_KEYS: [(str, str); 7] = [("Esc", "Close"), ("PgDn", "Read"), ("PgUp", ""), ("L", "Other"), ("S", "Next"), ("P", "Walk"), ("D", "Door")]
 
+/// Whether anybody in the open room has a track to walk.
+fn State.can_walk(s: State) -> bool {
+    let .Some(c) = s.cast else { return false }
+    for i in 1..c.scripts.len() { if walks(c.scripts[i]) { return true } }
+    false
+}
+
+/// The keys with a script open. P does what the button in the corner says without one.
+fn State.panel_keys(s: State) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for k in PANEL_KEYS { if k.0 != "P" { out.push(k.clone()) } else if s.can_walk() { out.push(("P", if s.walks { "Still" } else { "Walk" })) } }
+    out
+}
+
 /// Lets everybody walk or puts them back, in the corner beside the music. With a script open the band has a key for it.
 priv fn own_walks(s: State, mut v: ui.View<Msg>) {
-    let .Some(c) = s.cast else { return }
-    if s.panel is .Some(_) || !s.folk { return }
-    let some = false
-    for i in 1..c.scripts.len() { some = some || walks(c.scripts[i]) }
-    if !some { return }
+    if s.panel is .Some(_) || !s.folk || !s.can_walk() { return }
     let a = s.layout.view()
     let box = viewer.look.Area { x: a.x + (if s.own_music() is .Some(_) { 80 } else { 8 }), y: a.y + 8, w: 96, h: 26 }
     target(mut v, "walks", box, if s.walks { "Put everybody back where they start" } else { "Let people walk" }, false, .Play)
