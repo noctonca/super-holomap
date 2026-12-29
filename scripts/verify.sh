@@ -137,7 +137,7 @@ old_globe() {
     uv run -q --with unicorn==2.1.4 --with capstone python scripts/lba1_globe.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE"
 }
 sounds() {
-    # Any copy of LBA2 with its voices will do; the older GOG one has them inside its disc image.
+    # LBA2's voices as files; those on the older GOG release's image are looked at in `lines`.
     voices=
     for d in "$ASSETS/lba1-gog-dosbox/VOX" "${VOICES:-$ASSETS/lba2-gog-classic/Common/VOX}"; do
         if [ -f "$d/EN_GAM.VOX" ]; then voices="$voices $d/*.VOX"; else echo "SKIPPED: voices, none in $d"; fi
@@ -185,6 +185,15 @@ lines() {
         if [ -f build/page/viewer.wasm ]; then node scripts/page_test.mjs --lines "$ASSETS/$2"; else echo "SKIPPED: the lines on the web page, not built"; fi
         echo "same: where the voice of each of LBA$1's $3 texts starts in its file, as the game's own code finds it"
     done
+    # GOG's older LBA2 has the same voices, but on its CD's image.
+    if [ -f "$ASSETS/lba2-gog-dosbox/LBA2.GOG" ] && [ -f "$tmp/lines.2" ]; then
+        ./build/hqr-blood lines "$ASSETS/lba2-gog-dosbox" > "$tmp/lines.cd" 2> "$tmp/lines.3" & cd=$!
+        if [ -f build/page/viewer.wasm ]; then node scripts/page_test.mjs --lines "$ASSETS/lba2-gog-dosbox"; fi
+        wait "$cd"
+        cmp "$tmp/lines.b" "$tmp/lines.cd"
+        cmp "$tmp/lines.2" "$tmp/lines.3"
+        echo "same: LBA2's voices from the CD's image and from the newer release's folder"
+    else echo "SKIPPED: voices on a CD's image, no $ASSETS/lba2-gog-dosbox/LBA2.GOG"; fi
     [ ! -f "$tmp/lines.1" ] || grep -q "1697 times something is said, 758 different texts; 1695 times with a voice" "$tmp/lines.1"
     [ ! -f "$tmp/lines.2" ] || grep -q "2535 times something is said, 1111 different texts; 2530 times with a voice" "$tmp/lines.2"
 }

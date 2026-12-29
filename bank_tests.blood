@@ -67,6 +67,27 @@ test "voices come in the first language there is, with their texts" {
     }
 }
 
+test "voices that the folder doesn't have come from the CD's image" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/g/VOX")?
+        std.sys.Fs.write("/g/VOX/EN_GAM.VOX", archive_of([[0], [0]]))?
+        // On the image the menu's file has three, and there is one of a place, another language's, and one that isn't in `VOX`.
+        let on: Vec<(str, Vec<u8>)> = [("EN_GAM.VOX;1", archive_of([[0], [0], [0]])), ("EN_002.VOX;1", archive_of([[0]])), ("FR_003.VOX;1", archive_of([[0]]))]
+        std.sys.Fs.write("/g/LBA2.GOG", hqr.disc.pressed("VOX", on))?
+        let .Some(b) = voices("/g", 2)? else { fail std.Malformed { at: 0 } }
+        assert b.count() == 3 && b.file(0) == "EN_002" && b.file(1) == "EN_GAM"
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.Fs.write("/d/LBA2.GOG", hqr.disc.pressed("VOX", on))?
+        let .Some(all) = voices("/d", 2)? else { fail std.Malformed { at: 0 } }
+        assert all.count() == 4
+        std.sys.Fs.write("/d/LBA2.GOG", hqr.disc.pressed("SAVE", on))?
+        assert voices("/d", 2)? is .None
+        // Something else with such a name is no image.
+        std.sys.Fs.write("/d/LBA2.GOG", b"no")?
+        assert voices("/d", 2)? is .None
+    }
+}
+
 test "a text is found by its number, in its language" {
     let none: Vec<u8> = []
     for game in [1u64, 2] {

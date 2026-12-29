@@ -86,7 +86,8 @@ voices, LBA2's in three languages, 8 hours in all. LBA1's are Creative Voice fil
 decoder; LBA2's are WAV files, plain or IMA ADPCM, checked against lba2cc's. ffmpeg agreed on the 171 sounds
 tried by hand, all 17 ADPCM ones among them. A long voice is in up to five pieces, joined here. The words
 beside the voices follow the games' source. Which voice an island's text has is compared with both games' own `InitDial`, `FindText` and
-`Speak` (`cpp/lines.cpp`): for all 871 texts of LBA1's islands and 1,182 of LBA2's the voice starts at the same place in the same file, in English.
+`Speak` (`cpp/lines.cpp`): for all 871 texts of LBA1's islands and 1,182 of LBA2's the voice starts at the same place in the same file, in English. From the CD's image in GOG's older LBA2
+they come out as from the newer release's folder, on the Mac and on the page.
 
 LBA1's 23 films are read out of the disc image and compared frame by frame (`cpp/films.cpp`): all 4,708 pictures
 and their colours are those of flade's decoder, and of the drawing routines in LBA1's own C, which are compiled in.

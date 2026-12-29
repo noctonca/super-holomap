@@ -7,7 +7,8 @@ LLVM's `wasm-ld`, which emscripten brings along; without it `scripts/build.sh` l
 Blood's toolkit asks a "window" for everything it does, and here the window is `web/page/core.js`: it takes
 the frames, `viewer.js` draws them on a canvas, and `web/web.blood` hands the program its files, clock and
 sounds. The program is entered once and never returns. The page keeps the function it is given and calls
-that for each frame. Of voices only the first language is read. In a window under 1024 by 710 points
+that for each frame. Of voices only the first language is read. If they are on the CD's image, `web/page/disc.js`
+reads its folders and then those files alone. In a window under 1024 by 710 points
 everything is drawn smaller. Rooms have no names there, as the list they come from has no licence.
 
 ## The films

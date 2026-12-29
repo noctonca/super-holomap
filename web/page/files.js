@@ -1,5 +1,7 @@
 // Finds the games in the files that the user chose, and reads what the viewer needs of them.
 
+import { voices as onDisc } from './disc.js'
+
 const GAMES = [
   { game: 1, sign: 'LBA_GRI.HQR', files: ['LBA_GRI', 'LBA_BRK', 'LBA_BLL', 'SPRITES', 'BODY', 'ANIM', 'FILE3D', 'RESS', 'SAMPLES', 'TEXT', 'INVOBJ', 'SCENE'].map(n => `${n}.HQR`) },
   { game: 2, sign: 'LBA_BKG.HQR', files: ['LBA_BKG', 'SPRIRAW', 'ANIM3DS', 'SPRITES', 'BODY', 'ANIM', 'RESS', 'SAMPLES', 'TEXT', 'SCREEN', 'OBJFIX', 'SCENE', 'HOLOMAP'].map(n => `${n}.HQR`) },
@@ -8,6 +10,9 @@ const LANGUAGES = ['EN', 'FR', 'DE', 'SP', 'IT', 'PO']
 
 /** What can have films in it: the CD's image, LBA2's archive, and LBA1's as files. */
 const FILMS = [null, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|FLA\/[^/]+)$/, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|(VIDEO\/)?VIDEO\.HQR)$/]
+
+/** The image of a CD, which can have the voices that the folder doesn't. */
+const IMAGE = /\.(DOT|GOG|BIN|ISO|IMG)$/
 
 /** What can have music in it: the CD's image and its cue sheet, and LBA2's as files. */
 const MUSIC = [null, /^[^/]+\.(DOT|BIN|IMG|CUE|DAT)$/, /^([^/]+\.(GOG|DOT|BIN|ISO|IMG|CUE|DAT|OGG)|MUSIC\/[^/]+\.(OGG|WAV))$/]
@@ -18,7 +23,7 @@ const SHEET = /\.(CUE|DAT)$/
  * `chosen` is a list of { path, file }. Gives the files to read, as [path for the program, file], and as `films` and `music`
  * those that can have some in them, which are far too large to read whole.
  */
-export function pick(chosen) {
+export async function pick(chosen) {
   const dirs = new Map()
   for (const { path, file } of chosen) {
     const at = path.lastIndexOf('/'), dir = path.slice(0, at + 1).toUpperCase(), name = path.slice(at + 1).toUpperCase()
@@ -35,9 +40,11 @@ export function pick(chosen) {
       if (count > most) { best = dir; most = count }
     }
     if (best === null) continue
-    const has = dirs.get(best), voices = dirs.get(`${best}VOX/`) ?? new Map()
+    const has = dirs.get(best), voices = new Map()
     for (const [name, file] of has) if (files.includes(name) || /\.(ILE|OBL)$/.test(name)) out.push([`/${game}/${name}`, file])
-    // The voices of the first language there is, as the program chooses it.
+    // The voices of the first language there is, as the program chooses it. Those in the folder go before those on the CD.
+    for (const [name, file] of has) if (IMAGE.test(name) && !voices.size) for (const [voice, part] of await onDisc(file)) voices.set(voice, part)
+    for (const [name, file] of dirs.get(`${best}VOX/`) ?? []) voices.set(name, file)
     const spoken = [...voices].filter(([name]) => name.endsWith('.VOX'))
     const language = LANGUAGES.find(l => spoken.some(([name]) => name.startsWith(`${l}_`)))
     for (const [name, file] of spoken) if (language && name.startsWith(`${language}_`)) out.push([`/${game}/VOX/${name}`, file])

@@ -39,6 +39,26 @@ priv fn image(raw: bool) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move out)
 }
 
+/// An image with one folder and files in it, each of at most one sector.
+pub fn pressed(folder: str, files: [(str, Vec<u8>)]) -> Vec<u8> {
+    let sectors: Vec<Vec<u8>> = []
+    for _ in 0..19 { sectors.push([]) }
+    sectors[16] = b"\x01CD001".to_vec()
+    while sectors[16].len() < 156 { sectors[16].push(0) }
+    sectors[16].append_cloned(entry("\x00", true, 17, 8))
+    sectors[17] = entry(folder, true, 18, 8)
+    for f in files {
+        sectors[18].append_cloned(entry(f.0, false, sectors.len().to_u8(), f.1.len().to_u8()))
+        sectors.push(f.1.clone())
+    }
+    let out = std.bytes.Bytes.new()
+    for s in sectors {
+        out.push_bytes(s)
+        for _ in s.len()..SECTOR { out.push_byte(0) }
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
 test "files are listed and read, from both kinds of image" {
     provide { std.sys.MemFs } {
         for raw in [true, false] {
