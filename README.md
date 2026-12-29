@@ -54,7 +54,7 @@ In something open, drag or use the arrow keys to move, turn or fly, and **+** an
 Down take a room apart by its layers, go through a model's animations, or rise and sink over an island. **[** and
 **]** cut a room open from the front. In a room, **D** marks a way out and
 Enter goes through it, or click it. Click somebody, or press **S**, to read their scripts in words and start their tracks. **T** takes the people out, and **H** adds those the game hides.
-The keys named in the band below can be clicked too, so the mouse does nearly all but cutting a room open and **H**.
+The keys named in the band below can be clicked too, so the mouse does most things. Only by key are, among others, finding by name with `/`, cutting a room open and **H**.
 [More about each](docs/viewer.md).
 
 ## Building it
