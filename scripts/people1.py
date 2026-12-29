@@ -67,9 +67,10 @@ class Game:
         # In the order they are called: ClearScene frees memory after ClearExtra, two are about music, then InitGrille,
         # and RestartPerso; AffScene moves the sounds.
         clear, grid = after('LoadFicPerso', -1), after('InitDial', 3)
+        self.restarts = after('SaveGame', 1)
         for quiet in ['HQ_StopSample', 'FadeToBlack', 'FadeToPal', 'Vsync', 'Flip', 'LoadFicPerso', 'InitDial', 'SaveGame', 'PlayMusic', 'SetComportement',
                       'GereAnimAction', 'SaveTimer', 'RestoreTimer', 'FlipBoxes', 'AddPhysBox', after('InitDial', 1), after('InitDial', 2),
-                      after('SaveGame', 1), *[c for c in calls(clear) if c != clear][1:3], calls('AffScene')[6]]:
+                      self.restarts, *[c for c in calls(clear) if c != clear][1:3], calls('AffScene')[6]]:
             e.uc.mem_write(e.addr(quiet), b'\x31\xc0\xc3')
         for bad in ['Message', 'TheEnd']: self.answer(bad, self.stop)
         alloc, shrink = calls(grid)[1], calls(grid)[-2]

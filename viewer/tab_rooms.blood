@@ -7,13 +7,8 @@ const EXPLORE_KEYS: [(str, str); 10] = [("Esc", "Back"), ("PgDn", "Layer"), ("Pg
 /// The same with somebody's script open.
 const PANEL_KEYS: [(str, str); 8] = [("Esc", "Close"), ("PgDn", "Read"), ("PgUp", ""), ("L", "Other"), ("S", "Next"), ("V", "Voice"), ("P", "Walk"), ("D", "Door")]
 
-/// Whether anybody in the open room has a life, or in LBA1 a track to walk.
-fn State.can_walk(s: State) -> bool {
-    let .Some(c) = s.cast else { return false }
-    if c.scene.units == .Lba2 { return c.scripts.len() > 1 }
-    for i in 1..c.scripts.len() { if walks(c.scripts[i]) { return true } }
-    false
-}
+/// Whether there is anybody in the open room to live.
+fn State.can_walk(s: State) -> bool { if s.cast is .Some(c) { c.scripts.len() > 1 } else { false } }
 
 /// The keys with a script open. P does what the button in the corner says without one, and V is for who can be heard.
 fn State.panel_keys(s: State) -> Vec<(str, str)> {

@@ -199,13 +199,16 @@ test "a mark that moves is drawn again by itself, unless it is over the edge" {
     assert marked_areas(bounds, []) is .Some(none) && none.is_empty()
 }
 
-test "P lets people walk only where somebody does, and the band says what it would do" {
+test "P lets people walk only where somebody is, and the band says what it would do" {
     let s = peopled()
+    let whole = s.cast.clone()
+    if s.cast is .Some(c) { s.cast = .Some(Cast { scene: c.scene.clone(), scripts: [c.scripts[0].clone()] }) }
     ask_panel(mut s, .Play)
     assert s.walks && !s.can_walk()
-    s.panel = .Some(Panel { who: 1, life: false, title: "", about: [] })
+    s.panel = .Some(Panel { who: 0, life: false, title: "", about: [] })
     for k in s.legend() { assert k.0 != "P" }
-    give_track(mut s)
+    s.cast = move whole
+    s.panel = .Some(Panel { who: 1, life: false, title: "", about: [] })
     assert s.can_walk() && s.legend().contains(("P", "Still"))
     ask_panel(mut s, .Play)
     assert !s.walks && s.legend().contains(("P", "Walk"))

@@ -1,6 +1,6 @@
 /// Everybody of a scene living there together: each round of the game each of them moves and then lives, in the order of
-/// the scene. `MainLoop` in lba2cc's `SOURCES/PERSO.CPP`, `DoLife`, `DoFuncLife` and `DoTest` in `GERELIFE.CPP`. The
-/// story has just begun, and nobody plays: Twinsen isn't there unless he is put somewhere, and then he stands still
+/// the scene. `MainLoop` in lba2cc's `SOURCES/PERSO.CPP`, `DoLife`, `DoFuncLife` and `DoTest` in `GERELIFE.CPP`, and for
+/// LBA1 the same in its `PERSO.C` and `GERELIFE.C`. The story has just begun, and nobody plays: Twinsen isn't there unless he is put somewhere, and then he stands still
 /// whatever is done to him. What there is no game around for isn't run: it is noted, and docs/viewer.md lists it.
 namespace hqr.living
 
@@ -8,7 +8,8 @@ namespace hqr.living
 const MOST: u64 = 1000
 const FULL: i64 = 255
 /// What Twinsen begins the story with.
-const START: i64 = 200
+const START2: i64 = 200
+const START1: i64 = 50
 const FAR: i64 = 32000
 const NEAR_IN_HEIGHT: i64 = 1500
 /// Flags of an actor.
@@ -38,8 +39,15 @@ const RAIL: i64 = 9
 /// Variables of the game.
 const CLOVER: u64 = 251
 const CHAPTER: u64 = 253
+/// The same in LBA1: while the first is set Twinsen has none of what is counted before the second.
+const TAKEN_AWAY: u64 = 70
+const CARRIED: u64 = 28
+/// So many of them can be used.
+const USABLE: i64 = 24
 /// The animation of who speaks.
 const TALKING: u64 = 28
+/// Any other than they have, for the next to begin anew.
+const NONE: u64 = 255
 
 // Orders.
 const SNIF: u64 = 2
@@ -137,13 +145,36 @@ const ANIM_TALKING: u64 = 147
 /// Those that only say where something begins or ends, or that change what nobody sees or asks for here.
 const NOTHING: [u64; 14] = [1, 16, 32, 68, 74, 75, 77, 90, 106, 116, 118, 141, 149, 150]
 
+// LBA1's orders have the same numbers up to 69. After that some are others; these are none of LBA2's.
+const LEFT_OUT: u64 = 1000
+const PENGUIN: u64 = 1001
+const ADD_FUEL: u64 = 1002
+const SUB_FUEL: u64 = 1003
+const EXPLODE: u64 = 1004
+
+/// What an order is in LBA2's numbers.
+priv fn meant(units: hqr.model.Units, code: u64) -> u64 {
+    if units == .Lba2 || code < 70 { return code }
+    match code {
+        70 | 77 => MESSAGE
+        71 => PENGUIN
+        74 => ADD_FUEL
+        75 => SUB_FUEL
+        78 => MESSAGE_OF
+        88 => EXPLODE
+        89 | 90 => 1
+        FULL_POINT | BETA | ASK_CHOICE_OF | ANIM_SET | GAME_OVER | THE_END | BRUTAL_EXIT => code
+        _ => LEFT_OUT
+    }
+}
+
 // Those that end a life here, that are run, and that are done to who lives by them. Armour is for fights.
 const ENDING: [u64; 6] = [ASK_CHOICE, ASK_CHOICE_OF, CHANGE_CUBE, GAME_OVER, THE_END, BRUTAL_EXIT]
-const RUN: [u64; 54] = [
+const RUN: [u64; 57] = [
     0, SNIF, OFFSET, NEVERIF, RETURN, 12, SWIF, ONEIF, ELSE, OR_IF, AND_IF, SWITCH, OR_CASE, CASE, BREAK, END_LIFE, END_BEHAVIOUR, SET_CUBE_VAR, ADD_CUBE_VAR, SUB_CUBE_VAR,
     SET_GAME_VAR, ADD_GAME_VAR, SUB_GAME_VAR, NEXT_CHAPTER, USE_KEY, GIVE_GOLD, ADD_GOLD, MAGIC_LEVEL, SUB_MAGIC, FULL_POINT, USED_INVENTORY, ACTION, MESSAGE, ADD_MESSAGE,
     MESSAGE_ZOE, MESSAGE_OF, ADD_MESSAGE_OF, SET_LADDER, SET_ESCALATOR, SET_RAIL, SET_LIFE, SAVE_LIFE, RESTORE_LIFE, SET_LIFE_OF, SAVE_LIFE_OF, RESTORE_LIFE_OF,
-    TRACK_TO_VAR, SET_TRACK_OF, SET_DIR_OF, BODY_OF, ANIM_OF, KILL, SUICIDE, SET_ARMOUR_OF,
+    TRACK_TO_VAR, SET_TRACK_OF, SET_DIR_OF, BODY_OF, ANIM_OF, KILL, SUICIDE, SET_ARMOUR_OF, PENGUIN, ADD_FUEL, SUB_FUEL,
 ]
 const OWN: [u64; 28] = [
     SET_TRACK, STOP_TRACK, RESTORE_TRACK, SET_DIR, BODY, NO_BODY, ANIM, ANIM_SET, ANIM_TALKING, SET_FRAME, SET_SPRITE, SET_FRAME_3DS, FALLABLE, OBJ_COL, INVISIBLE, BRICK_COL,
@@ -171,13 +202,16 @@ const Q_POINTS: u64 = 16
 const Q_POINTS_OF: u64 = 17
 const Q_KEYS: u64 = 18
 const Q_GOLD: u64 = 19
+const Q_BEHAVIOUR: u64 = 20
 const Q_CHAPTER: u64 = 21
 const Q_DISTANCE_3D: u64 = 22
 const Q_MAGIC_LEVEL: u64 = 23
 const Q_MAGIC: u64 = 24
 const Q_USES: u64 = 25
 const Q_CHOICE: u64 = 26
+const Q_FUEL: u64 = 27
 const Q_CARRIED: u64 = 28
+const Q_CD: u64 = 29
 const Q_LADDER: u64 = 30
 const Q_RANDOM: u64 = 31
 const Q_RAIL: u64 = 32
@@ -234,6 +268,9 @@ pub struct World {
     magic: i64 = 0
     magic_level: i64 = 0
     used: Vec<bool>
+    /// Of LBA1. LBA2 has the chapter among the variables.
+    fuel: i64 = 0
+    chapter: i64 = 0
     /// Twinsen is to do what the action key does in the next round, and whether he is doing it.
     pub asked: bool = false
     action: bool = false
@@ -245,9 +282,11 @@ pub struct World {
 pub fn twinsen(scene: hqr.scene.Scene, at: hqr.scene.Spot, beta: i64) -> hqr.scene.Actor {
     hqr.scene.Actor {
         flags: MEETS | WALLS | IN_ZONES | ON_CODES | FALLS, who: 0, look: 0, doing: 0, sprite: -1, at, hit: 0, options: 0, beta, speed: 40, mode: BY_HAND, info: [0, 0, 0, 0],
-        bonus: 0, colour: if scene.units == .Lba1 { 4 } else { 12 }, playing: .None, armour: 0, points: 200, track: scene.track, life: scene.life,
+        bonus: 0, colour: if scene.units == .Lba1 { 4 } else { 12 }, playing: .None, armour: 0, points: start(scene.units), track: scene.track, life: scene.life,
     }
 }
+
+priv fn start(units: hqr.model.Units) -> u64 { (if units == .Lba1 { START1 } else { START2 }).to_u64() }
 
 /// The scene with him after all others, to be seen in it.
 pub fn with_twinsen(scene: hqr.scene.Scene) -> hqr.scene.Scene {
@@ -295,14 +334,14 @@ pub fn world(scene: hqr.scene.Scene, scripts: Vec<hqr.script.Pair>, move kits: V
     }
     g.first = scene.units == .Lba2
     let w = World { ground: move g, people: [], cube: Vec.filled<i64>(256, 0), game: Vec.filled<i64>(256, 0), used: Vec.filled<bool>(256, false) }
-    w.game[CLOVER] = 1
+    if scene.units == .Lba2 { w.game[CLOVER] = 1 }
     let i: u64 = 0
     for kit in move kits {
         let a = if i == 0 { twinsen(scene, scene.start, 0) } else { scene.actors[i - 1].clone() }
         let walker = w.ground.somebody(a, scripts[i].track, move kit)
         walker.me = .Some(i)
         w.ground.things.push(hqr.walk.Thing {})
-        let life = [short(s) for s in scripts[i].life]
+        let life = [short(scene.units, s) for s in scripts[i].life]
         let count = life.len()
         w.people.push(Person { walker: move walker, life: move life, points: a.points.to_i64(), turned: Vec.filled<bool>(count, false) })
         w.people[i].walker.shows_to(mut w.ground)
@@ -317,18 +356,10 @@ pub fn world(scene: hqr.scene.Scene, scripts: Vec<hqr.script.Pair>, move kits: V
     w
 }
 
-priv fn short(s: hqr.script.Step) -> Order {
+priv fn short(units: hqr.model.Units, s: hqr.script.Step) -> Order {
     let args: [i64; 4] = [0, 0, 0, 0]
     for i in 0..std.num.min(s.args.len(), 4) { args[i] = s.args[i] }
-    Order { code: s.code, at: s.at, args, asked: s.asked, jump: if s.jump is .Some(j) { j.step } else { .None } }
-}
-
-/// Nobody lives by their script, but whoever's track begins at once goes along it.
-pub fn World.has_only_tracks(mut w: World, begins: Vec<Option<u64>>) {
-    for i in 1..w.people.len() {
-        w.people[i].step = .None
-        if begins[i] is .Some(step) { w.people[i].walker.start(step) }
-    }
+    Order { code: meant(units, s.code), at: s.at, args, asked: s.asked, jump: if s.jump is .Some(j) { j.step } else { .None } }
 }
 
 /// Somebody starts their track at this step.
@@ -358,10 +389,10 @@ pub fn World.puts_him(mut w: World, at: hqr.scene.Spot, beta: i64) {
 priv fn Person.comes(mut p: Person, mut g: hqr.walk.Ground, at: hqr.scene.Spot, beta: i64) {
     p.walker.at = at
     p.walker.was = at
-    p.walker.beta = beta & 4095
+    p.walker.beta = beta & g.last_angle()
     if p.dead {
         p.dead = false
-        p.points = START
+        p.points = start(g.units).to_i64()
         p.step = .Some(0)
         p.walker.wears(g, 0)
         let _ = p.walker.plays(g, hqr.walk.REST, true)
@@ -388,7 +419,7 @@ pub fn World.goes(mut w: World) {
         w.people[i].ran = []
         if w.people[i].dead { continue }
         if i == 0 { w.stands() } else {
-            if w.people[i].walker.mode == BY_HAND && w.people[i].walker.guise is .Some(_) && !w.people[i].walker.falling { w.action = false }
+            if w.ground.units == .Lba2 && w.people[i].walker.mode == BY_HAND && w.people[i].walker.guise is .Some(_) && !w.people[i].walker.falling { w.action = false }
             let leader = w.leader(i)
             w.people[i].walker.steps_on(mut w.ground, leader)
             if w.people[i].walker.flags & IN_ZONES != 0 { w.people[i].walker.enters(w.ground) }
@@ -397,6 +428,7 @@ pub fn World.goes(mut w: World) {
         }
         w.lives(i)
         if i == 0 { continue }
+        if w.ground.units == .Lba1 && w.people[i].walker.is_in_water(w.ground) { w.people[i].points = 0 }
         w.people[i].walker.shows_to(mut w.ground)
         if w.people[i].points <= 0 {
             w.ground.drops(i)
@@ -415,13 +447,14 @@ priv fn World.stands(mut w: World) {
     w.people[0].walker.beta = beta
     w.people[0].walker.enters(w.ground)
     for z in w.ground.zones {
-        if !w.action || z.kind != TEXT && z.kind != GIVER || !z.has(hqr.scene.Spot { x: at.x, y: std.num.max(at.y, 0), z: at.z }) { continue }
-        if z.kind == GIVER { w.action = false } else if faces(w.ground, z, at, beta) { w.said.push(Said { who: 0, text: z.number, sign: true }) }
+        if !w.action || z.kind != TEXT && z.kind != GIVER || !w.ground.is_in(z, at) { continue }
+        if z.kind == GIVER { if w.ground.units == .Lba2 { w.action = false } } else if faces(w.ground, z, at, beta) { w.said.push(Said { who: 0, text: z.number, sign: true }) }
     }
 }
 
-/// `GereZoneMessage`: whether somebody looks at the side of the zone that the text is on.
+/// `GereZoneMessage`: whether somebody looks at the side of the zone that the text is on. In LBA1 any will do.
 priv fn faces(g: hqr.walk.Ground, z: hqr.scene.Zone, at: hqr.scene.Spot, beta: i64) -> bool {
+    if g.units == .Lba1 { return true }
     let (x0, x1, z0, z1) = (z.low.x - at.x, z.high.x - at.x, z.low.z - at.z, z.high.z - at.z)
     match z.info[2] {
         1 => beta >= g.compass.way(x1, z0) && beta <= g.compass.way(x0, z0)
@@ -491,17 +524,21 @@ priv fn Person.turns(mut p: Person, given: u64, at: u64, so: bool) -> bool {
 /// Whether an order isn't run here, in the life of `who`: hits, films, music and sounds, the camera, the inventory, what is
 /// given or thrown, pieces of rooms, and all that would be done to Twinsen but to his notes. The life goes on after it,
 /// but for those that `ends`.
-pub fn is_left_out(who: u64, code: u64, first: i64) -> bool {
+pub fn is_left_out(units: hqr.model.Units, who: u64, code: u64, first: i64) -> bool { is_skipped(who, meant(units, code), first) }
+
+priv fn is_skipped(who: u64, code: u64, first: i64) -> bool {
     match code {
         CAM_FOLLOW | FLOW_OF => true
         SET_TRACK_OF | STOP_TRACK_OF | RESTORE_TRACK_OF | SET_DIR_OF | BODY_OF | ANIM_OF | KILL | SET_POINTS | SUB_POINTS | ADD_POINTS | SET_ARMOUR_OF => first == 0
         SUICIDE => who == 0
-        _ => ends(code) || !is_nothing(code) && !is_run(code) || who == 0 && is_done_to_oneself(code)
+        _ => is_way_out(code) || !is_nothing(code) && !is_run(code) || who == 0 && is_done_to_oneself(code)
     }
 }
 
 /// Nobody answers here, and nobody goes elsewhere, so a life ends with a question or a way out.
-pub fn ends(code: u64) -> bool { is_one_of(code, ENDING[..]) }
+pub fn ends(units: hqr.model.Units, code: u64) -> bool { is_way_out(meant(units, code)) }
+
+priv fn is_way_out(code: u64) -> bool { is_one_of(code, ENDING[..]) }
 
 priv fn is_nothing(code: u64) -> bool { is_one_of(code, NOTHING[..]) }
 
@@ -517,7 +554,8 @@ priv fn is_one_of(code: u64, some: [u64]) -> bool {
 /// Does an order. Whether the round goes on.
 priv fn World.does(mut w: World, i: u64, o: Order, at: u64) -> bool {
     let first = o.args[0]
-    let left_out = is_left_out(i, o.code, first)
+    let left_out = is_skipped(i, o.code, first)
+    let old = w.ground.units == .Lba1
     match o.code {
         0 | END_LIFE => {
             w.people[i].step = .None
@@ -525,8 +563,11 @@ priv fn World.does(mut w: World, i: u64, o: Order, at: u64) -> bool {
         }
         RETURN | END_BEHAVIOUR => return false
         SUICIDE => {
-            if !left_out { w.dies(i) }
-            return false
+            if left_out { return old }
+            if old { w.ground.drops(i) }
+            w.dies(i)
+            // LBA1 goes on with the life of who has just died.
+            return old
         }
         SET_CUBE_VAR => w.cube[first.to_u64()] = o.args[1] & 255
         ADD_CUBE_VAR => w.cube[first.to_u64()] = std.num.min(w.cube[first.to_u64()] + o.args[1], 255)
@@ -534,17 +575,29 @@ priv fn World.does(mut w: World, i: u64, o: Order, at: u64) -> bool {
         SET_GAME_VAR => w.game[first.to_u64()] = o.args[1]
         ADD_GAME_VAR => w.game[first.to_u64()] = std.num.min(w.game[first.to_u64()] + o.args[1], 32767)
         SUB_GAME_VAR => w.game[first.to_u64()] = std.num.max(w.game[first.to_u64()] - o.args[1], -32768)
-        NEXT_CHAPTER => w.game[CHAPTER] += 1
+        NEXT_CHAPTER => if old { w.chapter += 1 } else { w.game[CHAPTER] += 1 }
         USE_KEY => w.keys = std.num.max(w.keys - 1, 0)
         GIVE_GOLD => w.gold = std.num.max(w.gold - first, 0)
         ADD_GOLD => w.gold = std.num.min(w.gold + first, 999)
         MAGIC_LEVEL => {
             w.magic_level = first
-            w.magic = first * 20 & 255
+            w.magic = w.full_magic()
         }
         SUB_MAGIC => w.magic = std.num.max(w.magic - first, 0)
-        FULL_POINT => w.magic = w.magic_level * 20 & 255
-        USED_INVENTORY => w.used[first.to_u64()] = true
+        FULL_POINT => w.magic = w.full_magic()
+        USED_INVENTORY => if !old || first < USABLE { w.used[first.to_u64()] = true }
+        ADD_FUEL => w.fuel = std.num.min(w.fuel + first, 100)
+        SUB_FUEL => w.fuel = std.num.max(w.fuel - first, 0)
+        // It lies in wait until Twinsen throws it.
+        PENGUIN => if first.to_u64() < w.people.len() && first > 0 {
+            let points = w.people[first.to_u64()].points
+            w.dies(first.to_u64())
+            w.people[first.to_u64()].points = points
+        }
+        EXPLODE => {
+            // Only the random numbers that it takes.
+            for n in [512i64, 256, 512] { let _ = w.ground.below(n) }
+        }
         ACTION => w.action = true
         MESSAGE | ADD_MESSAGE => w.said.push(Said { who: i, text: first, by: i, step: at })
         MESSAGE_ZOE => w.said.push(Said { who: 0, text: first, by: i, step: at })
@@ -563,14 +616,17 @@ priv fn World.does(mut w: World, i: u64, o: Order, at: u64) -> bool {
             if w.alive(first) { for n in [256i64, 128, 256] { let _ = w.ground.below(n) } }
         }
         SET_TRACK_OF | STOP_TRACK_OF | RESTORE_TRACK_OF | SET_DIR_OF | BODY_OF | ANIM_OF | KILL | SET_POINTS | SUB_POINTS | ADD_POINTS | SET_ARMOUR_OF => {
-            if !left_out && first.to_u64() < w.people.len() { if o.code == KILL { w.dies(first.to_u64()) } else { w.people[first.to_u64()].is_told(mut w.ground, o) } }
+            if left_out || first.to_u64() >= w.people.len() {} else if o.code == KILL {
+                if old { w.ground.drops(first.to_u64()) }
+                w.dies(first.to_u64())
+            } else { w.people[first.to_u64()].is_told(mut w.ground, o) }
         }
         CAM_FOLLOW => {
             // The camera stays, but the game looks which zone they are in.
-            if first.to_u64() < w.people.len() { w.people[first.to_u64()].walker.enters(w.ground) }
+            if !old && first.to_u64() < w.people.len() { w.people[first.to_u64()].walker.enters(w.ground) }
         }
         code => {
-            if ends(code) {
+            if is_way_out(code) {
                 w.people[i].step = .None
                 w.people[i].stopped = .Some(at)
                 return false
@@ -581,8 +637,10 @@ priv fn World.does(mut w: World, i: u64, o: Order, at: u64) -> bool {
     true
 }
 
-/// Whether there is somebody of that number to do something to.
-priv fn World.alive(w: World, who: i64) -> bool { who >= 0 && who.to_u64() < w.people.len() && w.people[who.to_u64()].points > 0 }
+priv fn World.full_magic(w: World) -> i64 { if w.ground.units == .Lba1 { w.magic_level * 20 } else { w.magic_level * 20 & 255 } }
+
+/// Whether there is somebody of that number to do something to. LBA1 doesn't care whether they live.
+priv fn World.alive(w: World, who: i64) -> bool { who >= 0 && who.to_u64() < w.people.len() && (w.ground.units == .Lba1 || w.people[who.to_u64()].points > 0) }
 
 priv fn World.sets_zones(mut w: World, kind: i64, number: i64, to: i64) {
     for z in mut w.ground.zones { if z.kind == kind && z.number == number { z.info[1] = to } }
@@ -592,6 +650,7 @@ priv fn World.sets_zones(mut w: World, kind: i64, number: i64, to: i64) {
 priv fn Person.is_told(mut p: Person, mut g: hqr.walk.Ground, o: Order) {
     match o.code {
         SUB_POINTS => p.points = std.num.max(p.points - o.args[1], 0)
+        SET_POINTS if g.units == .Lba1 => p.points = o.args[1]
         SET_POINTS | ADD_POINTS => {
             if p.dead {
                 p.dead = false
@@ -600,14 +659,14 @@ priv fn Person.is_told(mut p: Person, mut g: hqr.walk.Ground, o: Order) {
             }
             p.points = std.num.min((if o.code == ADD_POINTS { p.points } else { 0 }) + o.args[1], FULL)
         }
-        _ => if p.points > 0 {
+        _ => if p.points > 0 || g.units == .Lba1 {
             match o.code {
-                SET_TRACK_OF => p.walker.sent(o.jump)
-                STOP_TRACK_OF => p.stops()
-                RESTORE_TRACK_OF => p.walker.sent(p.kept_track)
+                SET_TRACK_OF => p.goes_to(g, o.jump)
+                STOP_TRACK_OF => p.stops(g)
+                RESTORE_TRACK_OF => p.goes_to(g, p.kept_track)
                 SET_DIR_OF => p.walker.takes(mut g, o.args[1], o.args[2])
                 BODY_OF => p.walker.wears(g, o.args[1])
-                ANIM_OF => { let _ = p.walker.plays(g, o.args[1].to_u64(), true) }
+                ANIM_OF => { let _ = p.walker.plays(g, o.args[1].to_u64(), g.units == .Lba2) }
                 _ => {}
             }
         }
@@ -615,13 +674,21 @@ priv fn Person.is_told(mut p: Person, mut g: hqr.walk.Ground, o: Order) {
     p.walker.shows_to(mut g)
 }
 
-priv fn Person.stops(mut p: Person) {
+priv fn Person.stops(mut p: Person, g: hqr.walk.Ground) {
     p.kept_track = p.walker.label_at
-    p.walker.sent(.None)
+    p.goes_to(g, .None)
 }
+
+/// Another track, or none. LBA1 leaves the one before as it is, and hasn't passed the label yet.
+priv fn Person.goes_to(mut p: Person, g: hqr.walk.Ground, to: Option<u64>) { if g.units == .Lba1 { p.walker.step = to } else { p.walker.sent(to) } }
 
 /// `LM_SET_DIR` and `AdjustDirObject`
 priv fn hqr.walk.Walker.takes(mut w: hqr.walk.Walker, mut g: hqr.walk.Ground, mode: i64, of: i64) {
+    if g.units == .Lba1 {
+        w.mode = mode
+        if mode == FOLLOW { w.info[3] = of }
+        return
+    }
     if w.mode == WAGON || w.mode == ROUND || w.mode == ROUND_FACING || w.mode == BY_HAND { w.clear(g) }
     w.mode = mode
     match mode {
@@ -642,21 +709,25 @@ priv fn hqr.walk.Walker.takes(mut w: hqr.walk.Walker, mut g: hqr.walk.Ground, mo
 priv fn Person.obeys(mut p: Person, mut g: hqr.walk.Ground, mut game: Vec<i64>, o: Order) {
     let first = o.args[0]
     match o.code {
-        SET_TRACK => p.walker.sent(o.jump)
-        STOP_TRACK => p.stops()
-        RESTORE_TRACK => p.walker.sent(p.kept_track)
+        SET_TRACK => p.goes_to(g, o.jump)
+        STOP_TRACK => p.stops(g)
+        RESTORE_TRACK => p.goes_to(g, p.kept_track)
         SET_DIR => p.walker.takes(mut g, first, o.args[1])
         BODY => p.walker.wears(g, first)
         NO_BODY => p.walker.wears(g, -1)
-        ANIM => { let _ = p.walker.plays(g, first.to_u64(), true) }
-        ANIM_SET => p.walker.restarts(g, first.to_u64())
+        ANIM => { let _ = p.walker.plays(g, first.to_u64(), g.units == .Lba2) }
+        ANIM_SET => if g.units == .Lba2 { p.walker.restarts(g, first.to_u64()) } else {
+            p.walker.act = .None
+            p.walker.use = NONE
+            let _ = p.walker.plays(g, first.to_u64(), false)
+        }
         ANIM_TALKING => p.talks = first.to_u64()
         SET_FRAME => if !p.walker.is_sprite() { p.walker.set_frame(g, first.to_u64()) }
         SET_SPRITE => if p.walker.is_sprite() { p.walker.shows(first) }
         SET_FRAME_3DS => if p.walker.animated { p.walker.shows(std.num.min(first, p.walker.kit.frames[1] - p.walker.kit.frames[0]) + p.walker.kit.frames[0]) }
         FALLABLE => {
             if first == 1 { p.walker.flags |= FALLS } else { p.walker.flags &= ~FALLS }
-            if first == 2 && p.walker.falling {
+            if g.units == .Lba2 && first == 2 && p.walker.falling {
                 p.walker.falling = false
                 let _ = p.walker.plays(g, hqr.walk.REST, true)
             }
@@ -680,10 +751,11 @@ priv fn Person.obeys(mut p: Person, mut g: hqr.walk.Ground, mut game: Vec<i64>, 
             // Scene 188 of LBA2 names a point that there isn't.
             if first < 0 || first.to_u64() >= g.points.len() { return }
             p.walker.at = g.point(first)
+            if g.units == .Lba1 { return }
             if p.walker.mode == WAGON { p.walker.info = [0, 0, 0, 0] }
             p.walker.lets_go(mut g)
         }
-        DOOR_LEFT | DOOR_RIGHT | DOOR_UP | DOOR_DOWN => p.walker.opens(o.code, first)
+        DOOR_LEFT | DOOR_RIGHT | DOOR_UP | DOOR_DOWN => p.walker.opens(g.whole_turn() / 4, o.code, first)
         TRACK_TO_VAR => game[first.to_u64()] = std.num.max(p.walker.label, 0)
         VAR_TO_TRACK => {
             let label = game[first.to_u64()] & 255
@@ -696,18 +768,18 @@ priv fn Person.obeys(mut p: Person, mut g: hqr.walk.Ground, mut game: Vec<i64>, 
 }
 
 /// A door that is open at once.
-priv fn hqr.walk.Walker.opens(mut w: hqr.walk.Walker, code: u64, far: i64) {
+priv fn hqr.walk.Walker.opens(mut w: hqr.walk.Walker, quarter: i64, code: u64, far: i64) {
     match code {
         DOOR_LEFT => {
-            w.beta = 3072
+            w.beta = quarter * 3
             w.at.x = w.home.x - far
         }
         DOOR_RIGHT => {
-            w.beta = 1024
+            w.beta = quarter
             w.at.x = w.home.x + far
         }
         DOOR_UP => {
-            w.beta = 2048
+            w.beta = quarter * 2
             w.at.z = w.home.z - far
         }
         _ => {
@@ -722,7 +794,13 @@ priv fn hqr.walk.Walker.opens(mut w: hqr.walk.Walker, code: u64, far: i64) {
 /// The questions: `DoFuncLife`.
 priv fn World.answer(mut w: World, i: u64, t: hqr.script.Test) -> i64 {
     let of = if t.of is .Some(n) { n.to_u64() } else { i }
+    let old = w.ground.units == .Lba1
     match t.ask {
+        Q_GAME_VAR if old && of < CARRIED && w.game[TAKEN_AWAY] != 0 => return 0
+        Q_USES if old => return if of < CARRIED && w.used[of] && w.game[of] == 1 && w.game[TAKEN_AWAY] == 0 { 1 } else { 0 }
+        Q_CHAPTER if old => return w.chapter
+        Q_FUEL if old => return w.fuel
+        Q_CD if old => return 1
         Q_CUBE_VAR => return w.cube[of]
         Q_GAME_VAR => return w.game[of]
         Q_CHAPTER => return w.game[CHAPTER]
@@ -739,7 +817,7 @@ priv fn World.answer(mut w: World, i: u64, t: hqr.script.Test) -> i64 {
     }
     if of >= w.people.len() { return 0 }
     match t.ask {
-        Q_COL | Q_COL_OF => if w.people[of].points <= 0 { -1 } else { w.people[of].walker.met }
+        Q_COL | Q_COL_OF => if w.people[of].points <= 0 || old && w.people[of].walker.met == hqr.walk.NOBODY { -1 } else { w.people[of].walker.met }
         Q_WALL | Q_WALL_OF => if w.people[of].points <= 0 { 255 } else if w.people[of].walker.bumped { 1 } else { 0 }
         Q_ZONE | Q_ZONE_OF => w.people[of].walker.zone
         Q_BODY | Q_BODY_OF => w.people[of].walker.look
@@ -749,7 +827,7 @@ priv fn World.answer(mut w: World, i: u64, t: hqr.script.Test) -> i64 {
         Q_BETA | Q_BETA_OF => w.people[of].walker.beta
         Q_CARRIED | Q_CARRIED_OF => w.ground.things[of].by
         // Nobody hits anybody here.
-        Q_HIT_BY | Q_HIT_BY_OF => hqr.walk.NOBODY
+        Q_HIT_BY | Q_HIT_BY_OF => if old { -1 } else { hqr.walk.NOBODY }
         Q_DISTANCE | Q_DISTANCE_3D | Q_CONE_VIEW | Q_DISTANCE_MESSAGE | Q_ANGLE | Q_REAL_ANGLE | Q_ANGLE_OF => if w.people[of].dead { FAR } else { between(w.ground, t.ask, w.people[i].walker, w.people[of].walker, of == 0) }
         // Nobody has chosen anything, there is no demo and the computer is fast.
         _ => 0
@@ -768,11 +846,12 @@ priv fn between(g: hqr.walk.Ground, ask: u64, a: hqr.walk.Walker, b: hqr.walk.Wa
     let near = std.i64.abs(y) < NEAR_IN_HEIGHT
     let far = if near { std.num.min(flat, FAR) } else { FAR }
     let off = a.beta - g.compass.way(x, z)
+    let turn = g.whole_turn()
     match ask {
         Q_DISTANCE => far
         Q_DISTANCE_3D => std.num.min(hqr.compass.distance_up(x, y, z), FAR)
         // Twinsen is only out of sight when he sneaks, which he never does here.
-        Q_CONE_VIEW => if him || off + 512 & 4095 <= 1024 { far } else { FAR }
+        Q_CONE_VIEW => if him || off + turn / 8 & turn - 1 <= turn / 4 { far } else { FAR }
         Q_DISTANCE_MESSAGE => if off + 1024 & 4095 <= 1792 { far } else { FAR }
         Q_ANGLE => folded(off & 4095)
         Q_ANGLE_OF => folded(b.beta - g.compass.way(-x, -z) & 4095)
@@ -783,6 +862,16 @@ priv fn between(g: hqr.walk.Ground, ask: u64, a: hqr.walk.Walker, b: hqr.walk.Wa
 priv fn folded(angle: i64) -> i64 { if angle > 2048 { 4096 - angle } else { angle } }
 
 // For `hqr-blood lives`.
+
+/// The same as cpp/lives1.c has it: each order, and the last answer before it.
+pub fn Person.trail1(p: Person, who: u64) -> i64 {
+    let (out, last): (i64, i64) = (0, 0)
+    for r in p.ran {
+        out = out * 961 + (p.life[r.step].at.to_i64() + 1) * 31 + (last & 65535) & 0xFFFFFFFF
+        if r.answer is .Some(a) { last = a } else if p.life[r.step].code == POS_POINT && who > 0 { last = p.life[r.step].args[0] }
+    }
+    out
+}
 
 /// A number for the orders that ran and what was asked, as cpp/lives.cpp has it.
 pub fn Person.trail(p: Person) -> i64 {
@@ -806,7 +895,7 @@ pub fn World.sum(w: World) -> i64 {
     let out = w.ground.seed
     for i in 0u64..80 { out = out * 31 + w.cube[i] & 0xFFFFFFFF }
     for i in 0u64..256 { out = out * 31 + (w.game[i] & 65535) & 0xFFFFFFFF }
-    for v in [w.keys, w.magic_level, w.magic, w.gold, 0] { out = out * 31 + (v & 65535) & 0xFFFFFFFF }
+    for v in if w.ground.units == .Lba1 { [w.keys, w.magic_level, w.magic, w.gold, w.fuel, w.chapter][..] } else { [w.keys, w.magic_level, w.magic, w.gold, 0][..] } { out = out * 31 + (v & 65535) & 0xFFFFFFFF }
     out
 }
 

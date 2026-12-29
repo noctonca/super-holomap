@@ -1417,20 +1417,23 @@ fn walks(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.
     std.sys.Stdio.eprintln("$game: $count walks of a minute")
 }
 
-/// Everybody in LBA2's rooms lives there together for a minute, without Twinsen and with him in a few places, as
-/// cpp/lives.cpp has it. That file says what is written.
+/// Everybody in the rooms of a game lives there together for a minute, without Twinsen and with him in a few places, as
+/// cpp/lives.cpp and cpp/lives1.c have it. Those files say what is written.
 fn lives(dir: str, every: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     let stage = stage_in(dir)?
     let sets = hqr.gallery.open(dir) catch {
         std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
         f => fail Refused { text: f.text() },
     }
+    let old = stage.units == .Lba1
+    let game = if old { "LBA1" } else { "LBA2" }
+    let half: i64 = if old { 512 } else { 2048 }
     let (rooms, cast): (Option<u64>, Option<hqr.gallery.Cast>) = (.None, .None)
     for i in 0..sets.len() {
-        if sets[i].name == "LBA2 rooms" { rooms = .Some(i) }
-        if sets[i].name == "LBA2 models" { cast = sets[i].cast.clone() }
+        if sets[i].name == "$game rooms" { rooms = .Some(i) }
+        if sets[i].name == "$game models" { cast = sets[i].cast.clone() }
     }
-    let (.Some(rooms), .Some(cast)) = (rooms, cast) else { fail Refused { text: "no rooms of LBA2" } }
+    let (.Some(rooms), .Some(cast)) = (rooms, cast) else { fail Refused { text: "no rooms of $game" } }
     let (count, minutes): (u64, u64) = (0, 0)
     for n in 0..stage.len() {
         if n % every != 0 { continue }
@@ -1446,7 +1449,7 @@ fn lives(dir: str, every: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refus
             let i = 2 + (all.len().to_i64() - 2) * part.to_i64() / 3
             if i < 1 || i >= all.len().to_i64() { continue }
             let at = scene.actors[i.to_u64() - 1].at
-            places.push(.Some((hqr.scene.Spot { x: at.x, y: at.y, z: at.z + 700 }, 2048)))
+            places.push(.Some((hqr.scene.Spot { x: at.x, y: at.y, z: at.z + 700 }, half)))
         }
         for z in scene.zones {
             if z.kind == 2 { places.push(.Some((hqr.scene.Spot { x: (z.low.x + z.high.x) / 2, y: z.low.y, z: (z.low.z + z.high.z) / 2 }, 0))) }
@@ -1459,6 +1462,13 @@ fn lives(dir: str, every: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refus
             if places[p] is .Some(there) { w.puts_him(there.0, there.1) }
             let out = std.bytes.Bytes.new()
             put_words(mut out, [-1, n.to_i64(), p.to_i64(), all.len().to_i64()])
+            if old {
+                // lives1.py has the game start from there.
+                let him: [i64; 4] = if places[p] is .Some(there) { [there.1 * 2 + 1, there.0.x, there.0.y, there.0.z] } else { [0, 0, 0, 0] }
+                put_words(mut out, him[..].to_vec())
+                let story: Vec<i64> = if p >= usual { [n.to_i64() * 16 + (p - usual).to_i64() + 1, if p - usual > 1 { 16 } else { 4 }] } else { [0, 0] }
+                put_words(mut out, story)
+            }
             let last: Vec<Vec<i64>> = []
             let sum: i64 = -1
             for step in 0i64..1500 {
@@ -1466,7 +1476,7 @@ fn lives(dir: str, every: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refus
                 w.goes()
                 for s in w.said { put_words(mut out, [step, 1001, s.who.to_i64(), s.text]) }
                 for i in 0..w.people.len() {
-                    let now = noted(w, i)
+                    let now = if old { noted1(w.people[i], i, w.ground.things[i].by) } else { noted(w, i) }
                     if step == 0 { last.push(now.clone()) } else if last[i] == now { continue }
                     put_words(mut out, [step, i.to_i64()])
                     put_words(mut out, now)
@@ -1482,7 +1492,7 @@ fn lives(dir: str, every: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refus
         }
         count += 1
     }
-    std.sys.Stdio.eprintln("LBA2: $minutes minutes of life in $count rooms")
+    std.sys.Stdio.eprintln("$game: $minutes minutes of life in $count rooms")
 }
 
 fn put_words(mut out: std.bytes.Bytes, some: Vec<i64>) { for v in some { out.push_u16_le((v & 65535).to_u16()) } }
@@ -1506,6 +1516,25 @@ fn noted_of(p: hqr.living.Person, i: u64, by: i64) -> Vec<i64> {
     [
         a.at.x, a.at.y, a.at.z, a.beta, a.alpha, track, a.label, places[0], a.shown(), if thing { -1 } else { a.playing() }, flags, p.points, a.met, if a.bumped { 128 } else { 0 },
         a.zone, by, posed(a) & 65535, places[2], places[1], if thing { 0 } else { a.look }, if thing { 0 } else { a.use.to_i64() }, a.mode, trail,
+    ]
+}
+
+/// The same for LBA1.
+fn noted1(p: hqr.living.Person, i: u64, by: i64) -> Vec<i64> {
+    let a: view hqr.walk.Walker = p.walker
+    let places = p.places()
+    let trail = p.trail1(i)
+    trail = (trail ^ trail >> 16) & 65535
+    if i == 0 { return [0, 0, 0, 0, 0, 0, 0, places[0], 0, 0, 0, p.points, 0, a.zone, 0, 0, 0, 0, 0, 0, 0, trail] }
+    let flags: i64 = 0
+    let bits = [a.falling, a.part_of_room, p.dead, a.flags >> 9 & 1 == 1, a.flags >> 11 & 1 == 1, a.flags & 1 == 1, a.flags >> 1 & 1 == 1]
+    for b in 0..bits.len() { if bits[b] { flags += 1i64 << b.to_i64() } }
+    let thing = a.flags & hqr.scene.SPRITE != 0
+    let track = if a.step is .Some(s) && s < a.steps.len() { a.steps[s].at.to_i64() } else { -1 }
+    let label = if a.label_at is .Some(s) && s < a.steps.len() { a.steps[s].at.to_i64() } else { -1 }
+    [
+        a.at.x, a.at.y, a.at.z, a.beta, if thing { a.alpha } else { 0 }, track, a.label, places[0], if thing || a.shown() < 0 { a.shown() } else { 0 }, if thing { -1 } else { a.playing() }, flags, p.points,
+        if a.met == hqr.walk.NOBODY { -1 } else { a.met }, a.zone, by, posed(a) & 65535, label, places[2], if thing { 0 } else { a.look }, if thing { 0 } else { a.use.to_i64() }, a.mode, trail,
     ]
 }
 

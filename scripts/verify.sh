@@ -235,7 +235,14 @@ lives() {
     cmp "$tmp/lives.c" "$tmp/lives.b"
     grep -q "LBA2: [0-9]* minutes of life in [1-9]" "$tmp/lives.2"
     echo "same: what everybody in those rooms does, asks and says at each step, and every variable, as with lba2cc's code"
-    if [ -f build/page/viewer.wasm ]; then node scripts/page_test.mjs --lives "$ASSETS/lba2-gog-dosbox"; else echo "SKIPPED: who lives in a room on the web page, not built"; fi
+    if [ -f build/page/viewer.wasm ]; then
+        for game in lba1 lba2; do node scripts/page_test.mjs --lives "$ASSETS/$game-gog-dosbox"; done
+    else echo "SKIPPED: who lives in a room on the web page, not built"; fi
+}
+lives1() {
+    [ -f "$LBA1RE/l1render.py" ] && command -v uv > /dev/null || { echo "SKIPPED: how LBA1's people live, no lba1-re or uv"; return 0; }
+    # Every 22nd room; all of them with 1, in about five minutes.
+    uv run -q --with unicorn==2.1.4 --with capstone python scripts/lives1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE" "${LIVES1_EVERY:-22}"
 }
 old_films() {
     disc=$ASSETS/lba1-gog-dosbox/LBA.DOT
@@ -392,7 +399,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people walks lives old_films films player music midi page page_music damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people walks lives lives1 old_films films player music midi page page_music damage"
 start seeds tests $short
 finish $short
 start models

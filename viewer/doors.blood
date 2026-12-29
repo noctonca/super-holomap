@@ -136,9 +136,11 @@ fn inside(corners: Vec<(f64, f64)>, at: (f64, f64)) -> bool {
 }
 
 /// Moves the view so that a way out is in it.
-priv fn State.see_door(mut s: State, d: u64) {
+priv fn State.see_door(mut s: State, d: u64) { s.see(s.doors[d].corners[6]) }
+
+/// Moves the view so that a point of the picture is in it.
+fn State.see(mut s: State, c: (f64, f64)) {
     let .Some(v) = s.view else { return }
-    let c = s.doors[d].corners[6]
     let (x, y) = v.over(c.0, c.1)
     let (w, h) = (s.layout.view().w.to_f64(), s.layout.view().h.to_f64())
     if x < 0.0 || y < 0.0 || x > w || y > h { s.view = .Some(v.pan(x - w / 2.0, y - h / 2.0)) }

@@ -28,18 +28,18 @@ HEAD = struct.Struct('<3I')
 FIELD = 'x y z turn slope order look animation state pose'.split()
 
 
-def compiled():
-    """The code of walks1.c, and where in it each function is. It has no fixed-up places, as all it calls is."""
+def compiled(source):
+    """The code of `source`, and where in it each function is. It has no fixed-up places, as all it calls is."""
     with tempfile.TemporaryDirectory() as d:
         subprocess.run(['clang', '-target', 'i386-unknown-elf', '-march=i486', '-O2', '-w', '-ffreestanding', '-fno-pic', '-fno-builtin',
-                        '-fno-asynchronous-unwind-tables', '-c', HERE + '/../cpp/walks1.c', '-o', d + '/walks1.o'], check=True)
+                        '-fno-asynchronous-unwind-tables', '-c', HERE + '/../cpp/' + source, '-o', d + '/walks1.o'], check=True)
         data = open(d + '/walks1.o', 'rb').read()
     at, = struct.unpack_from('<I', data, 0x20)
     size, count, names = struct.unpack_from('<3H', data, 0x2E)
     parts = [struct.unpack_from('<10I', data, at + size * i) for i in range(count)]
     def name(part, n): return data[part[4] + n:data.index(b'\0', part[4] + n)].decode()
     parts = {name(parts[names], p[0]): p for p in parts}
-    if any(p[1] == 9 for p in parts.values()): sys.exit('walks1.c: something in it has to be linked')
+    if any(p[1] == 9 for p in parts.values()): sys.exit(source + ': something in it has to be linked')
     text, symbols = parts['.text'], parts['.symtab']
     found = {}
     for i in range(symbols[5] // 16):
@@ -49,20 +49,27 @@ def compiled():
 
 
 class Game(people1.Game):
-    def __init__(self):
+    def __init__(self, source='walks1.c'):
         super().__init__()
         e = self.e
-        code, found = compiled()
+        code, self.found = compiled(source)
         e.uc.mem_map(CODE, 0x10000)
         e.uc.mem_map(WORK, 0x100000)
         e.uc.mem_write(CODE, code)
-        self.walk = CODE + found['walk']
+        self.walk = CODE + self.found['walk']
         # Sounds, and a film; it may say that somebody is in a wall, and goes on.
         e.uc.mem_write(e.addr('Message'), b'\x31\xc0\xc3')
         for quiet in ['HQ_3D_MixSample', 'HQ_MixSample', 0x1C9AC, 'PlayAnimFla']: e.uc.mem_write(e.addr(quiet), b'\x31\xc0\xc3')
         # ChangeCube still takes its files from here, before it.
-        self.own = {name: (e.addr(name), e.mem(name, 5), b'\xe9' + struct.pack('<i', CODE + found[name] - e.addr(name) - 5)) for name in ['HQR_Get', 'rand']}
+        self.own = {}
+        self.takes('HQR_Get', 'rand')
         self.moves = dict(self.entries('%s/ANIM.HQR' % GAME))
+
+    def takes(self, *names):
+        """The functions of those names take the places of the game's."""
+        for name in names:
+            a = self.e.addr(name)
+            self.own[name] = a, self.e.mem(a, 5), b'\xe9' + struct.pack('<i', CODE + self.found[name] - a - 5)
 
     def enter(self, n):
         for a, old, _ in self.own.values(): self.e.uc.mem_write(a, bytes(old))
@@ -72,12 +79,18 @@ class Game(people1.Game):
         buffer = self.allocate(5000)
         for name in ('BufferAnim', 'PtrBufferAnim'): self.e.wr(name, buffer, '<I')
         for a, _, new in self.own.values(): self.e.uc.mem_write(a, new)
+        self.keep()
+
+    def keep(self):
         self.scene = [(o.base, bytes(self.e.uc.mem_read(o.base, len(o.data)))) for o in self.e.le.objs[1:]]
         self.memory = bytes(self.e.uc.mem_read(MORE, self.at - MORE))
 
+    def back(self):
+        for a, data in [*self.scene, (MORE, self.memory)]: self.e.uc.mem_write(a, data)
+
     def walks(self, who, start):
         e = self.e
-        for a, data in [*self.scene, (MORE, self.memory)]: e.uc.mem_write(a, data)
+        self.back()
         for i in range(e.rd('NbObjets')):
             if i != who: e.wr('ListObjet', -1, '<h', OBJECT * i + 0x18)
         e.call(self.walk, who, start, limit=0)

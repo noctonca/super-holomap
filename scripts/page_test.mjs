@@ -287,15 +287,15 @@ function speak({ key, said, wait, view, sounds }, group) {
 }
 
 /** Words that stop everybody, and are heard only once that is asked for; and Twinsen put into a room of LBA2, moved, turned, asked for and taken away. Says what is wrong. */
-function live({ key, said, wait, view, drag, sounds }, group) {
+function live({ key, said, wait, view, drag, sounds }, group, old) {
   const NEXT = 46, SPACE = 32, A = 97, L = 108, P = 112, Q = 113, S = 115, V = 118, W = 119
   const line = () => said().find(t => /\.$/.test(t)), speaking = () => said().includes('Go on')
   const same = (a, b) => a.length === b.length && a.every((n, i) => n === b[i])
   const now = () => view().rgba.slice()
   key(49 + group)
   key(ENTER)
-  // Beside a chair in Twinsen's house.
-  const spot = [460, 283], other = [560, 340]
+  // Beside a chair in Twinsen's house, or on the floor of LBA1's prison.
+  const [spot, other] = old ? [[250, 230], [310, 260]] : [[460, 283], [560, 340]]
   let before = now()
   key(W)
   if (!said().includes('Way in') || !line().startsWith('Click')) return `W asks for no place: ${line()}`
@@ -334,7 +334,7 @@ function live({ key, said, wait, view, drag, sounds }, group) {
   if (said().includes('Take away')) return 'W does not take him away'
   // From room to room, until somebody speaks.
   let spoke = 0, heard = 0
-  for (let room = 0; room < 148 && heard < 2; room++, key(NEXT)) {
+  for (let room = 0; room < (old ? 120 : 148) && heard < 2; room++, key(NEXT)) {
     for (let i = 0; i < 40 && !speaking(); i++) wait(50)
     if (!speaking()) continue
     spoke++
@@ -356,7 +356,7 @@ function live({ key, said, wait, view, drag, sounds }, group) {
     if (said().includes('Quiet')) key(V)
   }
   if (heard < 2) return `only ${heard} of ${spoke} who speak are heard`
-  console.log(`same: Twinsen can be put in a room, dragged, turned and taken away, ${spoke} times all wait while somebody speaks, and nobody is heard unasked`)
+  console.log(`same: Twinsen can be put in a room of ${old ? 'LBA1' : 'LBA2'}, dragged, turned and taken away, ${spoke} times all wait while somebody speaks, and nobody is heard unasked`)
 }
 
 let failed = 0
@@ -620,7 +620,7 @@ for (const dir of process.argv[2] === '--lines' ? process.argv.slice(3) : []) {
 }
 for (const dir of process.argv[2] === '--lives' ? process.argv.slice(3) : []) {
   const page = begin(await read(await pick(under(dir)), () => {})), groups = [...new Set(page.said())].filter(t => SETS[t])
-  const bad = live(page, groups.indexOf('Rooms'))
+  const bad = live(page, groups.indexOf('Rooms'), !groups.includes('Islands'))
   if (bad) { failed++; console.log(`DIFFERENT: lives in rooms: ${bad}`) }
 }
 for (const dir of process.argv[2] === '--music' ? process.argv.slice(3) : []) {

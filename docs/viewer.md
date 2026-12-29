@@ -94,22 +94,22 @@ An open room has its people and things in it as the scene starts, and they live 
 there unless you put him there, nor are shadows. T takes them all out and puts them back, and H adds those the game has but hides. Whoever
 stands on a layer or a row that is taken off goes with it. The picture beside the sheet shows the room alone.
 
-Each of them has a track, which is where to go, and a life, which is what to decide. In LBA2 both are run, as at the beginning of a new story:
-people choose their tracks, react when they arrive, get in each other's way, carry each other, talk and tell each other what to do. In LBA1 only the tracks are run yet,
-of those whose life starts one at once: 141 go somewhere, in 63 rooms. In both, "Start" beside a track in the panel makes somebody walk it from where they are.
+Each of them has a track, which is where to go, and a life, which is what to decide. Both are run, as at the beginning of a new story:
+people choose their tracks, react when they arrive, get in each other's way, carry each other, talk and tell each other what to do.
+"Start" beside a track in the panel makes somebody walk it from where they are.
 P, or "Stand still" in the corner, puts everybody back; P again lets them live from the start. How it was left holds for the rooms after it.
 
 What somebody says is shown below, in their colour, and all wait meanwhile, as in the games. Space or a click goes on, and so does the time it takes to read. Nobody says the
 same again within ten seconds. Voices are off until you ask for them with "Voices" in the corner, or V while no script is open; then whoever speaks is heard, in every room, until you turn them off again.
 
-W, or "Twinsen" in the corner, puts Twinsen in a room of LBA2: click the floor, or press Enter for where one comes in. Drag him somewhere else, turn him with Q and E, and press A for the
+W, or "Twinsen" in the corner, puts Twinsen in a room: click the floor, or press Enter for where one comes in. Drag him somewhere else, turn him with Q and E, and press A for the
 action key, so that people near him talk to him. All have buttons too, and W again takes him away. He only stands there, but he is seen, near and in the way, and scripts ask about that.
 
 Some orders aren't run, and the panel says so beside them:
 
 - Whoever comes to one of these stops living there, since what follows depends on you or happens elsewhere: a question with a choice, another scene, the end of the game.
 - These are passed over, as the rest of a life makes sense without them: fights and what is thrown or given; films, pictures, music, sounds and what the screen does; the camera; the inventory and the holomap;
-  pieces of a room that are swapped; and whatever would be done to Twinsen himself, but for his notes.
+  pieces of a room that are swapped; in LBA1 also Sendell's message; and whatever would be done to Twinsen himself, but for his notes.
 
 A way out is marked under the mouse, and the words below say where it leads: a room by name or number, or an island.
 Click it to go there; the view starts where one would come in. D marks the next way out and Shift with D

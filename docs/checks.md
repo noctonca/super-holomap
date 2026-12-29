@@ -184,8 +184,7 @@ nobody is in the way or carries another, zones do nothing, and floors that carry
 After four seconds of their first track, all 148 rooms of LBA2 are the same to the pixel as `AffScene` draws them with everybody where
 they then are (`hqr-cpp-walks LBA2DIR pictures`), and once they are put back each room is as it was. LBA1's pictures of people under way
 aren't compared, only their places and poses.
-Random numbers are the same ones in all, but not the games' own. Which tracks begin at once (`begins.blood`) is worked out from the life
-scripts for the viewer and has only unit tests. One line of lba2cc is put right first: a new animation with more groups than the last one read
+Random numbers are the same ones in all, but not the games' own. One line of lba2cc is put right first: a new animation with more groups than the last one read
 its own from the wrong place (`ANIM.CPP`; the original `ANIM.ASM` has it right).
 
 **Lives.** Everybody in each of LBA2's 148 rooms lives there for a minute of the game, 1,500 rounds, in `living.blood` and by lba2cc's own
@@ -201,8 +200,15 @@ Both sides leave out the same: hits, wagons that roll, what animations do by the
 134, 139, 144, 151 and 154 of `LIFE2` in `script.blood`; nor did the questions 6 and 26, for somebody else's look and the choice, or "in sight" for anybody but Twinsen. Scene 188 names point 255,
 which isn't there; the game takes what lies behind the last one, and here the order isn't run.
 
+LBA1's 120 rooms are done the same way, 1,612 minutes, by the same parts of `RELENT.EXE` in an emulator (`scripts/lives1.py`, `cpp/lives1.c`; every 22nd
+room, all with `LIVES1_EVERY=1` in about five minutes). What isn't run is taken out of the scripts there first. Beside what is left out for LBA2,
+the check has no random numbers at a death or in water, and no zones that do more than ask or tell.
+Never reached there: the orders 11, 39, 40, 59, 62, 67, 74, 75 and 95 of `LIFE1`, and the questions 19 and 26.
+Of five small changes to zones, directions, carrying and running into each other, every one changes a minute there, but the 22nd rooms alone show only three.
+
 With `--lives`, `scripts/page_test.mjs` puts Twinsen in a room of the page, drags, turns and takes him away, and looks that all wait while somebody speaks and that no voice begins unasked.
 In Node, 148 rooms of LBA2 with him in them take 1.1 ms a frame at 1024 by 710 in the middle one and 4.0 in the fullest, where one frame in twenty takes over 10 ms. Opening one takes 13 ms, 40 at most.
+LBA1's 120 take 1.1 ms in the middle one and 2.6 in the fullest, and 22 to open, 56 at most; at 1728 by 1080 1.9, 3.6, 29 and 86.
 
 `scripts/page_test.mjs` goes through the ways out of 20 rooms of each game in the page's program and back with Escape.
 It opens the scripts of four people in each and looks whether drawing only what changes as they walk gives what drawing everything gives.

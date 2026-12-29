@@ -20,8 +20,6 @@ struct Folk {
     scene: hqr.scene.Scene
     kits: Vec<hqr.walk.Kit> = []
     codes: Vec<u8> = []
-    /// The step of their track that each one starts with, counted as the scripts count, where nobody lives yet: in LBA1.
-    begins: Vec<Option<u64>> = []
     /// Once they live, and the step they are at.
     world: Option<hqr.living.World> = .None
     walked: u64 = 0
@@ -48,14 +46,13 @@ fn people_in(mut s: State, sets: Vec<hqr.gallery.Set>) -> Vec<Folk> {
         people.reaches(hqr.walk.spots(scene, [step.clone() for step in p.life if step.code == POS_POINT]))
     }
     s.doors = s.doors_of(scene, (people.bounds.left, people.bounds.top))
-    let begins: Vec<Option<u64>> = if scene.units == .Lba1 { hqr.begins.tracks(scripts, scene) } else { [] }
     let kits: Vec<hqr.walk.Kit> = []
     if s.scenes() is .Some(p) && s.set_of(.Models) is .Some(i) && sets[i].cast is .Some(cast) { kits = hqr.living.kits(p.stage, scene, scripts, cast) }
-    let codes: Vec<u8> = if scene.units == .Lba2 { (try sets[s.tab].codes(s.picked)).ok() ?? [] } else { [] }
+    let codes = (try sets[s.tab].codes(s.picked)).ok() ?? []
     let all = hqr.living.with_twinsen(scene)
     s.cast = .Some(Cast { scene: move scene, scripts: move scripts })
     let still = people.still()
-    [Folk { people: move people, still, begins, scene: move all, kits: move kits, codes: move codes }]
+    [Folk { people: move people, still, scene: move all, kits: move kits, codes: move codes }]
 }
 
 /// The size of the room's picture with everybody in it.
@@ -91,7 +88,6 @@ fn Folk.heed(mut f: Folk, mut s: State, sets: Vec<hqr.gallery.Set>) fails { hqr.
     if f.kits.len() != c.scripts.len() { return }
     if f.world is .None {
         let w = hqr.living.world(c.scene, c.scripts, f.kits.clone(), f.people.solids, f.codes)
-        if c.scene.units == .Lba1 { w.has_only_tracks(f.begins) }
         f.world = .Some(move w)
         f.walked = s.moved_ns / FOLK_NS
         // In a picture they have lived all the time.
@@ -100,11 +96,15 @@ fn Folk.heed(mut f: Folk, mut s: State, sets: Vec<hqr.gallery.Set>) fails { hqr.
     if told is .None && asks.is_empty() { return }
     let .Some(w) = f.world.take() else { return }
     if told is .Some((who, step)) { w.starts(who, step) }
+    let way_in: Option<(i64, i64)> = .None
     for ask in asks {
         let part = hqr.people.Part { layers: if s.view is .Some(v) { v.layers } else { hqr.room.LAYERS }, cut: if s.view is .Some(v) { v.cut } else { 0 } }
         let beta = w.people[0].walker.beta
         match ask {
-            .Start => w.puts_him(c.scene.start, 0)
+            .Start => {
+                w.puts_him(c.scene.start, 0)
+                way_in = .Some(f.spot(c.scene.start))
+            }
             .Put(x, y) => {
                 let at = (x + f.people.bounds.left.to_f64(), y + f.people.bounds.top.to_f64())
                 if f.people.top_at(at, part) is .Some(top) {
@@ -120,6 +120,7 @@ fn Folk.heed(mut f: Folk, mut s: State, sets: Vec<hqr.gallery.Set>) fails { hqr.
     if w.shows_him(mut f, p.stage, sets)? { f.moved = true }
     s.him = w.has_him()
     if s.him { s.placing = false }
+    if way_in is .Some((x, y)) { s.see((x.to_f64(), y.to_f64())) }
     f.world = .Some(move w)
 }
 

@@ -1,9 +1,11 @@
 namespace hqr.living
 
-/// A scene of LBA2 with nothing in its room, where these are the lives of everybody, Twinsen first, number 1, whom the
+priv fn scene_of(lives: Vec<Vec<u8>>, flags: Vec<u64>) -> (World, hqr.scene.Scene) fails { hqr.script.Fault } { scene_in(.Lba2, lives, flags)? }
+
+/// A scene of LBA2, or LBA1, with nothing in its room, where these are the lives of everybody, Twinsen first, number 1, whom the
 /// game puts away, second. All have the track with label 1 at its first order and 2 at its second, and stand 2000 apart
 /// along x.
-priv fn scene_of(lives: Vec<Vec<u8>>, flags: Vec<u64>) -> (World, hqr.scene.Scene) fails { hqr.script.Fault } {
+priv fn scene_in(units: hqr.model.Units, lives: Vec<Vec<u8>>, flags: Vec<u64>) -> (World, hqr.scene.Scene) fails { hqr.script.Fault } {
     let data: Vec<u8> = [9, 1, 9, 2, 11, 0]
     let track = hqr.scene.Script { at: 0, len: data.len() }
     let ways: Vec<hqr.scene.Script> = []
@@ -20,7 +22,7 @@ priv fn scene_of(lives: Vec<Vec<u8>>, flags: Vec<u64>) -> (World, hqr.scene.Scen
     }
     let door = hqr.scene.Zone { kind: 2, number: 7, low: hqr.scene.Spot { x: 0, y: 0, z: 0 }, high: hqr.scene.Spot { x: 1000, y: 500, z: 3000 }, info: [0, 0, 0, 0, 0, 0, 0, 0] }
     let start = hqr.scene.Spot { x: 500, y: 0, z: 1000 }
-    let scene = hqr.scene.Scene { units: .Lba2, island: 0, square: (0, 0), light: (0, 0), every: (0, 0), start, track, life: ways[0], actors: move actors, zones: [door] }
+    let scene = hqr.scene.Scene { units, island: 0, square: (0, 0), light: (0, 0), every: (0, 0), start, track, life: ways[0], actors: move actors, zones: [door] }
     let kits: Vec<hqr.walk.Kit> = []
     for _ in lives { kits.push(hqr.walk.Kit { guises: [hqr.walk.Guise { use: 0, shown: 5, box: [-100, 100, 0, 1000, -100, 100] }] }) }
     (world(scene, hqr.script.read(data, scene)?, move kits, [], []), scene)
@@ -77,10 +79,10 @@ test "an order that is not run here does nothing, and only some end a life" {
     let (w, _) = scene_of([[0], [0], [51, 0, 25, 1, 0, 52, 3, 25, 2, 0, 0]], [0, 0, 0])?
     w.goes()
     assert w.said == [Said { who: 2, text: 1, by: 2, step: 1 }] && w.people[2].stopped == .Some(2)
-    let out = [is_left_out(2, 51, 0), is_left_out(2, 25, 1), is_left_out(2, 52, 3)]
-    assert out == [true, false, true] && ends(52) && !ends(51)
+    let out = [is_left_out(.Lba2, 2, 51, 0), is_left_out(.Lba2, 2, 25, 1), is_left_out(.Lba2, 2, 52, 3)]
+    assert out == [true, false, true] && ends(.Lba2, 52) && !ends(.Lba2, 51)
     // Twinsen stands still whatever he is told, and whoever tells him.
-    assert is_left_out(0, SET_TRACK, 1) && is_left_out(2, SET_TRACK_OF, 0) && !is_left_out(2, SET_TRACK_OF, 1) && !is_left_out(0, SET_CUBE_VAR, 0)
+    assert is_left_out(.Lba2, 0, SET_TRACK, 1) && is_left_out(.Lba2, 2, SET_TRACK_OF, 0) && !is_left_out(.Lba2, 2, SET_TRACK_OF, 1) && !is_left_out(.Lba2, 0, SET_CUBE_VAR, 0)
     w.goes()
     assert w.said.is_empty() && w.people[2].ran.is_empty() && !w.people[2].dead
 }
@@ -102,4 +104,31 @@ test "whoever walks into another stops beside them, and who has no life left is 
     v.people[3].walker.at = hqr.scene.Spot { x: 4150, y: 0, z: 1000 }
     v.goes()
     assert v.people[3].walker.met == 2 && v.people[3].walker.at.x == 4200 && v.people[2].walker.at.x == 4000
+}
+
+test "in LBA1 orders have their own meaning, whoever leaves lives to the end of the round, and all is counted in bytes" {
+    // Take 20 from 100 fuel; if there is 80, leave the scene; say 9 in passing; take the penguin.
+    let life: Vec<u8> = [74, 150, 75, 20, 12, 27, 0, 80, 11, 0, 38, 77, 9, 0, 71, 3, 35, 0]
+    let (w, _) = scene_in(.Lba1, [[0], [0], life, [0]], [0, 0, 0, 0])?
+    w.goes()
+    assert w.fuel == 80 && w.said == [Said { who: 2, text: 9, by: 2, step: 4 }] && w.people[2].dead && w.people[3].dead && w.people[3].points == 50
+    assert is_left_out(.Lba1, 2, 82, 0) && !is_left_out(.Lba2, 2, 82, 0) && !is_left_out(.Lba1, 2, 70, 0) && ends(.Lba1, 91)
+}
+
+test "in LBA1 whoever walks into another stops beside them too, and what carries people takes them along" {
+    let (w, _) = scene_in(.Lba1, [[0], [0], [0], [0]], [0, 0, 1 | 1 << 14, 1])?
+    w.people[3].walker.at = hqr.scene.Spot { x: 4150, y: 0, z: 1000 }
+    w.goes()
+    assert w.people[3].walker.met == 2 && w.people[3].walker.at.x == 4200 && w.ground.things[3].by == -1
+    w.people[3].walker.at = hqr.scene.Spot { x: 4000, y: 999, z: 1000 }
+    w.goes()
+    assert w.ground.things[3].by == 2 && w.people[3].walker.at.y == 1001
+    w.people[2].walker.at.x = 4010
+    w.people[2].walker.shows_to(mut w.ground)
+    w.goes()
+    assert w.ground.things[3].by == 2
+    // Both ends of a zone are in it.
+    w.puts_him(hqr.scene.Spot { x: 1000, y: 0, z: 1000 }, 0)
+    w.goes()
+    assert w.people[0].walker.zone == 7
 }
