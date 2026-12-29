@@ -213,6 +213,13 @@ outdoors() {
     cat "$tmp/out.2" "$tmp/out.c"
     grep -q "views of scenes outdoors with 664 people" "$tmp/out.2"
     echo "same: LBA2's 74 scenes outdoors with everybody in them, pixel for pixel, as lba2cc draws them"
+    ./build/hqr-cpp-outdoors "$ASSETS/lba2-gog-dosbox" walks | shasum -a 256 > "$tmp/strolls.c" & c=$!
+    ./build/hqr-blood walks "$ASSETS/lba2-gog-dosbox" outdoors 2> "$tmp/strolls.2" | shasum -a 256 > "$tmp/strolls.b"
+    wait "$c"
+    cat "$tmp/strolls.2"
+    cmp "$tmp/strolls.c" "$tmp/strolls.b"
+    grep -q "LBA2: 7429 walks of a minute outdoors" "$tmp/strolls.2"
+    echo "same: where everybody in those scenes is at each step over the land, how they turn and stand, and at which order, as with lba2cc's code"
 }
 walks() {
     ./build/hqr-cpp-walks "$ASSETS/lba2-gog-dosbox" | shasum -a 256 > "$tmp/walks.c" & c=$!

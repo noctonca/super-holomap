@@ -174,6 +174,11 @@ A scene's own square is the one looked at, as in the game. What the viewer shows
 game never does, so that is only checked a scene at a time. This found two faults in the land that its own check
 had missed: the sea under a square with no other beside it, and light that slips below 0 on a wall.
 
+Everybody in those scenes also walks alone for a minute from the start of their track and from each label, 7,429 walks, by lba2cc's own `DoDir`, `DoTrack`
+and `DoAnimExt` (`hqr-cpp-outdoors LBA2DIR walks`) and by `walk_land.blood`: over slopes, through water one can stand in, along slopes nobody can climb,
+and past, under or onto the boxes of what stands there. All steps are the same. With any one of those rules taken out on purpose between 6 and 583 walks differ, but three
+that no walk meets: which of two blocks one above the other is stood on, the four corners under a thing that falls, and those of one that leaves water.
+
 **Rooms with their people.** All 148 rooms of LBA2 with the 1,413 people and things in them are the same to the pixel as lba2cc
 draws them (`cpp/people.cpp`): its own `LoadScene`, `StartInitAllObjs` and `AffScene`, with shadows off and without the hero.
 For LBA1, `scripts/people1.py` runs `RELENT.EXE` itself in an emulator, on 734 screens with all 968 of them; four screens differ, and

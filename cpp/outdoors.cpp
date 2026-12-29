@@ -3,7 +3,8 @@
 // sprites, and the land again over each (ZBufBoxOverWrite2). For comparison with `hqr-blood outdoors`: reads what that
 // drew from stdin, a header of 11 numbers and the picture's pixels for each view, and says which differ. Of a scene its
 // own square is the one that counts, as in the game. What these files ask for of the rest of the game is a stand-in
-// (cpp/stand_ins.py) unless it is here.
+// (cpp/stand_ins.py) unless it is here. With `walks`, everybody walks their tracks over the land instead, as cpp/walks.cpp
+// has them do in rooms, for comparison with `hqr-blood walks DIR outdoors`.
 #include "C_EXTERN.H"
 #include "AMBIANCE.H"
 #include "DIRECTORIES.H"
@@ -13,6 +14,7 @@
 #include "GERETRAK.H"
 #include "RETAILFIX.H"
 #include "3DEXT/EXTERN.H"
+#include <ANIM/INTFRAME.H>
 #include LZ_CPP
 #include "archive.h"
 #include <map>
@@ -86,7 +88,7 @@ static void begin(const char *game) {
     BufferFile3D = shared[RESS_FILE3D].data();
     PtrZvExtra = (S16 *)shared[RESS_GOODIES_GPC].data(), PtrZvExtraRaw = (S16 *)shared[RESS_GOODRAW_GPC].data(), PtrZvAnim3DS = (S16 *)shared[RESS_ANIM3DS_GPC].data();
     ListAnim3DS = (T_ANIM_3DS *)file("ANIM3DS.HQR").rbegin()->second.data();
-    HQR_Bodys = (T_HQR_HEADER *)"BODY.HQR", HQR_Anims = (T_HQR_HEADER *)"ANIM.HQR";
+    HQR_Bodys = (T_HQR_HEADER *)"BODY.HQR", HQR_Anims = (T_HQR_HEADER *)"ANIM.HQR", HQR_ObjFix = (T_HQR_HEADER *)"OBJFIX.HQR";
     HQRPtrSprite = (T_HQR_HEADER *)"SPRITES.HQR", HQRPtrSpriteRaw = (T_HQR_HEADER *)"SPRIRAW.HQR", HQRPtrAnim3DS = (T_HQR_HEADER *)"ANIM3DS.HQR";
     HQR_Isle_Obj = &things;
     HQR_CubeInfos = HQR_ListDecors = HQR_MapPGround = HQR_ListTexDef = HQR_MapSommetY = HQR_MapIntensity = &ground;
@@ -97,7 +99,7 @@ static void begin(const char *game) {
 }
 
 // `look` is the entry of RESS.HQR with an island's palette, shades and fog, as ChoicePalette has it.
-static void enter(int n) {
+static void enter(int n, bool start = true) {
     NumCube = -1;
     LoadScene(n);
     InitGrilleExt(n);
@@ -110,14 +112,29 @@ static void enter(int n) {
     PtrDoAnim = DoAnimExt;
     PtrGetShadow = GetShadowExt, PtrProjectShadow = ProjectShadowExt;
     PtrReajustPos = ReajustPosExt, PtrWorldColBrick = WorldColBrickExt;
-    StartInitAllObjs();
+    if (start) StartInitAllObjs();
     // The hero isn't among them.
     ListObjet[NUM_PERSO].Obj.Body.Num = -1;
 }
 
+#define WALK_ANIM DoAnimExt
+#include "walk_alone.h"
+
 int main(int argc, char **argv) {
-    if (argc != 2) { fprintf(stderr, "usage: hqr-cpp-outdoors LBA2DIR < views\n"); return 2; }
+    if (argc != 2 && argc != 3) { fprintf(stderr, "usage: hqr-cpp-outdoors LBA2DIR < views | hqr-cpp-outdoors LBA2DIR walks\n"); return 2; }
     begin(argv[1]);
+    if (argc == 3) {
+        for (auto &e : file("SCENE.HQR")) {
+            if (e.first == 0) continue;
+            NumCube = -1;
+            TimerRefHR = BEGIN;
+            LoadScene(e.first - 1);
+            if (CubeMode != CUBE_EXTERIEUR) continue;
+            enter(e.first - 1, false);
+            walk_all(e.first - 1);
+        }
+        return 0;
+    }
     int same = 0, wrong = 0, last = -1;
     while (fread(view, 4, 11, stdin) == 11) {
         int W = view[0], H = view[1];
