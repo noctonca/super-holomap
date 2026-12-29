@@ -159,8 +159,8 @@ and under a sound is what is heard at that moment, 20 thousandths of a second of
 voice come in pieces and move on as it plays, by a guess: the files don't say when a word is said, so each letter is given the
 same time, and the words can be ahead or behind. They come from the games' texts: voice 7 of a file is text 7
 of the same place in `TEXT.HQR`. The voices are those of the first language there is, English before
-French, German, Spanish, Italian and Portuguese. LBA2's older GOG release has its voices inside a disc
-image, which the viewer doesn't open; its newer one has them in `VOX`.
+French, German, Spanish, Italian and Portuguese. They are in the folder `VOX`, and
+what isn't there is read from the CD's image if one is beside the game, as with `LBA2.GOG` in LBA2's older GOG release.
 
 R, "Room" in the band, goes from a voice to where it is said: the room opens with the script of whoever says it, at that line, and V plays it there. Again it
 goes to the next place, and Escape comes back to the voice. In LBA1 757 of 898 voices are said in a room, in LBA2 749 of 1,229. The others have

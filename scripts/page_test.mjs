@@ -1,6 +1,6 @@
 // Runs the web page's program without a browser and compares it with the desktop viewer: the open island,
 // model, object, room, film and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR... With --music in front it does only the music, and with --lines what people say.
-import { readFileSync, readdirSync, statSync, mkdtempSync, mkdirSync, symlinkSync, rmSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync, mkdtempSync, mkdirSync, symlinkSync, rmSync, openSync, readSync, closeSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { inflateSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
@@ -19,9 +19,15 @@ const SHOT_MS = Number(/SHOT_NS: u64 = ([\d_]+)/.exec(readFileSync(join(root, 'v
 /** The same for a globe or a plan. */
 const RESTED_MS = Number(/RESTED_MS: u64 = (\d+)/.exec(readFileSync(join(root, 'viewer/globe.blood'), 'utf8'))[1])
 
+/** Bytes of a file, as a browser gives a part of one. */
+function part(at, from, to) {
+  const file = openSync(at, 'r'), out = new Uint8Array(to - from)
+  try { return out.buffer.slice(0, readSync(file, out, 0, to - from, from)) } finally { closeSync(file) }
+}
+
 const under = (dir, path = '/') => readdirSync(dir).flatMap(name => {
   const at = join(dir, name), stat = statSync(at)
-  return stat.isDirectory() ? under(at, `${path}${name}/`) : [{ path: path + name, file: { at, size: stat.size, arrayBuffer: async () => readFileSync(at) } }]
+  return stat.isDirectory() ? under(at, `${path}${name}/`) : [{ path: path + name, file: { at, size: stat.size, arrayBuffer: async () => readFileSync(at), slice: (from, to) => ({ arrayBuffer: async () => part(at, from, to) }) } }]
 })
 
 /** The pixels of an 8-bit PNG without interlacing, as RGBA. */
@@ -529,12 +535,12 @@ function concert(page, dir, game, theirs, first = READ[game][0]) {
 
 const only = ['--music', '--lines'].includes(process.argv[2])
 for (const dir of process.argv[2] === '--lines' ? process.argv.slice(3) : []) {
-  const page = begin(await read(pick(under(dir)), () => {})), groups = [...new Set(page.said())].filter(t => SETS[t])
+  const page = begin(await read(await pick(under(dir)), () => {})), groups = [...new Set(page.said())].filter(t => SETS[t])
   const bad = speak(page, groups.indexOf('Sounds'))
   if (bad) { failed++; console.log(`DIFFERENT: lines that are heard: ${bad}`) }
 }
 for (const dir of process.argv[2] === '--music' ? process.argv.slice(3) : []) {
-  const picked = pick(under(dir)), files = await read(picked, () => {}), game = picked.music[0]?.[0][1] === '1' ? 1 : 2
+  const picked = await pick(under(dir)), files = await read(picked, () => {}), game = picked.music[0]?.[0][1] === '1' ? 1 : 2
   const theirs = samples(game, dir, READ[game])
   const bad = !picked.music.length ? 'no files with it' : readWhole(game, dir, picked.music, theirs) ?? concert(begin(files, [], picked.music), dir, game, theirs)
   if (bad) { failed++; console.log(`DIFFERENT: music: ${bad}`) }
@@ -545,11 +551,11 @@ for (const dir of process.argv[2] === '--music' ? process.argv.slice(3) : []) {
   const bare = join(temporary, 'lba1-without-cd'), number = READ[1].at(-1)
   mkdirSync(bare)
   for (const { file: { at } } of under(dir)) if (/^[^/]*\.(HQR|OPL)$/i.test(basename(at))) symlinkSync(resolve(at), join(bare, basename(at)))
-  const own = pick(under(bare)), worse = own.music.length !== 2 ? `${own.music.length} files with notes` : concert(begin(await read(own, () => {}), [], own.music), bare, 1, samples(1, bare, [number]), number)
+  const own = await pick(under(bare)), worse = own.music.length !== 2 ? `${own.music.length} files with notes` : concert(begin(await read(own, () => {}), [], own.music), bare, 1, samples(1, bare, [number]), number)
   if (worse) { failed++; console.log(`DIFFERENT: music without the CD: ${worse}`) }
 }
 for (const dir of only ? [] : process.argv.slice(2)) {
-  const picked = pick(under(dir)), files = await read(picked, () => {})
+  const picked = await pick(under(dir)), files = await read(picked, () => {})
   const { key, said, wait, view, resize } = begin(files)
   const before = failed
   // With one file cut short the rest still opens, and the page names the file until a key is pressed.

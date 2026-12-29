@@ -193,7 +193,7 @@ async function show(chosen) {
   if (busy) return
   busy = true
   try {
-    const picked = pick(chosen)
+    const picked = await pick(chosen)
     if (!picked.length) throw Error('No Little Big Adventure files were found there. Look for the folder that has RESS.HQR in it.')
     const without = x => { console.error(x); return { lists: [] } }
     const large = [start('films.js', ask, picked.films).catch(without), start('tunes.js', askTunes, picked.music).catch(without)]
