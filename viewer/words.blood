@@ -166,6 +166,7 @@ priv fn words_box(s: State, mut v: ui.View<Msg>) {
 
 /// The buttons in the corner of a room: the music, everybody's life, their voices, and Twinsen.
 priv fn corner(s: State, mut v: ui.View<Msg>) {
+    if s.fly is .Some(_) { return }
     let a = s.layout.view()
     let x = if s.panel is .Some(p) && p.left { s.layout.panel(true).x + s.layout.panel(true).w + 8 } else { a.x + 8 }
     if s.panel is .None && s.own_music() is .Some(_) { x += 72 }

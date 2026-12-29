@@ -252,14 +252,17 @@ function walk({ key, said, wait, view }, group, outdoors) {
 /** From voices to where they are said, that line of the script, and back. It has to have the same sound there. Says what is wrong. */
 function speak({ key, said, wait, view, sounds }, group) {
   const R = 114, V = 118, P = 112, S = 115
-  const line = () => said().find(t => /^LBA\d voices, voice|^Room \d+ of|^To /.test(t)), press = code => { key(code); wait(16) }
+  const line = () => said().find(t => /^LBA\d voices, voice|^Room \d+ of|^To |of scene \d+\.$/.test(t)), press = code => { key(code); wait(16) }
   press(49 + group)
   press(49 + group)
   if (!line()) return `no voices: ${said().join('|')}`
-  let heard = 0, silent = 0
-  for (let i = 0; i < 300 && heard < 12; i++, press(RIGHT)) {
+  // Outdoors LBA2's people speak too.
+  const outside = said().includes('Islands') ? 3 : 0
+  let heard = 0, silent = 0, out = 0
+  for (let i = 0; i < 600 && (heard < 12 || out < outside || !silent); i++, press(RIGHT)) {
     const here = line()
-    if (!said().includes('Room')) {
+    const isle = said().includes('Island')
+    if (!said().includes('Room') && !isle) {
       silent++
       press(R)
       if (line() !== here) return `R from a voice that nobody says gave: ${line()}`
@@ -269,7 +272,7 @@ function speak({ key, said, wait, view, sounds }, group) {
     const wav = sounds.given()
     if (!wav) return `P plays nothing at: ${here}`
     press(R)
-    if (!line()?.startsWith('Room') || !said().includes('What to do') || sounds.given()) return `R from ${here} gave: ${said().join('|')}`
+    if (!(isle ? /of scene/ : /^Room/).test(line()) || !said().includes('What to do') || sounds.given()) return `R from ${here} gave: ${said().join('|')}`
     if (!said().includes('Play') || said().includes('Stop')) return `nothing to play in the script from: ${here}`
     press(V)
     if (!sounds.given() || Buffer.compare(Buffer.from(sounds.given()), Buffer.from(wav))) return `another sound in the room than at: ${here}`
@@ -281,9 +284,93 @@ function speak({ key, said, wait, view, sounds }, group) {
     press(ESCAPE)
     if (line() !== here || sounds.given()) return `Escape from the room gave: ${line()}, not: ${here}`
     heard++
+    if (isle) out++
   }
-  if (heard < 12 || !silent) return `only ${heard} voices are said somewhere, and ${silent} not`
-  console.log(`same: ${heard} voices from the sheet and from the script that has them said, there and back, and ${silent} that no room has`)
+  if (heard < 12 || out < outside || !silent) return `only ${heard} voices are said somewhere, and ${silent} not`
+  console.log(`same: ${heard} voices from the sheet and from the script that has them said, there and back, ${out} of them outdoors, and ${silent} that no place has`)
+}
+
+/** The people of an island: they move, can be taken away, clicked, asked for one after the other, and sent on a track. Says what is wrong. */
+function meet({ key, said, wait, view, drag }, group) {
+  const S = 115, T = 116, L = 108
+  const who = () => said().find(t => /of scene \d+\.$/.test(t)), copy = () => view().rgba.slice()
+  const same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0
+  key(49 + group)
+  key(RIGHT)
+  key(ENTER)
+  wait(1000)
+  if (!said().includes('Fly') || who()) return `no island: ${said().join('|')}`
+  const first = copy()
+  key(T)
+  wait(0)
+  const without = copy()
+  if (same(first, without)) return 'T takes nobody away'
+  key(T)
+  wait(0)
+  if (!same(first, copy())) return 'T brings others back'
+  // The water has a new picture only at the next quarter of a second.
+  wait(120)
+  if (same(first, copy())) return 'nobody moves'
+  const met = new Set()
+  for (let i = 0; i < 12; i++) {
+    key(S)
+    wait(40)
+    if (!who() || !said().includes('What to do')) return `S gave: ${said().join('|')}`
+    met.add(who())
+  }
+  if (met.size !== 12) return `S meets only ${[...met].join('|')}`
+  key(L)
+  wait(40)
+  if (!said().includes('What to do')) return 'L closes the script'
+  key(ESCAPE)
+  wait(40)
+  if (said().includes('What to do') || !said().includes('Fly')) return `Escape from a script gave: ${said().join('|')}`
+  // The view stayed at the last of them, who are about its middle.
+  let clicked
+  for (let y = 250; y < 480 && !clicked; y += 15) for (let x = 300; x < 700 && !clicked; x += 20) {
+    drag([x, y])
+    if (said().includes('What to do')) clicked = who()
+  }
+  if (!clicked) return 'nobody can be clicked'
+  key(ESCAPE)
+  key(ESCAPE)
+  if (said().includes('Fly')) return 'Escape does not leave the island'
+  console.log(`same: people on an island move, are taken away and brought back, and open their scripts by S and by a click`)
+}
+
+/** On an island only whoever has their script open is heard to speak, their lives show there, and Space goes on. Says what is wrong. */
+function listen({ key, said, wait, sounds }, group) {
+  const NEXT = 46, SPACE = 32, H = 104, L = 108, S = 115
+  const who = () => said().find(t => /of scene \d+\.$/.test(t)), speaking = () => said().includes('Go on')
+  key(49 + group)
+  key(ENTER)
+  // At the beginning of the story no. 4 of scene 92 is hidden, comes after 13 seconds and speaks twice.
+  for (let isle = 0; isle < 12; isle++, key(NEXT)) {
+    wait(0)
+    key(H)
+    const first = (key(S), who())
+    for (let n = 0; n < 300 && !/\b4 of scene 92\.$/.test(who()); n++) { key(S); wait(0); if (who() === first) break }
+    if (!/\b4 of scene 92\.$/.test(who())) { if (who()) key(ESCAPE); continue }
+    if (!said().includes('Part 1')) key(L)
+    let spoke = 0, answered = false
+    for (let i = 0; i < 100; i++) {
+      wait(200)
+      answered ||= said().some(t => /^(yes|no)(, |$)/.test(t))
+      if (!speaking()) continue
+      if (!spoke++ && !said().includes('Voices')) return 'there is no way to hear them'
+      if (sounds.given()) return 'a voice begins unasked'
+      key(SPACE)
+    }
+    if (!answered) return `no answers in: ${said().join('|')}`
+    if (spoke !== 2) return `they spoke ${spoke} times`
+    key(ESCAPE)
+    key(ESCAPE)
+    key(ENTER)
+    for (let i = 0; i < 100; i++) { wait(200); if (speaking()) return 'somebody speaks over the island with no script open' }
+    console.log('same: on an island whoever has their script open speaks, their life is answered there, and otherwise nobody speaks')
+    return
+  }
+  return 'no. 4 of scene 92 is on no island'
 }
 
 /** Words that stop everybody, and are heard only once that is asked for; and Twinsen put into a room of LBA2, moved, turned, asked for and taken away. Says what is wrong. */
@@ -622,6 +709,8 @@ for (const dir of process.argv[2] === '--lives' ? process.argv.slice(3) : []) {
   const page = begin(await read(await pick(under(dir)), () => {})), groups = [...new Set(page.said())].filter(t => SETS[t])
   const bad = live(page, groups.indexOf('Rooms'), !groups.includes('Islands'))
   if (bad) { failed++; console.log(`DIFFERENT: lives in rooms: ${bad}`) }
+  const worse = groups.includes('Islands') && listen(begin(await read(await pick(under(dir)), () => {})), groups.indexOf('Islands'))
+  if (worse) { failed++; console.log(`DIFFERENT: lives on islands: ${worse}`) }
 }
 for (const dir of process.argv[2] === '--music' ? process.argv.slice(3) : []) {
   const picked = await pick(under(dir)), files = await read(picked, () => {}), game = picked.music[0]?.[0][1] === '1' ? 1 : 2
@@ -675,6 +764,8 @@ for (const dir of only ? [] : process.argv.slice(2)) {
   }
   // Shadows and words are one text each, so a group's row is its place among those with their number.
   const groups = [...new Set(said())].filter(t => SETS[t])
+  const alone = groups.includes('Islands') && meet(begin(files), groups.indexOf('Islands'))
+  if (alone) { failed++; console.log(`DIFFERENT: people on an island: ${alone}`) }
   const astray = walk(begin(files), groups.indexOf('Rooms'), groups.includes('Islands'))
   if (astray) failed++
   if (astray) console.log(`DIFFERENT: a walk through the rooms: ${astray}`)
@@ -698,8 +789,8 @@ for (const dir of only ? [] : process.argv.slice(2)) {
       const at = (y * mine.w + x) * 4, from = ((y + 192) * theirs.w + x + 40) * theirs.n
       // The chosen place's name is written over the picture, and only the desktop's picture has it.
       if (tab === 'Holomap' && y > mine.h - 80 && Math.abs(x - mine.w / 2) < 500) continue
-      // So are a room's words in its corner.
-      if (tab === 'Rooms' && y < 72 && x < 1100) continue
+      // So are a room's words in its corner, and an island's two.
+      if (tab === 'Rooms' && y < 72 && x < 1100 || tab === 'Islands' && y < 72 && x < 300) continue
       if (mine.rgba[at + 3] === 255 && [0, 1, 2].some(i => mine.rgba[at + i] !== theirs.out[from + i])) different++
     }
     if (different) failed++

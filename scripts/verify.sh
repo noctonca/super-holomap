@@ -208,6 +208,19 @@ people() {
     # Every fifth room; all of them with 1, in about 20 s.
     uv run -q --with unicorn==2.1.4 --with capstone python scripts/people1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE" "${PEOPLE_EVERY:-5}"
 }
+outdoors() {
+    ./build/hqr-blood outdoors "${OUTDOORS_VIEWS:-25}" "$ASSETS/lba2-gog-dosbox" 2> "$tmp/out.2" | ./build/hqr-cpp-outdoors "$ASSETS/lba2-gog-dosbox" > "$tmp/out.c"
+    cat "$tmp/out.2" "$tmp/out.c"
+    grep -q "views of scenes outdoors with 664 people" "$tmp/out.2"
+    echo "same: LBA2's 74 scenes outdoors with everybody in them, pixel for pixel, as lba2cc draws them"
+    ./build/hqr-cpp-outdoors "$ASSETS/lba2-gog-dosbox" walks | shasum -a 256 > "$tmp/strolls.c" & c=$!
+    ./build/hqr-blood walks "$ASSETS/lba2-gog-dosbox" outdoors 2> "$tmp/strolls.2" | shasum -a 256 > "$tmp/strolls.b"
+    wait "$c"
+    cat "$tmp/strolls.2"
+    cmp "$tmp/strolls.c" "$tmp/strolls.b"
+    grep -q "LBA2: 7429 walks of a minute outdoors" "$tmp/strolls.2"
+    echo "same: where everybody in those scenes is at each step over the land, how they turn and stand, and at which order, as with lba2cc's code"
+}
 walks() {
     ./build/hqr-cpp-walks "$ASSETS/lba2-gog-dosbox" | shasum -a 256 > "$tmp/walks.c" & c=$!
     ./build/hqr-blood walks "$ASSETS/lba2-gog-dosbox" 2> "$tmp/walks.2" | shasum -a 256 > "$tmp/walks.b"
@@ -235,11 +248,18 @@ lives() {
     cmp "$tmp/lives.c" "$tmp/lives.b"
     grep -q "LBA2: [0-9]* minutes of life in [1-9]" "$tmp/lives.2"
     echo "same: what everybody in those rooms does, asks and says at each step, and every variable, as with lba2cc's code"
-    if [ -f build/page/viewer.wasm ]; then
-        for game in lba1 lba2; do node scripts/page_test.mjs --lives "$ASSETS/$game-gog-dosbox"; done
-    else echo "SKIPPED: who lives in a room on the web page, not built"; fi
+    # The same outdoors, by the land's code.
+    ./build/hqr-cpp-lives-outdoors "$ASSETS/lba2-gog-dosbox" "${LIVES_EVERY:-3}" | shasum -a 256 > "$tmp/lives.c" & c=$!
+    ./build/hqr-blood lives "$ASSETS/lba2-gog-dosbox" "${LIVES_EVERY:-3}" outdoors 2> "$tmp/lives.2" | shasum -a 256 > "$tmp/lives.b"
+    wait "$c"
+    cat "$tmp/lives.2"
+    cmp "$tmp/lives.c" "$tmp/lives.b"
+    grep -q "LBA2: [0-9]* minutes of life in [1-9][0-9]* scenes outdoors" "$tmp/lives.2"
+    echo "same: that in those scenes outdoors"
+    if [ -f build/page/viewer.wasm ]; then node scripts/page_test.mjs --lives "$ASSETS/lba2-gog-dosbox"; else echo "SKIPPED: who lives in a room on the web page, not built"; fi
 }
 lives1() {
+    if [ -f build/page/viewer.wasm ]; then node scripts/page_test.mjs --lives "$ASSETS/lba1-gog-dosbox"; fi
     [ -f "$LBA1RE/l1render.py" ] && command -v uv > /dev/null || { echo "SKIPPED: how LBA1's people live, no lba1-re or uv"; return 0; }
     # Every 22nd room; all of them with 1, in about five minutes.
     uv run -q --with unicorn==2.1.4 --with capstone python scripts/lives1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE" "${LIVES1_EVERY:-22}"
@@ -399,7 +419,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people walks lives lives1 old_films films player music midi page page_music damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks lives lives1 old_films films player music midi page page_music damage"
 start seeds tests $short
 finish $short
 start models

@@ -179,6 +179,32 @@ people() {
     clang++ build/lives/lives.o build/lives/stand_ins.o $parts -o build/hqr-cpp-lives
 }
 also people
+# The scenes outdoors with their people, by AffScene itself with the land's code around it. After the rooms' people, whose
+# ANIM.CPP it takes.
+outdoors() {
+    here=$PWD
+    mkdir -p build/outdoors
+    (cd build/outdoors && clang++ -c -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -DLBA_GAME -I"$lib/H" \
+        -I"$room" -I"$ext" -I"$here/build/empty" -DLZ_CPP="\"$lz\"" "$here"/cpp/outdoors.cpp \
+        $(for f in EXTFUNC BEZIER INTEXT FICHE EXTRA GERETRAK DISKFUNC OBJECT GLOBAL GRILLE_A SORT ZV FLOW_A; do echo "$room/$f.CPP"; done) \
+        $(for f in LBA_EXT TERRAIN LOADISLE GLOBEXT DECORS MAPTOOLS BOXZBUF; do echo "$ext/$f.CPP"; done) \
+        "$lib"/3D/*.CPP $(ls "$lib"/ANIM/*.CPP | grep -v /ANIM.CPP) "$here"/build/people/ANIM.CPP "$lib"/OBJECT/AFF_OBJ.CPP \
+        "$here"/build/POLYTEXT.CPP $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) \
+        $(for f in GRAPH SCALESPI CLIP CALCMASK COPYMASK CPYBLOCK SCREENXY; do echo "$lib/SVGA/$f.CPP"; done) \
+        $(for f in UTILS SYSTEM FASTCPYF QSORT; do echo "$lib/SYSTEM/$f.CPP"; done))
+    parts=$(ls build/outdoors/*.o | grep -v '/stand_ins.o$')
+    python3 cpp/stand_ins.py build/outdoors/stand_ins.c $parts
+    clang -w -c build/outdoors/stand_ins.c -o build/outdoors/stand_ins.o
+    clang++ $parts build/outdoors/stand_ins.o -o build/hqr-cpp-outdoors
+    # And living there, as in rooms, where nothing is thrown or found either.
+    mkdir -p build/lives_out
+    (cd build/lives_out && clang++ -c -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -DLBA_GAME -I"$lib/H" -I"$here/cpp" \
+        -I"$room" -I"$ext" -I"$here/build/empty" -DLZ_CPP="\"$lz\"" -DOUTDOORS_MAIN=outdoors_main -DGERELIFE_CPP="\"$here/build/lives/GERELIFE.CPP\"" "$here"/cpp/lives.cpp "$here"/build/lives/OBJECT.CPP)
+    parts="$(echo "$parts" | grep -v -e '/OBJECT.o$' -e '/outdoors.o$' -e '/EXTRA.o$') build/lives_out/OBJECT.o"
+    python3 cpp/stand_ins.py build/lives_out/stand_ins.c build/lives_out/lives.o $parts
+    clang -w -c build/lives_out/stand_ins.c -o build/lives_out/stand_ins.o
+    clang++ build/lives_out/lives.o build/lives_out/stand_ins.o $parts -o build/hqr-cpp-lives-outdoors
+}
 # The scripts of both games, by their own DoTrack and DoLife. Those call most of a game, so whatever isn't there gets a
 # stand-in (cpp/stand_ins.py). They need clang's object files, one for each source.
 scripts() {
@@ -243,3 +269,4 @@ also music
 # The sound chip that LBA1's MIDI music is played on, by somebody else.
 also clang -std=c11 -O3 -w cpp/opl3.c cpp/opl3/opl3.c -o build/hqr-c-opl3
 for j in $jobs; do wait "$j"; done
+outdoors

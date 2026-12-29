@@ -1,0 +1,337 @@
+/// The people and things of LBA2's scenes outdoors, painted into a picture of their island as the game paints them there:
+/// `AffScene` and `AffOneObject` of `SOURCES/OBJECT.CPP` in lba2cc. Unlike what belongs to the land they aren't hidden by
+/// depth, shape by shape: they come one over the other from the furthest to the nearest, and over each the land again
+/// wherever that is nearer than they stand (`ZBufBoxOverWrite2`). The hero isn't here.
+namespace hqr.outdoors
+
+/// Actors' flags: drawn even where it seems to be out of the picture; and the two that are hidden by depth after all.
+const LARGE: u64 = 1 << 19
+const DEEP: u64 = 3 << 20
+/// LBA2's sprites below this one are pictures of the world and shrink with distance: 70 pixels are 1000 units.
+const WORLD_SPRITES: u64 = 100
+const WORLD_HIGH: i64 = 1000
+const WORLD_PIXELS: i64 = 70
+const ONE: i64 = 65536
+const WORD: i64 = 0xFFFFFFFF
+
+/// Everybody of a scene, on their square of the map.
+pub struct Place { pub people: hqr.people.People, pub square: (i64, i64) }
+
+/// Somebody in a picture: number `who` of place `place`, and the box they are in there.
+@derive(Copy, Eq, Show)
+pub struct Seen { pub place: u64, pub who: u64, pub area: hqr.people.Area }
+
+/// Whom a picture is of, apart from the view: also those the scene hides, and also those that the fog hides altogether,
+/// whom the game paints as shadows on the sky.
+@derive(Copy)
+pub struct Part { pub hidden: bool = false, pub far: bool = false }
+
+/// Somebody to paint: where, counted from the corner of the view's own square, and how far from the near end of the view.
+@derive(Copy)
+priv struct Item { place: u64, who: u64, at: hqr.model.Point, away: i64 }
+
+/// Paints everybody into a picture of the island from this view, `ms` after they began to move. Answers who can be seen,
+/// the nearest last.
+pub fn draw(mut s: hqr.depth.Screen, isle: hqr.isle.Isle, view: hqr.isle.View, places: Vec<Place>, ms: u64, part: Part = Part {}) -> Vec<Seen> {
+    let out: Vec<Seen> = []
+    let .Some(eye) = isle.eye(view) else { return out }
+    let (items, boxes): (Vec<Item>, Vec<hqr.people.Box>) = ([], [])
+    for p in 0..places.len() {
+        let (dx, dz) = (places[p].square.0 - (view.x >> 15), places[p].square.1 - (view.z >> 15))
+        // The land is only drawn as far as the next squares.
+        if std.i64.abs(dx) > 1 || std.i64.abs(dz) > 1 { continue }
+        let far = isle.fog(view, places[p].square.0, places[p].square.1).far
+        for i in 0..places[p].people.all.len() {
+            let who = places[p].people.all[i]
+            if who.gone || who.hidden && !part.hidden { continue }
+            let (at, box) = (moved(who.now.at, dx, dz), who.box)
+            for k in [0u64, 2] {
+                let by = (if k == 0 { dx } else { dz }) * hqr.isle.SQUARE
+                box.low[k] += by
+                box.high[k] += by
+            }
+            let away = eye.away(at)
+            if away < eye.nearest || away > far && !part.far || !eye.takes(box, s, who.flags & LARGE != 0) { continue }
+            items.push(Item { place: p, who: i, at, away: away - eye.nearest })
+            boxes.push(box)
+        }
+    }
+    let facing = hqr.people.Facing { turn: (hqr.isle.sine(view.turn), hqr.isle.sine(view.turn + 1024)), tilt: (hqr.isle.sine(view.tilt), hqr.isle.sine(view.tilt + 1024)) }
+    let brush = Brush { eye, clean: s.pixels.clone(), canvas: hqr.fill.Canvas.new(0, 0, 0), skin: hqr.fill.Skin { page: [], shades: isle.coats.shades.clone() }, level: isle.level }
+    for i in hqr.people.by_boxes(boxes, .Some(facing)) {
+        let item = items[i]
+        let place = places[item.place]
+        brush.fog = isle.fog(view, place.square.0, place.square.1)
+        if brush.skin.page.is_empty() { brush.skin.page = place.people.skin.page.clone() }
+        if brush.paint(mut s, place.people.all[item.who], item, ms) is .Some(area) { out.push(Seen { place: item.place, who: item.who, area }) }
+    }
+    out
+}
+
+priv fn moved(at: hqr.scene.Spot, dx: i64, dz: i64) -> hqr.model.Point { hqr.model.Point { x: at.x + dx * hqr.isle.SQUARE, y: at.y, z: at.z + dz * hqr.isle.SQUARE } }
+
+/// `TreeInsert`: whether a square about the box's middle reaches into the picture.
+priv fn hqr.standing.Eye.takes(e: hqr.standing.Eye, box: hqr.people.Box, s: hqr.depth.Screen, large: bool) -> bool {
+    let middle: [i64; 3] = [0; 3]
+    let sum: i64 = 0
+    for k in 0..3 {
+        middle[k] = (box.low[k] + box.high[k]) >> 1
+        sum += (box.high[k] - middle[k]) * (box.high[k] - middle[k])
+    }
+    let there = e.turned.rotate(hqr.model.Point { x: middle[0], y: middle[1], z: middle[2] })
+    let away = e.at.z - there.z
+    if away < e.nearest { return false }
+    if large { return true }
+    let (x, y) = e.spot(there, s)
+    let far = e.spot(hqr.model.Point { x: there.x + root(sum), y: there.y, z: there.z }, s).0 - x
+    x + far >= 0 && x - far < s.width.to_i64() && y + far >= 0 && y - far < s.height.to_i64()
+}
+
+priv fn root(all: i64) -> i64 {
+    let out = std.f64.floor(std.f64.sqrt(all.to_f64())).to_i64()
+    if out * out > all { out - 1 } else { out }
+}
+
+/// Where a point that has been turned is in the picture.
+priv fn hqr.standing.Eye.spot(e: hqr.standing.Eye, p: hqr.model.Point, s: hqr.depth.Screen) -> (i64, i64) {
+    let scale = e.zoom.to_f64() / (e.at.z - p.z).to_f64()
+    let across = hqr.model.nearest((p.x - e.at.x).to_f64() * scale)
+    let up = hqr.model.nearest(-((p.y - e.at.y).to_f64() * scale))
+    ((s.width / 2).to_i64() + across, (s.height / 2).to_i64() - e.raise + up)
+}
+
+/// What painting takes: the picture without anybody but those who are part of it, and room to paint in.
+priv struct Brush { eye: hqr.standing.Eye, clean: Vec<u8>, canvas: hqr.fill.Canvas, skin: hqr.fill.Skin, level: u64, fog: hqr.depth.Fog = hqr.depth.Fog.new(0, 1) }
+
+/// Answers where, if any of it is in the picture.
+priv fn Brush.paint(mut b: Brush, mut s: hqr.depth.Screen, who: hqr.people.Person, item: Item, ms: u64) -> Option<hqr.people.Area> {
+    let fog = b.fog.step(item.away).to_u64() * 16
+    let at = who.now.at
+    let reach = std.num.max((who.box.high[0] - who.box.low[0]) / 2, (who.box.high[2] - who.box.low[2]) / 2)
+    let high = who.box.high[1] - at.y
+    let all = hqr.people.Area { left: 0, top: 0, right: s.width.to_i64() - 1, bottom: s.height.to_i64() - 1 }
+    match who.shown {
+        .Old { .. } => .None
+        .New { model } => {
+            let pose = if who.now.pose is .Some(joints) { joints.clone() } else if who.moves is .Some(m) { m.pose(ms) } else { [] }
+            let sight = hqr.standing.sight(model, pose, b.eye, item.at, hqr.model.turned(who.now.lean, who.now.turn, 0), s.width, s.height)
+            if !sight.shows(s.width, s.height) { return .None }
+            if who.flags & DEEP != 0 {
+                s.frozen = true
+                hqr.standing.draw_seen(mut s, model, b.eye, sight, false, b.fog, fog, b.level, b.skin)
+                s.frozen = false
+                return .Some(sight.area().within(all))
+            }
+            let area = b.model(mut s, model, sight, fog * 256).within(all)
+            if area.is_empty() { return .None }
+            b.again(mut s, area, b.depth(item.at, 0, reach), b.depth(item.at, high, reach))
+            if who.now.baked { b.keep(s, area) }
+            .Some(area)
+        }
+        .Flat { frames, rate } => {
+            let f = frames[who.frame(frames, rate, ms)]
+            let area = b.sprite(mut s, f, item.at, who.now.look is .Sprite { shelf: .World, .. }).within(all)
+            if area.is_empty() { return .None }
+            let corner = hqr.model.Point { x: item.at.x + who.box.high[0] - at.x, y: item.at.y, z: item.at.z + who.box.high[2] - at.z }
+            let depth = b.depth(corner, 0, reach)
+            b.again(mut s, area, depth, depth)
+            if who.now.baked { b.keep(s, area) }
+            .Some(area)
+        }
+    }
+}
+
+priv fn hqr.standing.Sight.area(s: hqr.standing.Sight) -> hqr.people.Area { hqr.people.Area { left: s.left, top: s.top, right: s.right, bottom: s.bottom } }
+
+/// How far away the land has to be not to cover somebody, `up` from where they stand.
+priv fn Brush.depth(b: Brush, at: hqr.model.Point, up: i64, reach: i64) -> i64 { b.eye.away(hqr.model.Point { x: at.x, y: at.y + up, z: at.z }) - reach }
+
+/// The land again where it is nearer than somebody, whose depth goes evenly from `head` in the first row to `feet` below
+/// the last one. The box's right side is one column further than it says.
+priv fn Brush.again(b: Brush, mut s: hqr.depth.Screen, area: hqr.people.Area, feet: i64, head: i64) {
+    let (from, to) = (hqr.depth.signed(b.fog.scale * head), hqr.depth.signed(b.fog.scale * feet))
+    let step = hqr.depth.signed(to - from) / (area.bottom - area.top + 1)
+    let limit = from
+    for y in area.top..=area.bottom {
+        let row = y.to_u64() * s.width
+        let near = (limit & WORD) >> 16
+        for i in row + area.left.to_u64()..std.num.min(row + area.right.to_u64() + 2, s.pixels.len()) {
+            if s.depth[i].to_i64() < near { s.pixels[i] = b.clean[i] }
+        }
+        limit += step
+    }
+}
+
+/// From now on they are part of the land.
+priv fn Brush.keep(mut b: Brush, s: hqr.depth.Screen, area: hqr.people.Area) {
+    let count = (area.right - area.left + 1).to_u64()
+    for y in area.top..=area.bottom {
+        let row = y.to_u64() * s.width + area.left.to_u64()
+        b.clean.copy_from_slice(row, s.pixels, row, count)
+    }
+}
+
+/// Paints a model from its furthest shape to its nearest. `rows` is the byte of the shade table where the shades for its
+/// fog start. Answers the box it fills.
+priv fn Brush.model(mut b: Brush, mut s: hqr.depth.Screen, m: hqr.model.Model, sight: hqr.standing.Sight, rows: u64) -> hqr.people.Area {
+    let c = std.mem.replace(mut b.canvas, hqr.fill.Canvas.new(0, 0, 0))
+    c.width = s.width
+    c.height = s.height
+    if c.solid.len() != s.pixels.len() { c.solid = Vec.filled<u8>(s.pixels.len(), 0) }
+    c.rows = rows
+    c.through = .Some(rows + b.level * 256)
+    std.mem.swap(mut c.pixels, mut s.pixels)
+    let area = sight.area()
+    for shape in m.shapes {
+        if shape.kind is .Ball { radius, .. } {
+            let p = sight.seen[shape.points[0]]
+            if p.z == 0 { continue }
+            let r = radius * b.eye.zoom / -p.z
+            // One that can't be seen counts too, from where the game has points that it can't draw.
+            let (x, y): (i64, i64) = if p.ok { (p.x, p.y) } else { (-32768, -32768) }
+            area = area.with(hqr.people.Area { left: x - r, top: y - r, right: x + r, bottom: y + r })
+        }
+    }
+    for o in sight.order(m) {
+        b.shape(mut c, m, m.shapes[o.1], sight)
+    }
+    std.mem.swap(mut c.pixels, mut s.pixels)
+    b.canvas = move c
+    area
+}
+
+/// As `hqr.model` paints one in a room, but cut off at the picture's sides, and in fog.
+priv fn Brush.shape(b: Brush, mut c: hqr.fill.Canvas, m: hqr.model.Model, s: hqr.model.Shape, sight: hqr.standing.Sight) {
+    let first = sight.seen[s.points[0]]
+    let even = c.rows + b.level * 256
+    let shade = if s.normal < sight.posed.lights.len() { (sight.posed.lights[s.normal] >> 8).to_u64() } else { 0 }
+    let (fill, paint) = match s.kind {
+        .Ball { radius, glass } => {
+            hqr.fill.disc(mut c, first.x, first.y, radius * b.eye.zoom / -first.z, b.fogged(even, s.colour), glass)
+            return
+        }
+        .Line => {
+            let last = sight.seen[s.points[1]]
+            line(mut c, first, last, b.fogged(even, s.colour))
+            return
+        }
+        .Plain { fill } => (fill, match fill {
+            1 => hqr.fill.Paint.Even(b.fogged(even, s.colour + shade))
+            2 => hqr.fill.Paint.Glass((s.colour & 0xF0).to_u8())
+            3 => hqr.fill.Paint.Hatch(b.fogged(even, s.colour))
+            4 => hqr.fill.Paint.Ramp((s.colour & 255).to_u8())
+            5 => hqr.fill.Paint.Dither((s.colour & 255).to_u8())
+            6 | 7 => hqr.fill.Paint.Table(s.colour & 255)
+            _ => hqr.fill.Paint.Even(b.fogged(even, s.colour))
+        })
+        .Texture { fill, texture, .. } => (fill, b.skinned(m.textures[texture], fill, shade))
+        .Mirror { fill, texture, .. } => (fill, b.skinned(m.textures[texture], fill, shade))
+    }
+    let corners: Vec<hqr.depth.Corner> = []
+    for i in 0..s.corners {
+        let p = sight.seen[s.points[i]]
+        let corner = hqr.depth.Corner { x: p.x, y: p.y, light: sight.posed.lights[s.points[i]], w: if p.z == 0 { 0 } else { hqr.model.NEARNESS / p.z } }
+        match s.kind {
+            .Texture { u, v, .. } => {
+                corner.u = u[i]
+                corner.v = v[i]
+            }
+            .Mirror { scale, .. } => {
+                let n = sight.posed.matrices[m.turns_with[s.points[i]]].rotate(m.normals[s.points[i]])
+                corner.u = hqr.model.reflected(n.x, scale & 255)
+                corner.v = hqr.model.reflected(n.y, scale >> 8)
+            }
+            _ => {}
+        }
+        corners.push(corner)
+    }
+    let (left, _) = hqr.depth.clipped(corners, c.width, c.height, paint is .Deep { .. })
+    if left.is_empty() { return }
+    let round: Vec<hqr.fill.Corner> = []
+    for p in left {
+        let light = if fill == 5 || fill == 11 { hqr.depth.roomy(p.light) } else { p.light }
+        round.push(hqr.fill.Corner { x: p.x, y: p.y, light, u: p.u, v: p.v, w: p.w })
+    }
+    c.start()
+    for i in 1..round.len() - 1 { hqr.fill.triangle(mut c, [round[0], round[i], round[i + 1]], paint, b.skin) }
+}
+
+/// `Line_Entry`: one end is moved to one side at a time, which turns the line a little.
+priv fn line(mut c: hqr.fill.Canvas, from: hqr.model.Seen, to: hqr.model.Seen, colour: u8) {
+    let (a, b): ([i64; 2], [i64; 2]) = ([from.x, from.y], [to.x, to.y])
+    let last: [i64; 2] = [c.width.to_i64() - 1, c.height.to_i64() - 1]
+    loop {
+        let by: [i64; 2] = [b[0] - a[0], b[1] - a[1]]
+        let moved = for (k, other) in [(0u64, 1u64), (1, 0)] {
+            if a[k] < 0 && b[k] < 0 || a[k] > last[k] && b[k] > last[k] { return }
+            let (start, end) = (std.num.clamp(a[k], 0, last[k]), std.num.clamp(b[k], 0, last[k]))
+            if start == a[k] && end == b[k] { continue }
+            if start != a[k] {
+                a[other] -= (a[k] - start) * by[other] / by[k]
+                a[k] = start
+            } else {
+                b[other] -= (b[k] - end) * by[other] / by[k]
+                b[k] = end
+            }
+            break true
+        } else { false }
+        if !moved { break }
+    }
+    hqr.fill.line(mut c, a[0], a[1], b[0], b[1], colour)
+}
+
+priv fn Brush.fogged(b: Brush, row: u64, colour: u64) -> u8 { hqr.fill.byte(b.skin.shades, row + colour % 256) }
+
+/// How a textured fill is painted; `hqr.model.skinned` has the same for rooms, where full light is as the texture is.
+priv fn Brush.skinned(b: Brush, texture: u32, fill: u64, shade: u64) -> hqr.fill.Paint {
+    match hqr.model.skinned(texture, fill, shade) {
+        .Deep { at, mask, row: .None, cut } => .Deep { at, mask, row: .Some(b.level), cut }
+        .Texture { at, mask, shade: .None, cut } => .Texture { at, mask, shade: .Row(b.level), cut }
+        paint => paint
+    }
+}
+
+/// Paints a sprite, as large as it is unless `shrinks`. Nothing of the fog is on it. Answers the box that the game takes
+/// it to fill, which has a column and a row more. `ScaleSprite` starts at another texel where the picture's left or upper
+/// side cuts it off, and so does this.
+priv fn Brush.sprite(b: Brush, mut s: hqr.depth.Screen, f: hqr.people.Flat, at: hqr.model.Point, shrinks: bool) -> hqr.people.Area {
+    let there = b.eye.turned.rotate(at)
+    let (x, y) = b.eye.spot(there, s)
+    let scale = ONE
+    if shrinks {
+        let above = b.eye.spot(hqr.model.Point { x: there.x, y: there.y + WORLD_HIGH, z: there.z }, s).1
+        scale = (y - above) * ONE / WORLD_PIXELS
+    }
+    let none = hqr.people.Area { left: 0, top: 0, right: -1, bottom: -1 }
+    if scale <= 0 { return none }
+    let (across, right) = side(x + f.corner.0, f.picture.width.to_i64(), f.hot.0, scale, s.width.to_i64())
+    let (down, bottom) = side(y + f.corner.1, f.picture.height.to_i64(), f.hot.1, scale, s.height.to_i64())
+    if right <= across.first || bottom <= down.first { return none }
+    for row in down.first..bottom {
+        let v = (down.texel + (row - down.first) * down.step) >> 16
+        for col in across.first..right {
+            let u = (across.texel + (col - across.first) * across.step) >> 16
+            if u < 0 || v < 0 || u >= f.picture.width.to_i64() || v >= f.picture.height.to_i64() { continue }
+            let from = v.to_u64() * f.picture.width + u.to_u64()
+            if f.picture.solid[from] != 0 { s.pixels[row.to_u64() * s.width + col.to_u64()] = f.picture.pixels[from] }
+        }
+    }
+    hqr.people.Area { left: across.first, top: down.first, right, bottom }
+}
+
+/// The first pixel along a side of a sprite, and the texel there and how far the next one is, in 65536ths.
+@derive(Copy, Eq, Show)
+priv struct Along { first: i64, texel: i64, step: i64 }
+
+/// `size` texels from `at` on, with the hotspot. Answers also where it ends.
+priv fn side(at: i64, size: i64, hot: i64, scale: i64, limit: i64) -> (Along, i64) {
+    let whole = (size * scale) >> 16
+    let step = (1 << 32) / scale
+    let first = at + ((hot * scale) >> 16)
+    let end = std.num.min(first + whole, limit)
+    if scale == ONE { return (Along { first: std.num.max(first, 0), texel: std.num.max(-first, 0) * ONE, step }, end) }
+    let texel = (size << 15) - step * (whole >> 1)
+    // The game adds where it begins once more.
+    if first < 0 { texel += texel + (-1 - first) * step }
+    (Along { first: std.num.max(first, 0), texel, step }, end)
+}

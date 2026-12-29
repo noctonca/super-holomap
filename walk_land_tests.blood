@@ -1,0 +1,86 @@
+namespace hqr.walk
+
+/// Level land 100 high, but for a corner of tile 4, 4 that is 612 high.
+priv fn land(blocks: Vec<Block>) -> Land {
+    let l = Land { heights: Vec.filled<i64>(65 * 65, 100), depths: Vec.filled<i64>(65 * 65, 0), halves: Vec.filled<u32>(64 * 64 * 2, 0), blocks: blocks.clone() }
+    l.heights[4 * 65 + 4] = 612
+    l
+}
+
+priv fn block(x: i64, y: i64, z: i64, size: i64) -> Block {
+    Block { low: hqr.model.Point { x, y, z }, high: hqr.model.Point { x: x + size, y: y + size, z: z + size }, code: 0 }
+}
+
+/// Somebody who can fall and minds walls.
+priv fn somebody(at: hqr.scene.Spot) -> Walker {
+    let a = hqr.scene.Actor {
+        flags: WALLS | FALLS | ON_CODES | hqr.scene.SPRITE, who: 0, look: 0, doing: 0, sprite: 7, at, hit: 0, options: 0, beta: 0, speed: 0, mode: 0, info: [0, 0, 0, 0], bonus: 0,
+        colour: 0, playing: .None, armour: 0, points: 0, track: hqr.scene.Script { at: 0, len: 0 }, life: hqr.scene.Script { at: 0, len: 0 },
+    }
+    let s = hqr.scene.Scene { units: .Lba2, island: 0, square: (0, 0), light: (0, 0), every: (0, 0), actors: [], points: [] }
+    let w = ground(.Lba2, s, []).somebody(a, [], Kit { guises: [Guise { use: 7, shown: 7, box: [-100, 100, 0, 1000, -100, 100] }] })
+    w.me = .Some(0)
+    w
+}
+
+priv fn spot(x: i64, y: i64, z: i64) -> hqr.scene.Spot { hqr.scene.Spot { x, y, z } }
+
+priv fn alone() -> Ground {
+    let s = hqr.scene.Scene { units: .Lba2, island: 0, square: (0, 0), light: (0, 0), every: (0, 0), actors: [], points: [] }
+    let g = ground(.Lba2, s, [])
+    g.things = [Thing {}]
+    g
+}
+
+/// Where they end up who want to go from one place to the other.
+priv fn goes_to(mut g: Ground, mut l: Land, mut w: Walker, old: hqr.scene.Spot, to: hqr.scene.Spot) -> hqr.scene.Spot {
+    let out = to
+    if w.settles(mut g, mut l, Before { at: old }, mut out) { out } else { old }
+}
+
+test "the land slopes between its corners, to the side a tile is cut, and is lower for those in water" {
+    let l = land([])
+    assert l.height(2048, 2048, 0) == 612 && l.height(2048 + 256, 2048, 0) == 356 && l.height(2048 + 256, 2048 + 256, 0) == 356
+    // Cut the other way, the middle is on the line between two low corners.
+    for h in 0..2 { l.halves[(4 * 64 + 4) * 2 + h] = 1 << 16 }
+    assert l.height(2048 + 256, 2048 + 256, 0) == 100 && l.height(-1, 0, 0) == -1
+    l.depths[0] = 200
+    assert l.height(0, 0, WATER) == -100 && l.height(0, 0, 0) == 100
+}
+
+test "they are put on the ground, stay out of blocks, and get on top of those they are over" {
+    let l = land([block(5000, 0, 5000, 1000)])
+    let g = alone()
+    let w = somebody(spot(3000, 100, 3000))
+    assert goes_to(mut g, mut l, mut w, spot(3000, 100, 3000), spot(3000, 60, 3050)) == spot(3000, 100, 3050)
+    // Beside it, a box of 100 away.
+    let beside = goes_to(mut g, mut l, mut w, spot(4850, 100, 5500), spot(4950, 100, 5550))
+    assert beside == spot(4899, 100, 5550) && g.things[0].by == -1
+    assert goes_to(mut g, mut l, mut w, spot(4850, 1050, 5500), spot(4950, 990, 5550)) == spot(4950, 1001, 5550) && g.things[0].by == ON_BLOCK
+}
+
+test "a slope that nobody can climb stops them at the edge of their tile, or they go along it" {
+    let l = land([])
+    for h in 0..2 { l.halves[(6 * 64 + 6) * 2 + h] = 1 << 17 }
+    let g = alone()
+    let w = somebody(spot(3000, 100, 3300))
+    assert goes_to(mut g, mut l, mut w, spot(3000, 100, 3300), spot(3080, 100, 3310)) == spot(3071, 100, 3310)
+    // Only the half behind the line from corner to corner.
+    l.halves[(6 * 64 + 6) * 2] = 0
+    let along = goes_to(mut g, mut l, mut w, spot(3200, 100, 3300), spot(3300, 100, 3300))
+    assert along == spot(3249, 100, 3349)
+}
+
+test "whoever is over somebody is put down on them, and is carried from then on" {
+    let l = land([])
+    let g = alone()
+    g.things.push(Thing { there: true, at: spot(3000, 100, 3000), box: [-200, 200, 0, 300, -200, 200] })
+    let w = somebody(spot(3050, 450, 3000))
+    let to = w.at
+    w.stands(mut g, mut l, w.at, mut to)
+    assert to == spot(3050, 400, 3000) && g.things[0].by == 1
+    g.lets_down(0)
+    g.things[1].flags = hqr.scene.INVISIBLE
+    w.stands(mut g, mut l, w.at, mut to)
+    assert to == spot(3050, 100, 3000) && g.things[0].by == -1
+}

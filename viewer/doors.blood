@@ -87,6 +87,7 @@ fn way(mut s: State, how: Way) {
             s.door = .Some(to.to_u64())
             s.see_door(to.to_u64())
         }
+        .Under(x, y) if s.fly is .Some(_) => s.under = s.met_at(x.to_f64(), y.to_f64()),
         .Under(x, y) => {
             let (door, near) = s.meant(x.to_f64(), y.to_f64())
             s.door = door
@@ -95,9 +96,11 @@ fn way(mut s: State, how: Way) {
         .Gone => {
             s.door = .None
             s.near = .None
+            s.under = .None
         }
         .Click(x, y) if s.press is .None => {}
         .Click(x, y) if s.placing => him(mut s, .Put(x, y)),
+        .Click(x, y) if s.fly is .Some(_) => if s.met_at(x.to_f64(), y.to_f64()) is .Some(m) { about(mut s, .Meet(m.0, m.1)) },
         .Click(x, y) => {
             let (door, near) = s.meant(x.to_f64(), y.to_f64())
             if door is .Some(d) { walk(mut s, d) }

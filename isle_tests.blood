@@ -36,7 +36,10 @@ test "ground above the sea hides it, and ground below doesn't" {
     let sunk = parts(1, 3)
     for i in 0..4225 { sunk[7][i * 2 + 1] = 255 }
     let isle = parse(sunk, [], waves, look())?
-    // Without any part of the sea marked, one looks through to the ground.
+    assert draw(isle, above(10500), 64, 48).pixels[24 * 64 + 32] == 9
+    // With another square beside it, and without any part of the sea marked, one looks through to the ground.
+    sunk[0][7 * 16 + 8] = 129
+    let isle = parse(sunk, [], waves, look())?
     assert draw(isle, above(10500), 64, 48).pixels[24 * 64 + 32] == 59
     for i in 2..4 { sunk[3][i] = 255 }
     let isle = parse(sunk, [], waves, look())?

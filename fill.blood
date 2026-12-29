@@ -43,6 +43,9 @@ pub struct Canvas {
     pub solid: Vec<u8>
     /// Which of two columns the next hatched row starts on.
     hatch: i64 = 0
+    /// The byte of the shade table where the shades start: further on in fog. Ramps then go `through` a row of them.
+    rows: u64 = 0
+    through: Option<u64> = .None
 }
 
 /// What all models share: a page of textures 256 texels wide, and for each shade a row of 256
@@ -55,6 +58,12 @@ pub fn Canvas.new(width: u64, height: u64, left: i64) -> Canvas {
 
 /// Before each shape: its hatching starts afresh.
 pub fn Canvas.start(mut c: Canvas) { c.hatch = 0 }
+
+/// A colour of a ramp as the fog has it.
+priv fn Canvas.fogged(c: Canvas, colour: i64, skin: Skin) -> u8 {
+    let plain = (colour & 255).to_u8()
+    if c.through is .Some(row) { byte(skin.shades, row + plain.to_u64()) } else { plain }
+}
 
 fn Canvas.put(mut c: Canvas, x: i64, y: i64, colour: u8) {
     if x < 0 || y < 0 || x >= c.width.to_i64() || y >= c.height.to_i64() { return }
@@ -225,24 +234,26 @@ priv fn span(mut c: Canvas, y: i64, at: Steps, end: i64, across: Steps, paint: P
             let count = (end - x) / 2
             if count > 0 {
                 c.hatch ^= 1
-                let first = x + (((x + c.left) & 1) ^ c.hatch)
+                // Outdoors by the pixel's number, which in a picture of odd width is another thing.
+                let column = if c.through is .Some(_) { x + y * c.width.to_i64() } else { x + c.left }
+                let first = x + ((column & 1) ^ c.hatch)
                 for i in 0..count { c.put(first + i * 2, y, colour) }
             }
         }
         .Ramp(first) => {
             let light = start.light + ((part * across.light) >> 16)
             for i in x..end {
-                c.put(i, y, (((light >> 16) + first.to_i64()) & 255).to_u8())
+                c.put(i, y, c.fogged((light >> 16) + first.to_i64(), skin))
                 light += across.light
             }
         }
-        .Dither(first) => dither(mut c, y, x, end, start.light + first.to_i64() * ONE, across.light),
+        .Dither(first) => dither(mut c, y, x, end, start.light + first.to_i64() * ONE, across.light, skin),
         .Table(colour) => {
             // The product keeps only 32 bits here.
             start.light += signed_word(part * across.light) >> 16
             let light = start.light
             for i in x..end {
-                c.put(i, y, byte(skin.shades, colour + ((light >> 8) & 0xFF00).to_u64()))
+                c.put(i, y, byte(skin.shades, c.rows + colour + ((light >> 8) & 0xFF00).to_u64()))
                 light += across.light
             }
             return start.light
@@ -257,7 +268,7 @@ priv fn span(mut c: Canvas, y: i64, at: Steps, end: i64, across: Steps, paint: P
 }
 
 /// The fraction of each pixel's light goes to the next, and is turned round every two pixels.
-priv fn dither(mut c: Canvas, y: i64, x: i64, end: i64, start: i64, across: i64) {
+priv fn dither(mut c: Canvas, y: i64, x: i64, end: i64, start: i64, across: i64, skin: Skin) {
     let light = (start & WORD) >> 8
     let by = across >> 8
     let sum = light
@@ -269,13 +280,13 @@ priv fn dither(mut c: Canvas, y: i64, x: i64, end: i64, start: i64, across: i64)
         for _ in 0..2 {
             sum = (sum & 255) + light
             light += by
-            c.put(at, y, ((sum >> 8) & 255).to_u8())
+            c.put(at, y, c.fogged(sum >> 8, skin))
             at += 1
         }
         sum = turned(sum, pairs)
         pairs -= 1
     }
-    if odd { c.put(at, y, ((((sum & 255) + light) >> 8) & 255).to_u8()) }
+    if odd { c.put(at, y, c.fogged(((sum & 255) + light) >> 8, skin)) }
 }
 
 /// The low byte turned left by `by` bits, wrapping round.
@@ -299,8 +310,8 @@ priv fn texture(mut c: Canvas, y: i64, x: i64, end: i64, start: Steps, across: S
         if !cut || colour != 0 {
             c.put(i, y, match shade {
                 .None => colour,
-                .Row(row) => byte(skin.shades, (row << 8) | colour.to_u64()),
-                _ => byte(skin.shades, (light & 0xFF00).to_u64() | colour.to_u64()),
+                .Row(row) => byte(skin.shades, c.rows + (row << 8) + colour.to_u64()),
+                _ => byte(skin.shades, c.rows + (light & 0xFF00).to_u64() + colour.to_u64()),
             })
         }
         u = ((texel & 255).to_i64() << 16 | (u & 65535)) + (across.u & 0xFFFFFF)
@@ -334,7 +345,7 @@ priv fn deep(mut c: Canvas, y: i64, x: i64, end: i64, start: Steps, across: Step
         for i in at..std.num.min(at + STRETCH, end) {
             let texel = (((both >> 16) & 0xFF00) | ((both >> 8) & 255)).to_u64() & mask
             let colour = byte(skin.page, base + texel)
-            if !cut || colour != 0 { c.put(i, y, if row is .Some(r) { byte(skin.shades, (r << 8) | colour.to_u64()) } else { colour }) }
+            if !cut || colour != 0 { c.put(i, y, if row is .Some(r) { byte(skin.shades, c.rows + (r << 8) + colour.to_u64()) } else { colour }) }
             both = (both + step) & WORD
         }
         u = next_u
@@ -390,7 +401,9 @@ pub fn disc(mut c: Canvas, x: i64, y: i64, radius: i64, colour: u8, glass: bool)
 
 /// The two rows `far` above and below the middle, `half` wide to each side.
 priv fn Canvas.disc_rows(mut c: Canvas, x: i64, y: i64, half: i64, far: i64, colour: u8, glass: bool) {
-    for i in x - half..x + half {
+    // Outdoors a disc never reaches the picture's last column.
+    let end = if c.through is .Some(_) { std.num.min(x + half, c.width.to_i64() - 1) } else { x + half }
+    for i in x - half..end {
         if glass {
             c.tint(i, y + far, colour & 0xF0)
             c.tint(i, y - far, colour & 0xF0)

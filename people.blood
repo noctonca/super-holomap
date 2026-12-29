@@ -62,7 +62,7 @@ enum Before {
 @derive(Copy, Eq, Show)
 struct Box { low: [i64; 3], high: [i64; 3] }
 
-priv enum Shown {
+enum Shown {
     Old { model: hqr.old.Model }
     New { model: hqr.model.Model }
     /// One picture, or the frames of an animated sprite.
@@ -71,7 +71,7 @@ priv enum Shown {
 
 /// A sprite in its place: the picture, where it may be painted, and where the bricks go over it. The rest is what
 /// that comes from: its number, its corner and its own hotspot from its spot, and its box about that.
-priv struct Flat { picture: hqr.sprite.Sprite, paint: Area, hide: Area, box: Box, number: u64, corner: (i64, i64), hot: (i64, i64), size: [i64; 6] }
+struct Flat { picture: hqr.sprite.Sprite, paint: Area, hide: Area, box: Box, number: u64, corner: (i64, i64), hot: (i64, i64), size: [i64; 6] }
 
 /// How somebody stands in a room.
 @derive(Eq)
@@ -103,6 +103,8 @@ pub struct Person {
     away: bool = false
     /// It is seen through an opening.
     door: bool
+    /// Its flags for a place outdoors.
+    flags: u64
     start: Stand
     now: Stand
     box: Box
@@ -223,14 +225,31 @@ pub fn gather(stage: hqr.stage.Stage, number: u64, sets: Vec<hqr.gallery.Set>) -
         bounds: Area { left: 0, top: 0, right: -1, bottom: -1 }, room: move room,
     }
     p.sort_bricks()
-    if named(sets, "$game models") is .Some(i) && sets[i].cast is .Some(cast) { p.skin = cast.skin.clone() }
-    for i in 0..scene.actors.len() {
+    p.enter(stage, scene, sets, 0)
+    .Some(move p)
+}
+
+/// The same for a scene outdoors. There is no room, and only `hqr.outdoors` draws them.
+pub fn gather_outdoors(stage: hqr.stage.Stage, number: u64, sets: Vec<hqr.gallery.Set>) -> Option<People> {
+    if stage.units == .Lba1 || stage.room_of(number) is .Some(_) { return .None }
+    let .Some(scene) = (try stage.scene(number)).ok() else { return .None }
+    let p = People {
+        units: stage.units, light: scene.light, skin: hqr.fill.Skin { page: [], shades: [] }, all: [], front: (0, 0), solids: [], columns: [], left: 0,
+        bounds: Area { left: 0, top: 0, right: -1, bottom: -1 }, room: hqr.gallery.Room { placed: [], bank: [] },
+    }
+    // No. 1 is always Twinsen's mechanical penguin, which isn't there until it is let loose.
+    p.enter(stage, scene, sets, 1)
+    .Some(move p)
+}
+
+priv fn People.enter(mut p: People, stage: hqr.stage.Stage, scene: hqr.scene.Scene, sets: Vec<hqr.gallery.Set>, first: u64) {
+    if named(sets, if stage.units == .Lba1 { "LBA1 models" } else { "LBA2 models" }) is .Some(i) && sets[i].cast is .Some(cast) { p.skin = cast.skin.clone() }
+    for i in first..scene.actors.len() {
         if (try person(stage, scene, i, stage.look(scene, i), sets)).ok() is .Some(.Some(who)) {
             p.all.push(who)
             p.bounds = p.bounds.with(p.reach(p.all.len() - 1))
         }
     }
-    .Some(move p)
 }
 
 priv fn named(sets: Vec<hqr.gallery.Set>, name: str) -> Option<u64> {
@@ -311,7 +330,7 @@ priv fn person(stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, look:
     let start = Stand { at: a.at, look, box: size, turn: hqr.stage.turn(stage.units, a), baked: a.flags & BAKED != 0, hidden: a.is_hidden() }
     let box = moved(a.at, size)
     .Some(Person {
-        actor: index, hidden: a.is_hidden(), door: a.is_clipped(), now: start.clone(), start: move start, box, before: before(stage.units, a, a.at, box), shown: move shown,
+        actor: index, hidden: a.is_hidden(), door: a.is_clipped(), flags: a.flags, now: start.clone(), start: move start, box, before: before(stage.units, a, a.at, box), shown: move shown,
         moves: move moves,
     })
 }
@@ -547,7 +566,7 @@ priv fn People.paint(p: People, mut to: hqr.sprite.Sprite, who: Person, ms: u64)
 }
 
 /// The frame of its sprite that is shown.
-priv fn Person.frame(who: Person, frames: Vec<Flat>, rate: i64, ms: u64) -> u64 {
+fn Person.frame(who: Person, frames: Vec<Flat>, rate: i64, ms: u64) -> u64 {
     if who.away && who.now.look is .Frames { first, .. } && frame_of(frames, first) is .Some(i) { i } else { frame_at(frames.len(), rate, ms) }
 }
 
@@ -593,7 +612,7 @@ fn People.order(p: People, some: Vec<u64>, ms: u64) -> Vec<u64> {
         depths.push(who.spot().x + who.spot().z)
     }
     let out: Vec<u64> = []
-    for i in if p.units == .Lba1 { by_depth(depths) } else { by_boxes(boxes) } { out.push(some[i]) }
+    for i in if p.units == .Lba1 { by_depth(depths) } else { by_boxes(boxes, .None) } { out.push(some[i]) }
     out
 }
 
@@ -611,14 +630,15 @@ fn by_depth(move depths: Vec<i64>) -> Vec<u64> {
 }
 
 /// `BaseSort`: of two boxes the one with the gap between them on its far side comes first. Where that goes around in a
-/// ring, the link between the two that are furthest apart is given up.
-fn by_boxes(boxes: Vec<Box>) -> Vec<u64> {
+/// ring, the link between the two that are furthest apart is given up. Outdoors
+/// that depends on the view.
+fn by_boxes(boxes: Vec<Box>, view: Option<Facing>) -> Vec<u64> {
     let n = boxes.len()
     // `first[j * n + i]`: box i comes after box j.
     let first = Vec.filled<bool>(n * n, false)
     for j in 0..n {
         for i in 0..j {
-            let side = gap(boxes[i], boxes[j]) - gap(boxes[j], boxes[i])
+            let side = if view is .Some(v) { v.gap(boxes[i], boxes[j]) } else { gap(boxes[i], boxes[j]) - gap(boxes[j], boxes[i]) }
             if side > 0 { first[j * n + i] = true }
             if side < 0 { first[i * n + j] = true }
         }
@@ -639,6 +659,21 @@ fn by_boxes(boxes: Vec<Box>) -> Vec<u64> {
 /// How far `a` begins past the end of `b`, along the axis where that is most.
 priv fn gap(a: Box, b: Box) -> i64 {
     std.num.max(std.num.max(a.low[0] - b.high[0], a.low[1] - b.high[1]), a.low[2] - b.high[2])
+}
+
+/// Which way a view outdoors looks: the sine and cosine of its turn and of its tilt, in 16384ths.
+@derive(Copy)
+struct Facing { turn: (i64, i64), tilt: (i64, i64) }
+
+/// The gap from `b` to `a` along the axis where the view sees most of it, more than 0 if `a` is the further one.
+priv fn Facing.gap(f: Facing, a: Box, b: Box) -> i64 {
+    let by: [i64; 3] = [0; 3]
+    for i in 0..3 { by[i] = a.low[i] - b.high[i] - (b.low[i] - a.high[i]) }
+    let x = (((-by[0] * f.turn.0) >> 14) * f.tilt.1) >> 14
+    let y = (by[1] * f.tilt.0) >> 14
+    let z = (((by[2] * f.turn.1) >> 14) * f.tilt.1) >> 14
+    let most = if std.i64.abs(x) > std.i64.abs(y) { x } else { y }
+    if std.i64.abs(z) > std.i64.abs(most) { z } else { most }
 }
 
 /// `BaseFindFirst`.

@@ -167,6 +167,19 @@ the window of a sliding door follow from that is written again on both sides, fr
 windows and animated sprites for LBA2. Places on islands are only checked to be on squares with land. An actor
 that the story hides or changes as soon as the scene runs is still shown as the scene starts it.
 
+**Scenes outdoors with their people.** LBA2's 74 scenes outdoors have 664 people and things besides those that have no look, 129 of them hidden.
+`cpp/outdoors.cpp` draws each scene with lba2cc's own `LoadScene`, `InitGrilleExt`, `StartInitAllObjs` and `AffScene`, with shadows off and without the hero,
+and all is the same to the pixel in 1,850 views, 25 of each scene, from which 530 of the 535 that aren't hidden are seen; 7,400 views were the same by hand.
+A scene's own square is the one looked at, as in the game. What the viewer shows is more: the people of all scenes of an island at once, which the
+game never does, so that is only checked a scene at a time. This found two faults in the land that its own check
+had missed: the sea under a square with no other beside it, and light that slips below 0 on a wall.
+
+Everybody in those scenes also walks alone for a minute from the start of their track and from each label, 7,429 walks, by lba2cc's own `DoDir`, `DoTrack`
+and `DoAnimExt` (`hqr-cpp-outdoors LBA2DIR walks`) and by `walk_land.blood`: over slopes, through water one can stand in, along slopes nobody can climb,
+and past, under or onto the boxes of what stands there. All steps are the same. With any one of those rules taken out on purpose between 6 and 583 walks differ, but three
+that no walk meets: which of two blocks one above the other is stood on, the four corners under a thing that falls, and those of one that leaves water.
+`page_test.mjs` flies over an island on the page, takes its people away and back, goes through 12 of them with S, and clicks one.
+
 **Rooms with their people.** All 148 rooms of LBA2 with the 1,413 people and things in them are the same to the pixel as lba2cc
 draws them (`cpp/people.cpp`): its own `LoadScene`, `StartInitAllObjs` and `AffScene`, with shadows off and without the hero.
 For LBA1, `scripts/people1.py` runs `RELENT.EXE` itself in an emulator, on 734 screens with all 968 of them; four screens differ, and
@@ -206,7 +219,15 @@ the check has no random numbers at a death or in water, and no zones that do mor
 Never reached there: the orders 11, 39, 40, 59, 62, 67, 74, 75 and 95 of `LIFE1`, and the questions 19 and 26.
 Of five small changes to zones, directions, carrying and running into each other, every one changes a minute there, but the 22nd rooms alone show only three.
 
-With `--lives`, `scripts/page_test.mjs` puts Twinsen in a room of the page, drags, turns and takes him away, and looks that all wait while somebody speaks and that no voice begins unasked.
+**Lives outdoors.** The same for LBA2's 74 scenes outdoors, on their land, with `DoAnimExt`, `ReajustPosExt` and the rest of the land's code (`cpp/lives.cpp` built with
+`OUTDOORS_MAIN`): 930 minutes, without Twinsen, with him and with the notes at random, and all is the same after every round. `verify.sh` does every third scene, `LIVES_EVERY=1` all.
+He stands where he is put, so how he himself walks, drives or slides outdoors is in neither. Extras thrown or found are left out on both sides, as in rooms.
+Orders that are in those lives but never came up: 22, 39, 40, 64, 66, 79, 88, 89, 96, 110, 111, 126, 129, 134, 149 and 153 of `LIFE2`; and the question 26.
+Broken on purpose in nine places, five were found: standing on somebody, keeping out of each other, somebody just below, blocks that carry, and the note of the wide format.
+Not found, so only read from the source: pushing a thing, the land rising over whoever carries one, no ground code while carried, and when a block no longer carries.
+For somebody dead `LM_SET_DIR_OBJ` of lba2cc (`GERELIFE.CPP`) reads one byte too few, and runs whom to follow as an order. It came up only where Twinsen isn't there; here nothing is run.
+
+With `--lives`, `scripts/page_test.mjs` listens to scene 92 of an island, looks that nobody else speaks, and puts Twinsen in a room of the page, drags, turns and takes him away, and looks that all wait while somebody speaks and that no voice begins unasked.
 In Node, 148 rooms of LBA2 with him in them take 1.1 ms a frame at 1024 by 710 in the middle one and 4.0 in the fullest, where one frame in twenty takes over 10 ms. Opening one takes 13 ms, 40 at most.
 LBA1's 120 take 1.1 ms in the middle one and 2.6 in the fullest, and 22 to open, 56 at most; at 1728 by 1080 1.9, 3.6, 29 and 86.
 
@@ -224,7 +245,7 @@ elsewhere and where. What an order waits for is made to happen, and what it does
 the jumps and the last byte of every script are the game's; that a value means what the words say (`telling.blood`) was read in
 the source, not run. Which text an order says is compared too, for all 1,697 in LBA1 and 2,535 in LBA2. `hqr-blood lines` then looks up the voice of
 each: its words are those the script shows, for all but one text of LBA1, "¥", and five orders of LBA2 whose text is empty, which have no voice.
-`page_test.mjs --lines` goes from 12 voices of each game to the script that has them said, plays them there, and looks that the sound is the same and that
+`page_test.mjs --lines` goes from 12 voices of each game, in LBA2 some of them outdoors, to the script that has them said, plays them there, and looks that the sound is the same and that
 Escape leads back; by hand it was done for all that are said in a room. `hurt-scripts` damages every scene's scripts 100 times.
 
 Three things came up. LBA2 keeps one place for what a switch asked, and in scenes 197 and 200 a switch stands inside the

@@ -84,6 +84,8 @@ pub struct Panel {
 pub enum About {
     /// Opens it about this one.
     Pick(u64)
+    /// The same over an island: of this scene there, this one.
+    Meet(u64, u64)
     /// About the next, or with -1 the one before.
     Next(i64)
     /// The other of their two scripts.
@@ -123,6 +125,14 @@ fn State.empty_room(mut s: State) {
 }
 
 fn about(mut s: State, how: About) {
+    if s.fly is .Some(_) {
+        match how {
+            .Meet(host, who) => return s.meet(host, who, false),
+            .Pick(who) => return s.meet(s.host, who, true),
+            .Next(by) => return s.meet_next(by),
+            _ => {}
+        }
+    }
     let count = if s.cast is .Some(c) { c.scripts.len() } else { 0 }
     if count == 0 { return }
     match how {
@@ -223,7 +233,7 @@ priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
     let .Some(c) = s.cast else { return [] }
     let .Some(p) = s.scenes() else { return [] }
     let all: Vec<str> = []
-    if who == 0 { all.push("Nobody plays him. ${if s.him { "He only stands there." } else { "W puts him in the room." }}${if walks(c.scripts[0]) { " The story starts these tracks." } else { "" }}") } else {
+    if who == 0 { all.push("Nobody plays him. ${if s.fly is .Some(_) { "He isn't on the island." } else if s.him { "He only stands there." } else { "W puts him in the room." }}${if walks(c.scripts[0]) { " The story starts these tracks." } else { "" }}") } else {
         let a = c.scene.actors[who - 1]
         let what = match p.stage.look(c.scene, who - 1) {
             .Model { slot, .. } => "Model ${slot + 1}",

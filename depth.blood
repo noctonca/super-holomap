@@ -43,7 +43,8 @@ priv fn Paint.dithers(p: Paint) -> bool { p is .Table { dither: true, .. } || p 
 @derive(Copy)
 struct Fog { near: i64, far: i64, scale: i64, first: i64, thick: i64 }
 
-pub struct Screen { pub width: u64, pub height: u64, pub pixels: Vec<u8>, depth: Vec<u16>, hatch: u64 = 0 }
+/// While it is `frozen`, what is drawn is hidden by the depths there but leaves none.
+pub struct Screen { pub width: u64, pub height: u64, pub pixels: Vec<u8>, depth: Vec<u16>, hatch: u64 = 0, frozen: bool = false }
 
 fn Screen.new(width: u64, height: u64, colour: u8) -> Screen {
     Screen { width, height, pixels: Vec.filled<u8>(width * height, colour), depth: Vec.filled<u16>(width * height, 65535) }
@@ -77,12 +78,21 @@ fn faces(a: Corner, b: Corner, c: Corner) -> bool { (b.x - a.x) * (a.y - c.y) - 
 
 /// Fills the shape as a fan, cut off at the picture's sides. Answers whether it was cut.
 fn polygon(mut s: Screen, corners: Vec<Corner>, paint: Paint, skin: hqr.fill.Skin, fog: Fog) -> bool {
-    let (right, bottom) = (s.width.to_i64(), s.height.to_i64() - 1)
+    s.hatch = 0
+    let (c, cut) = clipped(corners, s.width, s.height, paint.follows())
+    if c.is_empty() { return cut }
+    for i in 1..c.len() - 1 { triangle(mut s, [c[0], c[i], c[i + 1]], paint, skin, fog) }
+    cut
+}
+
+/// What is left of the shape in a picture of this size, which can be nothing, and whether any of it was cut off.
+/// `follows` is whether its texture is right in perspective.
+fn clipped(corners: Vec<Corner>, width: u64, height: u64, follows: bool) -> (Vec<Corner>, bool) {
+    let (right, bottom) = (width.to_i64(), height.to_i64() - 1)
     let c = corners.clone()
     let cut = false
-    s.hatch = 0
     loop {
-        if c.len() < 3 { return true }
+        if c.len() < 3 { return ([], true) }
         let (x0, y0, x1, y1) = (c[0].x, c[0].y, c[0].x, c[0].y)
         for p in c {
             x0 = std.num.min(x0, p.x)
@@ -90,26 +100,24 @@ fn polygon(mut s: Screen, corners: Vec<Corner>, paint: Paint, skin: hqr.fill.Ski
             x1 = std.num.max(x1, p.x)
             y1 = std.num.max(y1, p.y)
         }
-        if y1 <= y0 || x0 > right || x1 < 0 || y0 > bottom || y1 < 0 { return cut }
-        if x0 < 0 { c = side(c, false, false, 0, paint) }
-        else if x1 > right { c = side(c, false, true, right, paint) }
-        else if y0 < 0 { c = side(c, true, false, 0, paint) }
-        else if y1 > bottom { c = side(c, true, true, bottom, paint) }
-        else { break }
+        if y1 <= y0 || x0 > right || x1 < 0 || y0 > bottom || y1 < 0 { return ([], cut) }
+        if x0 < 0 { c = side(c, false, false, 0, follows) }
+        else if x1 > right { c = side(c, false, true, right, follows) }
+        else if y0 < 0 { c = side(c, true, false, 0, follows) }
+        else if y1 > bottom { c = side(c, true, true, bottom, follows) }
+        else { return (c, cut) }
         cut = true
     }
-    for i in 1..c.len() - 1 { triangle(mut s, [c[0], c[i], c[i + 1]], paint, skin, fog) }
-    cut
 }
 
 /// What is left of the shape on one side of a row or column.
-priv fn side(corners: Vec<Corner>, rows: bool, upper: bool, limit: i64, paint: Paint) -> Vec<Corner> {
+priv fn side(corners: Vec<Corner>, rows: bool, upper: bool, limit: i64, follows: bool) -> Vec<Corner> {
     let out: Vec<Corner> = []
     let last = corners[corners.len() - 1]
     for p in corners {
         let (at, before) = if rows { (p.y, last.y) } else { (p.x, last.x) }
         let (kept, was) = if upper { (at <= limit, before <= limit) } else { (at >= limit, before >= limit) }
-        if kept != was { out.push(between(p, last, limit - at, before - at, rows, limit, paint)) }
+        if kept != was { out.push(between(p, last, limit - at, before - at, rows, limit, follows)) }
         if kept { out.push(p) }
         last = p
     }
@@ -117,7 +125,7 @@ priv fn side(corners: Vec<Corner>, rows: bool, upper: bool, limit: i64, paint: P
 }
 
 /// `part` of `all` steps from `a` to `b`, which is where the shape meets `limit`.
-priv fn between(a: Corner, b: Corner, part: i64, all: i64, rows: bool, limit: i64, paint: Paint) -> Corner {
+priv fn between(a: Corner, b: Corner, part: i64, all: i64, rows: bool, limit: i64, follows: bool) -> Corner {
     let p = a
     if rows {
         p.x = hqr.model.short(a.x + ((signed(signed((b.x - a.x) << 16) * part / all)) >> 16))
@@ -126,7 +134,7 @@ priv fn between(a: Corner, b: Corner, part: i64, all: i64, rows: bool, limit: i6
         p.x = limit
         p.y = hqr.model.short((signed((a.y << 16) + signed(signed((b.y - a.y) << 16) * part / all))) >> 16)
     }
-    if paint.follows() {
+    if follows {
         p.light = (a.light + (b.light - a.light) * part / all) & 65535
         p.w = a.w + signed((b.w - a.w) * part / all)
         if p.w == 0 { return p }
@@ -525,7 +533,7 @@ priv fn depth_of(over: i64, near: f64) -> i64 { signed((hqr.chop.mul(over.to_f64
 priv fn Screen.put(mut s: Screen, at: u64, z: i64, colour: u8) {
     let depth = (z & 65535).to_u16()
     if s.depth[at] < depth { return }
-    s.depth[at] = depth
+    if !s.frozen { s.depth[at] = depth }
     s.pixels[at] = colour
 }
 

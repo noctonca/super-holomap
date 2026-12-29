@@ -30,10 +30,22 @@ fn draw(mut s: hqr.depth.Screen, m: hqr.model.Model, e: Eye, at: hqr.model.Point
 
 /// The same for a model that is turned any way.
 fn draw_leaning(mut s: hqr.depth.Screen, m: hqr.model.Model, e: Eye, at: hqr.model.Point, way: hqr.model.Matrix, fog: hqr.depth.Fog, row: u64, level: u64, skin: hqr.fill.Skin) {
+    let view = sight(m, [], e, at, way, s.width, s.height)
+    // The nearest first, which saves painting what gets covered; but glass needs what is behind it.
+    if view.shows(s.width, s.height) { draw_seen(mut s, m, e, view, !m.glassy, fog, row, level, skin) }
+}
+
+/// A model in a pose as an eye sees it in a picture. The edges are those of its points.
+struct Sight { posed: hqr.model.Posed, seen: Vec<hqr.model.Seen>, left: i64, top: i64, right: i64, bottom: i64 }
+
+/// By its points alone: a ball that reaches into the picture doesn't count.
+fn Sight.shows(s: Sight, width: u64, height: u64) -> bool { s.left < width.to_i64() && s.top < height.to_i64() && s.right >= 0 && s.bottom >= 0 }
+
+fn sight(m: hqr.model.Model, pose: Vec<hqr.model.Joint>, e: Eye, at: hqr.model.Point, way: hqr.model.Matrix, width: u64, height: u64) -> Sight {
     let there = e.turned.rotate(at)
     let (x, y, z) = (there.x - e.at.x, there.y - e.at.y, there.z - e.at.z)
-    let posed = hqr.model.pose_points(m, [], hqr.model.times(e.turned, way), e.light)
-    let (mid_x, mid_y) = ((s.width / 2).to_i64(), (s.height / 2).to_i64() - e.raise)
+    let posed = hqr.model.pose_points(m, pose, hqr.model.times(e.turned, way), e.light)
+    let (mid_x, mid_y) = ((width / 2).to_i64(), (height / 2).to_i64() - e.raise)
     let seen: Vec<hqr.model.Seen> = []
     let (x0, y0, x1, y1) = (std.i64.MAX, std.i64.MAX, std.i64.MIN, std.i64.MIN)
     for p in posed.points {
@@ -51,22 +63,28 @@ fn draw_leaning(mut s: hqr.depth.Screen, m: hqr.model.Model, e: Eye, at: hqr.mod
         }
         seen.push(q)
     }
-    // By its points alone: a ball that reaches into the picture doesn't count.
-    if x0 >= s.width.to_i64() || y0 >= s.height.to_i64() || x1 < 0 || y1 < 0 { return }
+    Sight { posed, seen, left: x0, top: y0, right: x1, bottom: y1 }
+}
+
+/// The shapes that face the eye, the furthest first.
+fn Sight.order(s: Sight, m: hqr.model.Model) -> Vec<(i64, u64)> {
     let order: Vec<(i64, u64)> = []
     for i in 0..m.shapes.len() {
         let shape = m.shapes[i]
-        if !hqr.model.visible(shape, seen) { continue }
+        if !hqr.model.visible(shape, s.seen) { continue }
         let furthest = std.i64.MAX
-        for c in 0..shape.corners { furthest = std.num.min(furthest, posed.points[shape.points[c]].z) }
+        for c in 0..shape.corners { furthest = std.num.min(furthest, s.posed.points[shape.points[c]].z) }
         order.push((furthest, i))
     }
-    // The nearest first, which saves painting what gets covered; but glass needs what is behind it.
-    if m.sorted {
-        order.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
-        if !m.glassy { order.reverse() }
-    }
-    for o in order { paint(mut s, m, m.shapes[o.1], seen, posed, e, fog, row * 256, level * 256, skin) }
+    if m.sorted { order.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) } }
+    order
+}
+
+/// Hidden by the depths in the picture.
+fn draw_seen(mut s: hqr.depth.Screen, m: hqr.model.Model, e: Eye, view: Sight, nearest_first: bool, fog: hqr.depth.Fog, row: u64, level: u64, skin: hqr.fill.Skin) {
+    let order = view.order(m)
+    if m.sorted && nearest_first { order.reverse() }
+    for o in order { paint(mut s, m, m.shapes[o.1], view.seen, view.posed, e, fog, row * 256, level * 256, skin) }
 }
 
 /// `rows` is the byte of the shade table where the 16 shades for this fog start.
