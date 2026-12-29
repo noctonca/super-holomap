@@ -169,18 +169,28 @@ priv fn Panel.bring(mut p: Panel, step: u64, shown: u64) {
 
 const BEFORE: u64 = 3
 
-/// Brings what ran last into view if none of it is.
+/// The order in the open life whose words are below now.
+fn State.said_by_panel(s: State) -> Option<u64> {
+    let .Some(p) = s.panel else { return .None }
+    if !p.life || s.words.is_empty() { return .None }
+    let .Some(order) = s.words[0].order else { return .None }
+    if order.0 == p.who { .Some(order.1) } else { .None }
+}
+
+/// Brings what ran last into view if none of it is, or what is being said.
 fn State.follow_life(mut s: State) {
     if s.ran.is_empty() || s.panel is .None { return }
+    let wanted = [a.step for a in s.ran]
+    if s.said_by_panel() is .Some(at) { wanted = [at] }
     let .Some(p) = s.panel.take() else { return }
     if p.life && p.follows {
         let shown = s.lines_shown()
         let end = std.num.min(p.top + shown, p.rows.len())
         let there = false
-        for i in p.top..end { if p.rows[i].step is .Some(step) && p.rows[i].kind != .Heading && s.ran.any({ a => a.step == step }) { there = true } }
+        for i in p.top..end { if p.rows[i].step is .Some(step) && p.rows[i].kind != .Heading && wanted.contains(step) { there = true } }
         // The line over it says which part it is.
         if !there {
-            if p.rows.find_index({ r => r.step is .Some(step) && r.kind != .Heading && s.ran.any({ a => a.step == step }) }) is .Some(row) { p.top = std.num.min(row.saturating_sub(1), p.rows.len().saturating_sub(shown)) }
+            if p.rows.find_index({ r => r.step is .Some(step) && r.kind != .Heading && wanted.contains(step) }) is .Some(row) { p.top = std.num.min(row.saturating_sub(1), p.rows.len().saturating_sub(shown)) }
         }
     }
     s.panel = .Some(move p)

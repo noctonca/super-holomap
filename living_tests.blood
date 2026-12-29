@@ -33,7 +33,7 @@ test "conditions, variables and what is said run as in the game, once and over a
     let life: Vec<u8> = [13, 11, 3, 0, 0, 10, 0, 130, 4, 1, 14, 11, 3, 0, 0, 20, 0, 25, 9, 0, 131, 5, 2, 35, 0]
     let (w, _) = scene_of([[0], [0], life], [0, 0, 0])?
     w.goes()
-    assert w.said == [Said { who: 2, text: 9 }] && w.cube[4] == 1 && w.cube[5] == 0
+    assert w.said.len() == 1 && w.said[0].who == 2 && w.said[0].text == 9 && w.said[0].by == 2 && w.cube[4] == 1 && w.cube[5] == 0
     let first = w.people[2].ran.len()
     w.goes()
     assert w.said.is_empty() && w.cube[4] == 1 && w.people[2].ran.len() < first
@@ -76,7 +76,7 @@ test "an order that is not run here does nothing, and only some end a life" {
     // Shake the screen, say 1; go to another scene; say 2.
     let (w, _) = scene_of([[0], [0], [51, 0, 25, 1, 0, 52, 3, 25, 2, 0, 0]], [0, 0, 0])?
     w.goes()
-    assert w.said == [Said { who: 2, text: 1 }] && w.people[2].stopped == .Some(2)
+    assert w.said == [Said { who: 2, text: 1, by: 2, step: 1 }] && w.people[2].stopped == .Some(2)
     let out = [is_left_out(2, 51, 0), is_left_out(2, 25, 1), is_left_out(2, 52, 3)]
     assert out == [true, false, true] && ends(52) && !ends(51)
     // Twinsen stands still whatever he is told, and whoever tells him.

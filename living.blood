@@ -199,9 +199,9 @@ priv struct Order { code: u64, at: u64, args: [i64; 4], asked: Option<hqr.script
 @derive(Copy, Eq, Show)
 pub struct Ran { pub step: u64, pub answer: Option<i64> = .None, pub so: bool = false }
 
-/// Somebody has said a text. A sign was read if nobody's script says it.
+/// Somebody has said a text, by an order in the life of `by`. A sign was read if nobody's script says it.
 @derive(Copy, Eq, Show)
-pub struct Said { pub who: u64, pub text: i64, pub sign: bool = false }
+pub struct Said { pub who: u64, pub text: i64, pub sign: bool = false, pub by: u64 = 0, pub step: u64 = 0 }
 
 pub struct Person {
     pub walker: hqr.walk.Walker
@@ -546,9 +546,9 @@ priv fn World.does(mut w: World, i: u64, o: Order, at: u64) -> bool {
         FULL_POINT => w.magic = w.magic_level * 20 & 255
         USED_INVENTORY => w.used[first.to_u64()] = true
         ACTION => w.action = true
-        MESSAGE | ADD_MESSAGE => w.said.push(Said { who: i, text: first })
-        MESSAGE_ZOE => w.said.push(Said { who: 0, text: first })
-        MESSAGE_OF | ADD_MESSAGE_OF => if w.alive(first) { w.said.push(Said { who: first.to_u64(), text: o.args[1] }) }
+        MESSAGE | ADD_MESSAGE => w.said.push(Said { who: i, text: first, by: i, step: at })
+        MESSAGE_ZOE => w.said.push(Said { who: 0, text: first, by: i, step: at })
+        MESSAGE_OF | ADD_MESSAGE_OF => if w.alive(first) { w.said.push(Said { who: first.to_u64(), text: o.args[1], by: i, step: at }) }
         SET_LADDER => w.sets_zones(LADDER, first, o.args[1])
         SET_ESCALATOR => w.sets_zones(CONVEYOR, first, o.args[1])
         SET_RAIL => w.sets_zones(RAIL, first, o.args[1])

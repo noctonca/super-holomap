@@ -73,3 +73,16 @@ test "Twinsen is asked for, put where the mouse is, and dragged from there" {
     press_him(mut s, .Him(.Ask))
     assert s.asks.len() == 2 && s.asks[1] == .Away
 }
+
+test "the order whose words are below is known to the open life, and to no other" {
+    let s = speaking()
+    s.words[0].order = .Some((1, 7))
+    assert s.said_by_panel() is .None
+    s.panel = .Some(Panel { who: 1, life: true, title: "", about: [] })
+    assert s.said_by_panel() == .Some(7)
+    press_him(mut s, .Heard)
+    press_him(mut s, .Heard)
+    assert s.said_by_panel() is .None
+    s.words[0].order = .Some((2, 3))
+    assert s.said_by_panel() is .None
+}
