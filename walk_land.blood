@@ -1,0 +1,328 @@
+/// The other kind of ground: a square of one of LBA2's islands, with heights, slopes nobody can climb, water, and the
+/// boxes of what stands there. `DoAnimExt` of lba2cc's `EXTFUNC.CPP` moves people on it, with the helpers it has there
+/// and in `3DEXT/MAPTOOLS.CPP`. As in rooms, nobody is in anybody's way.
+namespace hqr.walk
+
+/// Tiles along a side.
+const TILES: i64 = 64
+/// The square root of 2, in the game's fractions.
+const ROOT2: i64 = 1518500250
+/// Water that one can stand in.
+const FORD: i64 = 12
+
+/// Something on the land that is in the way, or to stand on. `code` is what is special about its top.
+@derive(Copy)
+pub struct Block { pub low: hqr.model.Point, pub high: hqr.model.Point, pub code: i64 }
+
+pub struct Land {
+    /// Of the corners, 65 to a side: how high, and how deep the water there is.
+    pub heights: Vec<i64>
+    pub depths: Vec<i64>
+    /// Two for each tile, in the game's bits.
+    pub halves: Vec<u32>
+    pub blocks: Vec<Block>
+    /// The block last met, and the one that the next search leaves out. The game keeps both from call to call.
+    met: Option<u64> = .None
+    last: Option<u64> = .None
+    /// The first half of the tile that was last asked about.
+    tile: i64 = 0
+}
+
+/// How they were before a step: where, whether on a block, and whether their animation held them up.
+@derive(Copy)
+struct Before { at: hqr.scene.Spot, on: bool = false, floats: bool = false }
+
+/// A box, from and to along each way.
+priv fn Walker.box_at(w: Walker, x: i64, y: i64, z: i64) -> [i64; 6] { [x + w.box[0], x + w.box[1], y + w.box[2], y + w.box[3], z + w.box[4], z + w.box[5]] }
+
+priv fn Block.has(b: Block, x: i64, y: i64, z: i64) -> bool {
+    b.low.x <= x && x <= b.high.x && b.low.y <= y && y <= b.high.y && b.low.z <= z && z <= b.high.z
+}
+
+/// `TestZVDecorsZV`
+priv fn Block.meets(b: Block, o: [i64; 6]) -> bool {
+    b.low.x <= o[1] && b.high.x >= o[0] && b.low.z <= o[5] && b.high.z >= o[4] && b.low.y <= o[3] && b.high.y >= o[2] - 1
+}
+
+/// Which half of a tile that is.
+priv fn Land.half(l: Land, x: i64, z: i64) -> i64 {
+    let (east, south) = (x & CELL - 1, z & CELL - 1)
+    let first = if l.leans(x, z) { CELL - 1 - east > south } else { east < south }
+    if first { 0 } else { 1 }
+}
+
+priv fn tile_of(x: i64, z: i64) -> i64 { ((z >> 9) * TILES + (x >> 9)) * 2 }
+
+priv fn Land.word(l: Land, at: i64) -> i64 { if at >= 0 && at.to_u64() < l.halves.len() { l.halves[at.to_u64()].to_i64() } else { 0 } }
+
+/// Which way a tile is cut in two.
+priv fn Land.leans(l: Land, x: i64, z: i64) -> bool { l.word(tile_of(x, z)) >> 16 & 1 != 0 }
+
+/// `GiveTerrainCol`: nobody can walk there.
+priv fn Land.stops(mut l: Land, x: i64, z: i64) -> bool {
+    l.tile = tile_of(x, z)
+    l.word(l.tile + l.half(x, z)) >> 17 & 1 != 0
+}
+
+/// `CalculAltitudeObjet`, for somebody on that kind of ground.
+pub fn Land.height(l: Land, x: i64, z: i64, code: i64) -> i64 {
+    let (col, row) = (x >> 9, z >> 9)
+    if col < 0 || row < 0 || col >= TILES || row >= TILES { return -1 }
+    let at = (row * (TILES + 1) + col).to_u64()
+    let wet = code == WATER || code == FORD
+    let y = [0i64, 0, 0, 0]
+    for i in 0..4 {
+        let c = at + [0u64, 65, 66, 1][i]
+        y[i] = l.heights[c] - (if wet { l.depths[c] } else { 0 })
+    }
+    let (east, south) = (x & CELL - 1, z & CELL - 1)
+    match (l.leans(x, z), l.half(x, z)) {
+        (false, 0) => y[0] + ((y[1] - y[0]) * south + (y[2] - y[1]) * east) / CELL
+        (false, _) => y[0] + ((y[3] - y[0]) * east + (y[2] - y[3]) * south) / CELL
+        (true, 0) => y[0] + ((y[3] - y[0]) * east + (y[1] - y[0]) * south) / CELL
+        _ => y[1] + ((y[2] - y[1]) * east + (y[3] - y[2]) * (CELL - 1 - south)) / CELL
+    }
+}
+
+/// `WorldColBrickExt`: 1 for a block or a slope that nobody can climb, 3 for the ground, 0 for the air.
+priv fn Land.solid(mut l: Land, x: i64, y: i64, z: i64, code: i64) -> i64 {
+    let ground = l.height(x, z, code)
+    l.met = .None
+    for i in 0..l.blocks.len() {
+        if l.blocks[i].has(x, y, z) && ground <= l.blocks[i].high.y {
+            l.met = .Some(i)
+            return 1
+        }
+    }
+    if ground <= y { 0 } else if l.stops(x, z) { 1 } else { 3 }
+}
+
+/// `WorldColBrickDecors`: whether a box meets a block, but for the last one it met.
+priv fn Land.bumps(mut l: Land, box: [i64; 6]) -> bool {
+    l.met = .None
+    for i in 0..l.blocks.len() {
+        if l.last is .Some(was) && was == i { continue }
+        if l.blocks[i].meets(box) {
+            l.met = .Some(i)
+            l.last = .Some(i)
+            return true
+        }
+    }
+    false
+}
+
+/// `ReajustPosDecors`: the highest block between the ground and somebody, in the order they come in.
+priv fn Land.top(mut l: Land, box: [i64; 6], ground: i64, y: i64) -> i64 {
+    let out = ground
+    for i in 0..l.blocks.len() {
+        let b = l.blocks[i]
+        if b.low.x > box[1] || b.high.x < box[0] || b.low.z > box[5] || b.high.z < box[4] || b.low.y > y || b.high.y > y || b.high.y < out { continue }
+        out = b.high.y
+        l.last = .Some(i)
+    }
+    l.met = l.last
+    out
+}
+
+/// `DoAnim` outdoors.
+fn Walker.roams(mut w: Walker, mut g: Ground, old: hqr.scene.Spot) {
+    let .Some(l) = std.mem.replace(mut g.land, .None) else { return }
+    let to = w.at
+    let before = Before { at: old, on: w.on is .Some(_), floats: w.floats }
+    if w.is_sprite() {
+        if w.speed != 0 && !w.falling {
+            let (flat, down) = g.compass.turned(w.turn.delta(g.now), 0, w.alpha)
+            let (x, z) = g.compass.turned(0, flat, w.beta)
+            to = hqr.scene.Spot { x: w.at.x + x, y: w.at.y - down, z: w.at.z + z }
+        }
+    } else if w.act is .Some(i) {
+        w.paces2(g, i, mut to)
+        w.at = old
+    }
+    if w.on is .Some(b) && !l.blocks[b].meets([to.x + w.box[0], to.x + w.box[1], to.y + w.box[2] - 1, to.y + w.box[3] - 1, to.z + w.box[4], to.z + w.box[5]]) { w.on = .None }
+    if w.falling { to = hqr.scene.Spot { x: old.x, y: old.y + g.down, z: old.z } }
+    if w.flags & WALLS == 0 || w.settles(g, mut l, before, mut to) {
+        w.at = hqr.scene.Spot { x: std.num.clamp(to.x, CELL / 2, TILES * CELL - CELL / 2), y: to.y, z: std.num.clamp(to.z, CELL / 2, TILES * CELL - CELL / 2) }
+        w.wades(l)
+    }
+    g.land = .Some(move l)
+}
+
+/// `GereCodesJeu`, of which only what the ground is stays: nobody dies here.
+priv fn Walker.wades(mut w: Walker, l: Land) {
+    if w.flags & ON_CODES == 0 { w.code = 0 } else {
+        let new = w.code_under(l, w.at.x, w.at.z)
+        let old = w.code >> 4
+        let stays = false
+        if w.is_sprite() && new >> 4 == 0 && old != 0 {
+            for c in [(0u64, 4u64), (0, 5), (1, 4), (1, 5)] { if w.code_under(l, w.at.x + w.box[c.0], w.at.z + w.box[c.1]) >> 4 == old { stays = true } }
+        }
+        w.code = if stays { w.code & 0xF0 | new & 15 } else { new }
+    }
+}
+
+/// `PtrWorldCodeBrick` and `GiveTerrainCodeJeu`
+priv fn Walker.code_under(w: Walker, l: Land, x: i64, z: i64) -> i64 {
+    if w.on is .Some(b) { return l.blocks[b].code }
+    if w.falling || w.flags & FALLS == 0 || l.height(x, z, 0) < w.at.y - 2 { return 0 }
+    if x < 0 || z < 0 || x >= TILES * CELL || z >= TILES * CELL { return 0 }
+    let word = l.word(tile_of(x, z) + l.half(x, z))
+    (word >> 12 & 15) << 4 | word >> 8 & 15
+}
+
+/// The part of `DoAnimExt` about the land. False if they can't go there at all.
+fn Walker.settles(mut w: Walker, g: Ground, mut l: Land, before: Before, mut to: hqr.scene.Spot) -> bool {
+    let old = before.at
+    let kind = w.code >> 4
+    if w.on is .None && l.solid(old.x, old.y, old.z, kind) != 0 { w.stands(mut l, mut to) }
+    if w.falling && w.on is .Some(_) { w.touches(g) }
+    l.last = .None
+    if w.shoved(mut l, old, mut to) {
+        if w.shoved(mut l, old, mut to) && l.bumps(w.box_above(to)) {
+            to.x = old.x
+            to.z = old.z
+        }
+        if w.on is .None && !before.on && !w.floats && l.stops(to.x, to.z) {
+            to.x = old.x
+            to.z = old.z
+        }
+    }
+    if !w.floats && w.on is .None && !before.on && w.slips(g, mut l, old, mut to) && (l.bumps(w.box_above(to)) || l.stops(to.x, to.z)) {
+        to.x = old.x
+        to.z = old.z
+    }
+    let at = l.solid(to.x, to.y, to.z, kind)
+    if at == 1 {
+        if w.falling {
+            w.touches(g)
+            w.stands(mut l, mut to)
+        } else if !w.floats && w.on is .None {
+            if l.solid(to.x, to.y, old.z, kind) == 0 { to.z = old.z } else if l.solid(old.x, to.y, to.z, kind) == 0 { to.x = old.x } else { return false }
+        }
+        w.falling = false
+        return true
+    }
+    if at != 0 {
+        if w.falling { w.touches(g) }
+        if w.on is .None { w.stands(mut l, mut to) }
+        w.falling = false
+        return true
+    }
+    if w.flags & FALLS == 0 || w.on is .Some(_) { return true }
+    if l.solid(to.x, to.y - 1, to.z, kind) != 0 {
+        if w.falling { w.touches(g) }
+        w.stands(mut l, mut to)
+        return true
+    }
+    if w.floats { return true }
+    if w.is_sprite() {
+        for c in [(0u64, 4u64), (0, 5), (1, 4), (1, 5)] { if l.solid(to.x + w.box[c.0], to.y - 1, to.z + w.box[c.1], kind) == 1 { return true } }
+        w.falling = true
+    } else if l.solid(to.x, to.y - STOREY / 2, to.z, kind) == 0 && kind == 0 && (l.stops(to.x, to.z) || before.on || before.floats || w.falling) {
+        w.falls_into(g, FALLING, false)
+        w.falling = true
+    } else { w.stands(mut l, mut to) }
+    true
+}
+
+priv fn Walker.box_above(w: Walker, to: hqr.scene.Spot) -> [i64; 6] {
+    let box = w.box_at(to.x, to.y, to.z)
+    box[2] += 1
+    box
+}
+
+/// `ReajustPosExt`: onto the block they last met, or the ground. The game also looks for people to stand on.
+priv fn Walker.stands(mut w: Walker, mut l: Land, mut to: hqr.scene.Spot) {
+    let ground = l.height(to.x, to.z, w.code >> 4)
+    if l.met is .Some(b) {
+        if ground > l.blocks[b].high.y {
+            to.y = ground
+            l.met = .None
+            w.on = .None
+        } else { to.y = l.blocks[b].high.y + 1 }
+        return
+    }
+    if to.y < ground {
+        to.y = ground
+        return
+    }
+    if w.on is .Some(_) { return }
+    to.y = l.top(w.box_at(to.x, to.y, to.z), ground, to.y)
+}
+
+/// `DoCornerReajustDecors`: over, under or beside a block that is in the way. Whether there is one.
+priv fn Walker.shoved(mut w: Walker, mut l: Land, old: hqr.scene.Spot, mut to: hqr.scene.Spot) -> bool {
+    let end = TILES * CELL - 1
+    if to.x < 0 || to.z < 0 || to.x > end || to.z > end { return false }
+    let box = w.box_at(to.x, to.y, to.z)
+    if !l.bumps(box) { return false }
+    let .Some(i) = l.met else { return false }
+    let b = l.blocks[i]
+    if old.y >= b.high.y - STOREY / 2 {
+        to.y = l.height(to.x, to.z, w.code >> 4)
+        if to.y <= b.high.y {
+            to.y = b.high.y + 1
+            w.on = .Some(i)
+        }
+        return true
+    }
+    if !b.meets(w.box_at(to.x, old.y, to.z)) {
+        to.y = std.num.max(b.low.y - w.box[3] - 1, old.y - STOREY / 2)
+        return true
+    }
+    w.blocked = true
+    let (back_x, back_z) = (b.meets(w.box_at(old.x, to.y, to.z)), b.meets(w.box_above(hqr.scene.Spot { x: to.x, y: to.y, z: old.z })))
+    let both = b.meets(w.box_at(old.x, to.y, old.z))
+    if back_z && !(back_x && both) { to.x = if old.x > to.x { b.high.x - w.box[0] + 1 } else { b.low.x - w.box[1] - 1 } }
+    if back_x && !(back_z && both) { to.z = if old.z > to.z { b.high.z - w.box[4] + 1 } else { b.low.z - w.box[5] - 1 } }
+    true
+}
+
+/// `DoCornerReajustExtPt`: along a slope that nobody can climb. Whether that takes them elsewhere.
+priv fn Walker.slips(w: Walker, g: Ground, mut l: Land, old: hqr.scene.Spot, mut to: hqr.scene.Spot) -> bool {
+    if !l.stops(to.x, to.z) { return false }
+    let ground = l.height(to.x, to.z, w.code >> 4)
+    if l.top(w.box_at(to.x, to.y, to.z), ground, to.y) != ground { return false }
+    let (x, z) = (to.x, to.z)
+    if l.across(old, to) {
+        let far = hqr.compass.distance(x - old.x, z - old.z)
+        let way = g.compass.way(x - old.x, z - old.z)
+        let leans = l.word(l.tile) >> 16 & 1 != 0
+        let by = far * hqr.isle.sine(way + (if leans { 1536 } else { 512 })) * 65536 / ROOT2
+        let (by_x, by_z) = if leans { (-by, by) } else { (by, by) }
+        x = old.x + by_x
+        z = old.z + by_z
+        if l.stops(x, z) {
+            x = to.x - by_x
+            z = to.z - by_z
+            if l.stops(x, z) {
+                x = old.x
+                z = old.z
+            }
+        }
+    } else if !l.stops(x, old.z) { z = beside(old.z, z) } else if !l.stops(old.x, z) { x = beside(old.x, x) } else if !l.stops(old.x, old.z) {
+        x = beside(old.x, x)
+        z = beside(old.z, z)
+    } else {
+        x = old.x
+        z = old.z
+    }
+    let moved = x != to.x || z != to.z
+    to.x = x
+    to.z = z
+    moved
+}
+
+/// Just inside the tile they came from.
+priv fn beside(old: i64, to: i64) -> i64 { if old > to { old / CELL * CELL + 1 } else { (old / CELL + 1) * CELL - 1 } }
+
+/// Whether they came to it over the line that cuts a tile in two, and slide along that.
+priv fn Land.across(mut l: Land, old: hqr.scene.Spot, to: hqr.scene.Spot) -> bool {
+    let (same_x, same_z) = (to.x / CELL == old.x / CELL, to.z / CELL == old.z / CELL)
+    if same_x && same_z { return true }
+    if !same_x && !same_z { return false }
+    if (l.word(l.tile) & l.word(l.tile + 1)) >> 17 & 1 != 0 { return l.stops(to.x, old.z) && l.stops(old.x, to.z) }
+    let first = l.half(to.x, to.z) == 0
+    let sideways = if first { old.x > to.x } else { old.x < to.x }
+    sideways && (if l.leans(to.x, to.z) { old.z > to.z } else { old.z < to.z })
+}

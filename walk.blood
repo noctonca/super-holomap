@@ -172,6 +172,8 @@ pub struct Ground {
     pub first: bool = false
     /// The last one who touched the walls did so with a corner. The game doesn't reset it for those who don't.
     brushed: bool = false
+    /// Outdoors they walk on this instead of `solids`.
+    pub land: Option<Land> = .None
 }
 
 /// What others see of somebody.
@@ -281,6 +283,8 @@ pub struct Walker {
     pub look: i64 = 0
     next_guise: Option<u64> = .None
     changing: bool = false
+    /// Outdoors: the block that they stand on.
+    on: Option<u64> = .None
 }
 
 const ONE: i64 = 65536
@@ -323,6 +327,7 @@ pub fn Ground.somebody(g: Ground, a: hqr.scene.Actor, steps: Vec<hqr.script.Step
     w.wears(g, a.look.to_i64())
     if w.guise is .Some(_) || g.units == .Lba2 { let _ = w.plays(g, a.doing, true) }
     w.clear(g)
+    if g.units == .Lba2 && (w.mode == ROUND || w.mode == ROUND_FACING) { w.orbits(g, 0) }
     w
 }
 
@@ -402,7 +407,7 @@ priv fn Turn.restart(mut t: Turn, now: i64) {
 }
 
 /// `GetDeltaMove`
-priv fn Turn.delta(mut t: Turn, now: i64) -> i64 {
+fn Turn.delta(mut t: Turn, now: i64) -> i64 {
     t.left += (now - t.since) * t.speed
     t.since = now
     let whole = t.left / 1000
@@ -869,7 +874,7 @@ pub fn Walker.plays(mut w: Walker, g: Ground, use: u64, start: bool) -> bool {
 }
 
 /// The same for what falling does, which nothing interrupts when it is `once`.
-priv fn Walker.falls_into(mut w: Walker, g: Ground, use: u64, once: bool) {
+fn Walker.falls_into(mut w: Walker, g: Ground, use: u64, once: bool) {
     let old = g.units == .Lba1
     if w.is_sprite() { return }
     if old && w.act is .Some(_) && use == w.use { return }
@@ -996,6 +1001,7 @@ priv fn Walker.posed(w: Walker, part: i64) -> Vec<hqr.model.Joint> {
 
 /// `DoAnim`, from `old`.
 priv fn Walker.moves(mut w: Walker, mut g: Ground, old: hqr.scene.Spot) {
+    if g.land is .Some(_) { return w.roams(mut g, old) }
     let to = w.at
     if w.is_sprite() {
         w.glides(g, mut to)
@@ -1069,7 +1075,7 @@ priv fn Walker.stops(mut w: Walker, g: Ground, mut to: hqr.scene.Spot) {
 }
 
 /// `ObjectSetInterDep` and `GereObjAnim`: as far as the animation takes them by now.
-priv fn Walker.paces2(mut w: Walker, g: Ground, i: u64, mut to: hqr.scene.Spot) {
+fn Walker.paces2(mut w: Walker, g: Ground, i: u64, mut to: hqr.scene.Spot) {
     w.changes()
     let step = w.kit.acts[i].moves.stride(w.frame)
     let gone = g.now - w.since
@@ -1295,7 +1301,7 @@ priv fn Walker.lands(mut w: Walker, mut g: Ground, old: hqr.scene.Spot, mut to: 
 }
 
 /// `ReceptionObj`
-priv fn Walker.touches(mut w: Walker, g: Ground) {
+fn Walker.touches(mut w: Walker, g: Ground) {
     w.falls_into(g, LANDING, true)
     w.falling = false
 }

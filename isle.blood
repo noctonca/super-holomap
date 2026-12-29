@@ -49,6 +49,8 @@ struct Square {
     sea: i64
     heights: Vec<i64>
     lights: Vec<i64>
+    /// How deep the water is at each corner.
+    depths: Vec<i64>
     /// Two triangles for each tile: how they are painted, in the game's bits.
     halves: Vec<u32>
     /// Six numbers for each textured triangle.
@@ -63,7 +65,7 @@ struct Square {
 
 /// Something that stands on the ground. `low` and `high` are the corners of the box around it. Whether a
 /// `secret` one is there depends on the story; at its start it isn't.
-struct Thing { body: u64, at: hqr.model.Point, turn: i64, low: hqr.model.Point, high: hqr.model.Point, secret: bool }
+struct Thing { body: u64, at: hqr.model.Point, turn: i64, low: hqr.model.Point, high: hqr.model.Point, code: i64, secret: bool }
 
 pub struct Isle {
     /// For each place on the map the square there, counted from 1, or 0.
@@ -138,9 +140,11 @@ priv fn square(parts: Vec<Vec<u8>>, slot: u64) -> Square fails { Fault } {
     let facts = parts[slot]
     let heights: Vec<i64> = []
     let lights: Vec<i64> = []
+    let depths: Vec<i64> = []
     for i in 0..corners {
         heights.push(hqr.model.short(parts[slot + 4][i * 2].to_i64() | (parts[slot + 4][i * 2 + 1].to_i64() << 8)))
         lights.push(std.num.max((parts[slot + 5][i] & 15).to_i64() * 256 - 255, 0))
+        depths.push((parts[slot + 5][i] >> 4).to_i64() * 200)
     }
     let halves: Vec<u32> = []
     for i in 0..TILES * TILES * 2 { halves.push((number(parts[slot + 2], i * 4) & 0xFFFFFFFF).to_u32()) }
@@ -157,7 +161,7 @@ priv fn square(parts: Vec<Vec<u8>>, slot: u64) -> Square fails { Fault } {
     Square {
         fog: hqr.depth.Fog.new(or_else(number(facts, 16), FOG_NEAR), or_else(number(facts, 20), FOG_FAR)),
         sky: number(facts, 12), sea: (number(facts, 0) >> 16) & 65535,
-        heights: move heights, lights: move lights, halves: move halves, texels: move texels,
+        heights: move heights, lights: move lights, depths: move depths, halves: move halves, texels: move texels,
         light_tilt: number(facts, 0) & 65535, light_turn: number(facts, 4), things: things(parts, slot)?,
         pools: if bytes { [-1, -1, -1, -1] } else { [number(facts, 24), number(facts, 28), or_else(number(facts, 32), -1), or_else(number(facts, 36), -1)] },
     }
@@ -174,7 +178,7 @@ priv fn things(parts: Vec<Vec<u8>>, slot: u64) -> Vec<Thing> fails { Fault } {
         let (body, turn) = (number(parts[slot + 1], at) & 65535, number(parts[slot + 1], at + 20))
         out.push(Thing {
             body: body.to_u64(), at: point(parts[slot + 1], at + 4), turn: turn & 65535,
-            low: point(parts[slot + 1], at + 24), high: point(parts[slot + 1], at + 36), secret: turn < 0,
+            low: point(parts[slot + 1], at + 24), high: point(parts[slot + 1], at + 36), code: number(parts[slot + 1], at + 16) & 255, secret: turn < 0,
         })
     }
     out
@@ -210,6 +214,16 @@ pub fn Isle.squares_at(isle: Isle) -> Vec<(i64, i64)> {
     let out: Vec<(i64, i64)> = []
     for i in 0..MAP_SIDE * MAP_SIDE { if isle.map[i.to_u64()] > 0 { out.push((i % MAP_SIDE, i / MAP_SIDE)) } }
     out
+}
+
+/// What people walk on in the square at that place on the map, as it is at the story's start.
+pub fn Isle.land(isle: Isle, square: (i64, i64)) -> Option<hqr.walk.Land> {
+    let n = isle.at(square.0, square.1)
+    if n == 0 { return .None }
+    let s = isle.squares[n - 1]
+    let blocks: Vec<hqr.walk.Block> = []
+    for t in s.things { if !t.secret { blocks.push(hqr.walk.Block { low: t.low, high: t.high, code: t.code }) } }
+    .Some(hqr.walk.Land { heights: s.heights.clone(), depths: s.depths.clone(), halves: s.halves.clone(), blocks: move blocks })
 }
 
 /// How high the ground is between its corners, for a camera that glides over it.
