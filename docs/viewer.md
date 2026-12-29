@@ -174,24 +174,27 @@ LBA2's named sounds, and its rooms where they have names.
 Only 22 of LBA2's 607 sounds have a name here, after what lba2cc's source calls the ones that the program
 plays by itself. The rest, and all 230 of LBA1's, have only a number, and the viewer says so.
 
-**Music** is beside the sounds and voices. LBA1 has nine pieces and LBA2 25, each with its whole wave and, on the right,
+**Music** is beside the sounds and voices. LBA1 has 33 pieces and LBA2 25, each with its whole wave and, on the right,
 its length, how it is stored and how many scenes play it, by the number that a scene begins with or by what its people do.
 Enter, a click on the chosen one or the button plays it: above are its pitches, low ones left, and below is its wave. P, Space or a click
 pauses, Left and Right go five seconds, Home goes to the start, and a click in the wave anywhere. `.` and `,` go to
 the next and the one before; the next also follows by itself, and after the last it stops. R or the words at the top right go to a place where the piece is
 heard, each time to another, and Escape comes back to where the piece was. In an open room M or "Music" in the corner goes to the piece it begins with, if it is here.
 
-Few pieces have names: Dream and Menu in LBA1, and Theme, Mosquibees, Menu and Logo in LBA2, after what the two sources call them. The others
-have the name of their file or the number of their track.
+Few pieces have names: Dream, Menu and Logo in LBA1, and Theme, Mosquibees, Menu and Logo in LBA2, after what the two sources call them. The others
+have the name of their file, or the number of their track or MIDI piece.
 
 What the releases have:
 
-- **LBA1** has its music twice. Nine pieces, numbers 1 to 9, are CD audio, which GOG's release keeps in the image `LBA.DOT`. The rest, up to number 32, are
-  only notes for a sound card or synthesiser, in `MIDI_MI.HQR` and `MIDI_SB.HQR`. Those aren't here, and more than half of the rooms ask for one of them.
-  Notes need instruments. The game's own, for the Sound Blaster's FM chip, are in `SAMPLE.AD` and `SAMPLE.OPL`, so it would take that chip, and what the
-  sound driver does with it, written again and checked against the driver.
+- **LBA1** has its music twice. Numbers 1 to 9 are CD audio, which GOG's release keeps in the image `LBA.DOT`. All 33, from 0 to 32, are also notes for a
+  sound card, MIDI, and two thirds of the rooms begin with one that is only that. As in the game, a number that the CD has is played off the CD and the others
+  are MIDI; without the image all are. 0 and 18 are the same, and so are 8, 9 and 32, and 24 and 25.
 - **LBA2** in GOG's and Steam's newer release has a folder `Music` of 25 Ogg Vorbis files. GOG's older one has the theme as `LBA2.OGG`, and the
   other 24 as WAV files in the image `LBA2.GOG`. The demo has nine of them in a folder.
+
+MIDI sounds here as it does with the Sound Blaster 16 that GOG's release is set up for: the notes in `MIDI_SB.HQR`, the instruments in `SAMPLE.OPL`, and
+the card's FM chip. There is no General MIDI version (`MIDI_MI.HQR`). A piece ends where its notes do, and rings on for 2 seconds. None goes round by itself:
+in the game it is quiet then, until something asks for music again. Of the CD's nine pieces the MIDI version is only heard without the image.
 
 The page for the browser plays the same from the same files ([more](web.md#the-music)).
 

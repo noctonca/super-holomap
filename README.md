@@ -25,11 +25,11 @@ No game files are included. You need either game, or both; the GOG releases and 
 | **Full-screen pictures** | 9 | 39 |
 | **Sounds** | 230 | 607 |
 | **Voices** | with the words they say | with the words they say |
-| **Music** | the CD's 9 pieces | 25 pieces |
+| **Music** | 33 pieces: the CD's 9, and MIDI as a Sound Blaster plays it | 25 pieces |
 
 The holomap, islands, rooms and models are drawn as the games draw them, to the pixel, and
 [checked against the games' own code](docs/checks.md). An open room has its people and
-things in it, who walk where their tracks lead, and its ways out lead on to the next. Nobody is on the islands yet, and LBA1's MIDI music isn't here.
+things in it, who walk where their tracks lead, and its ways out lead on to the next. Nobody is on the islands yet.
 
 ## Keys
 
@@ -99,6 +99,8 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 Under licences of their own: `rust/src/lz.rs`, from opar (MIT or Apache-2.0, texts in `rust/`), and Zilla Slab in
 `viewer/fonts/` (SIL Open Font License), and libsmacker in `smacker/libsmacker/` (LGPL 2.1 or later), which reads LBA2's films
 and is in the program for macOS and in the web page: pass `smacker/libsmacker/COPYING.txt` on with them.
+`opl3.blood`, the sound chip that LBA1's MIDI music is played on, is a translation of [Nuked OPL3](https://github.com/nukeykt/Nuked-OPL3)
+by Nuke.YKT (LGPL 2.1 or later). It is in both too, so pass `cpp/opl3/LICENSE` on as well. The original beside that text is only for the checks.
 
 Little Big Adventure was made by Adeline Software. This is a fan project, not connected with the games' owners. The
 pictures in the GIF are the games' own.

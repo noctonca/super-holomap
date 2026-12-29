@@ -134,6 +134,20 @@ In GOG's LBA1 the cue sheet is 2 seconds late from track 3 on, so by the sheet e
 The viewer starts them where the sound does. The first three sectors there are broken, a gap and a loud click,
 and are left out, 0.04 s. Beside a copy of the CD, whose sheet is right, 98.2% of the samples are the same and the tracks begin at most 0.05 s apart.
 
+**LBA1's MIDI music.** Three parts are written in Blood: what reads the notes (`xmidi.blood`), what the game's driver for the Sound Blaster 16 does with
+them (`fm.blood`), and the chip (`opl3.blood`). `SETUP.LST` and GOG's settings say that the driver is `A32SP2FM.DLL`. `scripts/lba1fm.py` runs that
+file itself in an emulator, called as the game calls it, for all 33 pieces, 42 minutes. All 553,032 numbers that it writes to the chip are the same here, in the same
+order and in the same of its 120 turns a second. So are 1,158,556 in 100 made-up pieces with what the real ones don't have: loops, pitch bends and more
+notes than voices. How far apart the writes within a turn are isn't compared: the driver waits about 20 microseconds after each, and here each takes one sample, which is as long.
+The emulated driver doesn't wait, and its handling of values from the program's memory and of channels lent to sounds, which the game's pieces don't use, isn't here.
+
+The chip is a translation of Nuked OPL3, and is compared with the original (`cpp/opl3.c`): 100,554,064 samples of the 29 pieces that differ are the same, and so
+are those of 40 lots of made-up writes to any register. The chip's rhythm mode, which the driver never turns on, is left out. That Nuked OPL3 sounds like the real chip is
+others' work and wasn't checked here, and what the card does to the chip's sound isn't imitated. Nobody has yet listened beside a real card. `verify.sh` does all this in its part `midi`, in 12 seconds.
+
+The chip is made about 150 times as fast as it plays, and 115 times in WebAssembly. How it was is kept every 2 seconds, so a jump takes at most 17 ms, or up to 2 seconds, in slices
+of 8 ms, to a place that nothing has read yet.
+
 The web page reads the music with the same Blood in WebAssembly, which is compared with the desktop's ([more](web.md#how-it-is-checked)).
 
 What the speaker is given is checked through macOS's own sound engine, playing into memory (`speaker/stream_tests.blood`), and the viewer's part with a

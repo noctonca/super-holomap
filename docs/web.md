@@ -31,11 +31,13 @@ a changed one, change `smacker/libsmacker/` and run `scripts/page.sh`: everythin
 
 ## The music
 
-`tunes.wasm` (`tunepage/`, 330 KB and 124 KB on the way) reads the music, on another thread of its own. It is apart from `films.wasm` so that neither
+`tunes.wasm` (`tunepage/`, 421 KB and 154 KB on the way) reads the music, on another thread of its own. It is apart from `films.wasm` so that neither
 waits for the other, and a folder without films needn't load libsmacker; what both share is in `desk/` and `web/page/desk.js`. The page fetches it only
-when there are files that can have music in them: LBA1's image `LBA.DOT`, whose tracks its cue sheet `LBA.DAT` lists, and for LBA2 `LBA2.GOG`, `LBA2.OGG`
+when there are files that can have music in them: LBA1's image `LBA.DOT`, whose tracks its cue sheet `LBA.DAT` lists, and `MIDI_SB.HQR` with `SAMPLE.OPL`, and for LBA2 `LBA2.GOG`, `LBA2.OGG`
 or the folder `Music`. CD tracks and WAV files are read in pieces, and an Ogg Vorbis file, at most a few MB, whole. The thread makes the waves too, so of
 those only 4,096 numbers a piece come to the viewer.
+
+It has a translation of Nuked OPL3 in it, under the LGPL 2.1, whose text is beside the page as `OPL3-LICENSE.txt`; it is all in `opl3.blood`.
 
 The sound comes to the viewer up to a second ahead, and from there goes to the browser (`flows` in `web/page/tunes.js`): each bit is a buffer, started by
 the clock of an `AudioContext` right where the one before ends. The context runs at the piece's own rate, so every bit starts on a sample and there is no
@@ -58,10 +60,10 @@ all of LBA1's films and two of LBA2's, with all of their sound, with what the de
 
 With `--lines` it goes from voices to the scripts that have them said, plays them there and comes back, with a made-up speaker.
 
-With `--music`, a part of its own there, it reads five pieces from start to end and after jumps, one of each way they are kept, and compares each sample with
+With `--music`, a part of its own there, it reads six pieces from start to end and after jumps, one of each way they are kept, and compares each sample with
 the desktop's, and all the waves, to the pixel. Then it plays one of each game through the page with a made-up `AudioContext`: what that is told to play is the
-desktop's samples without a gap, from the start, after a jump, and back from a room. The bars of the pitches aren't compared. `scripts/browser_music.mjs`, by
-hand, puts a recorder before the browser's real speaker in Firefox: what came out was the desktop's samples, for a CD track and for Ogg Vorbis files at both rates, some seconds of each.
+desktop's samples without a gap, from the start, after a jump, and back from a room; and once more LBA1 without its CD, where all is MIDI. `M` is tried in a room with a CD piece, one with MIDI and one with nothing. The bars of the pitches aren't compared. `scripts/browser_music.mjs`, by
+hand, puts a recorder before the browser's real speaker in Firefox: what came out was the desktop's samples, for a CD track, for Ogg Vorbis files at both rates and for MIDI at the chip's own 49,716 a second, some seconds of each.
 
 `scripts/browser_test.mjs` opens the real
 page in Firefox without a window and saves what it shows; Firefox is the only browser it has been run in. An
