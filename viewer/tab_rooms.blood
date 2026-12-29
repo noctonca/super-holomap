@@ -61,8 +61,8 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
     if !g.folk.is_empty() {
         areas = g.folk[0].shown(mut s, sets, part) catch {
             f => {
-                // The room can still be looked at without them.
-                s.folk = false
+                // This room can still be looked at without them, and the next has its own.
+                g.folk = []
                 wrong(mut s, f)
                 return true
             }
