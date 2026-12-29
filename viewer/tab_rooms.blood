@@ -70,6 +70,9 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
         if step != s.at_step { changed = true }
         s.at_step = step
         let ran: Vec<hqr.living.Ran> = if s.panel is .Some(p) && p.life { g.folk[0].ran_by(p.who) } else { [] }
+        // What is being said stays lit as long as it can be read.
+        let saying = s.said_by_panel()
+        if saying is .Some(at) && !ran.any({ a => a.step == at }) { ran.push(hqr.living.Ran { step: at }) }
         if ran != s.ran { changed = true }
         s.ran = move ran
         s.follow_life()

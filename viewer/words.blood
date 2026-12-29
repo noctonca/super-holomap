@@ -17,6 +17,8 @@ const WORDS_EDGE: u64 = 16
 
 pub struct Spoken {
     pub who: u64
+    /// Whose life says it, and at which order; none for a sign.
+    pub order: Option<(u64, u64)> = .None
     pub lines: Vec<str>
     pub colour: u32
     /// The voice that says it, and whether it is to be heard now.
@@ -86,12 +88,12 @@ fn State.hears(mut s: State, mut before: Vec<(hqr.living.Said, u64)>, said: Vec<
     for one in said {
         let again = false
         for b in mut before {
-            if b.0 != one { continue }
+            if b.0.who != one.who || b.0.text != one.text { continue }
             again = step < b.1 + AGAIN
             b.1 = step
         }
         if again { continue }
-        before.retain({ b => b.0 != one })
+        before.retain({ b => b.0.who != one.who || b.0.text != one.text })
         before.push((one, step))
         let .Some(words) = s.spoken_by(one) else { continue }
         if !s.lively { s.words = [] }
@@ -112,7 +114,7 @@ priv fn State.spoken_by(s: State, said: hqr.living.Said) -> Option<Spoken> {
     let at = (bank * 16 + 12) * 3
     let colour = if at + 2 < palette.len() { palette[at].to_u32() << 16 | palette[at + 1].to_u32() << 8 | palette[at + 2].to_u32() } else { viewer.look.INK }
     let voice = s.voice_of(c.scene.island, .Some(said.text.to_u64()))
-    .Some(Spoken { who: said.who, lines: wrapped(text, s.layout.words().w - 2 * WORDS_EDGE, WORDS_FONT.to_f64()), colour, voice })
+    .Some(Spoken { who: said.who, order: if said.sign { .None } else { .Some((said.by, said.step)) }, lines: wrapped(text, s.layout.words().w - 2 * WORDS_EDGE, WORDS_FONT.to_f64()), colour, voice })
 }
 
 /// Words are read for `ns` more. True if others are there now, or none.
