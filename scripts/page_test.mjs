@@ -128,6 +128,37 @@ function visit({ key, said, wait }) {
   }
   if (seen.size < 12) return `only ${seen.size} different rooms`
 }
+/** From the holomap to a room, from somebody there to their model, and with Escape back over both. Says what is wrong. */
+function aside({ key, said, wait }, plans) {
+  const LONG = 5000, S = 115
+  const line = () => said().find(t => /\.$/.test(t))
+  wait(LONG)
+  if (plans) { key(ENTER); wait(LONG) }
+  for (let i = 0; i < 40; i++) {
+    const map = said().join('|')
+    key(ENTER)
+    wait(100)
+    const room = line()
+    if (said().includes('Script')) for (let who = 0; who < 40; who++) {
+      key(S)
+      if (!said().includes('Its model')) continue
+      key(ENTER)
+      wait(100)
+      if (!said().includes('Turn')) return `no model from: ${room}`
+      key(ESCAPE)
+      wait(100)
+      if (line() !== room) return `Escape from a model gave: ${line()}, not: ${room}`
+      key(ESCAPE)
+      wait(LONG)
+      return said().join('|') === map ? undefined : `Escape from the room gave: ${said().join('|')}, not: ${map}`
+    }
+    key(ESCAPE)
+    wait(LONG)
+    key(RIGHT)
+    wait(LONG)
+  }
+  return 'nobody with a model'
+}
 /** Through every way out of the first rooms and back, with the people moving and still. Says what is wrong. */
 function walk({ key, said, wait, view }, group, outdoors) {
   const same = (a, b) => a.length === b.length && a.every((n, i) => n === b[i])
@@ -335,7 +366,7 @@ function concert(page, dir, game, theirs) {
   const { key, said, wait, frame, image, songs, heard } = page
   const line = () => said().find(t => /\.$/.test(t)) ?? ''
   const shot = (...what) => { const to = join(temporary, 'tune.png'); execFileSync(join(root, 'build/viewer'), [...what.map(w => w === '' ? to : w), dir]); return png(to) }
-  const SPACE = 32, HOME = 63273, NEXT = 46, R = 114, WAVE = [944, 128]
+  const SPACE = 32, HOME = 63273, NEXT = 46, R = 114, M = 109, WAVE = [944, 128]
   const names = songs.lists.flatMap(([, list]) => new TextDecoder().decode(list).trim().split('\n').map(line => line.split('\t'))).filter(p => p.length > 1)
   const groups = [...new Set(said())].filter(t => SETS[t])
   const group = 49 + groups.indexOf('Sounds')
@@ -388,6 +419,25 @@ function concert(page, dir, game, theirs) {
   key(ESCAPE)
   pass(2)
   if ((bad = plays(first, 12, 1.5))) return `back from a room ${bad}`
+  // To a room again that begins with music itself, to that, and back over both. Not every place that plays it does.
+  let aside = 0
+  for (let i = 0; i < 40 && !aside; i++) {
+    key(R)
+    wait(100)
+    const room = line()
+    if (said().includes('Music') && said().includes('Script')) {
+      aside++
+      key(M)
+      pass(0.5)
+      if (line() === room) return `M does nothing in: ${room}`
+      key(ESCAPE)
+      wait(100)
+      if (line() !== room) return `Escape from a room's music gave: ${line()}, not: ${room}`
+    }
+    key(ESCAPE)
+    pass(0.5)
+    if (line().split('.')[0] !== before.split('.')[0]) return `Escape from ${room} gave: ${line()}, not: ${before}`
+  }
   const was = line()
   key(NEXT)
   pass(1)
@@ -406,7 +456,7 @@ function concert(page, dir, game, theirs) {
   pass(0.5)
   for (let i = 0; i < 100 && !line().includes('The end.'); i++) { key(RIGHT); wait(300) }
   if (!line().includes('The end.')) return `the last one's end: ${line()}`
-  console.log(`same: the waves of the ${names.length} pieces of ${dir.split('/').at(-1)} and of an open one, and what the speaker is given as it plays, without a gap: from its start, after a jump, and back from a room; "${before}"`)
+  console.log(`same: the waves of the ${names.length} pieces of ${dir.split('/').at(-1)} and of an open one, and what the speaker is given as it plays, without a gap: from its start, after a jump, and back from a room${aside ? ', and from its music to that' : ''}; "${before}"`)
 }
 
 const only = process.argv[2] === '--music'
@@ -445,6 +495,9 @@ for (const dir of only ? [] : process.argv.slice(2)) {
     // LBA1 has no islands to fly over.
     const wrong = (said().includes('Islands') ? travel : visit)(begin(files))
     if (wrong) failed++
+    const astray = aside(begin(files), said().includes('Islands'))
+    if (astray) failed++
+    console.log(astray ? `DIFFERENT: a model from a room of the holomap: ${astray}` : 'same: Escape leads from a model to the room it was opened from, and on to the holomap')
     console.log(wrong ? `DIFFERENT: a journey on the holomap: ${wrong}` : 'same: every way back from a journey on the holomap leads to what was left')
     key(27)
   }

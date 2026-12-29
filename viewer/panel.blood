@@ -113,7 +113,10 @@ fn about(mut s: State, how: About) {
         .See => {
             let .Some(p) = s.panel else { return }
             let .Some(slot) = s.model_of(p.who) else { return }
-            if s.set_of(.Models) is .Some(set) && slot < s.tabs[set].count { visit(mut s, set, slot) }
+            if s.set_of(.Models) is .Some(set) && slot < s.tabs[set].count {
+                let at: Option<hqr.scene.Spot> = if s.cast is .Some(c) { .Some(c.scene.actors[p.who - 1].at) } else { .None }
+                step_out(mut s, set, slot, at)
+            }
         }
         _ => {
             let .Some(p) = s.panel.take() else { return }

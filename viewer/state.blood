@@ -99,6 +99,10 @@ pub struct Tab {
     pub visited: u64 = 0
 }
 
+/// A set, the thing of it that was open, and for a room where to look at first once one is back.
+@derive(Copy)
+pub struct Step { pub set: u64, pub pick: u64, pub at: Option<hqr.scene.Spot> }
+
 /// What `on` changes, and what `refresh` tells `draw` about the chosen picture.
 pub struct State {
     pub layout: viewer.layout.Layout = viewer.layout.Layout {}
@@ -123,7 +127,7 @@ pub struct State {
     /// The people and things are in it, and with those the game hides at the start.
     pub folk: bool = true
     pub unseen: bool = false
-    /// The ways out of the open room, the marked one, the rooms and spots one came through to it, and the spot of it to
+    /// The ways out of the open room, the marked one, what one came through to it, and the spot of it to
     /// look at first.
     pub doors: Vec<Door> = []
     pub door: Option<u64> = .None
@@ -140,7 +144,7 @@ pub struct State {
     pub at_step: Option<u64> = .None
     /// Where the mouse went down in it, until it is dragged.
     pub press: Option<(f32, f32)> = .None
-    pub trail: Vec<(u64, u64, hqr.scene.Spot)> = []
+    pub trail: Vec<Step> = []
     pub arrive: Option<hqr.scene.Spot> = .None
     /// The model being turned, in the same way.
     pub turn: Option<viewer.turn.View> = .None
@@ -312,7 +316,7 @@ fn visit(mut s: State, set: u64, pick: u64) {
     if back { s.came = .Some(from) }
 }
 
-/// Back through the last way out, or to where a visit began, or to the sheet.
+/// Back to what this was opened from, or to where a visit began, or to the sheet.
 fn go_back(mut s: State) {
     if walk_back(mut s) { return }
     if s.came is .Some(from) { visit(mut s, from.0, from.1) } else { leave(mut s) }

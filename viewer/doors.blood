@@ -5,7 +5,7 @@ namespace viewer
 const STILL: f32 = 4.0
 /// How wide the line around a marked way out is, in image pixels.
 const LINE: i64 = 3
-/// No walk is remembered further back than this many rooms.
+/// No way back is remembered over more than this many things.
 const WALK: u64 = 100
 
 pub struct Door {
@@ -146,23 +146,39 @@ priv fn State.see_door(mut s: State, d: u64) {
 priv fn walk(mut s: State, d: u64) {
     if d >= s.doors.len() { return }
     let (scene, to, from) = (s.doors[d].scene, s.doors[d].to, s.doors[d].from)
-    let here = (s.tab, s.picked, from)
+    let here = Step { set: s.tab, pick: s.picked, at: .Some(from) }
     let trail = s.trail.clone()
     if !visit_scene(mut s, scene, .Some(to)) { return }
     let last = if trail.is_empty() { here } else { trail[trail.len() - 1] }
-    if !trail.is_empty() && last.0 == s.tab && last.1 == s.picked { let _ = trail.pop() ?? here } else { trail.push(here) }
-    if trail.len() > WALK { trail = trail[1..].to_vec() }
-    s.trail = move trail
+    if !trail.is_empty() && last.set == s.tab && last.pick == s.picked {
+        let _ = trail.pop() ?? here
+        s.trail = move trail
+    } else { s.came_by(move trail, here) }
     s.arrive = .Some(to)
 }
 
-/// Back through the last way out. False if there was none.
+/// Escape goes to `last`, and then back along `trail`.
+fn State.came_by(mut s: State, move trail: Vec<Step>, last: Step) {
+    trail.push(last)
+    if trail.len() > WALK { trail = trail[1..].to_vec() }
+    s.trail = move trail
+}
+
+/// Opens a thing of another set from the open room, and Escape comes back to the room, wherever that was opened from.
+fn step_out(mut s: State, set: u64, pick: u64, at: Option<hqr.scene.Spot>) {
+    let here = Step { set: s.tab, pick: s.picked, at }
+    let trail = s.trail.clone()
+    visit(mut s, set, pick)
+    s.came_by(move trail, here)
+}
+
+/// Back through the last way out, or from what a room had opened. False if there was none.
 fn walk_back(mut s: State) -> bool {
     let trail = s.trail.clone()
     let .Some(last) = (try trail.pop()).ok() else { return false }
-    visit(mut s, last.0, last.1)
+    visit(mut s, last.set, last.pick)
     s.trail = move trail
-    s.arrive = .Some(last.2)
+    s.arrive = last.at
     true
 }
 

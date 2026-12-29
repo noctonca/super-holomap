@@ -155,11 +155,15 @@ fn tune(mut s: State, how: Tune) {
             let .Some((scene, _)) = s.place_heard() else { return }
             s.tabs[s.tab].visited = (all.find_index({ a => a == scene }) ?? 0) + 1
             let rest: Option<Rest> = if s.film is .Some(f) { .Some(Rest { set: s.tab, index: s.picked, us: f.to ?? f.us, playing: s.playing }) } else { .None }
-            if visit_scene(mut s, scene) { s.rest = rest }
+            let (trail, here) = (s.trail.clone(), Step { set: s.tab, pick: s.picked, at: .None })
+            if visit_scene(mut s, scene) {
+                s.came_by(move trail, here)
+                s.rest = rest
+            }
         }
         .Own => if s.exploring && s.own_music() is .Some(m) {
             s.rest = .None
-            visit(mut s, m.0, m.1)
+            step_out(mut s, m.0, m.1, .None)
         },
     }
 }

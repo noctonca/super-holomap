@@ -68,7 +68,7 @@ test "Escape goes back through each way out, and then where it did before" {
     let s = room_open()
     let spot = hqr.scene.Spot { x: 512, y: 0, z: 512 }
     s.picked = 2
-    s.trail = [(0, 0, spot), (0, 1, spot)]
+    s.trail = [Step { set: 0, pick: 0, at: .Some(spot) }, Step { set: 0, pick: 1, at: .Some(spot) }]
     let _ = on(mut s, .Leave, ui.Cmds.new())
     assert s.picked == 1 && s.exploring && s.trail.len() == 1 && s.arrive == .Some(spot)
     let _ = on(mut s, .Leave, ui.Cmds.new())
@@ -125,4 +125,26 @@ test "areas are put together where that is less to draw" {
     assert merged([area(0, 0), area(1, 0), area(50, 0)]) == [hqr.people.Area { left: 0, top: 0, right: 10, bottom: 9 }, area(50, 0)]
     assert merged([area(0, 0), area(8, 8)]).len() == 2
     assert merged([]).is_empty()
+}
+
+test "Escape from what a room opened comes back to the room, and then to where that was opened from" {
+    let s = State { tabs: [
+        Tab { name: "LBA2 holomap", kind: .Holomap, group: .Holomap, count: 2 }
+        Tab { name: "LBA2 rooms", kind: .Rooms, group: .Rooms, count: 3 }
+        Tab { name: "LBA2 models", kind: .Models, group: .Models, count: 9 }
+    ] }
+    s.picked = 1
+    s.exploring = true
+    visit(mut s, 1, 2)
+    let spot = hqr.scene.Spot { x: 512, y: 0, z: 512 }
+    step_out(mut s, 2, 7, .Some(spot))
+    assert (s.tab, s.picked) == (2, 7) && s.exploring
+    // Leafing through them changes nothing about that.
+    s.picked = 8
+    let _ = on(mut s, .Leave, ui.Cmds.new())
+    assert (s.tab, s.picked) == (1, 2) && s.exploring && s.arrive == .Some(spot)
+    let _ = on(mut s, .Leave, ui.Cmds.new())
+    assert (s.tab, s.picked) == (0, 1) && s.exploring
+    let _ = on(mut s, .Leave, ui.Cmds.new())
+    assert !s.exploring && s.tab == 0
 }
