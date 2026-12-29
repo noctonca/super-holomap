@@ -226,6 +226,16 @@ walks() {
     # Every fifteenth room; all of them with 1, in about a minute.
     uv run -q --with unicorn==2.1.4 --with capstone python scripts/walks1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE" "${WALKS_EVERY:-15}"
 }
+lives() {
+    # Every third room; all of them with 1, in about 15 s.
+    ./build/hqr-cpp-lives "$ASSETS/lba2-gog-dosbox" "${LIVES_EVERY:-3}" | shasum -a 256 > "$tmp/lives.c" & c=$!
+    ./build/hqr-blood lives "$ASSETS/lba2-gog-dosbox" "${LIVES_EVERY:-3}" 2> "$tmp/lives.2" | shasum -a 256 > "$tmp/lives.b"
+    wait "$c"
+    cat "$tmp/lives.2"
+    cmp "$tmp/lives.c" "$tmp/lives.b"
+    grep -q "LBA2: [0-9]* minutes of life in [1-9]" "$tmp/lives.2"
+    echo "same: what everybody in those rooms does, asks and says at each step, and every variable, as with lba2cc's code"
+}
 old_films() {
     disc=$ASSETS/lba1-gog-dosbox/LBA.DOT
     for v in "hqr-blood films" hqr-cpp-films; do ./build/$v "$disc" | LC_ALL=C sort > "$tmp/disc.${v%% *}"; done
@@ -381,7 +391,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people walks old_films films player music midi page page_music damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people walks lives old_films films player music midi page page_music damage"
 start seeds tests $short
 finish $short
 start models

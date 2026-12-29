@@ -971,6 +971,12 @@ pub fn Set.solids(s: Set, index: u64) -> Vec<u8> fails { Fault } {
     hqr.room.solids(map, blocks) catch { fault => fail Fault.Room { slot: s.first + index, fault } }
 }
 
+/// What is special about the floors of room `index`: `hqr.room.codes`.
+pub fn Set.codes(s: Set, index: u64) -> Vec<u8> fails { Fault } {
+    let (map, blocks) = s.map(index)?
+    hqr.room.codes(map, blocks) catch { fault => fail Fault.Room { slot: s.first + index, fault } }
+}
+
 /// The columns of room `index`, and its blocks.
 priv fn Set.map(s: Set, index: u64) -> (Vec<u8>, Vec<u8>) fails { Fault } {
     let .Some(r) = s.rooms else { fail Fault.Odd(s.name.clone()) }

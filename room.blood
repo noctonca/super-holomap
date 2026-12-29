@@ -116,6 +116,19 @@ pub fn solids(map: [u8], blocks: [u8]) -> Vec<u8> fails { Fault } {
     out
 }
 
+/// What is special about the floor of each cell in LBA2, `WorldCodeBrick`, in the same order: its kind times 16, and how
+/// it sounds.
+pub fn codes(map: [u8], blocks: [u8]) -> Vec<u8> fails { Fault } {
+    let out: Vec<u8> = Vec.with_capacity(SIDE * SIDE * LAYERS)
+    let cells: Vec<u8> = Vec.with_capacity(LAYERS * 2)
+    need(map, SIDE * SIDE * 2)?
+    for column in 0..SIDE * SIDE {
+        read_column(map, column, mut cells)?
+        for layer in 0..LAYERS { out.push(if cells[layer * 2] == 0 { 0 } else { blocks[entry(blocks, cells[layer * 2].to_u64() - 1, 0)? + 1] }) }
+    }
+    out
+}
+
 /// The box a room fills: the hotspot and size it is drawn with.
 pub fn bounds(placed: Vec<Placed>, bank: Vec<Option<hqr.sprite.Sprite>>) -> (i64, i64, u64, u64) {
     let (x0, y0, x1, y1) = (std.i64.MAX, std.i64.MAX, std.i64.MIN, std.i64.MIN)
