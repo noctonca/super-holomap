@@ -113,6 +113,14 @@ pub fn Layout.panel(l: Layout, left: bool) -> viewer.look.Area {
     viewer.look.Area { x: if left { v.x + BELOW } else { v.x + v.w - BELOW - w }, y: v.y + BELOW, w, h: v.h - 2 * BELOW }
 }
 
+/// What is said in a room, over its lower edge.
+pub fn Layout.words(l: Layout) -> viewer.look.Area {
+    let v = l.view()
+    // As wide as there is room for beside a script.
+    let w = v.w - l.panel(false).w - 24
+    viewer.look.Area { x: v.x + (v.w - w) / 2, y: v.y + v.h - 8 - 92, w, h: 92 }
+}
+
 pub fn Layout.band(l: Layout) -> viewer.look.Area {
     viewer.look.Area { x: MARGIN, y: l.height - MARGIN - 50, w: l.width - 2 * MARGIN, h: 50 }
 }

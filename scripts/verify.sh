@@ -248,6 +248,7 @@ lives() {
     cmp "$tmp/lives.c" "$tmp/lives.b"
     grep -q "LBA2: [0-9]* minutes of life in [1-9]" "$tmp/lives.2"
     echo "same: what everybody in those rooms does, asks and says at each step, and every variable, as with lba2cc's code"
+    if [ -f build/page/viewer.wasm ]; then node scripts/page_test.mjs --lives "$ASSETS/lba2-gog-dosbox"; else echo "SKIPPED: who lives in a room on the web page, not built"; fi
 }
 old_films() {
     disc=$ASSETS/lba1-gog-dosbox/LBA.DOT

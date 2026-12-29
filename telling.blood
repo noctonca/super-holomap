@@ -318,6 +318,28 @@ priv fn Teller.asks(t: Teller, tale: Tale, q: hqr.script.Test) -> str {
     }
 }
 
+/// How a question was answered in a round, in a word or two: whether it is so, and if that doesn't say it all, what is.
+pub fn answer(units: hqr.model.Units, q: hqr.script.Test, a: i64, so: bool) -> str {
+    let yes = if so { "yes" } else { "no" }
+    if so && q.how == .Some(0) { return yes }
+    let who = if a < 0 || a == 255 { "nobody" } else if a == 0 { "Twinsen" } else { "no. $a" }
+    let turn: i64 = if units == .Lba1 { 1024 } else { 4096 }
+    let what = match q.ask {
+        0 | 1 | 13 | 28 | 35 | 38 => who
+        2 | 12 | 22 | 37 => if a >= 32000 { "far" } else { number(a) }
+        3 | 4 | 9 | 10 => if a < 0 { "none" } else { "$a" }
+        5 | 6 => if a == 255 { "none" } else { "$a" }
+        26 => "none"
+        33 | 34 | 36 | 39 | 45 => "${a * 360 / turn}°"
+        14 | 25 | 29 | 30 | 32 | 40 | 41 | 42 | 43 | 44 => if q.how is .None { if a == 1 { "yes" } else { "no" } } else { "" }
+        _ => number(a)
+    }
+    if what.is_empty() { yes } else if q.how is .None { what } else { "$yes, $what" }
+}
+
+/// The text of an island with this number, as it is.
+pub fn Teller.words(t: Teller, island: u64, wanted: i64) -> str { t.text(island, wanted) }
+
 priv fn mood(n: i64) -> str {
     if n >= 0 && n.to_u64() < hqr.gallery.MOODS.len() { hqr.gallery.MOODS[n.to_u64()].clone() } else { "$n" }
 }

@@ -62,7 +62,7 @@ fn said_by(b: hqr.bank.Bank, noted: Noted) -> Vec<Vec<Saying>> {
 }
 
 /// The voices of the game being looked at, if it has any.
-priv fn State.voices(s: State) -> Option<u64> {
+fn State.voices(s: State) -> Option<u64> {
     for i in s.shown() { if s.tabs[i].kind == .Sounds && s.tabs[i].title == "Voices" { return .Some(i) } }
     .None
 }
@@ -77,15 +77,21 @@ fn State.voice_of(s: State, island: u64, text: Option<u64>) -> Option<u64> {
 
 /// What is to be heard now: a sound of the set `heard_set`.
 pub fn State.heard_now(s: State) -> Option<u64> {
+    if !s.words.is_empty() && s.words[0].speaks { return s.words[0].voice }
     if s.panel is .Some(p) { return p.voice }
     if s.in_sounds() && s.playing { .Some(s.picked) } else { .None }
 }
 
-fn State.heard_set(s: State) -> u64 { if s.panel is .Some(_) { s.voices() ?? s.tab } else { s.tab } }
+fn State.heard_set(s: State) -> u64 { if s.panel is .Some(_) || !s.words.is_empty() { s.voices() ?? s.tab } else { s.tab } }
 
 /// It is over.
 pub fn State.falls_silent(mut s: State) {
     s.playing = s.playing && !s.in_sounds()
+    if !s.words.is_empty() && s.words[0].speaks {
+        s.words[0].speaks = false
+        s.words[0].voice = .None
+        return
+    }
     let .Some(p) = s.panel.take() else { return }
     p.voice = .None
     s.panel = .Some(move p)
@@ -97,6 +103,14 @@ fn State.speaks(s: State) -> bool {
     let .Some(c) = s.cast else { return false }
     if p.who >= c.scripts.len() { return false }
     c.scripts[p.who].life.any({ step => s.voice_of(c.scene.island, hqr.telling.said(c.scene.units, step)) is .Some(_) })
+}
+
+/// From now on what is said in rooms is heard, or no longer. It begins with what is being said.
+fn hear_all(mut s: State) {
+    s.voiced = !s.voiced
+    if s.words.is_empty() { return }
+    s.words[0].speaks = s.voiced && s.words[0].voice is .Some(_)
+    if s.words[0].speaks { s.run += 1 }
 }
 
 fn hear(mut s: State, step: u64) {
@@ -113,7 +127,11 @@ fn hear(mut s: State, step: u64) {
 
 /// From the last one heard, or else from what is in view.
 fn next_line(mut s: State, by: i64) {
-    let .Some(p) = s.panel.take() else { return }
+    let .Some(p) = s.panel.take() else {
+        // Without a script open V is for all of them.
+        hear_all(mut s)
+        return
+    }
     if !p.life {
         p.life = true
         p.top = 0
@@ -133,6 +151,7 @@ fn next_line(mut s: State, by: i64) {
     let last: Option<u64> = if line is .Some(step) { steps.find_index({ a => a.0 == step }) } else { .None }
     let from = if last is .Some(i) { i.to_i64() + if p.fresh { 0 } else { by } } else { (steps.find_index({ a => a.1 >= top }) ?? 0).to_i64() + if by < 0 { by } else { 0 } }
     let to = steps[((from + count) % count).to_u64()].0
+    p.follows = false
     p.bring(to, s.lines_shown())
     s.panel = .Some(move p)
     hear(mut s, to)
@@ -149,6 +168,23 @@ priv fn Panel.bring(mut p: Panel, step: u64, shown: u64) {
 
 const BEFORE: u64 = 3
 
+/// Brings what ran last into view if none of it is.
+fn State.follow_life(mut s: State) {
+    if s.ran.is_empty() || s.panel is .None { return }
+    let .Some(p) = s.panel.take() else { return }
+    if p.life && p.follows {
+        let shown = s.lines_shown()
+        let end = std.num.min(p.top + shown, p.rows.len())
+        let there = false
+        for i in p.top..end { if p.rows[i].step is .Some(step) && p.rows[i].kind != .Heading && s.ran.any({ a => a.step == step }) { there = true } }
+        // The line over it says which part it is.
+        if !there {
+            if p.rows.find_index({ r => r.step is .Some(step) && r.kind != .Heading && s.ran.any({ a => a.step == step }) }) is .Some(row) { p.top = std.num.min(row.saturating_sub(1), p.rows.len().saturating_sub(shown)) }
+        }
+    }
+    s.panel = .Some(move p)
+}
+
 /// Opens the script of who says it, there.
 fn State.open_line(mut s: State, a: Saying) {
     s.open_panel(a.who)
@@ -157,6 +193,7 @@ fn State.open_line(mut s: State, a: Saying) {
     p.rows = s.rows_of(a.who, true)
     p.line = .Some(a.step)
     p.fresh = true
+    p.follows = false
     p.bring(a.step, s.lines_shown())
     s.panel = .Some(move p)
 }

@@ -77,7 +77,7 @@ pub struct Model {
 }
 
 /// A group's place in a pose: turned by three angles in 4096ths of a turn, or moved.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Joint { pub moves: bool = false, pub x: i64 = 0, pub y: i64 = 0, pub z: i64 = 0 }
 
 @derive(Copy)

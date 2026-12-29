@@ -72,11 +72,15 @@ test "the action key is held for one round" {
     assert w.said.is_empty()
 }
 
-test "an order that is not run here is noted, and only some end a life" {
+test "an order that is not run here does nothing, and only some end a life" {
     // Shake the screen, say 1; go to another scene; say 2.
     let (w, _) = scene_of([[0], [0], [51, 0, 25, 1, 0, 52, 3, 25, 2, 0, 0]], [0, 0, 0])?
     w.goes()
-    assert w.said == [Said { who: 2, text: 1 }] && w.people[2].skipped == [true, false, true, false, false] && w.people[2].stopped == .Some(2)
+    assert w.said == [Said { who: 2, text: 1 }] && w.people[2].stopped == .Some(2)
+    let out = [is_left_out(2, 51, 0), is_left_out(2, 25, 1), is_left_out(2, 52, 3)]
+    assert out == [true, false, true] && ends(52) && !ends(51)
+    // Twinsen stands still whatever he is told, and whoever tells him.
+    assert is_left_out(0, SET_TRACK, 1) && is_left_out(2, SET_TRACK_OF, 0) && !is_left_out(2, SET_TRACK_OF, 1) && !is_left_out(0, SET_CUBE_VAR, 0)
     w.goes()
     assert w.said.is_empty() && w.people[2].ran.is_empty() && !w.people[2].dead
 }

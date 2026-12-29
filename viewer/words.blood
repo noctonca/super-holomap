@@ -1,0 +1,187 @@
+/// What is said in an open room, as the games have it: everybody stands still while the words are there, in a box below
+/// and in the colour of who says them. And Twinsen, whom the user can put there.
+namespace viewer
+
+/// Words are there as long as it takes to read them: so long, and so long for each letter.
+const WORDS_NS: u64 = 1_200_000_000
+const WORDS_LETTER_NS: u64 = 50_000_000
+/// Nobody says the same again before so many steps have gone by. The games would, each time one has read it.
+const AGAIN: u64 = 250
+/// In a picture words stay for so many steps, as nobody waits for them.
+const STAY: u64 = 75
+const WORDS_FONT: f32 = 18.0
+const WORDS_LINE: u64 = 24
+/// So many lines are there at once.
+const WORDS_LINES: u64 = 3
+const WORDS_EDGE: u64 = 16
+
+pub struct Spoken {
+    pub who: u64
+    pub lines: Vec<str>
+    pub colour: u32
+    /// The voice that says it, and whether it is to be heard now.
+    pub voice: Option<u64> = .None
+    pub speaks: bool = false
+    /// The lines that are there from, and for how long they have been.
+    pub from: u64 = 0
+    pub ns: u64 = 0
+}
+
+/// What is asked of Twinsen.
+@derive(Copy, Eq)
+pub enum Him {
+    /// He is to be put somewhere, or taken away if he is there.
+    Ask
+    /// To where one comes in, or to this point of the view.
+    Start
+    Put(f32, f32)
+    /// Around, by eighths of a turn.
+    Turn(i64)
+    /// He does what the action key does.
+    Act
+}
+
+/// The same for whoever lives in the room, with a point of its picture.
+@derive(Copy, Eq)
+pub enum Ask { Start, Put(f64, f64), Turn(i64), Act, Away }
+
+fn him(mut s: State, how: Him) {
+    if s.cast is .None { return }
+    match how {
+        .Ask => {
+            if s.him { s.asks.push(.Away) } else { s.placing = !s.placing }
+            return
+        }
+        .Start => if !s.placing { return } else { s.asks.push(.Start) }
+        .Put(x, y) => if s.view is .Some(v) {
+            let at = v.under(x.to_f64(), y.to_f64())
+            // Only the last of those that come between two pictures counts.
+            s.asks.retain({ a => !(a is .Put(_, _)) })
+            s.asks.push(.Put(at.0, at.1))
+        }
+        .Turn(by) => if s.him { s.asks.push(.Turn(by)) }
+        .Act => if s.him { s.asks.push(.Act) }
+    }
+    if s.placing || s.him {
+        s.walks = true
+        s.folk = true
+    }
+}
+
+/// The keys while somebody speaks, and with Twinsen in the room or on his way there.
+fn State.him_keys(s: State) -> Option<Vec<(str, str)>> {
+    if !s.words.is_empty() { return .Some([("Esc", if s.panel is .Some(_) { "Close" } else { "Back" }), ("Space", "Go on")]) }
+    if s.placing { return .Some([("Esc", "Cancel"), ("Enter", "Way in")]) }
+    if !s.him || s.panel is .Some(_) { return .None }
+    .Some([("Esc", "Back"), ("W", "Away"), ("A", "Action"), ("E", "Turn"), ("Q", ""), ("S", "Script"), ("D", "Door")])
+}
+
+/// Whether a point of the view is on Twinsen.
+fn State.on_him(s: State, x: f64, y: f64) -> bool { s.him && s.meant(x, y).1 == .Some(0) }
+
+/// Takes in what was said in a round. Whether anything of it is to be read.
+fn State.hears(mut s: State, mut before: Vec<(hqr.living.Said, u64)>, said: Vec<hqr.living.Said>, step: u64) -> bool {
+    if !s.lively && !s.words.is_empty() && !before.is_empty() && step > before[before.len() - 1].1 + STAY { s.words = [] }
+    let some = false
+    for one in said {
+        let again = false
+        for b in mut before {
+            if b.0 != one { continue }
+            again = step < b.1 + AGAIN
+            b.1 = step
+        }
+        if again { continue }
+        before.retain({ b => b.0 != one })
+        before.push((one, step))
+        let .Some(words) = s.spoken_by(one) else { continue }
+        if !s.lively { s.words = [] }
+        s.words.push(move words)
+        some = true
+    }
+    some
+}
+
+priv fn State.spoken_by(s: State, said: hqr.living.Said) -> Option<Spoken> {
+    let .Some(c) = s.cast else { return .None }
+    let .Some(p) = s.scenes() else { return .None }
+    let text = p.teller.words(c.scene.island, said.text)
+    if text.trim().is_empty() || said.text < 0 { return .None }
+    // `TestCoulDial`: the light end of their sixteen colours.
+    let bank = if said.who == 0 { if c.scene.units == .Lba1 { 4 } else { 12 } } else { c.scene.actors[said.who - 1].colour & 15 }
+    let palette = s.palette
+    let at = (bank * 16 + 12) * 3
+    let colour = if at + 2 < palette.len() { palette[at].to_u32() << 16 | palette[at + 1].to_u32() << 8 | palette[at + 2].to_u32() } else { viewer.look.INK }
+    let voice = s.voice_of(c.scene.island, .Some(said.text.to_u64()))
+    .Some(Spoken { who: said.who, lines: wrapped(text, s.layout.words().w - 2 * WORDS_EDGE, WORDS_FONT.to_f64()), colour, voice })
+}
+
+/// Words are read for `ns` more. True if others are there now, or none.
+fn State.reads(mut s: State, ns: u64) -> bool {
+    if s.words.is_empty() { return false }
+    let w = s.words[0].clone()
+    // Those who hear them aren't kept from it by reading faster.
+    if w.ns == 0 && w.from == 0 && s.voiced && w.voice is .Some(_) && !w.speaks {
+        s.words[0].speaks = true
+        s.run += 1
+        // Only one is heard at a time.
+        if s.panel.take() is .Some(p) {
+            p.voice = .None
+            s.panel = .Some(move p)
+        }
+    }
+    s.words[0].ns = w.ns + std.num.max(ns, 1)
+    let letters: u64 = 0
+    for i in w.from..std.num.min(w.from + WORDS_LINES, w.lines.len()) { letters += w.lines[i].len() }
+    if s.words[0].ns < WORDS_NS + letters * WORDS_LETTER_NS { return false }
+    if w.from + WORDS_LINES >= w.lines.len() && s.words[0].speaks { return false }
+    s.reads_on()
+    true
+}
+
+/// To the next lines, or the next who speaks, or on with everybody.
+fn State.reads_on(mut s: State) {
+    if s.words.is_empty() { return }
+    if s.words[0].from + WORDS_LINES < s.words[0].lines.len() {
+        s.words[0].from += WORDS_LINES
+        s.words[0].ns = 1
+    } else { s.words = s.words[1..].to_vec() }
+}
+
+/// The words, over the lower edge of the room. A click goes on.
+priv fn words_box(s: State, mut v: ui.View<Msg>) {
+    if s.words.is_empty() { return }
+    let w = s.words[0]
+    let a = s.layout.words()
+    // Beside a script.
+    if s.panel is .Some(p) { a.x = if p.left { s.layout.view().x + s.layout.view().w - 8 - a.w } else { s.layout.view().x + 8 } }
+    at(mut v, "words_box", a.x, a.y) { mut v => v.image("back", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.words_back) }
+    let shown = [w.lines[i].clone() for i in w.from..std.num.min(w.from + WORDS_LINES, w.lines.len())]
+    let said = shown[0].clone()
+    for i in 1..shown.len() { said = "$said ${shown[i]}" }
+    target(mut v, "words_on", a, "${s.called_who(w.who)}: $said", false, .Heard)
+    for i in 0..shown.len() { at(mut v, "words_line$i", a.x + WORDS_EDGE, a.y + 11 + i * WORDS_LINE) { mut v => words(mut v, "words", shown[i], WORDS_FONT, w.colour, 0.053) } }
+}
+
+/// The buttons in the corner of a room: the music, everybody's life, their voices, and Twinsen.
+priv fn corner(s: State, mut v: ui.View<Msg>) {
+    let a = s.layout.view()
+    let x = if s.panel is .Some(p) && p.left { s.layout.panel(true).x + s.layout.panel(true).w + 8 } else { a.x + 8 }
+    if s.panel is .None && s.own_music() is .Some(_) { x += 72 }
+    let some: Vec<(str, u64, str, str, Msg)> = []
+    if s.folk && s.can_walk() { some.push(("walks", 96, if s.walks { "Stand still" } else { "Walk" }, if s.walks { "Put everybody back where they start" } else { "Let people live here" }, .Play)) }
+    if s.folk && s.cast is .Some(_) {
+        if s.voices() is .Some(_) { some.push(("voiced", 72, if s.voiced { "Quiet" } else { "Voices" }, if s.voiced { "Hear nobody" } else { "Hear what they say" }, .Voiced)) }
+        some.push(("him", 88, if s.him { "Take away" } else if s.placing { "Where?" } else { "Twinsen" }, if s.him { "Take Twinsen away" } else { "Put Twinsen somewhere in the room" }, .Him(.Ask)))
+        if s.placing && !s.him { some.push(("him_start", 72, "Way in", "Put him where one comes in", .Him(.Start))) }
+        if s.him {
+            some.push(("him_turn", 52, "Turn", "Turn Twinsen", .Him(.Turn(1))))
+            some.push(("him_act", 62, "Action", "Let Twinsen speak to those near him", .Him(.Act)))
+        }
+    }
+    for one in some {
+        let box = viewer.look.Area { x, y: a.y + 8, w: one.1, h: 26 }
+        target(mut v, one.0, box, one.3, one.0 == "him" && s.placing, one.4)
+        centred(mut v, "${one.0}_words", one.2, 16.0, box, viewer.look.MENU)
+        x += one.1 + 8
+    }
+}

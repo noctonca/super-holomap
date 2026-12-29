@@ -20,7 +20,7 @@ struct Stage {
     cells: u64 = 0
     /// The set whose keys the band has, and that for whose open things it has them.
     leaf: Option<(u64, bool)> = .None
-    open_leaf: Option<(u64, bool, bool)> = .None
+    open_leaf: Vec<(str, str)> = []
     picked: Option<(u64, u64)> = .None
     room: Option<hqr.gallery.Room> = .None
     /// The room drawn with this many layers, and this many rows cut off.
@@ -77,6 +77,10 @@ priv fn dress(mut s: State, mut sh: ui.Window, picture: Option<Vec<u8>>) needs {
     let panel = viewer.look.clear(p.w, p.h)
     viewer.look.frame(mut panel, viewer.look.Area { x: 0, y: 0, w: p.w, h: p.h }, .Shade { alpha: PANEL_SHADE })
     s.panel_back = send(mut sh, s.panel_back, panel)
+    let b = l.words()
+    let below = viewer.look.clear(b.w, b.h)
+    viewer.look.frame(mut below, viewer.look.Area { x: 0, y: 0, w: b.w, h: b.h }, .Shade { alpha: PANEL_SHADE })
+    s.words_back = send(mut sh, s.words_back, below)
     let chip = viewer.look.clear(s.layout.switch().w, s.layout.switch().h)
     let w = viewer.look.chip_w("Tab")
     viewer.look.chip(mut chip, (s.layout.switch().w - w) / 2, 0, "Tab")
@@ -112,9 +116,9 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         dress(mut s, mut sh, g.picture_behind)
     }
     if s.beside is .Some(to) { go_beside(mut s, sets, mut g, to) }
-    let leaf = (s.tab, s.page_here() is .Some(p) && p.planet is .None || s.panel is .Some(_), s.speaks())
-    if s.exploring && g.open_leaf != .Some(leaf) {
-        g.open_leaf = .Some(leaf)
+    let leaf: Vec<(str, str)> = if s.exploring { s.legend() } else { [] }
+    if s.exploring && g.open_leaf != leaf {
+        g.open_leaf = move leaf
         s.open_chips = send(mut sh, s.open_chips, chips(s.layout.band(), s.legend()))
     }
     if s.exploring { return show_open(mut s, sets, mut sh, mut g) }

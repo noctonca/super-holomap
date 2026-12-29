@@ -1,0 +1,75 @@
+namespace viewer
+
+priv fn press_him(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
+
+/// Somebody says five lines, and somebody else one, with a voice.
+priv fn speaking() -> State {
+    let s = State { tabs: [Tab { name: "LBA1 rooms", kind: .Rooms, group: .Rooms, count: 3 }, Tab { name: "LBA1 voices", title: "Voices", kind: .Sounds, group: .Sounds, count: 4 }], exploring: true }
+    let scene = hqr.scene.Scene { units: .Lba1, island: 1, square: (0, 0), over: 0, light: (0, 0), every: (0, 0) }
+    s.cast = .Some(Cast { scene: move scene, scripts: [] })
+    s.view = .Some(viewer.explore.View.of(400, 300, 10, s.layout.view()))
+    s.words = [Spoken { who: 1, lines: ["one", "two", "three", "four", "five"], colour: 0 }, Spoken { who: 2, lines: ["six"], colour: 0, voice: .Some(3) }]
+    s
+}
+
+test "words go by three lines at a time, by themselves or with a key" {
+    let s = speaking()
+    assert !s.reads(1_000_000_000) && s.words[0].from == 0
+    assert s.reads(1_000_000_000) && s.words[0].from == 3
+    press_him(mut s, .Heard)
+    assert s.words.len() == 1 && s.words[0].who == 2
+    press_him(mut s, .Heard)
+    press_him(mut s, .Heard)
+    assert s.words.is_empty() && !s.reads(1)
+}
+
+test "a voice is heard only when that was asked for, and words wait for its end" {
+    let s = speaking()
+    press_him(mut s, .Heard)
+    press_him(mut s, .Heard)
+    let _ = s.reads(1)
+    assert s.heard_now() is .None
+    press_him(mut s, .Voiced)
+    assert s.heard_now() == .Some(3) && !s.reads(60_000_000_000)
+    s.falls_silent()
+    assert s.heard_now() is .None && s.reads(1) && s.words.is_empty()
+    // From now on without being asked again.
+    s.words = speaking().words[1..].to_vec()
+    let _ = s.reads(1)
+    assert s.heard_now() == .Some(3)
+    press_him(mut s, .Voiced)
+    assert s.heard_now() is .None
+}
+
+test "Twinsen is asked for, put where the mouse is, and dragged from there" {
+    let s = speaking()
+    s.words = []
+    s.walks = false
+    press_him(mut s, .Him(.Turn(1)))
+    press_him(mut s, .Him(.Act))
+    assert s.asks.is_empty()
+    press_him(mut s, .Him(.Ask))
+    assert s.placing && !s.walks && s.legend().contains(("Enter", "Way in"))
+    press_him(mut s, .Leave)
+    assert !s.placing && s.exploring && s.asks.is_empty()
+    press_him(mut s, .Him(.Ask))
+    press_him(mut s, .Him(.Put(30.0, 40.0)))
+    press_him(mut s, .Him(.Put(50.0, 40.0)))
+    // Only the last spot counts, and with him all others live.
+    assert s.asks.len() == 1 && s.walks
+    s.asks = []
+    s.placing = false
+    s.him = true
+    let .Some(v) = s.view else { fail Refused { text: "no view" } }
+    let (x, y) = v.over(200.0, 150.0)
+    let corners = hexagon(200.0, 150.0, 10.0)
+    s.people = [Somebody { who: 0, corners, seen: true }]
+    assert s.on_him(x, y) && !s.on_him(x + 100.0, y)
+    let a = s.layout.view()
+    let (gx, gy) = (a.x.to_f32() + x.to_f32(), a.y.to_f32() + y.to_f32())
+    press_him(mut s, .Grab(gx, gy))
+    press_him(mut s, .Drag(gx + 60.0, gy))
+    assert s.asks.len() == 1 && s.view == .Some(v)
+    press_him(mut s, .Him(.Ask))
+    assert s.asks.len() == 2 && s.asks[1] == .Away
+}

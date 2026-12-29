@@ -7,9 +7,10 @@ const EXPLORE_KEYS: [(str, str); 10] = [("Esc", "Back"), ("PgDn", "Layer"), ("Pg
 /// The same with somebody's script open.
 const PANEL_KEYS: [(str, str); 8] = [("Esc", "Close"), ("PgDn", "Read"), ("PgUp", ""), ("L", "Other"), ("S", "Next"), ("V", "Voice"), ("P", "Walk"), ("D", "Door")]
 
-/// Whether anybody in the open room has a track to walk.
+/// Whether anybody in the open room has a life, or in LBA1 a track to walk.
 fn State.can_walk(s: State) -> bool {
     let .Some(c) = s.cast else { return false }
+    if c.scene.units == .Lba2 { return c.scripts.len() > 1 }
     for i in 1..c.scripts.len() { if walks(c.scripts[i]) { return true } }
     false
 }
@@ -19,15 +20,6 @@ fn State.panel_keys(s: State) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for k in PANEL_KEYS { if k.0 == "V" { if s.speaks() { out.push(k.clone()) } } else if k.0 != "P" { out.push(k.clone()) } else if s.can_walk() { out.push(("P", if s.walks { "Still" } else { "Walk" })) } }
     out
-}
-
-/// Lets everybody walk or puts them back, in the corner beside the music. With a script open the band has a key for it.
-priv fn own_walks(s: State, mut v: ui.View<Msg>) {
-    if s.panel is .Some(_) || !s.folk || !s.can_walk() { return }
-    let a = s.layout.view()
-    let box = viewer.look.Area { x: a.x + (if s.own_music() is .Some(_) { 80 } else { 8 }), y: a.y + 8, w: 96, h: 26 }
-    target(mut v, "walks", box, if s.walks { "Put everybody back where they start" } else { "Let people walk" }, false, .Play)
-    centred(mut v, "walks_words", if s.walks { "Stand still" } else { "Walk" }, 16.0, box, viewer.look.MENU)
 }
 
 /// A mark's lines are no thicker than this in a room's pixels, even in a small view of it.
@@ -51,10 +43,17 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
     s.view = .Some(view.clone())
     let .Some(room) = g.room else { return false }
     let changed = s.refit()
+    let near_him = ""
+    if s.placing { near_him = "Click on the floor." }
     let near = if s.near is .Some(who) { s.called_who(who) } else { "" }
-    if s.say(if near.is_empty() { s.of_room(view) } else { s.fitting("$near.") }) { changed = true }
+    if s.say(if !near_him.is_empty() { s.fitting(near_him) } else if near.is_empty() { s.of_room(view) } else { s.fitting("$near.") }) { changed = true }
     let now = std.sys.Clock.now()
-    if s.lively && s.folk && g.ticked is .Some(then) { s.moved_ns += now - then }
+    if s.lively && s.folk && g.ticked is .Some(then) {
+        // As in the games, all wait while somebody speaks.
+        if s.words.is_empty() { s.moved_ns += now - then } else if s.reads(now - then) { changed = true }
+    }
+    let spoke = s.words.len()
+    let was_him = (s.him, s.placing)
     g.ticked = .Some(now)
     let part = hqr.people.Part { layers: view.layers, cut: view.cut, hidden: s.unseen, people: s.folk }
     let areas: Option<Vec<hqr.people.Area>> = .Some([])
@@ -70,6 +69,11 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
         let step: Option<u64> = if s.panel is .Some(p) { g.folk[0].order_of(p.who) } else { .None }
         if step != s.at_step { changed = true }
         s.at_step = step
+        let ran: Vec<hqr.living.Ran> = if s.panel is .Some(p) && p.life { g.folk[0].ran_by(p.who) } else { [] }
+        if ran != s.ran { changed = true }
+        s.ran = move ran
+        s.follow_life()
+        if s.words.len() != spoke || (s.him, s.placing) != was_him { changed = true }
     } else if g.picture is .None || g.left != .Some((view.layers, view.cut)) {
         g.picture = .Some(room.draw(view.layers, view.cut))
         g.left = .Some((view.layers, view.cut))
@@ -162,4 +166,9 @@ priv fn room_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'v' }, none, .About(.Line(1)))
     v.key(.Char { ch: 'v' }, shift, .About(.Line(-1)))
     v.key(.Char { ch: 'm' }, none, .Tune(.Own))
+    v.key(.Space, none, .Heard)
+    v.key(.Char { ch: 'w' }, none, .Him(.Ask))
+    v.key(.Char { ch: 'q' }, none, .Him(.Turn(1)))
+    v.key(.Char { ch: 'e' }, none, .Him(.Turn(-1)))
+    v.key(.Char { ch: 'a' }, none, .Him(.Act))
 }

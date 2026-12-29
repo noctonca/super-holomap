@@ -210,8 +210,11 @@ numbers. `verify.sh` does every third room, and all with `LIVES_EVERY=1` in abou
 to distances, carrying, touching and conditions was found.
 Both sides leave out the same: hits, wagons that roll, what animations do by themselves, rooms rebuilt, and the orders listed in
 [viewer.md](viewer.md). So nothing says that these would come out right. 19 of the kinds of orders in those rooms never came up, so they are only read from the source: 39, 40, 62, 66, 67, 71, 78, 82, 98, 99, 100, 110, 126, 129,
-134, 139, 144, 151 and 154 of `LIFE2` in `script.blood`; nor did "in sight" for anybody but Twinsen. Scene 188 names point 255,
+134, 139, 144, 151 and 154 of `LIFE2` in `script.blood`; nor did the questions 6 and 26, for somebody else's look and the choice, or "in sight" for anybody but Twinsen. Scene 188 names point 255,
 which isn't there; the game takes what lies behind the last one, and here the order isn't run.
+
+With `--lives`, `scripts/page_test.mjs` puts Twinsen in a room of the page, drags, turns and takes him away, and looks that all wait while somebody speaks and that no voice begins unasked.
+In Node, 148 rooms of LBA2 with him in them take 1.1 ms a frame at 1024 by 710 in the middle one and 4.0 in the fullest, where one frame in twenty takes over 10 ms. Opening one takes 13 ms, 40 at most.
 
 `scripts/page_test.mjs` goes through the ways out of 20 rooms of each game in the page's program and back with Escape.
 It opens the scripts of four people in each and looks whether drawing only what changes as they walk gives what drawing everything gives.

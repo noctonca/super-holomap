@@ -30,3 +30,32 @@ test "LBA2's boxes are painted from the back, and a ring of them ends" {
     order.sort()
     assert order == [0, 1, 2]
 }
+
+/// A floor of 8 by 8 tiles with a block on one of them.
+priv fn floor() -> (Vec<hqr.room.Placed>, Vec<u8>) {
+    let placed: Vec<hqr.room.Placed> = []
+    let solids = Vec.filled<u8>(hqr.room.SIDE * hqr.room.SIDE * hqr.room.LAYERS, 0)
+    for i in 0..65u64 {
+        let (east, south, layer): (u64, u64, u64) = if i == 64 { (3, 3, 1) } else { (i % 8, i / 8, 0) }
+        placed.push(hqr.room.Placed { brick: 0, x: 0, y: 0, layer, east, south })
+        solids[(south * hqr.room.SIDE + east) * hqr.room.LAYERS + layer] = 1
+    }
+    (move placed, move solids)
+}
+
+test "a point of the picture leads to the floor that is seen there, in both games" {
+    let (placed, solids) = floor()
+    for units in [hqr.model.Units.Lba1, .Lba2] {
+        for spot in [(700i64, 256i64, 900i64), (3000, 256, 400), (1700, 512, 1750)] {
+            let (x, y) = hqr.stage.in_room(units, hqr.scene.Spot { x: spot.0, y: spot.1, z: spot.2 })
+            let to = top(units, placed, solids, (8, 8), (x.to_f64(), y.to_f64()), Part {}) ?? hqr.scene.Spot { x: 0, y: 0, z: 0 }
+            assert to.y == spot.1 && (to.x - spot.0).abs() < 60 && (to.z - spot.2).abs() < 60
+        }
+        // Beside the floor is nothing, and nobody stands on the side of a block.
+        assert top(units, placed, solids, (8, 8), (-300.0, 60.0), Part {}) is .None
+        let (x, y) = hqr.stage.in_room(units, hqr.scene.Spot { x: 1700, y: 380, z: if units == .Lba1 { 1792 } else { 2048 } })
+        assert top(units, placed, solids, (8, 8), (x.to_f64(), y.to_f64() + 1.0), Part {}) is .None
+        // Without the block the floor under it is seen.
+        assert top(units, placed, solids, (8, 8), (x.to_f64(), y.to_f64() + 1.0), Part { layers: 1 }) is .Some(_)
+    }
+}

@@ -13,6 +13,8 @@ const DEEPEST: u64 = 7
 const REST: u64 = 9
 /// The button at the end of a line, to hear what is said under it.
 const PLAY_W: u64 = 44
+/// How a question was answered, at the end of its line.
+const ANSWER_W: u64 = 84
 /// The words about them, over the scripts.
 const ABOUT_TOP: u64 = 42
 const ABOUT_H: u64 = 18
@@ -72,6 +74,8 @@ pub struct Panel {
     pub fresh: bool = false
     /// The size it was laid out for.
     wide: u64 = 0
+    /// What runs comes into view, until the user looks elsewhere.
+    pub follows: bool = true
     /// How far a trackpad has gone since the last line.
     rolled: f64 = 0.0
 }
@@ -111,6 +115,11 @@ fn State.empty_room(mut s: State) {
     s.panel = .None
     s.told = .None
     s.at_step = .None
+    s.ran = []
+    s.him = false
+    s.placing = false
+    s.asks = []
+    s.words = []
 }
 
 fn about(mut s: State, how: About) {
@@ -144,6 +153,7 @@ fn about(mut s: State, how: About) {
             let .Some(p) = s.panel.take() else { return }
             let page = s.lines_shown()
             let most = p.rows.len().saturating_sub(page)
+            p.follows = how is .Other
             match how {
                 .Other => {
                     p.life = !p.life
@@ -213,7 +223,7 @@ priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
     let .Some(c) = s.cast else { return [] }
     let .Some(p) = s.scenes() else { return [] }
     let all: Vec<str> = []
-    if who == 0 { all.push("Isn't in the picture, but has scripts in every scene.${if walks(c.scripts[0]) { " The story starts these tracks." } else { "" }}") } else {
+    if who == 0 { all.push("Nobody plays him. ${if s.him { "He only stands there." } else { "W puts him in the room." }}${if walks(c.scripts[0]) { " The story starts these tracks." } else { "" }}") } else {
         let a = c.scene.actors[who - 1]
         let what = match p.stage.look(c.scene, who - 1) {
             .Model { slot, .. } => "Model ${slot + 1}",
@@ -248,13 +258,25 @@ fn State.rows_of(s: State, who: u64, life: bool) -> Vec<Row> {
     let whose = if life { hqr.script.Whose.Life(who) } else { hqr.script.Whose.Track(who) }
     let sprite = who > 0 && c.scene.actors[who - 1].is_sprite()
     let lines = p.teller.tell(c.scripts, whose, c.scene.island, sprite)
+    let asks: Vec<bool> = []
+    for l in mut lines {
+        let step: Option<u64> = if life && !l.heading { l.step } else { .None }
+        asks.push(false)
+        let .Some(i) = step else { continue }
+        let o = c.scripts[who].life[i].clone()
+        asks[asks.len() - 1] = o.asked is .Some(_)
+        if c.scene.units == .Lba2 && hqr.living.is_left_out(who, o.code, if o.args.is_empty() { 0 } else { o.args[0] }) {
+            l.words = "${l.words} (not run here${if hqr.living.ends(o.code) { ", and the life ends" } else { "" }})"
+        }
+    }
     let voices: Vec<Option<u64>> = []
     for l in lines { voices.push(if l.says.is_empty() { .None } else { s.voice_of(c.scene.island, l.text) }) }
-    laid_out(lines, s.panel_w(), voices)
+    laid_out(lines, s.panel_w(), voices, asks)
 }
 
-/// Lines of a script as rows of a panel this wide. `voices` has the voice of each line, if there are any.
-fn laid_out(lines: Vec<hqr.telling.Line>, wide: u64, voices: Vec<Option<u64>> = []) -> Vec<Row> {
+/// Lines of a script as rows of a panel this wide. `voices` has the voice of each line, if there are any, and `asks`
+/// those that leave room for an answer.
+fn laid_out(lines: Vec<hqr.telling.Line>, wide: u64, voices: Vec<Option<u64>> = [], asks: Vec<bool> = []) -> Vec<Row> {
     let out: Vec<Row> = []
     for k in 0..lines.len() {
         let l = lines[k]
@@ -267,7 +289,7 @@ fn laid_out(lines: Vec<hqr.telling.Line>, wide: u64, voices: Vec<Option<u64>> = 
         }
         let x = std.num.min(l.depth, DEEPEST) * DEEPER
         let from = out.len()
-        push_rows(mut out, l.words, x, if voice is .Some(_) { wide - PLAY_W } else { wide }, .Order, l.step)
+        push_rows(mut out, l.words, x, if voice is .Some(_) { wide - PLAY_W } else if k < asks.len() && asks[k] { wide - ANSWER_W } else { wide }, .Order, l.step)
         for i in from..out.len() { out[i].names = named(l.words) }
         let last = out.len() - 1
         if !l.says.is_empty() { push_rows(mut out, l.says, x + REST, wide, .Said, l.step) }
@@ -347,7 +369,8 @@ fn State.stand(s: State, f: Folk, part: hqr.people.Part) -> Vec<Somebody> {
         out.push(Somebody { who, corners: corners_of(units, low, top, corner), seen: false })
     }
     for i in 0..f.people.all.len() {
-        let who = f.people.all[i].actor + 1
+        // Twinsen comes after all others.
+        let who = (f.people.all[i].actor + 1) % out.len()
         let (a, b) = f.people.box(i)
         out[who].seen = f.people.shows(i, part)
         if a[0] == b[0] || a[2] == b[2] { continue }
@@ -455,8 +478,22 @@ priv fn panel(s: State, mut v: ui.View<Msg>) {
     }
     let (top, shown) = (a.y + list_top(), s.lines_shown())
     let seen = std.num.min(shown, p.rows.len() - p.top)
-    // What was heard last is lit, all of it in one.
-    if p.life && p.line is .Some(line) {
+    // What ran in the last round is lit, with the answers.
+    let units: hqr.model.Units = if s.game() == 1 { .Lba1 } else { .Lba2 }
+    for i in 0..seen {
+        let r = p.rows[p.top + i]
+        if !p.life || r.kind == .Heading { continue }
+        let .Some(step) = r.step else { continue }
+        let .Some(k) = s.ran.find_index({ a => a.step == step }) else { continue }
+        at(mut v, "ran$i", x - 4, top + i * LINE_H) { mut v => v.rect("fill", ui.Box { w: .Fixed((right - BAR - x).to_f32()), h: .Fixed(LINE_H.to_f32()), style: fill }) }
+        if p.top + i > 0 && p.rows[p.top + i - 1].step == r.step { continue }
+        let .Some(answer) = s.ran[k].answer else { continue }
+        let .Some(c) = s.cast else { continue }
+        let .Some(asked) = c.scripts[p.who].life[step].asked else { continue }
+        at(mut v, "answer$i", right - BAR - ANSWER_W + 4, top + i * LINE_H) { mut v => words(mut v, "words", hqr.telling.answer(units, asked, answer, s.ran[k].so), LINE_FONT, viewer.look.MENU, 0.0) }
+    }
+    // What was heard last is lit too, while nobody lives.
+    if p.life && s.ran.is_empty() && p.line is .Some(line) {
         let first: Option<u64> = .None
         let count: u64 = 0
         for i in 0..seen {

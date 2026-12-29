@@ -54,3 +54,12 @@ test "numbers and quotes" {
     assert number(0) == "0" && number(999) == "999" && number(12500) == "12 500" && number(-1000) == "-1 000"
     assert quoted("a") == "\"a\"" && quoted("\"a\"") == "\"a\""
 }
+
+test "an answer says whether it is so, and what is if that does not" {
+    let near = hqr.script.Test { ask: 2, how: .Some(2), than: 1000 }
+    assert answer(.Lba2, near, 740, true) == "yes, 740" && answer(.Lba2, near, 32000, false) == "no, far"
+    assert answer(.Lba2, hqr.script.Test { ask: 15, how: .Some(0), than: 1 }, 1, true) == "yes"
+    assert answer(.Lba2, hqr.script.Test { ask: 0, how: .Some(5), than: 255 }, 255, false) == "no, nobody"
+    // What a switch asks has no yes or no.
+    assert answer(.Lba2, hqr.script.Test { ask: 15 }, 3, true) == "3"
+}

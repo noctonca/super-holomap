@@ -119,6 +119,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             s.moved_ns = 0
         }
         .About(how) => about(mut s, how),
+        .Leave if s.placing => s.placing = false,
+        .Him(how) => him(mut s, how),
+        .Heard => s.reads_on(),
+        .Voiced => hear_all(mut s),
         .Leave if s.panel is .Some(_) => s.panel = .None,
         .Peel(up) if s.panel is .Some(_) => about(mut s, .Turn(if up { -1 } else { 1 })),
         .All(top) if s.panel is .Some(_) => about(mut s, .To(if top { 0.0 } else { 1.0 })),
@@ -147,9 +151,16 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             s.grab_x = x
             s.grab_y = y
             s.press = .Some((x, y))
+            let a = s.layout.view()
+            s.held = s.on_him((x - a.x.to_f32()).to_f64(), (y - a.y.to_f32()).to_f64())
         }
         .Drag(x, y) => {
             if s.press is .Some(p) && ((p.0 - x).abs() > STILL || (p.1 - y).abs() > STILL) { s.press = .None }
+            if s.held {
+                let a = s.layout.view()
+                if s.press is .None { him(mut s, .Put(x - a.x.to_f32(), y - a.y.to_f32())) }
+                return move cmds
+            }
             let (dx, dy) = ((s.grab_x - x).to_f64(), (s.grab_y - y).to_f64())
             pan(mut s, dx, dy)
             s.grab_x = x

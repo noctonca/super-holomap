@@ -90,17 +90,26 @@ Page Up does the same, for keyboards without those keys. Home brings back the wh
 and End leaves only its lowest layer. Escape goes back. LBA1's outdoor places are rooms too. The
 pieces a game swaps in, such as a roof that opens, aren't here.
 
-An open room has its people and things in it as the scene starts, and they follow their tracks from there. The hero isn't
-there, nor are shadows. T takes them all out and puts them back, and H adds those the game has but hides at the start. Whoever
+An open room has its people and things in it as the scene starts, and they live from there. Twinsen isn't
+there unless you put him there, nor are shadows. T takes them all out and puts them back, and H adds those the game has but hides. Whoever
 stands on a layer or a row that is taken off goes with it. The picture beside the sheet shows the room alone.
 
-Each of them has a track, which is where to go, and a life, which is what to decide, and it is mostly the lives that start the tracks.
-They aren't run yet. So those walk by themselves whose track begins with the scene, or whose life starts one at once at
-the beginning of the story, as long as nobody is there who plays Twinsen: in LBA1 141 go somewhere, in 63 rooms, and in
-LBA2 153, in 70. Whoever goes after somebody does that too. For anybody else, open the panel and click "Start" beside a track: they walk
-it from where they are, and the step they are at is lit. P, or "Stand still" in the corner, puts everybody back; P again lets them walk from the start. How it was left holds for the rooms after it.
-They turn, walk, wait, slide, fall and stop at walls as in the games, but pass through each other, aren't carried, make no sound, and what a life
-would do when they arrive doesn't happen.
+Each of them has a track, which is where to go, and a life, which is what to decide. In LBA2 both are run, as at the beginning of a new story:
+people choose their tracks, react when they arrive, get in each other's way, carry each other, talk and tell each other what to do. In LBA1 only the tracks are run yet,
+of those whose life starts one at once: 141 go somewhere, in 63 rooms. In both, "Start" beside a track in the panel makes somebody walk it from where they are.
+P, or "Stand still" in the corner, puts everybody back; P again lets them live from the start. How it was left holds for the rooms after it.
+
+What somebody says is shown below, in their colour, and all wait meanwhile, as in the games. Space or a click goes on, and so does the time it takes to read. Nobody says the
+same again within ten seconds. Voices are off until you ask for them with "Voices" in the corner, or V while no script is open; then whoever speaks is heard, in every room, until you turn them off again.
+
+W, or "Twinsen" in the corner, puts Twinsen in a room of LBA2: click the floor, or press Enter for where one comes in. Drag him somewhere else, turn him with Q and E, and press A for the
+action key, so that people near him talk to him. All have buttons too, and W again takes him away. He only stands there, but he is seen, near and in the way, and scripts ask about that.
+
+Some orders aren't run, and the panel says so beside them:
+
+- Whoever comes to one of these stops living there, since what follows depends on you or happens elsewhere: a question with a choice, another scene, the end of the game.
+- These are passed over, as the rest of a life makes sense without them: fights and what is thrown or given; films, pictures, music, sounds and what the screen does; the camera; the inventory and the holomap;
+  pieces of a room that are swapped; and whatever would be done to Twinsen himself, but for his notes.
 
 A way out is marked under the mouse, and the words below say where it leads: a room by name or number, or an island.
 Click it to go there; the view starts where one would come in. D marks the next way out and Shift with D
@@ -111,6 +120,7 @@ Click somebody or something in a room, or press S for the next one, and a panel 
 scripts in words: where to go, and what to do. L or a click changes between them; a wheel, Page Up and Page Down go through a long one,
 and Escape closes it. The files have no names for anybody but Twinsen, only numbers. Point at a line that names one, and it is
 marked in the room; click the line to read theirs. "Its model" opens the model, and Escape comes back.
+What ran in the last round is lit: the step of a track they are at, or the orders of a life, with a short answer beside each question, such as "no, 2 400" for how far somebody is.
 Where people and ways out overlap, the smaller one is meant, but a sliding door never hides its way out.
 S also goes to those that can't be seen, and to Twinsen last.
 

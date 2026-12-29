@@ -74,6 +74,7 @@ enum Shown {
 struct Flat { picture: hqr.sprite.Sprite, paint: Area, hide: Area, box: Box, number: u64, corner: (i64, i64), hot: (i64, i64), size: [i64; 6] }
 
 /// How somebody stands in a room.
+@derive(Eq)
 pub struct Stand {
     pub at: hqr.scene.Spot
     /// With one frame of an animated sprite, that frame.
@@ -84,6 +85,7 @@ pub struct Stand {
     pub turn: i64
     pub lean: i64 = 0
     pub baked: bool
+    pub hidden: bool = false
     /// Where the groups are; none if the look's own animation goes round, or its frames.
     pub pose: Option<Vec<hqr.model.Joint>> = .None
 }
@@ -133,26 +135,28 @@ pub struct People {
 @derive(Copy, Eq, Show)
 pub struct Part { pub layers: u64 = hqr.room.LAYERS, pub cut: u64 = 0, pub hidden: bool = false, pub people: bool = true }
 
-/// Somebody stands like this from now on. Who had nothing to be seen by joins the others.
-pub fn People.stand(mut p: People, stage: hqr.stage.Stage, scene: hqr.scene.Scene, sets: Vec<hqr.gallery.Set>, actor: u64, move to: Stand) fails { Fault } {
+/// Somebody stands like this from now on. Who had nothing to be seen by joins the others. False if they stood so already.
+pub fn People.stand(mut p: People, stage: hqr.stage.Stage, scene: hqr.scene.Scene, sets: Vec<hqr.gallery.Set>, actor: u64, move to: Stand) -> bool fails { Fault } {
     let i: u64 = 0
     while i < p.all.len() && p.all[i].actor < actor { i += 1 }
     let nothing = to.look is .Nothing || to.look is .Missing
     if i == p.all.len() || p.all[i].actor != actor {
-        if nothing { return }
-        let .Some(who) = person(stage, scene, actor, to.look, sets)? else { return }
+        if nothing { return false }
+        let .Some(who) = person(stage, scene, actor, to.look, sets)? else { return false }
         who.late = true
-        p.all.insert(i, move who) catch { std.NotFound { .. } => return }
+        p.all.insert(i, move who) catch { std.NotFound { .. } => return false }
     }
     let who = p.all[i]
+    if who.away && who.gone == nothing && (nothing || who.now == to) { return false }
     let a = scene.actors[actor]
     let other = !nothing && !who.wears(to.look)
     let fresh: Option<Person> = if other { person(stage, scene, actor, to.look, sets)? } else { .None }
     p.all[i].gone = nothing
-    if nothing { return }
+    p.all[i].away = true
+    if nothing { return true }
     if move fresh is .Some(new) { p.all[i].shown = move new.shown }
     p.all[i].box = moved(to.at, to.box)
-    p.all[i].away = true
+    p.all[i].hidden = to.hidden
     if p.all[i].shown is .Flat { frames, rate } {
         let placed = frames.clone()
         for f in 0..placed.len() { placed[f].goes(stage.units, a, to.look, to.at) }
@@ -160,6 +164,7 @@ pub fn People.stand(mut p: People, stage: hqr.stage.Stage, scene: hqr.scene.Scen
     }
     p.all[i].before = before(stage.units, a, to.at, p.all[i].box)
     p.all[i].now = move to
+    true
 }
 
 /// How somebody stands who is on their track.
@@ -168,7 +173,7 @@ pub fn standing(w: hqr.walk.Walker, stage: hqr.stage.Stage, scene: hqr.scene.Sce
     let sprite = scene.actors[actor].is_sprite()
     let look: hqr.stage.Look = if shown < 0 { .Nothing } else if sprite { stage.look_as(scene, actor, 0, shown) } else { .Model { slot: shown.to_u64(), moves: .None } }
     Stand {
-        at: w.at, look, box: w.box, turn: if old { w.beta * 4 } else { w.beta }, lean: if old { 0 } else { w.alpha }, baked: w.part_of_room,
+        at: w.at, look, box: w.box, turn: if old { w.beta * 4 } else { w.beta }, lean: if old { 0 } else { w.alpha }, baked: w.part_of_room, hidden: w.is_unseen(),
         pose: if sprite { .None } else { .Some(w.pose()) },
     }
 }
@@ -322,7 +327,7 @@ priv fn person(stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, look:
         }
     }
     let size = if shown is .Flat { frames, .. } { frames[0].size } else { stage.box(scene, index, look, 0, body) }
-    let start = Stand { at: a.at, look, box: size, turn: hqr.stage.turn(stage.units, a), baked: a.flags & BAKED != 0 }
+    let start = Stand { at: a.at, look, box: size, turn: hqr.stage.turn(stage.units, a), baked: a.flags & BAKED != 0, hidden: a.is_hidden() }
     let box = moved(a.at, size)
     .Some(Person {
         actor: index, hidden: a.is_hidden(), door: a.is_clipped(), flags: a.flags, now: start.clone(), start: move start, box, before: before(stage.units, a, a.at, box), shown: move shown,
@@ -417,6 +422,43 @@ pub fn People.shows(p: People, i: u64, part: Part) -> bool {
 
 /// The spot it is sorted by: a door's is where it began, or it would come before what it slides behind.
 priv fn Person.spot(who: Person) -> hqr.scene.Spot { if who.door { who.start.at } else { who.now.at } }
+
+/// The spot at a point of the picture that somebody can stand on: the top of what is seen there, if that is one.
+pub fn People.top_at(p: People, at: (f64, f64), part: Part) -> Option<hqr.scene.Spot> { top(p.units, p.room.placed, p.solids, p.front, at, part) }
+
+priv fn top(units: hqr.model.Units, placed: [hqr.room.Placed], solids: [u8], front: (u64, u64), at: (f64, f64), part: Part) -> Option<hqr.scene.Spot> {
+    let side = hqr.room.SIDE.to_i64()
+    let seen = Vec.filled<bool>(hqr.room.SIDE * hqr.room.SIDE * hqr.room.LAYERS, false)
+    for b in placed {
+        if b.layer >= part.layers || part.cut > 0 && b.behind(front) < part.cut { continue }
+        seen[(b.south * hqr.room.SIDE + b.east) * hqr.room.LAYERS + b.layer] = true
+    }
+    let old = units == .Lba1
+    // `hqr.stage.in_room` the other way around, from high up down along what is behind that point.
+    let across = (at.0 - 23.0) * CELL.to_f64() / 24.0
+    let down = (at.1 - if old { 25.0 } else { 15.0 }) * CELL.to_f64()
+    let last = part.layers.to_i64()
+    let y = part.layers.to_i64() * STOREY
+    while y > 0 {
+        y -= LOOK_STEP
+        let sum = (down + (y * 30).to_f64()) / 12.0
+        let (x, z) = (((sum + across) / 2.0).to_i64(), ((sum - across) / 2.0).to_i64())
+        let half = if old { CELL / 2 } else { 0 }
+        let (east, south, layer) = ((x + half) / CELL, (z + half) / CELL, y / STOREY)
+        if x + half < 0 || z + half < 0 || east >= side || south >= side { continue }
+        let cell = ((south * side + east) * hqr.room.LAYERS.to_i64() + layer).to_u64()
+        if !seen[cell] || solids[cell] == 0 {
+            last = layer
+            continue
+        }
+        // Onto its top, or against its side.
+        if last == layer && solids[cell] == 1 { return .None }
+        return .Some(hqr.scene.Spot { x, y: (layer + 1) * STOREY, z })
+    }
+    .None
+}
+
+const LOOK_STEP: i64 = 8
 
 /// Whether nobody here ever moves.
 pub fn People.still(p: People) -> bool {

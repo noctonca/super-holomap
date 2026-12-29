@@ -58,6 +58,11 @@ pub enum Msg {
     Way(Way)
     /// About somebody in a room, and what they are told to do.
     About(About)
+    /// About Twinsen in a room.
+    Him(Him)
+    /// The words are read, and whether what is said in a room is heard.
+    Heard
+    Voiced
     /// Goes on in a film, or back, or to this part of it.
     Skip(i64)
     Seek(f64)
@@ -147,6 +152,18 @@ pub struct State {
     pub walks: bool = true
     pub told: Option<(u64, u64)> = .None
     pub at_step: Option<u64> = .None
+    /// What of the life on the panel ran in the last round.
+    pub ran: Vec<hqr.living.Ran> = []
+    /// Twinsen is in the room, or is to be put where the mouse is clicked next; what is asked of him, and whether the
+    /// mouse has hold of him.
+    pub him: bool = false
+    pub placing: bool = false
+    pub asks: Vec<Ask> = []
+    pub held: bool = false
+    /// What is being said in the room, first the one whose words are there. It is heard once the user has asked for that.
+    pub words: Vec<Spoken> = []
+    pub voiced: bool = false
+    pub palette: Vec<u8> = []
     /// Where the mouse went down in it, until it is dragged.
     pub press: Option<(f32, f32)> = .None
     pub trail: Vec<Step> = []
@@ -208,6 +225,7 @@ pub struct State {
     pub room_back: ui.ImageId = ui.ImageId.none()
     pub room: ui.ImageId = ui.ImageId.none()
     pub panel_back: ui.ImageId = ui.ImageId.none()
+    pub words_back: ui.ImageId = ui.ImageId.none()
     pub leaf_chips: ui.ImageId = ui.ImageId.none()
     /// The keys for one that is open.
     pub open_chips: ui.ImageId = ui.ImageId.none()
