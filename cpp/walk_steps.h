@@ -1,5 +1,6 @@
-// For walks.cpp: how long everybody walks, from which moment on the clock, and what is noted of each step.
-enum { STEPS = 1500, BEGIN = 10000, FIELDS = 10 };
+// For walks.cpp: how long everybody walks, from which moment on the clock, and what is noted of each step; and how long
+// for a picture.
+enum { STEPS = 1500, BEGIN = 10000, FIELDS = 10, PICTURE = 100 };
 // The start of a track, and wherever it has a label.
 template <class F> static void each_start(const U8 *track, int size, F f) {
     int at = 0;

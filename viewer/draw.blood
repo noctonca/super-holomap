@@ -97,6 +97,7 @@ priv fn room(s: State, mut v: ui.View<Msg>) {
     }
     places(s, mut v)
     own_tune(s, mut v)
+    own_walks(s, mut v)
 }
 
 /// The game's title, or both with the one being looked at in white and a key between them.

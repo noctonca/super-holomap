@@ -85,8 +85,8 @@ pub enum Lens {
     /// As in a room, where size doesn't depend on distance.
     Grid
     /// The same, at a spot of a room with its own light, two angles in 4096ths of a turn. The picture is as large as
-    /// the games take it to be, and its hotspot counts as `hqr.room.Placed` does.
-    Room { at: (i64, i64, i64), light: (i64, i64) }
+    /// the games take it to be, and its hotspot counts as `hqr.room.Placed` does. LBA2's people can lean forward.
+    Room { at: (i64, i64, i64), light: (i64, i64), lean: i64 }
     /// `zoom` is the pixels a unit would fill at distance 1; `tilt` is how far down the view looks.
     Camera { zoom: i64, distance: i64, tilt: i64 }
 }
@@ -445,7 +445,7 @@ pub fn draw(m: Model, pose: Vec<Joint>, turn: i64, lens: Lens, skin: hqr.fill.Sk
     let world = turned(tilt, 0, 0)
     let from = if lens is .Room { light, .. } { light } else { (LIGHT_TILT, LIGHT_TURN) }
     let light = world.rotate(turned(from.0, from.1, 0).unrotate(Point { x: 0, y: 0, z: LIGHT }))
-    let posed = pose_points(m, pose, times(world, turned(0, turn, 0)), light)
+    let posed = pose_points(m, pose, times(world, turned(if lens is .Room { lean, .. } { lean } else { 0 }, turn, 0)), light)
 
     let depth: Vec<i64> = []
     let seen: Vec<Seen> = []

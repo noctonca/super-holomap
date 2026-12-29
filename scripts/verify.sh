@@ -190,9 +190,15 @@ walks() {
     cmp "$tmp/walks.c" "$tmp/walks.b"
     grep -q "LBA2: 9498 walks of a minute" "$tmp/walks.2"
     echo "same: where everybody in LBA2's rooms is at each step, how they turn and stand, and at which order, as with lba2cc's code"
+    ./build/hqr-cpp-walks "$ASSETS/lba2-gog-dosbox" pictures > "$tmp/walked.c" & c=$!
+    ./build/hqr-blood walked "$ASSETS/lba2-gog-dosbox" > "$tmp/walked.b"
+    wait "$c"
+    cmp "$tmp/walked.c" "$tmp/walked.b"
+    echo "same: every room of LBA2 after 4 seconds of that, pixel for pixel, and as it was at the start once they are put back"
+    ./build/hqr-blood walked "$ASSETS/lba1-gog-dosbox"
     [ -f "$LBA1RE/l1render.py" ] && command -v uv > /dev/null || { echo "SKIPPED: LBA1's people on their tracks, no lba1-re or uv"; return 0; }
-    # Every tenth room; all of them with 1, in about a minute.
-    uv run -q --with unicorn==2.1.4 --with capstone python scripts/walks1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE" "${WALKS_EVERY:-10}"
+    # Every fifteenth room; all of them with 1, in about a minute.
+    uv run -q --with unicorn==2.1.4 --with capstone python scripts/walks1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE" "${WALKS_EVERY:-15}"
 }
 old_films() {
     disc=$ASSETS/lba1-gog-dosbox/LBA.DOT

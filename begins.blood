@@ -1,0 +1,178 @@
+/// Which tracks a scene starts with. Whoever goes about by track has the start of theirs; all others wait for a life
+/// script to start one. So everybody's life is gone through here as the games do in the first rounds of `MainLoop`, at
+/// the beginning of the story, but only as far as it asks what is known then: `DoLife` in `SOURCES/GERELIFE.C` of LBA1
+/// and in the file of the same name in lba2cc.
+namespace hqr.begins
+
+/// Rounds of the game that are gone through. A first often only chooses a way to behave.
+const ROUNDS: u64 = 3
+/// Orders of one script in one round, in case it goes in a circle.
+const MOST: u64 = 2000
+/// Going about by track.
+const BY_TRACK: i64 = 3
+/// Numbers of orders, the same in both games up to 105.
+const SNIF: u64 = 2
+const NEVERIF: u64 = 4
+const SWIF: u64 = 13
+const ONEIF: u64 = 14
+const SET_TRACK: u64 = 23
+const SET_TRACK_OF: u64 = 24
+const SET_DIR: u64 = 27
+const SET_DIR_OF: u64 = 28
+const SET_CUBE_VAR: u64 = 31
+const SET_LIFE: u64 = 33
+const SET_LIFE_OF: u64 = 34
+const SET_GAME_VAR: u64 = 36
+const KILL: u64 = 37
+const SUICIDE: u64 = 38
+const END: u64 = 41
+const STOP_TRACK: u64 = 42
+const OR_IF: u64 = 55
+const OR_CASE: u64 = 114
+/// Numbers of questions.
+const DISTANCE: u64 = 2
+const ZONE_OF: u64 = 4
+const LABEL: u64 = 9
+const LABEL_OF: u64 = 10
+const CUBE_VAR: u64 = 11
+const IN_SIGHT: u64 = 12
+const ACTION: u64 = 14
+const GAME_VAR: u64 = 15
+const CHAPTER: u64 = 21
+const DISTANCE_3D: u64 = 22
+const USES: u64 = 25
+
+/// Farther than anything is: what the games answer for who isn't there.
+const AWAY: i64 = 32000
+
+priv struct Look {
+    old: bool
+    /// The variables of the scene and of the game.
+    cube: Vec<i64>
+    game: Vec<i64>
+    folk: Vec<Somebody>
+}
+
+/// Where somebody's scripts are.
+priv struct Somebody {
+    life: Option<u64> = .Some(0)
+    track: Option<u64> = .None
+    /// The scripts have started or stopped a track, so what they do now isn't known here.
+    begun: bool = false
+    gone: bool = false
+    /// Conditions that have turned into their opposite.
+    turned: Vec<u64> = []
+}
+
+/// For everybody in the scene, the hero first, the step of their track that they start with. The hero himself isn't
+/// there, as nobody is who plays him.
+pub fn tracks(all: Vec<hqr.script.Pair>, scene: hqr.scene.Scene) -> Vec<Option<u64>> {
+    let l = Look { old: scene.units == .Lba1, cube: Vec.filled<i64>(256, 0), game: Vec.filled<i64>(256, 0), folk: [] }
+    for i in 0..all.len() {
+        let s = Somebody { gone: i == 0 }
+        if i > 0 && scene.actors[i - 1].mode == BY_TRACK { s.track = .Some(0) }
+        l.folk.push(move s)
+    }
+    for _ in 0..ROUNDS {
+        for i in 1..all.len() { if !l.folk[i].gone { l.live(all, scene, i) } }
+    }
+    let out: Vec<Option<u64>> = []
+    for i in 0..all.len() { out.push(if i > 0 && l.folk[i].track is .Some(at) && at < all[i].track.len() { .Some(at) } else { .None }) }
+    out
+}
+
+priv fn Somebody.has_turned(s: Somebody, at: u64) -> bool {
+    for t in s.turned { if t == at { return true } }
+    false
+}
+
+priv fn Somebody.turns_back(mut s: Somebody, at: u64) {
+    let kept: Vec<u64> = []
+    for t in s.turned { if t != at { kept.push(t) } }
+    s.turned = kept
+}
+
+/// One round of somebody's life.
+priv fn Look.live(mut l: Look, all: Vec<hqr.script.Pair>, scene: hqr.scene.Scene, i: u64) {
+    let .Some(at) = l.folk[i].life else { return }
+    for _ in 0..MOST {
+        if at >= all[i].life.len() { return }
+        let s = all[i].life[at].clone()
+        let to: Option<u64> = if s.jump is .Some(j) { j.step } else { .None }
+        let next = at + 1
+        if s.asked is .Some(asked) && s.jump is .Some(_) {
+            let .Some(yes) = l.holds(scene, i, asked) else { return }
+            let turned = l.folk[i].has_turned(at)
+            let jumps = !yes
+            if s.code == OR_IF || s.code == OR_CASE { jumps = yes }
+            if s.code == NEVERIF || s.code == ONEIF && turned { jumps = true }
+            if s.code == ONEIF && yes && !turned { l.folk[i].turned.push(at) }
+            if s.code == SNIF || s.code == SWIF && turned {
+                jumps = true
+                if !yes { l.folk[i].turns_back(at) }
+            } else if s.code == SWIF && yes { l.folk[i].turned.push(at) }
+            if jumps && to is .Some(there) { next = there }
+        } else {
+            match s.leads(true, scene.units) {
+                .Ends => {
+                    if s.code == 0 || s.code == END { l.folk[i].life = .None }
+                    return
+                }
+                .Jumps => if to is .Some(there) { next = there }
+                _ => l.does(s, i, to)
+            }
+        }
+        at = next
+    }
+}
+
+/// An order that changes what is started, or what is asked later.
+priv fn Look.does(mut l: Look, s: hqr.script.Step, i: u64, to: Option<u64>) {
+    let of = if s.args.is_empty() { i } else { s.args[0].to_u64() }
+    match s.code {
+        SET_TRACK => l.starts(i, to)
+        SET_TRACK_OF => l.starts(of, to)
+        STOP_TRACK => l.starts(i, .None)
+        SET_DIR => l.goes(i, s.args[0])
+        SET_DIR_OF => l.goes(of, s.args[1])
+        SET_CUBE_VAR => l.cube[of] = s.args[1]
+        SET_GAME_VAR => l.game[of] = s.args[1]
+        SET_LIFE => l.folk[i].life = to
+        SET_LIFE_OF => if of < l.folk.len() { l.folk[of].life = to }
+        KILL => if of < l.folk.len() { l.folk[of].gone = true }
+        SUICIDE => l.folk[i].gone = true
+        _ => {}
+    }
+}
+
+priv fn Look.starts(mut l: Look, i: u64, at: Option<u64>) {
+    if i >= l.folk.len() { return }
+    l.folk[i].track = at
+    l.folk[i].begun = true
+}
+
+priv fn Look.goes(mut l: Look, i: u64, way: i64) {
+    if way == BY_TRACK && i < l.folk.len() && l.folk[i].track is .None { l.starts(i, .Some(0)) }
+}
+
+/// Whether that is so, if it is known.
+priv fn Look.holds(l: Look, scene: hqr.scene.Scene, i: u64, t: hqr.script.Test) -> Option<bool> {
+    let .Some(is) = l.answer(scene, i, t) else { return .None }
+    let .Some(how) = t.how else { return .None }
+    .Some(match how { 0 => is == t.than, 1 => is > t.than, 2 => is < t.than, 3 => is >= t.than, 4 => is <= t.than, _ => is != t.than })
+}
+
+priv fn Look.answer(l: Look, scene: hqr.scene.Scene, i: u64, t: hqr.script.Test) -> Option<i64> {
+    let of = if t.of is .Some(n) { n.to_u64() } else { i }
+    match t.ask {
+        CUBE_VAR => .Some(l.cube[of])
+        GAME_VAR => .Some(l.game[of])
+        CHAPTER => .Some(0)
+        // Nobody follows any yet.
+        LABEL | LABEL_OF => if of < l.folk.len() && !l.folk[of].begun && l.folk[of].track is .None { .Some(-1) } else { .None }
+        DISTANCE | DISTANCE_3D | IN_SIGHT => if of == 0 { .Some(AWAY) } else { .None }
+        ZONE_OF => if of == 0 { .Some(-1) } else { .None }
+        ACTION | USES => .Some(0)
+        _ => .None
+    }
+}

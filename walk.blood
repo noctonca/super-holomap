@@ -7,6 +7,7 @@ namespace hqr.walk
 /// A step in LBA2's milliseconds and in LBA1's ticks.
 const STEP2: i64 = 40
 const STEP1: i64 = 2
+pub const STEP_NS: u64 = 40_000_000
 /// Where the clock begins. In a script no time yet is 0.
 const BEGIN: i64 = 10000
 /// Orders in one step, in case a track goes in a circle.
@@ -175,7 +176,7 @@ pub struct Walker {
     /// Its place in `Kit.guises`; none if nothing is to be seen.
     pub guise: Option<u64> = .None
     pub sprite: i64
-    box: [i64; 6] = [0, 0, 0, 0, 0, 0]
+    pub box: [i64; 6] = [0, 0, 0, 0, 0, 0]
     pub act: Option<u64> = .None
     use: u64
     next_use: u64 = 0
@@ -221,6 +222,22 @@ pub struct Walker {
 
 const ONE: i64 = 65536
 
+/// The spots that a track leads to.
+pub fn spots(scene: hqr.scene.Scene, track: Vec<hqr.script.Step>) -> Vec<hqr.scene.Spot> {
+    let out: Vec<hqr.scene.Spot> = []
+    for s in track {
+        if s.code != GOTO_POINT && s.code != GOTO_SYM && s.code != GOTO_3D && s.code != POS_POINT || s.args.is_empty() { continue }
+        if s.args[0] >= 0 && s.args[0].to_u64() < scene.points.len() { out.push(scene.points[s.args[0].to_u64()]) }
+    }
+    out
+}
+
+/// Whether somebody goes about without a track: after somebody else, or astray.
+pub fn is_led(a: hqr.scene.Actor) -> bool { a.mode == FOLLOW || a.mode == ALONG || a.mode == ASTRAY || a.mode == ALONG_TURNED }
+
+/// Whom they go after, if anybody.
+pub fn leader(a: hqr.scene.Actor) -> Option<i64> { if is_led(a) && a.mode != ASTRAY { .Some(a.info[3]) } else { .None } }
+
 pub fn ground(units: hqr.model.Units, scene: hqr.scene.Scene, solids: Vec<u8>) -> Ground {
     Ground { units, compass: hqr.compass.new(units), points: scene.points.clone(), solids: solids.clone(), hero: scene.start }
 }
@@ -249,7 +266,6 @@ pub fn Ground.somebody(g: Ground, a: hqr.scene.Actor, steps: Vec<hqr.script.Step
 /// How fast LBA2's people turn, in 4096ths of a turn a second. The files have what LBA1 counts in.
 priv fn pace(given: i64) -> i64 { if given == 0 { 0 } else { hqr.model.short(51200 / (if given == 1 { 2 } else { given })) } }
 
-/// Goes on from order `step`, as `LM_SET_TRACK` has it.
 /// The slot of the model that shows, or the number of the sprite; -1 if nothing does.
 pub fn Walker.shown(w: Walker) -> i64 { if w.guise is .Some(i) { w.kit.guises[i].shown } else { -1 } }
 
@@ -259,6 +275,7 @@ pub fn Walker.wearing(w: Walker) -> i64 { if w.guise is .Some(i) { w.kit.guises[
 /// The slot of the animation, -1 without any.
 pub fn Walker.playing(w: Walker) -> i64 { if w.act is .Some(i) { w.kit.acts[i].slot.to_i64() } else { -1 } }
 
+/// Goes on from order `step`, as `LM_SET_TRACK` has it.
 pub fn Walker.start(mut w: Walker, step: u64) { w.step = .Some(step) }
 
 /// Of what they have on, in LBA1: how many groups. An animation may move more.
@@ -776,9 +793,15 @@ priv fn Walker.set_frame(mut w: Walker, g: Ground, frame: u64) {
 }
 
 /// How they stand now, for `hqr.model.draw` or `hqr.old.draw`.
-pub fn Walker.pose(w: Walker) -> Vec<hqr.model.Joint> { if w.fresh { w.lasting(w.groups()) } else { w.posed(w.part) } }
+pub fn Walker.pose(w: Walker) -> Vec<hqr.model.Joint> {
+    let pose = if w.fresh { w.lasting(w.groups()) } else { w.posed(w.part) }
+    // Groups that this animation doesn't have stay as the last one that did left them.
+    for i in pose.len()..std.num.max(pose.len(), w.left.len()) { pose.push(w.left[i]) }
+    pose
+}
 
-priv fn Walker.groups(w: Walker) -> u64 { if w.act is .Some(i) { w.kit.acts[i].moves.joints(0).len() } else { 0 } }
+/// How many groups the animation moves after the first.
+pub fn Walker.groups(w: Walker) -> u64 { if w.act is .Some(i) { w.kit.acts[i].moves.joints(0).len() } else { 0 } }
 
 /// Keeps the pose they were last drawn in.
 priv fn Walker.leaves(mut w: Walker) {

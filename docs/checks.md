@@ -157,16 +157,21 @@ the models' own check, not in a room.
 
 **People on their tracks.** Everybody in a room follows their track by themselves for a minute of the game, a step every 40 ms, from
 its start and from each label in it. In LBA2 that is 9,498 walks, by lba2cc's own `DoDir`, `DoTrack` and `DoAnim`
-(`cpp/walks.cpp`); in LBA1 4,700, by those of `RELENT.EXE` in an emulator (`scripts/walks1.py`, `cpp/walks1.c`; every tenth room, all
+(`cpp/walks.cpp`); in LBA1 4,700, by those of `RELENT.EXE` in an emulator (`scripts/walks1.py`, `cpp/walks1.c`; every fifteenth room, all
 with `WALKS_EVERY=1` in about a minute). At every step all is the same: where they are, how they are turned, their pose, look and
 animation, whether they fall, and which order they are at. What the check leaves out, the viewer has not either: they are alone, so
 nobody is in the way or carries another, zones do nothing, and floors that carry stand still, which 32 of LBA2's walks would meet.
-Random numbers are the same ones in all. One line of lba2cc is put right first: a new animation with more groups than the last one read
+After four seconds of their first track, all 148 rooms of LBA2 are the same to the pixel as `AffScene` draws them with everybody where
+they then are (`hqr-cpp-walks LBA2DIR pictures`), and once they are put back each room is as it was. LBA1's pictures of people under way
+aren't compared, only their places and poses.
+Random numbers are the same ones in all, but not the games' own. Which tracks begin at once (`begins.blood`) is worked out from the life
+scripts for the viewer and has only unit tests. One line of lba2cc is put right first: a new animation with more groups than the last one read
 its own from the wrong place (`ANIM.CPP`; the original `ANIM.ASM` has it right).
 
 `scripts/page_test.mjs` goes through the ways out of 20 rooms of each game in the page's program and back with Escape.
-In Node, a step of a room with everybody moving takes about 3 ms at 1024 by 710 and 10 ms in the fullest. In a window of
-1728 by 1080 that is 5 and 14 ms, and 18 in the fullest at 200%. Opening one takes 16 to 24 ms, 45 at most.
+It opens the scripts of four people in each and looks whether drawing only what changes as they walk gives what drawing everything gives.
+In Node, a step of a room with everybody walking takes about 3 ms at 1024 by 710 and 10 ms in the fullest. In a window of
+1728 by 1080 that is 5 and 14 ms. Opening one takes about 20 ms, 39 at most, and in the larger window 59.
 
 `hurt-scenes` damages every scene 100 times; each copy has to be read or refused.
 

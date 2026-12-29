@@ -69,21 +69,44 @@ priv enum Shown {
     Flat { frames: Vec<Flat>, rate: i64 }
 }
 
-/// A sprite in its place: the picture, where it may be painted, and where the bricks go over it.
-priv struct Flat { picture: hqr.sprite.Sprite, paint: Area, hide: Area, box: Box }
+/// A sprite in its place: the picture, where it may be painted, and where the bricks go over it. The rest is what
+/// that comes from: its number, its corner and its own hotspot from its spot, and its box about that.
+priv struct Flat { picture: hqr.sprite.Sprite, paint: Area, hide: Area, box: Box, number: u64, corner: (i64, i64), hot: (i64, i64), size: [i64; 6] }
+
+/// How somebody stands in a room.
+pub struct Stand {
+    pub at: hqr.scene.Spot
+    /// With one frame of an animated sprite, that frame.
+    pub look: hqr.stage.Look
+    /// From and to along each way, about the spot.
+    pub box: [i64; 6]
+    /// In 4096ths of a turn: around, and forward, which LBA1 never draws.
+    pub turn: i64
+    pub lean: i64 = 0
+    pub baked: bool
+    /// Where the groups are; none if the look's own animation goes round, or its frames.
+    pub pose: Option<Vec<hqr.model.Joint>> = .None
+}
 
 pub struct Person {
     /// Its place in `Scene.actors`.
     pub actor: u64
     /// The game has it but doesn't draw it.
     pub hidden: bool
-    at: hqr.scene.Spot
+    /// It has no look now.
+    gone: bool = false
+    /// It wasn't there as the scene started.
+    late: bool = false
+    /// It has moved since.
+    away: bool = false
+    /// It is seen through an opening.
+    door: bool
+    start: Stand
+    now: Stand
     box: Box
     shown: Shown
     moves: Option<hqr.model.Moves> = .None
-    turn: i64
     before: Before
-    baked: bool
 }
 
 /// Everybody in one room, and what the room is built of.
@@ -94,7 +117,8 @@ pub struct People {
     pub all: Vec<Person>
     room: hqr.gallery.Room
     front: (u64, u64)
-    solids: Vec<u8>
+    /// `hqr.room.solids`
+    pub solids: Vec<u8>
     /// The bricks that show something, by `STEP`s across from `left`.
     columns: Vec<Vec<u64>>
     left: i64
@@ -106,6 +130,76 @@ pub struct People {
 /// hides, or nobody.
 @derive(Copy, Eq, Show)
 pub struct Part { pub layers: u64 = hqr.room.LAYERS, pub cut: u64 = 0, pub hidden: bool = false, pub people: bool = true }
+
+/// Somebody stands like this from now on. Who had nothing to be seen by joins the others.
+pub fn People.stand(mut p: People, stage: hqr.stage.Stage, scene: hqr.scene.Scene, sets: Vec<hqr.gallery.Set>, actor: u64, move to: Stand) fails { Fault } {
+    let i: u64 = 0
+    while i < p.all.len() && p.all[i].actor < actor { i += 1 }
+    let nothing = to.look is .Nothing || to.look is .Missing
+    if i == p.all.len() || p.all[i].actor != actor {
+        if nothing { return }
+        let .Some(who) = person(stage, scene, actor, to.look, sets)? else { return }
+        who.late = true
+        p.all.insert(i, move who) catch { std.NotFound { .. } => return }
+    }
+    let who = p.all[i]
+    let a = scene.actors[actor]
+    let other = !nothing && !who.wears(to.look)
+    let fresh: Option<Person> = if other { person(stage, scene, actor, to.look, sets)? } else { .None }
+    p.all[i].gone = nothing
+    if nothing { return }
+    if move fresh is .Some(new) { p.all[i].shown = move new.shown }
+    p.all[i].box = moved(to.at, to.box)
+    p.all[i].away = true
+    if p.all[i].shown is .Flat { frames, rate } {
+        let placed = frames.clone()
+        for f in 0..placed.len() { placed[f].goes(stage.units, a, to.look, to.at) }
+        p.all[i].shown = .Flat { frames: move placed, rate }
+    }
+    p.all[i].before = before(stage.units, a, to.at, p.all[i].box)
+    p.all[i].now = move to
+}
+
+/// How somebody stands who is on their track.
+pub fn standing(w: hqr.walk.Walker, stage: hqr.stage.Stage, scene: hqr.scene.Scene, actor: u64) -> Stand {
+    let (old, shown) = (scene.units == .Lba1, w.shown())
+    let sprite = scene.actors[actor].is_sprite()
+    let look: hqr.stage.Look = if shown < 0 { .Nothing } else if sprite { stage.look_as(scene, actor, 0, shown) } else { .Model { slot: shown.to_u64(), moves: .None } }
+    Stand {
+        at: w.at, look, box: w.box, turn: if old { w.beta * 4 } else { w.beta }, lean: if old { 0 } else { w.alpha }, baked: w.part_of_room,
+        pose: if sprite { .None } else { .Some(w.pose()) },
+    }
+}
+
+/// Everybody stands again as the scene starts.
+pub fn People.back(mut p: People, stage: hqr.stage.Stage, scene: hqr.scene.Scene, sets: Vec<hqr.gallery.Set>) fails { Fault } {
+    let all: Vec<Person> = []
+    for who in p.all {
+        if who.late { continue }
+        if !who.away && !who.gone { all.push(who.clone()) } else if person(stage, scene, who.actor, who.start.look, sets)? is .Some(new) { all.push(new) }
+    }
+    p.all = move all
+}
+
+/// Takes these spots into the picture as well, with whoever comes there about them.
+pub fn People.reaches(mut p: People, spots: Vec<hqr.scene.Spot>) {
+    for at in spots { p.bounds = p.bounds.with(around(p.units, at, 600, 900)) }
+}
+
+/// Whether it has this look on, or among its frames.
+priv fn Person.wears(who: Person, look: hqr.stage.Look) -> bool {
+    match look {
+        .Model { slot, .. } => who.now.look is .Model { slot: s, .. } && s == slot,
+        .Sprite { index, .. } => who.now.look is .Sprite { index: s, .. } && s == index,
+        .Frames { first, .. } => who.shown is .Flat { frames, .. } && frame_of(frames, first) is .Some(_),
+        _ => false,
+    }
+}
+
+priv fn frame_of(frames: Vec<Flat>, number: u64) -> Option<u64> {
+    for i in 0..frames.len() { if frames[i].number == number { return .Some(i) } }
+    .None
+}
 
 /// Everybody in scene `number`, which has to be a room. The pictures come from the game's `sets`. Who can't be read is
 /// left out.
@@ -126,7 +220,7 @@ pub fn gather(stage: hqr.stage.Stage, number: u64, sets: Vec<hqr.gallery.Set>) -
     p.sort_bricks()
     if named(sets, "$game models") is .Some(i) && sets[i].cast is .Some(cast) { p.skin = cast.skin.clone() }
     for i in 0..scene.actors.len() {
-        if (try person(stage, scene, i, sets)).ok() is .Some(.Some(who)) {
+        if (try person(stage, scene, i, stage.look(scene, i), sets)).ok() is .Some(.Some(who)) {
             p.all.push(who)
             p.bounds = p.bounds.with(p.reach(p.all.len() - 1))
         }
@@ -159,8 +253,8 @@ priv fn People.reach(p: People, i: u64) -> Area {
             for f in frames { out = out.with(f.hide) }
             out
         }
-        .Old { model } => around(p.units, who.at, model.middle, model.reach)
-        .New { model } => around(p.units, who.at, model.middle, model.reach)
+        .Old { model } => around(p.units, who.now.at, model.middle, model.reach)
+        .New { model } => around(p.units, who.now.at, model.middle, model.reach)
     }
 }
 
@@ -175,10 +269,9 @@ priv fn moved(at: hqr.scene.Spot, box: [i64; 6]) -> Box {
     Box { low: [at.x + box[0], at.y + box[2], at.z + box[4]], high: [at.x + box[1], at.y + box[3], at.z + box[5]] }
 }
 
-/// What actor `index` is like when the scene starts; none if there is nothing to see.
-priv fn person(stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, sets: Vec<hqr.gallery.Set>) -> Option<Person> fails { Fault } {
+/// What actor `index` is like with this look where the scene starts it; none if there is nothing to see.
+priv fn person(stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, look: hqr.stage.Look, sets: Vec<hqr.gallery.Set>) -> Option<Person> fails { Fault } {
     let a = scene.actors[index]
-    let look = stage.look(scene, index)
     let game = if stage.units == .Lba1 { "LBA1" } else { "LBA2" }
     let moves: Option<hqr.model.Moves> = .None
     let body: [i64; 6] = [0, 0, 0, 0, 0, 0]
@@ -209,52 +302,62 @@ priv fn person(stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, sets:
             Shown.Flat { frames: move frames, rate }
         }
     }
-    let box = if shown is .Flat { frames, .. } { frames[0].box } else { moved(a.at, stage.box(scene, index, look, 0, body)) }
+    let size = if shown is .Flat { frames, .. } { frames[0].size } else { stage.box(scene, index, look, 0, body) }
+    let start = Stand { at: a.at, look, box: size, turn: hqr.stage.turn(stage.units, a), baked: a.flags & BAKED != 0 }
+    let box = moved(a.at, size)
     .Some(Person {
-        actor: index, hidden: a.is_hidden(), at: a.at, box, before: before(stage.units, a, box), shown: move shown,
-        moves: move moves, turn: hqr.stage.turn(stage.units, a), baked: a.flags & BAKED != 0,
+        actor: index, hidden: a.is_hidden(), door: a.is_clipped(), now: start.clone(), start: move start, box, before: before(stage.units, a, a.at, box), shown: move shown,
+        moves: move moves,
     })
 }
 
 priv fn flat(stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, look: hqr.stage.Look, frame: u64, set: hqr.gallery.Set) -> Flat fails { Fault } {
     let a = scene.actors[index]
     let picture = set.frame(frame) catch { fault => fail Fault.Gallery(fault) }
-    let (x, y) = hqr.stage.in_room(stage.units, a.at)
-    let corner = stage.corner(look, frame)
-    picture.hot_x += x + corner.0
-    picture.hot_y += y + corner.1
-    let full = area(picture)
-    let hide = full
-    if stage.units == .Lba1 {
-        // Counted from the corner without the picture's own hotspot, and one too many each way.
-        let (left, top) = (x + corner.0, y + corner.1)
-        hide = Area { left, top, right: left + picture.width.to_i64(), bottom: top + picture.height.to_i64() }
-    } else if look is .Sprite { shelf: .World, .. } {
-        hide.right += 1
-        hide.bottom += 1
-    }
-    let paint = if stage.units == .Lba1 { hide } else { full }
-    if a.is_clipped() {
-        let w = hqr.stage.window(stage.units, a)
-        let window = Area { left: w.0, top: w.1, right: w.2, bottom: w.3 }
-        paint = window
-        // Only LBA2 takes all of a sprite again there, and not of an animated one.
-        if stage.units == .Lba1 || look is .Frames { .. } { hide = window }
-    }
-    Flat { picture: move picture, paint, hide, box: moved(a.at, stage.box(scene, index, look, frame, [0, 0, 0, 0, 0, 0])) }
+    let none = area(picture)
+    let out = Flat { hot: (picture.hot_x, picture.hot_y), corner: stage.corner(look, frame), picture: move picture, paint: none, hide: none, box: moved(a.at, [0, 0, 0, 0, 0, 0]), number: frame, size: stage.box(scene, index, look, frame, [0, 0, 0, 0, 0, 0]) }
+    out.goes(stage.units, a, look, a.at)
+    out
 }
 
-priv fn before(units: hqr.model.Units, a: hqr.scene.Actor, box: Box) -> Before {
+/// Puts it at a spot. The opening that a clipped one is seen through stays where it is.
+priv fn Flat.goes(mut f: Flat, units: hqr.model.Units, a: hqr.scene.Actor, look: hqr.stage.Look, at: hqr.scene.Spot) {
+    let (x, y) = hqr.stage.in_room(units, at)
+    // Counted from the corner without the picture's own hotspot, and one too many each way.
+    let (left, top) = (x + f.corner.0, y + f.corner.1)
+    f.picture.hot_x = f.hot.0 + left
+    f.picture.hot_y = f.hot.1 + top
+    f.box = moved(at, f.size)
+    let full = area(f.picture)
+    f.hide = full
+    if units == .Lba1 {
+        f.hide = Area { left, top, right: left + f.picture.width.to_i64(), bottom: top + f.picture.height.to_i64() }
+    } else if look is .Sprite { shelf: .World, .. } {
+        f.hide.right += 1
+        f.hide.bottom += 1
+    }
+    f.paint = if units == .Lba1 { f.hide } else { full }
+    if !a.is_clipped() { return }
+    let w = hqr.stage.window(units, a)
+    let window = Area { left: w.0, top: w.1, right: w.2, bottom: w.3 }
+    f.paint = window
+    // Only LBA2 takes all of a sprite again there, and not of an animated one.
+    if units == .Lba1 || look is .Frames { .. } { f.hide = window }
+}
+
+/// For somebody at a spot. A door counts as where it began.
+priv fn before(units: hqr.model.Units, a: hqr.scene.Actor, now: hqr.scene.Spot, box: Box) -> Before {
+    let at = if a.is_clipped() { a.at } else { now }
     // LBA1 takes the middle of a cell for where it is.
     let half = if units == .Lba1 { CELL / 2 } else { 0 }
-    let y = a.at.y / STOREY
+    let y = at.y / STOREY
     let caged = units == .Lba2 && a.flags & CAGED != 0
     if a.is_sprite() || caged {
-        let corner = if a.is_clipped() { (a.at.x, a.at.z) } else { (box.high[0], box.high[2]) }
+        let corner = if a.is_clipped() { (at.x, at.z) } else { (box.high[0], box.high[2]) }
         let top = if units == .Lba1 || caged { std.i64.MAX } else { box.high[1] / STOREY }
         return .Beyond { x: (corner.0 + half) / CELL, y: if caged { std.num.max(y, 1) } else { y }, z: (corner.1 + half) / CELL, top }
     }
-    let (x, z) = ((a.at.x + half) / CELL, (a.at.z + half) / CELL)
+    let (x, z) = ((at.x + half) / CELL, (at.z + half) / CELL)
     if units == .Lba1 { .Nearer { x, y, z } } else { .Around { x, y, z } }
 }
 
@@ -284,14 +387,17 @@ priv fn People.covers(p: People, b: hqr.room.Placed, before: Before) -> bool {
 /// Whether somebody is in that part of the room: whoever stands on what is taken off goes with it.
 pub fn People.shows(p: People, i: u64, part: Part) -> bool {
     let who = p.all[i]
-    if !part.people || who.hidden && !part.hidden { return false }
+    if !part.people || who.gone || who.hidden && !part.hidden { return false }
     // In a whole room somebody can be above every brick.
-    if part.layers < hqr.room.LAYERS && who.at.y > part.layers.to_i64() * STOREY { return false }
+    if part.layers < hqr.room.LAYERS && who.spot().y > part.layers.to_i64() * STOREY { return false }
     if part.cut == 0 { return true }
     let half = if p.units == .Lba1 { CELL / 2 } else { 0 }
-    let (east, south) = (p.front.0.to_i64() - (who.at.x + half) / CELL, p.front.1.to_i64() - (who.at.z + half) / CELL)
+    let (east, south) = (p.front.0.to_i64() - (who.spot().x + half) / CELL, p.front.1.to_i64() - (who.spot().z + half) / CELL)
     std.num.min(east, south) >= part.cut.to_i64()
 }
+
+/// The spot it is sorted by: a door's is where it began, or it would come before what it slides behind.
+priv fn Person.spot(who: Person) -> hqr.scene.Spot { if who.door { who.start.at } else { who.now.at } }
 
 /// Whether nobody here ever moves.
 pub fn People.still(p: People) -> bool {
@@ -373,7 +479,7 @@ pub fn People.show(p: People, mut to: Scenery, ms: u64) -> Vec<Area> fails { Fau
         let hide = p.paint(mut to.picture, who, ms)?.within(area(to.picture))
         if hide.is_empty() { continue }
         p.hide(mut to, hide, who.before)
-        if who.baked { put(mut to.behind, to.picture, hide) }
+        if who.now.baked { put(mut to.behind, to.picture, hide) }
         to.taken.push(hide)
         changed.push(hide)
     }
@@ -382,19 +488,25 @@ pub fn People.show(p: People, mut to: Scenery, ms: u64) -> Vec<Area> fails { Fau
 
 /// Paints one of them, and says where bricks can be before them. A model's picture is all of that.
 priv fn People.paint(p: People, mut to: hqr.sprite.Sprite, who: Person, ms: u64) -> Area fails { Fault } {
-    let lens = hqr.model.Lens.Room { at: (who.at.x, who.at.y, who.at.z), light: p.light }
-    let pose = if who.moves is .Some(m) { m.pose(ms) } else { [] }
+    let at = who.now.at
+    let lens = hqr.model.Lens.Room { at: (at.x, at.y, at.z), light: p.light, lean: who.now.lean }
+    let pose = if who.now.pose is .Some(joints) { joints.clone() } else if who.moves is .Some(m) { m.pose(ms) } else { [] }
     let drawn = match who.shown {
         .Flat { frames, rate } => {
-            let f = frames[frame_at(frames.len(), rate, ms)]
+            let f = frames[who.frame(frames, rate, ms)]
             over(mut to, f.picture, f.paint)
             return if f.paint == f.hide { f.hide } else { f.hide.with(f.paint) }
         }
-        .Old { model } => hqr.old.draw(model, pose, who.turn, lens) catch { fault => fail Fault.Model { actor: who.actor, fault } }
-        .New { model } => hqr.model.draw(model, pose, who.turn, lens, p.skin) catch { fault => fail Fault.Model { actor: who.actor, fault } }
+        .Old { model } => hqr.old.draw(model, pose, who.now.turn, lens) catch { fault => fail Fault.Model { actor: who.actor, fault } }
+        .New { model } => hqr.model.draw(model, pose, who.now.turn, lens, p.skin) catch { fault => fail Fault.Model { actor: who.actor, fault } }
     }
     over(mut to, drawn, area(drawn))
     area(drawn)
+}
+
+/// The frame of its sprite that is shown.
+priv fn Person.frame(who: Person, frames: Vec<Flat>, rate: i64, ms: u64) -> u64 {
+    if who.away && who.now.look is .Frames { first, .. } && frame_of(frames, first) is .Some(i) { i } else { frame_at(frames.len(), rate, ms) }
 }
 
 /// The frame of `count` that is shown after `ms`, at `rate` a second.
@@ -435,8 +547,8 @@ fn People.order(p: People, some: Vec<u64>, ms: u64) -> Vec<u64> {
     let depths: Vec<i64> = []
     for i in some {
         let who = p.all[i]
-        boxes.push(if who.shown is .Flat { frames, rate } { frames[frame_at(frames.len(), rate, ms)].box } else { who.box })
-        depths.push(who.at.x + who.at.z)
+        boxes.push(if who.shown is .Flat { frames, rate } { frames[who.frame(frames, rate, ms)].box } else { who.box })
+        depths.push(who.spot().x + who.spot().z)
     }
     let out: Vec<u64> = []
     for i in if p.units == .Lba1 { by_depth(depths) } else { by_boxes(boxes) } { out.push(some[i]) }

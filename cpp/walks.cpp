@@ -1,7 +1,8 @@
 // Lets everybody in LBA2's rooms walk each of their tracks with lba2cc's own code, by itself: DoDir, DoTrack and DoAnim
 // in the order MainLoop has them, every 40 ms for a minute, from the start of the track and from each of its labels.
 // For comparison with `hqr-blood walks`. Whoever walks is alone in the room, as life scripts don't run and somebody in
-// the way would only stand there. cpp/people.cpp has the rest of the game that this needs.
+// the way would only stand there. With `pictures`, the rooms as cpp/people.cpp draws them, but with everybody where the
+// track they start with has taken them after PICTURE steps. cpp/people.cpp has the rest of the game that this needs.
 #define PEOPLE_MAIN people_main
 #include "people.cpp"
 #undef main
@@ -30,7 +31,7 @@ static T_OBJET kept[MAX_OBJETS];
 static U8 script[1 << 16];
 static S16 out[STEPS][FIELDS];
 
-static void walk(int n, int i, int from, int size) {
+static void walk(int n, int i, int from, int size, int steps = STEPS) {
     T_OBJET *o = &ListObjet[i];
     memcpy(ListObjet, kept, sizeof kept);
     memcpy(o->PtrTrack, script, size);
@@ -39,7 +40,7 @@ static void walk(int n, int i, int from, int size) {
     StartInitObj(i);
     InitMove(&RealFalling, -2560);
     o->OffsetTrack = from;
-    for (int s = 0; s < STEPS; s++) {
+    for (int s = 0; s < steps; s++) {
         TimerRefHR += 40;
         StepFalling = GetDeltaMove(&RealFalling);
         DoDir(i);
@@ -47,7 +48,8 @@ static void walk(int n, int i, int from, int size) {
         if (o->OffsetTrack != -1) DoTrack(i);
         DoAnim(i);
         bool body = o->Obj.Body.Num != -1 && !(o->Flags & SPRITE_3D);
-        // As the game does before it draws them.
+        // As the game does before it draws them, which for a picture AffScene still will.
+        if (steps < STEPS && s == steps - 1) return;
         if (body) ObjectSetInterFrame(&o->Obj);
         U32 pose = 0;
         if (body) for (U32 g = 0; g + 1 < o->Obj.NbGroups; g++) {
@@ -63,9 +65,42 @@ static void walk(int n, int i, int from, int size) {
     fwrite(out, sizeof out, 1, stdout);
 }
 
+static void set_out() {
+    NbZones = 0;
+    InitObjects(anims, sizeof anims, GivePtrBody, GivePtrAnim);
+    T_OBJET *hero = &ListObjet[NUM_PERSO];
+    hero->Obj.X = CubeStartX, hero->Obj.Y = CubeStartY, hero->Obj.Z = CubeStartZ;
+    memcpy(kept, ListObjet, sizeof kept);
+}
+
+// Everybody walks alone, and then all are there together.
+static void all_walk(int n) {
+    static T_OBJET there[MAX_OBJETS];
+    LoadScene(n);
+    TimerRefHR = BEGIN;
+    set_out();
+    memcpy(there, kept, sizeof there);
+    for (int i = 1; i < NbObjets; i++) {
+        there[i].Obj.Body.Num = -1;
+        if (i == NUM_PINGOUIN) continue;
+        U8 *track = kept[i].PtrTrack;
+        int size = track[-2] + track[-1] * 256;
+        memcpy(script, track, size);
+        walk(n, i, 0, size, PICTURE);
+        there[i] = ListObjet[i];
+    }
+    memcpy(ListObjet, there, sizeof there);
+    ModeLabyrinthe = 0;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 2) { fprintf(stderr, "usage: hqr-cpp-walks LBA2DIR\n"); return 2; }
+    if (argc != 2 && argc != 3) { fprintf(stderr, "usage: hqr-cpp-walks LBA2DIR [pictures]\n"); return 2; }
     begin(argv[1]);
+    if (argc == 3) {
+        arrange = all_walk;
+        for (auto &e : file("SCENE.HQR")) if (e.first > 0) room(e.first - 1);
+        return 0;
+    }
     for (auto &e : file("SCENE.HQR")) {
         if (e.first == 0) continue;
         int n = e.first - 1;
@@ -75,11 +110,7 @@ int main(int argc, char **argv) {
         if (CubeMode != CUBE_INTERIEUR) continue;
         InitGrille(n);
         // The zones are for life scripts, or for Twinsen.
-        NbZones = 0;
-        InitObjects(anims, sizeof anims, GivePtrBody, GivePtrAnim);
-        T_OBJET *hero = &ListObjet[NUM_PERSO];
-        hero->Obj.X = CubeStartX, hero->Obj.Y = CubeStartY, hero->Obj.Z = CubeStartZ;
-        memcpy(kept, ListObjet, sizeof kept);
+        set_out();
         for (int i = 1; i < NbObjets; i++) {
             U8 *track = kept[i].PtrTrack;
             int size = track[-2] + track[-1] * 256;

@@ -77,6 +77,8 @@ pub enum About {
     Point(Option<u64>)
     /// Their model, in its own set.
     See
+    /// They walk their track from this step on.
+    Walk(u64)
 }
 
 /// Nobody and no way out, as before a room is open.
@@ -87,6 +89,8 @@ fn State.empty_room(mut s: State) {
     s.people = []
     s.near = .None
     s.panel = .None
+    s.told = .None
+    s.at_step = .None
 }
 
 fn about(mut s: State, how: About) {
@@ -100,6 +104,12 @@ fn about(mut s: State, how: About) {
             s.open_panel(((from + by + count.to_i64()) % count.to_i64()).to_u64())
         }
         .Point(whom) => s.near = if whom is .Some(who) && who < count { .Some(who) } else { .None },
+        .Walk(step) => {
+            let .Some(p) = s.panel else { return }
+            s.walks = true
+            s.folk = true
+            s.told = .Some((p.who, step))
+        }
         .See => {
             let .Some(p) = s.panel else { return }
             let .Some(slot) = s.model_of(p.who) else { return }
@@ -176,7 +186,7 @@ priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
     let .Some(c) = s.cast else { return [] }
     let .Some(p) = s.scenes() else { return [] }
     let all: Vec<str> = []
-    if who == 0 { all.push("Isn't in the picture, but has scripts in every scene.") } else {
+    if who == 0 { all.push("Isn't in the picture, but has scripts in every scene.${if walks(c.scripts[0]) { " The story starts these tracks." } else { "" }}") } else {
         let a = c.scene.actors[who - 1]
         let what = match p.stage.look(c.scene, who - 1) {
             .Model { slot, .. } => "Model ${slot + 1}",
@@ -413,6 +423,15 @@ priv fn panel(s: State, mut v: ui.View<Msg>) {
     for i in 0..std.num.min(shown, p.rows.len() - p.top) {
         let r = p.rows[p.top + i]
         if r.text.is_empty() { continue }
+        // Where they are on their track.
+        if !p.life && r.step is .Some(_) && r.step == s.at_step && r.kind == .Order {
+            at(mut v, "step$i", x - 4, top + i * LINE_H) { mut v => v.rect("fill", ui.Box { w: .Fixed((right - BAR - x).to_f32()), h: .Fixed(LINE_H.to_f32()), style: fill }) }
+        }
+        if !p.life && p.who > 0 && r.kind == .Heading && r.step is .Some(step) {
+            let b = viewer.look.Area { x: x - 4, y: top + i * LINE_H, w: right - BAR - x, h: LINE_H }
+            target(mut v, "walk$i", b, "Start ${r.text}", false, .About(.Walk(step)))
+            at(mut v, "walk_word$i", b.x + b.w - 40, b.y) { mut v => words(mut v, "words", "Start", LINE_FONT, viewer.look.VOICE, 0.0) }
+        }
         let colour = match r.kind { .Order => viewer.look.INK, .Said => viewer.look.VOICE, .Heading => viewer.look.MENU }
         // Whom it names is shown in the room under the mouse, and opened by a click.
         if r.names is .Some(who) {

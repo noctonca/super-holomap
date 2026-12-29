@@ -66,6 +66,9 @@ void FollowCamIsoBricksRedrawn() {}
 void FollowCamNoteHidden(S32) {}
 void ChangeIncrustPos(S32, S32, S32, S32) {}
 
+// Moves whom it wants to before they are drawn, for walks.cpp.
+static void (*arrange)(int n);
+
 static void room(int n) {
     std::vector<U8> seen[2];
     for (int pass = 0; pass < 2; pass++) {
@@ -76,6 +79,7 @@ static void room(int n) {
         InitGrille(n);
         InitObjects(anims, sizeof anims, GivePtrBody, GivePtrAnim);
         StartInitAllObjs();
+        if (arrange) arrange(n);
         // The hero isn't among them.
         ListObjet[NUM_PERSO].Obj.Body.Num = -1;
         SetPosCamera(StartXCube * SIZE_BRICK_XZ, StartYCube * SIZE_BRICK_Y, StartZCube * SIZE_BRICK_XZ);

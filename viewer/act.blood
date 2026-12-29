@@ -188,6 +188,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Tune(how) => tune(mut s, how),
         .Play if s.in_sounds() => listen(mut s),
         .Play if s.film is .Some(_) => play_film(mut s),
+        .Play if s.exploring && s.tabs[s.tab].kind == .Rooms => {
+            s.walks = !s.walks
+            s.told = .None
+        }
         .Play => {
             if s.fly is .Some(fly) { s.fly = .Some(fly.circle()) } else if s.exploring { s.playing = s.in_models() && !s.playing } else if s.animated() { s.paused = !s.paused }
         }

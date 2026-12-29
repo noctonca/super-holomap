@@ -90,9 +90,17 @@ Page Up does the same, for keyboards without those keys. Home brings back the wh
 and End leaves only its lowest layer. Escape goes back. LBA1's outdoor places are rooms too. The
 pieces a game swaps in, such as a roof that opens, aren't here.
 
-An open room has its people and things in it as the scene starts, each playing its first animation. The hero isn't
+An open room has its people and things in it as the scene starts, and they follow their tracks from there. The hero isn't
 there, nor are shadows. T takes them all out and puts them back, and H adds those the game has but hides at the start. Whoever
 stands on a layer or a row that is taken off goes with it. The picture beside the sheet shows the room alone.
+
+Each of them has a track, which is where to go, and a life, which is what to decide, and it is mostly the lives that start the tracks.
+They aren't run yet. So those walk by themselves whose track begins with the scene, or whose life starts one at once at
+the beginning of the story, as long as nobody is there who plays Twinsen: in LBA1 141 go somewhere, in 63 rooms, and in
+LBA2 153, in 70. Whoever goes after somebody does that too. For anybody else, open the panel and click "Start" beside a track: they walk
+it from where they are, and the step they are at is lit. P, or "Stand still" in the corner, puts everybody back; P again lets them walk from the start.
+They turn, walk, wait, slide, fall and stop at walls as in the games, but pass through each other, aren't carried, make no sound, and what a life
+would do when they arrive doesn't happen.
 
 A way out is marked under the mouse, and the words below say where it leads: a room by name or number, or an island.
 Click it to go there; the view starts where one would come in. D marks the next way out and Shift with D

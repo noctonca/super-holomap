@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | hurt-scripts CASES DIR | people DIR | walks DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | hurt-scripts CASES DIR | people DIR | walks DIR | walked DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -43,6 +43,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 2 && args[0] == "people" { return people(args[1])? }
     if n == 2 && args[0] == "scripts" { return scripts(args[1])? }
     if n == 2 && args[0] == "walks" { return walks(args[1])? }
+    if n == 2 && args[0] == "walked" { return walked(args[1])? }
     if n == 3 && args[0] == "tell" { return tell(args[1], number(args[2])?)? }
     if n == 3 && args[0] == "hurt-scripts" { return hurt_scripts(args[2], number(args[1])?)? }
     if n == 3 && args[0] == "hurt-scenes" { return hurt_scenes(args[2], number(args[1])?)? }
@@ -515,6 +516,8 @@ fn screens(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std
     }
 }
 
+/// Steps of 40 ms.
+const PICTURE: u64 = 100
 /// Where row 0 and column 0 of `cpp/rooms.cpp`'s canvas are on the rooms' grid.
 const ROOMS_LEFT: i64 = -1512
 const ROOMS_TOP: i64 = -360
@@ -1133,6 +1136,58 @@ fn people(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys
     std.sys.Stdio.eprintln("${if stage.units == .Lba1 { "LBA1" } else { "LBA2" }}: $rooms rooms with $there people and things in them, and $hidden hidden")
 }
 
+/// Every room with everybody where they are after `PICTURE` steps of the track they start with, as cpp/walks.cpp has it.
+/// LBA1's are only drawn, as nothing is there to compare them with.
+fn walked(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let stage = stage_in(dir)?
+    let sets = hqr.gallery.open(dir) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        f => fail Refused { text: f.text() },
+    }
+    let cast: Option<hqr.gallery.Cast> = .None
+    for s in sets { if s.name == "${if stage.units == .Lba1 { "LBA1" } else { "LBA2" }} models" { cast = s.cast.clone() } }
+    let .Some(cast) = cast else { fail Refused { text: "no models" } }
+    let (rooms, moved): (u64, u64) = (0, 0)
+    for n in 0..stage.len() {
+        let .Some(p) = hqr.people.gather(stage, n, sets) else { continue }
+        let data = stage.bytes(n) catch { f => fail Refused { text: f.text() } }
+        let scene = stage.scene(n) catch { f => fail Refused { text: f.text() } }
+        let all = hqr.script.read(data, scene) catch { f => fail Refused { text: "scene $n: $f" } }
+        for one in all { p.reaches(hqr.walk.spots(scene, one.track)) }
+        for i in 1..all.len() {
+            let a = scene.actors[i - 1]
+            let g = hqr.walk.ground(stage.units, scene, p.solids)
+            let w = g.somebody(a, all[i].track, hqr.walk.kit(stage, scene, i - 1, all[i].track, cast))
+            w.start(0)
+            let first = a.info[3] <= 0 || a.info[3].to_u64() >= all.len()
+            let other: (hqr.scene.Spot, i64) = if first { (scene.start, 0) } else { (scene.actors[a.info[3].to_u64() - 1].at, scene.actors[a.info[3].to_u64() - 1].beta) }
+            for _ in 0..PICTURE {
+                g.tick()
+                w.goes(mut g, .Some(other))
+            }
+            p.stand(stage, scene, sets, i - 1, hqr.people.standing(w, stage, scene, i - 1)) catch { f => fail Refused { text: "scene $n: ${f.text()}" } }
+            if w.at != a.at { moved += 1 }
+        }
+        let scenery = p.scenery(hqr.people.Part {})
+        let _ = p.show(mut scenery, 0) catch { f => fail Refused { text: "scene $n: ${f.text()}" } }
+        if stage.units == .Lba2 {
+            let out = std.bytes.Bytes.new()
+            write_box(scenery.picture, n, ROOMS_LEFT, ROOMS_TOP, mut out)
+            std.sys.Stdio.write_out(out)?
+        }
+        rooms += 1
+        // And all back, as if nothing had been.
+        p.back(stage, scene, sets) catch { f => fail Refused { text: "scene $n: ${f.text()}" } }
+        let (again, before) = (p.scenery(hqr.people.Part {}), p.scenery(hqr.people.Part {}))
+        let _ = p.show(mut again, 0) catch { f => fail Refused { text: "scene $n: ${f.text()}" } }
+        let .Some(new) = hqr.people.gather(stage, n, sets) else { continue }
+        for one in all { new.reaches(hqr.walk.spots(scene, one.track)) }
+        let _ = new.show(mut before, 0) catch { f => fail Refused { text: "scene $n: ${f.text()}" } }
+        if missed(again.picture, before.picture, []) { fail Refused { text: "scene $n: they don't come back as they were" } }
+    }
+    std.sys.Stdio.eprintln("${if stage.units == .Lba1 { "LBA1" } else { "LBA2" }}: $rooms rooms with $moved people and things somewhere else")
+}
+
 /// Whether the two differ outside the areas.
 fn missed(a: hqr.sprite.Sprite, b: hqr.sprite.Sprite, areas: Vec<hqr.people.Area>) -> bool {
     for y in 0..a.height {
@@ -1299,6 +1354,7 @@ fn posed(w: hqr.walk.Walker) -> i64 {
     if w.playing() < 0 || w.shown() < 0 { return 0 }
     let out: i64 = 0
     let pose = w.pose()
+    pose.truncate(w.groups())
     // LBA1's looks can have fewer groups than an animation moves.
     if w.groups_worn() > 0 { pose.truncate(w.groups_worn() - 1) }
     for j in pose { for v in [j.x, j.y, j.z] { out = out * 31 + (v & 65535) & 0xFFFFFFFF } }

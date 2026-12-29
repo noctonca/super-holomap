@@ -5,7 +5,23 @@ namespace viewer
 /// none, for want of room.
 const EXPLORE_KEYS: [(str, str); 10] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), (".", "Next"), (",", ""), ("T", "People"), ("S", "Script"), ("D", "Door")]
 /// The same with somebody's script open.
-const PANEL_KEYS: [(str, str); 6] = [("Esc", "Close"), ("PgDn", "Read"), ("PgUp", ""), ("L", "Other"), ("S", "Next"), ("D", "Door")]
+const PANEL_KEYS: [(str, str); 7] = [("Esc", "Close"), ("PgDn", "Read"), ("PgUp", ""), ("L", "Other"), ("S", "Next"), ("P", "Walk"), ("D", "Door")]
+
+/// Lets everybody walk or puts them back, in the corner beside the music. With a script open the band has a key for it.
+priv fn own_walks(s: State, mut v: ui.View<Msg>) {
+    let .Some(c) = s.cast else { return }
+    if s.panel is .Some(_) || !s.folk { return }
+    let some = false
+    for i in 1..c.scripts.len() { some = some || walks(c.scripts[i]) }
+    if !some { return }
+    let a = s.layout.view()
+    let box = viewer.look.Area { x: a.x + (if s.own_music() is .Some(_) { 80 } else { 8 }), y: a.y + 8, w: 96, h: 26 }
+    target(mut v, "walks", box, if s.walks { "Put everybody back where they start" } else { "Let people walk" }, false, .Play)
+    centred(mut v, "walks_words", if s.walks { "Stand still" } else { "Walk" }, 16.0, box, viewer.look.MENU)
+}
+
+/// A mark's lines are no thicker than this in a room's pixels, even in a small view of it.
+const LINE_REACH: i64 = 16
 
 /// The same for the room that is open, or is opening.
 priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
@@ -32,8 +48,8 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
     g.ticked = .Some(now)
     let part = hqr.people.Part { layers: view.layers, cut: view.cut, hidden: s.unseen, people: s.folk }
     let areas: Option<Vec<hqr.people.Area>> = .Some([])
-    if !g.folk.is_empty() { 
-        areas = g.folk[0].draw(part, s.moved_ns) catch {
+    if !g.folk.is_empty() {
+        areas = g.folk[0].shown(mut s, sets, part) catch {
             f => {
                 // The room can still be looked at without them.
                 s.folk = false
@@ -41,6 +57,9 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
                 return true
             }
         }
+        let step: Option<u64> = if s.panel is .Some(p) { g.folk[0].order_of(p.who) } else { .None }
+        if step != s.at_step { changed = true }
+        s.at_step = step
     } else if g.picture is .None || g.left != .Some((view.layers, view.cut)) {
         g.picture = .Some(room.draw(view.layers, view.cut))
         g.left = .Some((view.layers, view.cut))
@@ -48,7 +67,14 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
     }
     if !g.folk.is_empty() { s.people = s.stand(g.folk[0], part) }
     let marks = s.marks()
-    let fresh = g.view.is_empty() || g.seen != .Some(view.clone()) || g.marked != marks || areas is .None
+    // Around somebody who walks, only the old and the new mark are drawn again, unless one is over the picture's edge.
+    if g.marked != marks {
+        let all: Vec<Vec<(f64, f64)>> = g.marked.clone()
+        all.append_cloned(marks)
+        let around: Option<Vec<hqr.people.Area>> = if !g.folk.is_empty() { marked_areas(g.folk[0].people.bounds, all) } else { .None }
+        areas = if areas is .Some(some) && move around is .Some(more) { .Some(both(some, more)) } else { .None }
+    }
+    let fresh = g.view.is_empty() || g.seen != .Some(view.clone()) || areas is .None
     if !fresh && areas is .Some(some) && some.is_empty() { return changed }
     g.seen = .Some(view.clone())
     let image = if fresh { viewer.look.clear(1, 1) } else { g.view.pop() ?? viewer.look.clear(1, 1) }
@@ -58,6 +84,28 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
     s.room = send(mut sh, s.room, image)
     g.view = [move image]
     true
+}
+
+priv fn both(a: Vec<hqr.people.Area>, b: Vec<hqr.people.Area>) -> Vec<hqr.people.Area> {
+    let all = a.clone()
+    for one in b { all.push(one) }
+    merged(all)
+}
+
+/// What marks take of a picture with these bounds; none if one isn't all in it.
+fn marked_areas(bounds: hqr.people.Area, marks: Vec<Vec<(f64, f64)>>) -> Option<Vec<hqr.people.Area>> {
+    let out: Vec<hqr.people.Area> = []
+    for corners in marks {
+        let a = hqr.people.Area { left: std.i64.MAX, top: std.i64.MAX, right: std.i64.MIN, bottom: std.i64.MIN }
+        for c in corners {
+            let (x, y) = (bounds.left + c.0.to_i64(), bounds.top + c.1.to_i64())
+            a = hqr.people.Area { left: std.num.min(a.left, x), top: std.num.min(a.top, y), right: std.num.max(a.right, x), bottom: std.num.max(a.bottom, y) }
+        }
+        a = hqr.people.Area { left: a.left - LINE_REACH, top: a.top - LINE_REACH, right: a.right + LINE_REACH, bottom: a.bottom + LINE_REACH }
+        if a.within(bounds) != a { return .None }
+        out.push(a)
+    }
+    .Some(out)
 }
 
 /// Draws the view of a room's picture again, where it has changed or all of it.

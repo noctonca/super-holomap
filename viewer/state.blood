@@ -133,6 +133,11 @@ pub struct State {
     /// Whoever is under the mouse, and what is open about one of them.
     pub near: Option<u64> = .None
     pub panel: Option<Panel> = .None
+    /// They follow their tracks. Whom one has told to start one, and at which step of it, until they do. And the step that
+    /// the one on the panel is at.
+    pub walks: bool = true
+    pub told: Option<(u64, u64)> = .None
+    pub at_step: Option<u64> = .None
     /// Where the mouse went down in it, until it is dragged.
     pub press: Option<(f32, f32)> = .None
     pub trail: Vec<(u64, u64, hqr.scene.Spot)> = []

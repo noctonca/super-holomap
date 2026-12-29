@@ -29,7 +29,7 @@ No game files are included. You need either game, or both; the GOG releases and 
 
 The holomap, islands, rooms and models are drawn as the games draw them, to the pixel, and
 [checked against the games' own code](docs/checks.md). An open room has its people and
-things in it, and its ways out lead on to the next. Nobody is on the islands yet, and LBA1's MIDI music isn't here.
+things in it, who walk where their tracks lead, and its ways out lead on to the next. Nobody is on the islands yet, and LBA1's MIDI music isn't here.
 
 ## Keys
 
@@ -41,7 +41,7 @@ things in it, and its ways out lead on to the next. Nobody is on the islands yet
 | **Enter**, **Escape** | Open, and go back |
 | **,** and **.** | With something open, the one before and the next |
 | **/** | Find a voice by its words, or an island or sound by its name |
-| **P** | Play or stop; over an island, circle |
+| **P** | Play or stop; over an island, circle; in a room, let people walk or put them back |
 | **Left**, **Right**, **Space** | In a film or a piece of music, 5 seconds back or on, and pause |
 | **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another of LBA2's planets or islands |
 | **R** | Turn an open model; from a piece of music, go to a room where it is heard |
@@ -53,7 +53,7 @@ things in it, and its ways out lead on to the next. Nobody is on the islands yet
 In something open, drag or use the arrow keys to move, turn or fly, and **+** and **-** to zoom. Page Up and Page
 Down take a room apart by its layers, go through a model's animations, or rise and sink over an island. **[** and
 **]** cut a room open from the front. In a room, **D** marks a way out and
-Enter goes through it, or click it. Click somebody, or press **S**, to read their scripts in words. **T** takes the people out, and **H** adds those the game hides.
+Enter goes through it, or click it. Click somebody, or press **S**, to read their scripts in words and start their tracks. **T** takes the people out, and **H** adds those the game hides.
 The keys named in the band below can be clicked too, so the mouse does nearly all but cutting a room open and **H**.
 [More about each](docs/viewer.md).
 

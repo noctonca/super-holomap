@@ -154,3 +154,39 @@ test "conditions are further in, what is said is under its line, and a heading h
     assert told == ["0 Track 1", "26 Say", "35 \"Hello\"", "91 Stop", "0 ", "0 Track 2"]
     assert laid_out([], 300)[0].text == "Nothing."
 }
+
+test "a track is started from its heading, but none of Twinsen's, and the step they are at is lit" {
+    let s = peopled()
+    ask_panel(mut s, .About(.Pick(1)))
+    let sh = ui.FakeShell {}
+    for who in [1u64, 0] {
+        let w = ui.Scene.open<Msg>(1024, 1024.0, 710.0)
+        let .Some(p) = s.panel.take() else { fail Refused { text: "no panel" } }
+        p.who = who
+        p.life = false
+        p.rows = laid_out([hqr.telling.Line { step: .Some(4), words: "Track 1", heading: true }, hqr.telling.Line { step: .Some(5), words: "Stop" }], 300)
+        s.panel = .Some(move p)
+        s.at_step = .Some(5)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.rect_of(ui.key("root").child("step1")) is .Some(_)
+        let there = w.rect_of(ui.key("root").child("walk0").child("box"))
+        assert (there is .Some(_)) == (who == 1)
+        if there is .Some(r) {
+            s.walks = false
+            w.input_with(mut s, .Down { x: r.x + 9.0, y: r.y + 9.0 }, draw, on)
+            w.input_with(mut s, .Up { x: r.x + 9.0, y: r.y + 9.0 }, draw, on)
+            assert s.told == .Some((1, 4)) && s.walks
+        }
+    }
+    // P puts them back, and forgets what was asked.
+    ask_panel(mut s, .Play)
+    assert !s.walks && s.told is .None
+}
+
+test "a mark that moves is drawn again by itself, unless it is over the edge" {
+    let bounds = hqr.people.Area { left: -50, top: 10, right: 349, bottom: 309 }
+    let some = marked_areas(bounds, [hexagon(200.0, 150.0, 40.0)])
+    assert some is .Some(a) && a.len() == 1 && a[0].left <= -50 + 200 - 40 - LINE_REACH && a[0].within(bounds) == a[0]
+    assert marked_areas(bounds, [hexagon(200.0, 150.0, 40.0), hexagon(20.0, 150.0, 10.0)]) is .None
+    assert marked_areas(bounds, []) is .Some(none) && none.is_empty()
+}

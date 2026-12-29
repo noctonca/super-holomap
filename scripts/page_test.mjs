@@ -131,11 +131,11 @@ function walk({ key, said, wait, view }, group, outdoors) {
   const same = (a, b) => a.length === b.length && a.every((n, i) => n === b[i])
   const line = () => said().find(t => /\.$/.test(t))
   const press = (code, ms = 100) => { key(code); wait(ms) }
-  const D = 100, T = 116, NEXT = 46, S = 115, L = 108, HOME = 63273
+  const D = 100, T = 116, NEXT = 46, S = 115, L = 108, P = 112, ZOOM = 61, UNZOOM = 45, HOME = 63273
   press(ESCAPE)
   press(49 + group)
   press(ENTER)
-  let through = 0, deep = 0, flown = 0, moved = 0, told = 0, same_scripts = 0
+  let through = 0, deep = 0, flown = 0, moved = 0, told = 0, same_scripts = 0, walked = 0
   for (let room = 0; room < 20; room++) {
     const here = line(), before = view().rgba.slice()
     wait(300)
@@ -147,11 +147,26 @@ function walk({ key, said, wait, view }, group, outdoors) {
       if (!same(view().rgba, alone)) return `something moves without people in: ${here}`
       press(T)
     }
+    // Whoever has a track walks it, or stands where the scene starts.
+    if (said().includes('Stand still')) {
+      walked++
+      press(P)
+      if (!said().includes('Walk') || said().includes('Stand still')) return `P does not stop the walking in: ${here}`
+      press(P, 4000)
+      if (!said().includes('Stand still') || line() !== here) return `P does not start the walking in: ${here}`
+    }
     // Everybody's two scripts, for a few of them, and Escape, which closes only that.
     for (let i = 0; i < 4; i++) {
       press(S)
       if (!said().includes('Where to go')) return `S shows nobody in: ${here}`
       const about = said().join('|')
+      // Only what changes is drawn again as they walk, which gives what drawing all of it gives.
+      wait(200)
+      wait(200)
+      const drawn = view().rgba.slice()
+      press(ZOOM, 0)
+      press(UNZOOM, 0)
+      if (!same(view().rgba, drawn)) return `not all that changed was drawn again beside ${said().find(t => /^No\.|^Twinsen/.test(t))} in: ${here}`
       press(L)
       if (said().join('|') === about) same_scripts++
       told++
@@ -191,8 +206,8 @@ function walk({ key, said, wait, view }, group, outdoors) {
     press(NEXT)
   }
   if (same_scripts > told / 2) return `${same_scripts} of ${told} have twice the same script`
-  if (!through || !moved || outdoors && !flown) return `${through} ways out, ${flown} of them outdoors, and people moving in ${moved} rooms`
-  console.log(`same: every one of ${through} ways out leads somewhere and back, ${flown} of them outdoors, and ${deep} of them two deep; ${moved} of 20 rooms with people moving, and ${told} times the scripts of one`)
+  if (!through || !moved || !walked || outdoors && !flown) return `${through} ways out, ${flown} of them outdoors, and people moving in ${moved} rooms`
+  console.log(`same: every one of ${through} ways out leads somewhere and back, ${flown} of them outdoors, and ${deep} of them two deep; ${moved} of 20 rooms with people moving, ${walked} with tracks to walk, and ${told} times the scripts of one`)
 }
 
 let failed = 0
@@ -369,6 +384,8 @@ for (const dir of process.argv.slice(2)) {
       const at = (y * mine.w + x) * 4, from = ((y + 192) * theirs.w + x + 40) * theirs.n
       // The chosen place's name is written over the picture, and only the desktop's picture has it.
       if (tab === 'Holomap' && y > mine.h - 80 && Math.abs(x - mine.w / 2) < 500) continue
+      // So are a room's words in its corner.
+      if (tab === 'Rooms' && y < 72 && x < 380) continue
       if (mine.rgba[at + 3] === 255 && [0, 1, 2].some(i => mine.rgba[at + i] !== theirs.out[from + i])) different++
     }
     if (different) failed++
