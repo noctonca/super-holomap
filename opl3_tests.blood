@@ -1,0 +1,55 @@
+namespace hqr.opl3
+
+/// A chip in its newer mode with one channel that plays a sine, both sides, as loud as can be.
+fn one_tone(t: Tables, count: u64) -> Vec<i16> {
+    let c = chip()
+    for (register, value) in [(261u64, 1u64), (32, 33), (35, 33), (64, 63), (67, 0), (96, 240), (99, 240), (128, 15), (131, 15), (192, 49), (160, 152), (176, 49)] { c.write(register, value) }
+    let out: Vec<i16> = []
+    c.play(t, count, mut out)
+    out
+}
+
+test "a channel plays the pitch that it is given, on both sides" {
+    let t = tables()
+    let out = one_tone(t, 49_716)
+    // 408 in octave 4 is 408 * 2^4 * 49,716 / 2^20 = 309.5 times a second.
+    let (ups, peak): (u64, i64) = (0, 0)
+    for i in 1000..49_716u64 {
+        if out[2 * i - 1] < 0 && out[2 * i + 1] >= 0 { ups += 1 }
+        peak = std.num.max(peak, out[2 * i].to_i64())
+    }
+    assert ups >= 302 && ups <= 304
+    assert peak > 4000 && peak < 4200
+    // The left side is a moment late.
+    for i in 1..2000u64 { assert (out[2 * i].to_i64() - out[2 * i - 1].to_i64()).abs() <= 1 }
+}
+
+test "how many moments are asked for at once changes nothing" {
+    let t = tables()
+    let whole = one_tone(t, 3000)
+    let c = chip()
+    for (register, value) in [(261u64, 1u64), (32, 33), (35, 33), (64, 63), (67, 0), (96, 240), (99, 240), (128, 15), (131, 15), (192, 49), (160, 152), (176, 49)] { c.write(register, value) }
+    let out: Vec<i16> = []
+    let left: u64 = 3000
+    let some: u64 = 1
+    while left > 0 {
+        some = std.num.min(some * 5 % 211 + 1, left)
+        c.play(t, some, mut out)
+        left -= some
+        // And a copy goes on as the one it is of.
+        c = c.kept()
+    }
+    assert out == whole
+}
+
+test "any number can be written anywhere" {
+    let (t, c) = (tables(), chip())
+    let state: u64 = 7
+    let out: Vec<i16> = []
+    for i in 0..4000u64 {
+        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+        c.write(state >> 8 & 511, state >> 18 & 255)
+        if i % 40 == 0 { c.play(t, 30, mut out) }
+    }
+    assert out.len() == 6000 && out.any({ v => v > 1000 })
+}

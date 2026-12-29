@@ -285,7 +285,10 @@ page() {
 }
 page_music() {
     [ -f build/page/tunes.wasm ] || { echo "SKIPPED: the web page's music, not built"; return 0; }
-    node scripts/page_test.mjs --music $games
+    # LBA1's takes the longer, as notes are made into sound three times.
+    node scripts/page_test.mjs --music "$ASSETS/lba1-gog-dosbox" & one=$!
+    node scripts/page_test.mjs --music "$ASSETS/lba2-gog-dosbox"
+    wait "$one"
 }
 music() {
     for of in "1 lba1-gog-dosbox/LBA.DOT" "2 lba2-gog-dosbox/LBA2.OGG" "2 lba2-gog-classic/Common/Music/track1.ogg"; do
@@ -293,7 +296,9 @@ music() {
         [ -f "$at" ] || { echo "SKIPPED: music, no $at"; continue; }
         case $at in */Music/*) at=${at%/Music/*};; *) at=${at%/*};; esac
         out=$tmp/pieces.$(echo "${of#* }" | cut -d/ -f1)
-        ./build/music samples "${of%% *}" "$at" > "$out" & a=$!
+        # LBA1's CD; its other pieces are the part `midi`.
+        case $of in 1*) set -- 1 2 3 4 5 6 7 8 9;; *) set --;; esac
+        ./build/music samples "${of%% *}" "$at" "$@" > "$out" & a=$!
         # The older release of LBA2 has every way that a piece is kept but the CD's.
         case $at in *lba2-gog-dosbox) ./build/music jumps 2 "$at" > "$tmp/pieces.jumps";; esac
         wait "$a"
@@ -311,6 +316,36 @@ music() {
     hurt=$ASSETS/lba2-gog-classic/Common/Music/LOGADPCM.ogg
     if [ -f "$hurt" ]; then ./build/music hurt 500 "$hurt"; fi
     rm -f "$tmp"/pieces.*
+}
+midi() {
+    # What the sound chip is told, against the game's own driver for it.
+    at=$ASSETS/lba1-gog-dosbox
+    for f in MIDI_SB.HQR SAMPLE.OPL A32SP2FM.DLL; do [ -f "$at/$f" ] || { echo "SKIPPED: LBA1's MIDI music, no $at/$f"; return 0; }; done
+    uv run -q --with unicorn==2.1.4 python scripts/lba1fm.py build/hqr-blood build/music "$at" "$tmp"
+    # And what the chip makes of that, against Nuked OPL3: every piece but copies of others, and writes to any register.
+    # Without its CD all of LBA1's music is MIDI. In a long one of those and four short ones, jumps.
+    mkdir "$tmp/no_cd"
+    here=$(cd "$at" && pwd)
+    ln -s "$here/MIDI_SB.HQR" "$here/SAMPLE.OPL" "$tmp/no_cd/"
+    pieces=$(cd "$tmp" && cksum [0-9]*.xmi | sort -k 3 | awk '!seen[$1]++ { sub(/.xmi/, "", $3); print $3 }')
+    ls -S $(for i in $pieces; do echo "$tmp/$i.xmi"; done) | sed 's/.*\///; s/.xmi//' > "$tmp/work"
+    printf 'made 1\nmade 11\nmade 21\nmade 31\njump 1\njump 13\njump 22\njump 28\njump 31\n' >> "$tmp/work"
+    MIDI_AT=$at MIDI_TMP=$tmp xargs -P 8 -L 1 sh -c 'set -e
+        to=$MIDI_TMP/$(echo "$*" | tr " " _)
+        case $1 in
+            jump) ./build/music jumps 1 "$MIDI_TMP/no_cd" "$2" > "$to.jumps"; exit;;
+            made) ./build/hqr-c-opl3 random "$2" 10 > "$to.log";;
+            *) ./build/music notes "$MIDI_AT/SAMPLE.OPL" "$MIDI_TMP/$1.xmi" > "$to.log";;
+        esac
+        ./build/music tones "$to.log" > "$to.raw"
+        ./build/hqr-c-opl3 same "$to.log" "$to.raw" > "$to.same" || { echo "$*:"; cat "$to.same"; exit 1; }
+        rm "$to.raw"' work < "$tmp/work"
+    cat "$tmp"/[0-9]*.same | awk '{ n += $1; s += $2 } END { if (n != 29) exit 1; printf "same: %d samples of %d MIDI pieces, as Nuked OPL3 makes them; 4 more are copies\n", s, n }'
+    cat "$tmp"/made_*.same | awk '{ n += $1; s += $2 } END { if (n != 40) exit 1; printf "same: %d samples of %d lots of made-up writes to any register, without the rhythm mode\n", s, n }'
+    [ "$(cat "$tmp"/*.jumps | grep -c "60 jumps")" = 5 ]
+    ./build/music list 1 "$at" > "$tmp/with"; ./build/music list 1 "$tmp/no_cd" > "$tmp/without"
+    [ "$(grep -c Notes "$tmp/with") $(grep -c Track "$tmp/with") $(grep -c Notes "$tmp/without") $(grep -c . "$tmp/without")" = "24 9 33 33" ]
+    echo "same: 60 jumps in each of 5 MIDI pieces give the sound that is there; with the CD 24 pieces are MIDI, and 33 without it"
 }
 damage() {
     # Small archives, so that many damaged copies fit in a few seconds.
@@ -337,7 +372,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people walks old_films films player music page page_music damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people walks old_films films player music midi page page_music damage"
 start seeds tests $short
 finish $short
 start models

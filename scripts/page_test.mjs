@@ -1,10 +1,10 @@
 // Runs the web page's program without a browser and compares it with the desktop viewer: the open island,
 // model, object, room, film and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR... With --music in front it does only the music, and with --lines what people say.
-import { readFileSync, readdirSync, statSync, mkdtempSync, rmSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync, mkdtempSync, mkdirSync, symlinkSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { inflateSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
+import { join, dirname, basename, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { open, EVENT } from '../web/page/core.js'
 import { pick, read } from '../web/page/files.js'
@@ -398,8 +398,31 @@ function cinema(page, dir, group) {
   console.log(`same: the stills and an open film of ${dir.split('/').at(-1)}, "${first}"`)
 }
 
+/** In LBA1, `M` in a room whose music is on the CD, in one whose is MIDI, and in the one without any, and back. Says what is wrong. */
+function ownMusic({ key, said, wait }) {
+  const line = () => said().find(t => /\.$/.test(t)) ?? ''
+  const groups = [...new Set(said())].filter(t => SETS[t])
+  let at = 0
+  key(49 + groups.indexOf('Rooms'))
+  for (const [room, piece] of [[2, 'Track 6'], [33, 'MIDI 12'], [119, '']]) {
+    for (; at < room; at++) key(RIGHT)
+    key(ENTER)
+    wait(100)
+    const here = line()
+    if (!here.startsWith(`Room ${room + 1} of`)) return `not room ${room + 1}: ${here}`
+    if (said().includes('Music') !== (piece !== '')) return `room ${room + 1} ${piece ? 'has no' : 'has'} music`
+    key(109)
+    for (let i = 0; i < 10; i++) wait(50)
+    if (!line().startsWith(piece || here)) return `M in room ${room + 1} gave: ${line()}`
+    if (piece) { key(ESCAPE); wait(100) }
+    if (line() !== here) return `Escape gave: ${line()}, not: ${here}`
+    key(ESCAPE)
+    wait(100)
+  }
+  console.log("same: M leads from LBA1's rooms to their music, on the CD or MIDI, and Escape back; the room without any has none")
+}
 /** The sheet's waves, and pieces that are played, held, skipped in and left for a room and back. Says what is wrong. */
-function concert(page, dir, game, theirs) {
+function concert(page, dir, game, theirs, first = READ[game][0]) {
   const { key, said, wait, frame, image, songs, heard } = page
   const line = () => said().find(t => /\.$/.test(t)) ?? ''
   const shot = (...what) => { const to = join(temporary, 'tune.png'); execFileSync(join(root, 'build/viewer'), [...what.map(w => w === '' ? to : w), dir]); return png(to) }
@@ -413,12 +436,20 @@ function concert(page, dir, game, theirs) {
   const there = () => names.filter(([, name, called]) => said().includes(called || name)).length
   for (let i = 0; i < 300 && there() < names.length; i++) frame()
   if (there() < names.length) return `${there()} waves of ${names.length}`
-  frame()
-  const stills = image(SHEET)
+  // One wave after the other comes, until nothing changes any more.
+  // Without LBA1's CD the same are drawn as with it.
+  const drawn = first === READ[game][0]
+  let stills = null
+  for (let still = 0; still < (drawn ? 10 : 1);) {
+    frame()
+    const now = image(SHEET)
+    still = stills && now && Buffer.compare(now.rgba, stills.rgba) === 0 ? still + 1 : 0
+    stills = now
+  }
   if (!stills) return 'no sheet'
-  const wrong = different(stills, shot('--shot', '', 'Music', '0'))
+  const wrong = drawn ? different(stills, shot('--shot', '', 'Music', '0')) : 0
   if (wrong) return `${wrong} pixels of the waves`
-  const [first] = READ[game], index = names.findIndex(([n]) => Number(n) === first)
+  const index = names.findIndex(([n]) => Number(n) === first)
   for (let i = 0; i < index; i++) key(RIGHT)
   /** Whether what the speaker has played last is the piece at that moment, and so long. */
   const plays = (number, near, least) => {
@@ -493,7 +524,7 @@ function concert(page, dir, game, theirs) {
   pass(0.5)
   for (let i = 0; i < 100 && !line().includes('The end.'); i++) { key(RIGHT); wait(300) }
   if (!line().includes('The end.')) return `the last one's end: ${line()}`
-  console.log(`same: the waves of the ${names.length} pieces of ${dir.split('/').at(-1)} and of an open one, and what the speaker is given as it plays, without a gap: from its start, after a jump, and back from a room${aside ? ', and from its music to that' : ''}; "${before}"`)
+  console.log(`same: ${drawn ? 'the waves' : 'the wave of one'} of the ${names.length} pieces of ${dir.split('/').at(-1)}${drawn ? ' and of an open one' : ''}, and what the speaker is given as it plays, without a gap: from its start, after a jump, and back from a room${aside ? ', and from its music to that' : ''}; "${before}"`)
 }
 
 const only = ['--music', '--lines'].includes(process.argv[2])
@@ -507,6 +538,15 @@ for (const dir of process.argv[2] === '--music' ? process.argv.slice(3) : []) {
   const theirs = samples(game, dir, READ[game])
   const bad = !picked.music.length ? 'no files with it' : readWhole(game, dir, picked.music, theirs) ?? concert(begin(files, [], picked.music), dir, game, theirs)
   if (bad) { failed++; console.log(`DIFFERENT: music: ${bad}`) }
+  if (game !== 1) continue
+  const lost = ownMusic(begin(files, [], picked.music))
+  if (lost) { failed++; console.log(`DIFFERENT: rooms with music: ${lost}`) }
+  // LBA1 without its CD has notes for all of its music.
+  const bare = join(temporary, 'lba1-without-cd'), number = READ[1].at(-1)
+  mkdirSync(bare)
+  for (const { file: { at } } of under(dir)) if (/^[^/]*\.(HQR|OPL)$/i.test(basename(at))) symlinkSync(resolve(at), join(bare, basename(at)))
+  const own = pick(under(bare)), worse = own.music.length !== 2 ? `${own.music.length} files with notes` : concert(begin(await read(own, () => {}), [], own.music), bare, 1, samples(1, bare, [number]), number)
+  if (worse) { failed++; console.log(`DIFFERENT: music without the CD: ${worse}`) }
 }
 for (const dir of only ? [] : process.argv.slice(2)) {
   const picked = pick(under(dir)), files = await read(picked, () => {})

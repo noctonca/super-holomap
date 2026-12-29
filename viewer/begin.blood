@@ -60,7 +60,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
         let films = player.Player.find(dir, game)
         if !films.list.is_empty() { more.push(hqr.gallery.film_set(game, move films) catch { f => fail Refused { text: f.text() } }) }
         let pieces = music.Music.find(dir, game)
-        if pieces.is_empty() && hqr.pieces.lost(dir) is .Some(l) { lost.push(hqr.gallery.Lost { what: "music", file: l.0.clone(), why: "its tracks could not be read", missing: l.1 }) }
+        if !pieces.any({ p => p.way != .Notes }) && hqr.pieces.lost(dir) is .Some(l) { lost.push(hqr.gallery.Lost { what: "music", file: l.0.clone(), why: "its tracks could not be read", missing: l.1 }) }
         if !pieces.is_empty() { more.push(hqr.gallery.music_set(game, move pieces) catch { f => fail Refused { text: f.text() } }) }
         tell_lost(mut told, game, lost, more)
         sets.append_move(move more)

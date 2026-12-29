@@ -1,0 +1,99 @@
+namespace hqr.xmidi
+
+fn long(v: u64) -> Vec<u8> { [(v >> 24).to_u8(), (v >> 16 & 255).to_u8(), (v >> 8 & 255).to_u8(), (v & 255).to_u8()] }
+
+fn block(name: str, data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.append_copy(std.bytes.of_str(name))
+    out.append_copy(long(data.len()))
+    out.append_copy(data.to_vec())
+    if data.len() % 2 == 1 { out.push(0) }
+    out
+}
+
+/// A piece of these events that asks for instrument 5 and a drum on key 40.
+pub fn made(events: [u8]) -> Vec<u8> {
+    let own: Vec<u8> = []
+    own.append_copy(std.bytes.of_str("XMID"))
+    own.append_copy(block("TIMB", [2, 0, 5, 0, 40, 127]))
+    own.append_copy(block("EVNT", events))
+    let all: Vec<u8> = []
+    all.append_copy(std.bytes.of_str("XMID"))
+    all.append_copy(block("FORM", own))
+    let out = block("FORM", [88, 68, 73, 82, 73, 78, 70, 79, 0, 0, 0, 2, 1, 0])
+    out.append_copy(block("CAT ", all))
+    out
+}
+
+/// Instrument 5, of four oscillators, and the drum, of two.
+pub fn sounds() -> Vec<u8> {
+    let out: Vec<u8> = [5, 0, 18, 0, 0, 0, 40, 127, 43, 0, 0, 0, 255, 255, 0, 0, 0, 0]
+    out.append_copy([25, 0, 0, 33, 16, 240, 15, 0, 1, 33, 0, 240, 15, 0, 33, 63, 240, 15, 0, 0, 33, 0, 240, 15, 0])
+    out.append_copy([14, 0, 60, 1, 0, 240, 247, 0, 0, 1, 0, 240, 247, 0])
+    out
+}
+
+const PLAY_5: [u8; 2] = [193, 5]
+
+fn played(events: [u8]) -> Score fails { Fault } {
+    let all = PLAY_5[..].to_vec()
+    all.append_copy(events.to_vec())
+    play(made(all), sounds())?
+}
+
+/// In which turns the key of any voice was pressed, and in which let go of.
+fn keys(s: Score) -> (Vec<u64>, Vec<u64>) {
+    let (down, up): (Vec<u64>, Vec<u64>) = ([], [])
+    for w in s.writes {
+        if w.turn == 0 || w.register & 240 != 176 { continue }
+        if w.value & 32 != 0 { down.push(w.turn.to_u64()) } else { up.push(w.turn.to_u64()) }
+    }
+    (move down, move up)
+}
+
+test "a note starts in its turn, ends by itself, and the piece where it says" {
+    let s = played([10, 145, 60, 100, 20, 120, 255, 47, 0])?
+    let (down, up) = keys(s)
+    assert down == [11] && up == [31]
+    assert s.turns == 131
+}
+
+test "notes at once have voices of their own, and a seventh takes one" {
+    let events: Vec<u8> = []
+    for i in 0..7u8 { events.append_copy([145, 60 + i, 100, 50]) }
+    events.append_copy([100, 255, 47, 0])
+    let (down, up) = keys(played(events)?)
+    assert down == [1, 1, 1, 1, 1, 1, 1]
+    // One is let go of early.
+    assert up == [1, 51, 51, 51, 51, 51, 51]
+}
+
+test "a loop is played as often as it says, and one without an end is cut off" {
+    let events: [u8; 15] = [176, 116, 3, 145, 60, 100, 5, 10, 176, 117, 127, 1, 255, 47, 0]
+    assert keys(played(events[..])?).0 == [1, 11, 21]
+    events[2] = 0
+    assert played(events[..])?.turns == TURNS_MAX
+}
+
+test "a drum is a sound of its own, and other channels than 1 to 9 aren't heard" {
+    let s = played([153, 40, 100, 5, 144, 60, 100, 5, 154, 60, 100, 5, 20, 255, 47, 0])?
+    assert keys(s).0 == [1]
+    // Two oscillators: none are joined.
+    assert !s.writes.any({ w => w.turn > 0 && w.register == 260 && w.value != 0 })
+}
+
+test "what isn't whole is refused" {
+    assert (try play([1, 2, 3], sounds())).err() == .Some(Fault.NotNotes)
+    assert (try played([145, 60])).err() is .Some(.CutOff(_))
+    assert (try play(made([255, 47, 0]), [])).err() == .Some(Fault.NoInstrument { bank: 0, patch: 5 })
+    // Any piece that is cut off, and any byte in it changed, is refused or ends.
+    let whole = made([193, 5, 145, 60, 100, 20, 10, 177, 7, 90, 225, 0, 70, 60, 255, 47, 0])
+    for i in 0..whole.len() {
+        let _ = try play(whole[..i], sounds())
+        for v in [0u8, 127, 128, 176, 255] {
+            let bad = whole.clone()
+            bad[i] = v
+            if (try play(bad, sounds())).ok() is .Some(s) { assert s.turns <= TURNS_MAX }
+        }
+    }
+}

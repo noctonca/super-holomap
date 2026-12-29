@@ -351,3 +351,16 @@ test "the bars and the wave fit any window" {
         assert bars.y + bars.h <= wave.y && wave.y + wave.h <= view.y + view.h
     }
 }
+
+test "a piece of notes says what plays it, and there is room for its length" {
+    provide { std.sys.MemFs } {
+        let (s, sets) = pieces()?
+        sets[0].music[2].way = .Notes
+        s.picked = 2
+        music_facts(mut s, sets[0])
+        assert s.facts.len() == 3 && s.facts[0] == ("Stored as", "M2") && s.facts[1].1 == "Sound Blaster FM"
+        s.picked = 1
+        music_facts(mut s, sets[0])
+        assert s.facts.len() == 3 && s.facts[1] == ("Stored as", "WAV")
+    }
+}

@@ -1,0 +1,104 @@
+/// A piece of LBA1's MIDI music as sound: what its driver tells the sound chip (`xmidi.blood`), and the chip (`opl3.blood`).
+/// It is made a little at a time, from any place. As the chip can't start in the middle, how it was is kept every few seconds
+/// of what has been made; to go further than that, all in between is made and thrown away.
+namespace hqr.notes
+
+/// The driver has its turn whenever the timer of the PC has counted so far, and the chip makes a moment every 24 of that.
+const TURN: u64 = 9943
+const MOMENT: u64 = 24
+/// Notes that were let go of ring on after the piece, for 2 seconds.
+const TAIL: u64 = 99_432
+/// About as much is made at once, and the chip is kept this often.
+const LUMP: u64 = 4096
+const SPAN: u64 = 98_304
+
+/// A register of the chip is set just before a moment is made.
+@derive(Copy)
+struct Told { moment: u64, register: u64, value: u64 }
+
+/// How the chip was before a moment, and what it is told next.
+struct Mark { chip: hqr.opl3.Chip, next: u64 }
+
+/// How it was at each place that it is kept of.
+pub struct Marks { list: Vec<Option<Mark>> = [] }
+
+pub struct Tones {
+    pub len: u64
+    pub told: Vec<Told>
+    tables: hqr.opl3.Tables
+    chip: hqr.opl3.Chip
+    next: u64 = 0
+    at: u64 = 0
+    /// What is wanted starts here.
+    from: u64 = 0
+    pub marks: Marks
+}
+
+pub fn open(piece: [u8], instruments: [u8]) -> Tones fails { hqr.xmidi.Fault } { perform(hqr.xmidi.play(piece, instruments)?) }
+
+pub fn perform(score: hqr.xmidi.Score) -> Tones {
+    let told = Vec.with_capacity<Told>(score.writes.len())
+    let free: u64 = 0
+    for w in score.writes {
+        // Before the first turn it is set up. Later each number takes a PC about as long as the chip needs for a moment, so that a key
+        // which is let go of and pressed again in the same turn is up for a while.
+        let moment = if w.turn == 0 { 0 } else { std.num.max((w.turn.to_u64() - 1) * TURN / MOMENT, free) }
+        if w.turn > 0 { free = moment + 1 }
+        told.push(Told { moment, register: w.register.to_u64(), value: w.value.to_u64() })
+    }
+    let len = std.num.max((score.turns - 1) * TURN / MOMENT, free) + TAIL
+    let marks = Vec.with_capacity<Option<Mark>>(len / SPAN + 1)
+    for _ in 0..=len / SPAN { marks.push(.None) }
+    Tones { len, told: move told, tables: hqr.opl3.tables(), chip: hqr.opl3.chip(), marks: Marks { list: move marks } }
+}
+
+/// Goes to moment `at`: what is made next starts there.
+pub fn Tones.go(mut t: Tones, at: u64) {
+    t.from = std.num.min(at, t.len)
+    // From where it is, or the last that is known before there.
+    let k = t.from / SPAN
+    while k > 0 && t.marks.list[k] is .None { k -= 1 }
+    if t.at <= t.from && t.at >= k * SPAN { return }
+    if t.marks.list[k] is .Some(m) {
+        t.chip = m.chip.kept()
+        t.next = m.next
+    } else {
+        t.chip = hqr.opl3.chip()
+        t.next = 0
+    }
+    t.at = k * SPAN
+}
+
+/// Whether what is made next isn't wanted yet.
+pub fn Tones.behind(t: Tones) -> bool { t.at < t.from }
+
+/// Makes some more and adds what is wanted of it to `out`, left and right. False at the end.
+pub fn Tones.more(mut t: Tones, mut out: Vec<i16>) -> bool {
+    if t.at >= t.len { return false }
+    if t.at % SPAN == 0 && t.marks.list[t.at / SPAN] is .None { t.marks.list[t.at / SPAN] = .Some(Mark { chip: t.chip.kept(), next: t.next }) }
+    let to = std.num.min(std.num.min(t.at + LUMP, t.len), (t.at / SPAN + 1) * SPAN)
+    let (first, start) = (t.at, out.len())
+    while t.at < to {
+        while t.next < t.told.len() && t.told[t.next].moment <= t.at {
+            t.chip.write(t.told[t.next].register, t.told[t.next].value)
+            t.next += 1
+        }
+        let until = if t.next < t.told.len() { std.num.min(t.told[t.next].moment, to) } else { to }
+        t.chip.play(t.tables, until - t.at, mut out)
+        t.at = until
+    }
+    if first < t.from {
+        let rest = out[std.num.min(start + (t.from - first) * 2, out.len())..].to_vec()
+        out.truncate(start)
+        out.append_copy(rest)
+    }
+    true
+}
+
+/// Takes what is kept of the same piece.
+pub fn Tones.learn(mut t: Tones, from: Marks) { t.marks.learn(from) }
+
+pub fn Marks.learn(mut m: Marks, from: Marks) {
+    while m.list.len() < from.list.len() { m.list.push(.None) }
+    for k in 0..from.list.len() { if m.list[k] is .None && from.list[k] is .Some(one) { m.list[k] = .Some(Mark { chip: one.chip.kept(), next: one.next }) } }
+}

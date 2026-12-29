@@ -172,7 +172,7 @@ layer Music.Page: music.Music needs { Page } {
         for line in std.text.from_utf8_lossy(all).lines() {
             let parts = line.split("	")
             if parts.len() != 5 { continue }
-            let way = match parts[3] { "0" => hqr.pieces.Way.Vorbis, "1" => hqr.pieces.Way.Wave, _ => hqr.pieces.Way.Track }
+            let way = match parts[3] { "0" => hqr.pieces.Way.Vorbis, "1" => hqr.pieces.Way.Wave, "3" => hqr.pieces.Way.Notes, _ => hqr.pieces.Way.Track }
             out.push(hqr.pieces.Piece { number: std.num.parse_u64(parts[0]) ?? 0, name: parts[1].clone(), called: parts[2].clone(), way, span: hqr.disc.elsewhere(dir, std.num.parse_u64(parts[4]) ?? 0) })
         }
         out

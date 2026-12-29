@@ -46,8 +46,9 @@ films() {
 also blood
 mkdir -p build/fonts
 cp viewer/fonts/ZillaSlab-Bold.ttf build/fonts/
-# The viewer has this library in it.
+# The viewer has this library in it, and a translation of the other.
 cp smacker/libsmacker/COPYING.txt build/LIBSMACKER-LICENSE.txt
+cp cpp/opl3/LICENSE build/OPL3-LICENSE.txt
 mkdir -p build/names build/empty
 # The rooms' names are lba2cc's: the first two columns of its tables of scenes. A row can be for
 # several scenes, "151-166"; a table whose second column is a number is about something else.
@@ -226,4 +227,6 @@ music() {
 awk '/^(char ListJingle|U8 TrackCD)\[/ { on = 1 } on; /^};/ { on = 0 }' "$room/MUSIC.CPP" > build/lba2cc-music.inc
 [ "$(grep -c '^};' build/lba2cc-music.inc)" = 2 ]
 also music
+# The sound chip that LBA1's MIDI music is played on, by somebody else.
+also clang -std=c11 -O3 -w cpp/opl3.c cpp/opl3/opl3.c -o build/hqr-c-opl3
 for j in $jobs; do wait "$j"; done

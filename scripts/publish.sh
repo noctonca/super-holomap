@@ -9,7 +9,7 @@ scripts/page.sh
 cp LICENSE build/page/LICENSE.txt
 touch build/page/.nojekyll
 # A page is made of these files and no others, so nothing that was left in the folder goes along.
-files=".nojekyll BLOOD-LICENSE.txt LIBSMACKER-LICENSE.txt LICENSE.txt OFL.txt ZillaSlab-Bold.ttf core.js desk.js files.js films.js films.wasm index.html tunes.js tunes.wasm viewer.js viewer.wasm"
+files=".nojekyll BLOOD-LICENSE.txt LIBSMACKER-LICENSE.txt LICENSE.txt OFL.txt OPL3-LICENSE.txt ZillaSlab-Bold.ttf core.js desk.js files.js films.js films.wasm index.html tunes.js tunes.wasm viewer.js viewer.wasm"
 index=$(mktemp -u)
 trap 'rm -f "$index"' EXIT
 for f in $files; do

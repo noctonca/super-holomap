@@ -18,5 +18,7 @@ BLOOD_WASM_LD="$PWD/scripts/wasm-ld.sh" "${BLOOD:-$HOME/.blood/bin/blood}" build
 cp web/page/* viewer/fonts/ZillaSlab-Bold.ttf viewer/fonts/OFL.txt build/page/
 # libsmacker, which reads LBA2's films, is in films.wasm.
 cp smacker/libsmacker/COPYING.txt build/page/LIBSMACKER-LICENSE.txt
+# The sound chip in tunes.wasm is a translation of Nuked OPL3.
+cp cpp/opl3/LICENSE build/page/OPL3-LICENSE.txt
 # Part of Blood's own library is in the program.
 cp "${BLOOD_LICENSE:-$HOME/.blood/default/LICENSE}" build/page/BLOOD-LICENSE.txt

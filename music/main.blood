@@ -1,7 +1,7 @@
 /// The music alone, for comparing it with other programs. No sound is played.
 namespace music
 
-const USAGE: str = "usage: music vorbis FILE... | list GAME DIR | samples GAME DIR [NUMBER...] | jumps GAME DIR | hurt CASES FILE"
+const USAGE: str = "usage: music vorbis FILE... | list GAME DIR | samples GAME DIR [NUMBER...] | jumps GAME DIR [NUMBER...] | hurt CASES FILE | notes INSTRUMENTS FILE... | tones LOGS"
 
 const JUMPS: u64 = 60
 /// The first pages of a file, which say how the rest is kept, are about this long.
@@ -18,10 +18,14 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             for p in found(args[1], args[2])? { std.sys.Stdio.write_out("${p.number} ${p.name} ${p.way} ${p.span.size} ${p.span.path} ${p.called}\n")? }
         } else if args.len() >= 3 && args[0] == "samples" {
             for p in found(args[1], args[2])? { if args.len() == 3 || args[3..].any({ a => a == "${p.number}" }) { samples(p)? } }
-        } else if args.len() == 3 && args[0] == "jumps" {
-            for p in found(args[1], args[2])? { jumps(p)? }
+        } else if args.len() >= 3 && args[0] == "jumps" {
+            for p in found(args[1], args[2])? { if args.len() == 3 || args[3..].any({ a => a == "${p.number}" }) { jumps(p)? } }
         } else if args.len() == 3 && args[0] == "hurt" {
             hurt(std.num.parse_u64(args[1]) catch { _ => fail Refused { text: USAGE } }, args[2])?
+        } else if args.len() >= 3 && args[0] == "notes" {
+            for path in args[2..] { notes(args[1], path)? }
+        } else if args.len() == 2 && args[0] == "tones" {
+            tones(args[1])?
         } else { fail Refused { text: USAGE } }
         0
     } catch {
@@ -106,6 +110,43 @@ fn samples(p: hqr.pieces.Piece) needs { std.sys.Fs, std.sys.Stdio } fails { Refu
     for n in [p.number, size.rate, size.channels, size.len * size.channels] { head.push_u32_le(n.to_u32()) }
     std.sys.Stdio.write_out(head)?
     write(all)?
+}
+
+/// What the sound chip is told for a piece of MIDI music: how many times, in which turn it ends, and for each the turn, the
+/// register, the value and a zero.
+fn notes(instruments: str, path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let (piece, sounds) = (std.sys.Fs.read(path)?, std.sys.Fs.read(instruments)?)
+    let score = hqr.xmidi.play(piece, sounds) catch { f => fail Refused { text: "$path: $f" } }
+    let out = std.bytes.Bytes.new()
+    for n in [score.writes.len(), score.turns] { out.push_u32_le(n.to_u32()) }
+    for w in score.writes {
+        out.push_u32_le(w.turn)
+        out.push_u16_le(w.register)
+        out.push_byte(w.value)
+        out.push_byte(0)
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+/// All samples that the sound chip makes of what `notes` has printed.
+fn tones(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let data = std.sys.Fs.read(path)?
+    let at: u64 = 0
+    while at + 8 <= data.len() {
+        let (count, turns) = (std.bytes.load_u32_le(data, at).to_u64(), std.bytes.load_u32_le(data, at + 4).to_u64())
+        at += 8
+        if at + 8 * count > data.len() || turns == 0 { fail Refused { text: "$path: not whole" } }
+        let writes = Vec.with_capacity<hqr.fm.Write>(count)
+        for i in 0..count {
+            let w = at + 8 * i
+            writes.push(hqr.fm.Write { turn: std.bytes.load_u32_le(data, w), register: std.bytes.load_u16_le(data, w + 4), value: data[w + 6] })
+        }
+        at += 8 * count
+        let t = hqr.notes.perform(hqr.xmidi.Score { writes: move writes, turns })
+        let all: Vec<i16> = []
+        while t.more(mut all) {}
+        write(all)?
+    }
 }
 
 /// Goes to many places in a piece, the last first: what comes there must be what is there when all is read in order.

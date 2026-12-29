@@ -6,6 +6,8 @@ pub enum Fault {
     Io { fault: std.sys.IoError }
     Vorbis { fault: hqr.vorbis.Fault }
     Wave { fault: hqr.longwave.Fault }
+    Archive { fault: hqr.archive.Fault }
+    Notes { fault: hqr.xmidi.Fault }
     /// Music isn't played here.
     Nowhere
     /// What somebody else who reads it says.
@@ -17,6 +19,8 @@ pub fn Fault.reason(f: Fault) -> str {
         .Io { fault } => "${fault.path}: could not be read",
         .Vorbis { fault } => "$fault",
         .Wave { fault } => "$fault",
+        .Archive { fault } => "$fault",
+        .Notes { fault } => "$fault",
         .Nowhere => "Music can't be played here",
         .Said { text } => text.clone(),
     }
@@ -47,11 +51,15 @@ pub service Music {
     fn draw(piece: hqr.pieces.Piece, mut shape: Shape, until: u64) -> bool fails { Fault };
 }
 
-/// One of the two ways to read a piece.
-pub struct Source { stream: Vec<hqr.vorbis.Stream> = [], wave: Vec<hqr.longwave.Wave> = [] }
+/// One of the three ways to read a piece.
+pub struct Source { stream: Vec<hqr.vorbis.Stream> = [], wave: Vec<hqr.longwave.Wave> = [], tones: Vec<hqr.notes.Tones> = [] }
 
-/// `of` says which piece is being drawn.
-pub struct Kept { heard: Vec<Source> = [], drawn: Vec<Source> = [], of: str = "" }
+/// What is heard and what is being drawn, and which pieces those are. `known` is what makes other places of pieces of notes quick to
+/// get to, by piece.
+pub struct Kept { heard: Vec<Source> = [], playing: str = "", drawn: Vec<Source> = [], of: str = "", known: Vec<(str, hqr.notes.Marks)> = [] }
+
+/// How long it may take at once to get to a place of a piece of notes.
+const CATCH_UP_NS: u64 = 8_000_000
 
 pub layer Music.Live: Music needs { std.sys.Fs, std.sys.Clock } {
     let kept: std.sync.Mutex<Kept> = std.sync.Mutex.new(Kept {})
@@ -59,25 +67,45 @@ pub layer Music.Live: Music needs { std.sys.Fs, std.sys.Clock } {
     fn open(piece: hqr.pieces.Piece) -> Option<Size> fails { Fault } {
         let (source, size) = read(piece)?
         kept.with { mut k =>
+            k.note()
             k.heard = [move source]
+            k.playing = name_of(piece)
         }
         .Some(size)
     }
-    fn go(at: u64) { kept.with { mut k => for i in 0..k.heard.len() { k.heard[i].go(at) } } }
-    fn more(mut out: Vec<i16>) -> More { kept.with { mut k => if !k.heard.is_empty() && k.heard[0].more(mut out) { More.Got } else { More.End } } }
+    fn go(at: u64) {
+        kept.with { mut k =>
+            k.note()
+            for i in 0..k.heard.len() {
+                if !k.heard[i].tones.is_empty() { for one in k.known { if one.0 == k.playing { k.heard[i].tones[0].learn(one.1) } } }
+                k.heard[i].go(at)
+            }
+        }
+    }
+    fn more(mut out: Vec<i16>) -> More {
+        let (until, had) = (std.sys.Clock.now() + CATCH_UP_NS, out.len())
+        loop {
+            if !kept.with({ mut k => !k.heard.is_empty() && k.heard[0].more(mut out) }) { return .End }
+            if out.len() > had { return .Got }
+            if std.sys.Clock.now() >= until { return .Later }
+        }
+    }
     fn close() {
         kept.with { mut k =>
+            k.note()
             k.heard = []
         }
     }
     fn draw(piece: hqr.pieces.Piece, mut shape: Shape, until: u64) -> bool fails { Fault } {
-        let name = "${piece.span.path} ${piece.number}"
+        let name = name_of(piece)
         if !kept.with({ mut k => k.of == name }) {
             // Another was begun and isn't done: this one begins, or goes on where it was.
             let (source, size) = read(piece)?
             shape.size = size
-            if shape.read > 0 { source.go(shape.read) }
             kept.with { mut k =>
+                k.note()
+                if !source.tones.is_empty() { for one in k.known { if one.0 == name { source.tones[0].learn(one.1) } } }
+                if shape.read > 0 { source.go(shape.read) }
                 k.drawn = [move source]
                 k.of = name.clone()
             }
@@ -89,6 +117,7 @@ pub layer Music.Live: Music needs { std.sys.Fs, std.sys.Clock } {
         }
         if shape.whole {
             kept.with { mut k =>
+                k.note()
                 k.drawn = []
                 k.of = ""
             }
@@ -97,12 +126,38 @@ pub layer Music.Live: Music needs { std.sys.Fs, std.sys.Clock } {
     }
 }
 
+priv fn name_of(piece: hqr.pieces.Piece) -> str { "${piece.span.path} ${piece.number}" }
+
+/// Keeps what was learned of the pieces that are open.
+priv fn Kept.note(mut k: Kept) {
+    keep(mut k.known, k.playing, k.heard)
+    keep(mut k.known, k.of, k.drawn)
+}
+
+priv fn keep(mut known: Vec<(str, hqr.notes.Marks)>, name: str, of: Vec<Source>) {
+    if of.is_empty() || of[0].tones.is_empty() { return }
+    let i = known.find_index({ one => one.0 == name }) ?? known.len()
+    if i == known.len() { known.push((name.clone(), hqr.notes.Marks {})) }
+    known[i].1.learn(of[0].tones[0].marks)
+}
+
 pub fn read(piece: hqr.pieces.Piece) -> (Source, Size) needs { std.sys.Fs } fails { Fault } {
     if piece.way == .Vorbis {
         let data = piece.span.read() catch { fault => fail Fault.Io(fault) }
         let s = hqr.vorbis.open(move data) catch { fault => fail Fault.Vorbis(fault) }
         let size = Size { rate: s.rate, channels: s.channels, len: s.len }
         return (Source { stream: [move s] }, size)
+    }
+    if piece.way == .Notes {
+        let .Some(instruments) = piece.instruments else { fail .Nowhere }
+        if std.num.max(piece.span.size, instruments.size) > hqr.pieces.NOTES_MAX { fail .Nowhere }
+        let data = piece.span.read() catch { fault => fail Fault.Io(fault) }
+        let sounds = instruments.read() catch { fault => fail Fault.Io(fault) }
+        let archive = hqr.archive.parse(move data) catch { fault => fail Fault.Archive(fault) }
+        let notes = archive.get(piece.number) catch { fault => fail Fault.Archive(fault) }
+        let t = hqr.notes.open(notes, sounds) catch { fault => fail Fault.Notes(fault) }
+        let size = Size { rate: hqr.opl3.RATE, channels: 2, len: t.len }
+        return (Source { tones: [move t] }, size)
     }
     let w = if piece.way == .Track { hqr.longwave.track(piece.span.clone()) } else {
         hqr.longwave.open(piece.span) catch {
@@ -114,7 +169,7 @@ pub fn read(piece: hqr.pieces.Piece) -> (Source, Size) needs { std.sys.Fs } fail
     (Source { wave: [move w] }, size)
 }
 
-pub fn Source.go(mut s: Source, at: u64) { if s.stream.is_empty() { s.wave[0].go(at) } else { s.stream[0].go(at) } }
+pub fn Source.go(mut s: Source, at: u64) { if !s.tones.is_empty() { s.tones[0].go(at) } else if s.stream.is_empty() { s.wave[0].go(at) } else { s.stream[0].go(at) } }
 
-/// A file that can't be read any more ends there.
-pub fn Source.more(mut s: Source, mut out: Vec<i16>) -> bool needs { std.sys.Fs } { if s.stream.is_empty() { s.wave[0].more(mut out) ?? false } else { s.stream[0].more(mut out) } }
+/// A file that can't be read any more ends there. It can take several times until notes from the middle of a piece come.
+pub fn Source.more(mut s: Source, mut out: Vec<i16>) -> bool needs { std.sys.Fs } { if !s.tones.is_empty() { s.tones[0].more(mut out) } else if s.stream.is_empty() { s.wave[0].more(mut out) ?? false } else { s.stream[0].more(mut out) } }

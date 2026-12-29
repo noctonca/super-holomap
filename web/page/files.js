@@ -9,10 +9,10 @@ const LANGUAGES = ['EN', 'FR', 'DE', 'SP', 'IT', 'PO']
 /** What can have films in it: the CD's image, LBA2's archive, and LBA1's as files. */
 const FILMS = [null, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|FLA\/[^/]+)$/, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|(VIDEO\/)?VIDEO\.HQR)$/]
 
-/** What can have music in it: the CD's image and its cue sheet, and LBA2's as files. */
-const MUSIC = [null, /^[^/]+\.(DOT|BIN|IMG|CUE|DAT)$/, /^([^/]+\.(GOG|DOT|BIN|ISO|IMG|CUE|DAT|OGG)|MUSIC\/[^/]+\.(OGG|WAV))$/]
-/** A cue sheet alone is no music, and other files end in the same way. */
-const SHEET = /\.(CUE|DAT)$/
+/** What can have music in it: the CD's image and its cue sheet, LBA1's notes and their instruments, and LBA2's as files. */
+const MUSIC = [null, /^[^/]+\.(DOT|BIN|IMG|CUE|DAT)$|^(MIDI_SB\.HQR|SAMPLE\.OPL)$/, /^([^/]+\.(GOG|DOT|BIN|ISO|IMG|CUE|DAT|OGG)|MUSIC\/[^/]+\.(OGG|WAV))$/]
+/** A cue sheet or instruments alone are no music, and other files end in the same way. */
+const SHEET = /\.(CUE|DAT|OPL)$/
 
 /**
  * `chosen` is a list of { path, file }. Gives the files to read, as [path for the program, file], and as `films` and `music`

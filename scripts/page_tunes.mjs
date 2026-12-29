@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { ask, serve } from '../web/page/tunes.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-/** Read from start to end: of LBA1 a CD track, and of LBA2 one of each way that a piece is kept. */
-export const READ = { 1: [8], 2: [6, 9, 17, 24] }
+/** Read from start to end: of LBA1 a CD track and notes, and of LBA2 one of each way that a piece is kept. */
+export const READ = { 1: [8, 12], 2: [6, 9, 17, 24] }
 const PIECE_BYTES = 2 << 20, MEMORY = 128 << 20
 
 /** Both sides of the music without a thread. `run` does all there is to do, and `turn` some of it. */

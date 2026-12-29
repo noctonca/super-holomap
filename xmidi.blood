@@ -1,0 +1,218 @@
+/// LBA1's MIDI music: the notes of a piece in `MIDI_SB.HQR`, which are kept as Miles Design's XMIDI, and what its driver writes
+/// to the sound chip as it plays them (`fm.blood`).
+///
+/// Time goes in turns, 120 a second. A byte below 128 waits for so many of them, and each note says how long it lasts.
+namespace hqr.xmidi
+
+/// How many turns a piece may take. The longest of LBA1's takes 27,657, close to 4 minutes; this ends one that goes round for ever.
+pub const TURNS_MAX: u64 = 40_000
+/// And how many things may happen in it.
+const EVENTS_MAX: u64 = 1_000_000
+/// The driver keeps the ends of so many notes in mind.
+const ENDS: u64 = 32
+const LOOPS: u64 = 4
+const FREE: u64 = 255
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    NotNotes
+    /// The notes stop without an end.
+    CutOff { at: u64 }
+    /// There is no such sound among the instruments, or it isn't for this chip.
+    NoInstrument { bank: u64, patch: u64 }
+    /// Too much happens in it.
+    Endless
+}
+
+pub struct Score {
+    pub writes: Vec<hqr.fm.Write>
+    /// In which turn it ends.
+    pub turns: u64
+}
+
+/// The bytes of the first piece's chunks of this name, wherever they are.
+priv fn chunk(piece: [u8], name: str) -> Option<[u8]> from { piece } {
+    let at: u64 = 0
+    // Into the first list of pieces, and then the first of those.
+    while at + 12 <= piece.len() {
+        let kind = piece[at..at + 4]
+        let whole = kind == std.bytes.of_str("FORM") || kind == std.bytes.of_str("CAT ")
+        if whole && piece[at + 8..at + 12] == std.bytes.of_str("XMID") {
+            at += 12
+            if kind == std.bytes.of_str("FORM") { break }
+        } else { at += 8 + std.bytes.load_u32_be(piece, at + 4).to_u64() }
+    }
+    while at + 8 <= piece.len() {
+        let size = std.bytes.load_u32_be(piece, at + 4).to_u64()
+        if piece[at..at + 4] == std.bytes.of_str(name) { return .Some(piece[at + 8..std.num.min(at + 8 + size, piece.len())]) }
+        at += 8 + size
+    }
+    .None
+}
+
+/// A sound from a file of instruments: a list of numbers, banks and places, and at each place how long the sound is.
+priv fn instrument(all: [u8], bank: u64, patch: u64) -> Option<Vec<u8>> {
+    let at: u64 = 0
+    while at + 6 <= all.len() && all[at + 1] != 255 {
+        if (all[at + 1].to_u64(), all[at].to_u64()) == (bank, patch) {
+            let from = std.bytes.load_u32_le(all, at + 2).to_u64()
+            if from + 2 > all.len() { return .None }
+            let size = std.bytes.load_u16_le(all, from).to_u64()
+            return if from + size > all.len() { .None } else { .Some(all[from..from + size].to_vec()) }
+        }
+        at += 6
+    }
+    .None
+}
+
+/// A note that sounds, by channel and key, and how many turns it has left.
+@derive(Copy)
+struct End { channel: u64 = FREE, key: u64 = 0, left: i64 = 0 }
+
+struct Player {
+    driver: hqr.fm.Driver
+    ends: Vec<End>
+    sounding: u64 = 0
+    /// Where each loop begins and how many times it is still to be played; 0 is for ever.
+    loops: Vec<Option<(u64, u64)>>
+    /// Which channels have a pedal down, and which keep their voices.
+    pedals: Vec<bool>
+    kept: Vec<bool>
+}
+
+/// What the driver writes for a piece, with the sounds of a file of instruments.
+pub fn play(piece: [u8], instruments: [u8]) -> Score fails { Fault } {
+    let .Some(events) = chunk(piece, "EVNT") else { fail .NotNotes }
+    let .Some(asked) = chunk(piece, "TIMB") else { fail .NotNotes }
+    if asked.len() < 2 { fail .NotNotes }
+    let p = Player {
+        driver: hqr.fm.driver(), ends: Vec.filled<End>(ENDS, End {}), loops: Vec.filled<Option<(u64, u64)>>(LOOPS, .None), pedals: Vec.filled<bool>(16, false),
+        kept: Vec.filled<bool>(16, false),
+    }
+    for i in 0..std.num.min(std.bytes.load_u16_le(asked, 0).to_u64(), (asked.len() - 2) / 2) {
+        let (patch, bank) = (asked[2 + 2 * i].to_u64(), asked[3 + 2 * i].to_u64())
+        let .Some(data) = instrument(instruments, bank, patch) else { fail Fault.NoInstrument { bank, patch } }
+        if !p.driver.install(bank, patch, move data) { fail Fault.NoInstrument { bank, patch } }
+    }
+    let (at, wait, happened): (u64, u64, u64) = (0, 0, 0)
+    while p.driver.turn < TURNS_MAX {
+        p.driver.turn += 1
+        p.end_notes()
+        if wait > 1 {
+            wait -= 1
+            continue
+        }
+        loop {
+            happened += 1
+            if happened > EVENTS_MAX { fail .Endless }
+            if at >= events.len() { fail Fault.CutOff(at) }
+            if events[at] < 128 {
+                wait = events[at].to_u64()
+                at += 1
+                break
+            }
+            let .Some(to) = p.event(events, at)? else { return Score { turns: p.driver.turn, writes: std.mem.take(mut p.driver.writes) } }
+            at = to
+        }
+    }
+    Score { turns: p.driver.turn, writes: std.mem.take(mut p.driver.writes) }
+}
+
+priv fn byte(events: [u8], at: u64) -> u64 fails { Fault } { if at < events.len() { events[at].to_u64() } else { fail Fault.CutOff(at) } }
+
+/// A number of 7 bits a byte, as long as the bytes are over 127, and where it ends.
+priv fn number(events: [u8], at: u64) -> (u64, u64) fails { Fault } {
+    let (v, i): (u64, u64) = (0, at)
+    loop {
+        let b = byte(events, i)?
+        v = (v << 7 | b & 127) & 0xffff_ffff
+        i += 1
+        if b < 128 { return (v, i) }
+    }
+}
+
+/// Does what is at a place, and says where the next is, or `.None` at the end.
+priv fn Player.event(mut p: Player, events: [u8], at: u64) -> Option<u64> fails { Fault } {
+    let status = events[at].to_u64()
+    let (kind, c) = (status >> 4, status & 15)
+    if status == 255 {
+        let (size, from) = number(events, at + 2)?
+        if byte(events, at + 1)? == 47 {
+            p.finish()
+            return .None
+        }
+        return .Some(from + size)
+    }
+    if kind == 15 {
+        let (size, from) = number(events, at + 1)?
+        return .Some(from + size)
+    }
+    // Of a damaged piece too, these have 7 bits.
+    let a = byte(events, at + 1)? & 127
+    if kind == 12 || kind == 13 {
+        p.driver.send(status, a, 0)
+        return .Some(at + 2)
+    }
+    let b = byte(events, at + 2)? & 127
+    if kind < 10 {
+        let (long, next) = number(events, at + 3)?
+        p.begin(c, a, long)
+        p.driver.send(144 | c, a, b)
+        return .Some(next)
+    }
+    if kind == 11 { return .Some(p.control(c, a, b, at) + 3) }
+    p.driver.send(status, a, b)
+    .Some(at + 3)
+}
+
+/// Some numbers are for the player, and the others for the driver. Channels that are shared with sounds (110, 111), and values out
+/// of the program's memory (115), aren't used by LBA1. Gives the place of the event to go on after.
+priv fn Player.control(mut p: Player, c: u64, what: u64, value: u64, at: u64) -> u64 {
+    if what == 116 {
+        if p.loops.find_index({ l => l is .None }) is .Some(i) { p.loops[i] = .Some((at, value)) }
+        return at
+    }
+    if what == 117 {
+        if value < 64 { return at }
+        for k in 1..=LOOPS {
+            let .Some(l) = p.loops[LOOPS - k] else { continue }
+            p.loops[LOOPS - k] = if l.1 == 1 { .None } else { .Some((l.0, l.1.saturating_sub(1))) }
+            return if l.1 == 1 { at } else { l.0 }
+        }
+        return at
+    }
+    if what == 64 { p.pedals[c] = value >= 64 }
+    if what == 112 { p.kept[c] = value >= 64 }
+    p.driver.send(176 | c, what, value)
+    at
+}
+
+/// Keeps in mind when a note ends. With too many at once the first is forgotten, and sounds until its voice is taken.
+priv fn Player.begin(mut p: Player, channel: u64, key: u64, long: u64) {
+    let free = p.ends.find_index({ e => e.channel == FREE })
+    if free is .Some(_) { p.sounding += 1 }
+    p.ends[free ?? 0] = End { channel, key, left: long.to_i64() - 1 }
+}
+
+priv fn Player.end_notes(mut p: Player) {
+    for i in 0..ENDS {
+        if p.sounding == 0 { return }
+        let e = p.ends[i]
+        if e.channel == FREE { continue }
+        // The driver comes back to the last of them until there is nothing left of it, and then counts all the others as over.
+        let last = i == ENDS - 1
+        p.ends[i].left = if last { std.num.min(e.left - 1, 0) } else { e.left - 1 }
+        if e.left > 0 { continue }
+        p.ends[i].channel = FREE
+        p.sounding = if last { 0 } else { p.sounding - 1 }
+        p.driver.send(128 | e.channel, e.key, 0)
+    }
+}
+
+/// At the end pedals go up. Notes that still sound go on.
+priv fn Player.finish(mut p: Player) {
+    for c in 0..16u64 {
+        if p.pedals[c] { p.driver.send(176 | c, 64, 0) }
+        if p.kept[c] { p.driver.send(176 | c, 112, 0) }
+    }
+}

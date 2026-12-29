@@ -1,0 +1,408 @@
+/// What LBA1's driver for a Sound Blaster 16, `A32SP2FM.DLL`, makes of notes: which of the chip's voices plays each, with what
+/// sound and how loud, and in which order the chip's registers are told. It follows that program step by step, its mistakes too.
+/// `scripts/lba1fm.py` runs it to compare.
+///
+/// The sounds are in `SAMPLE.OPL`: 24 numbers for four oscillators, or 13 for two. The chip plays six of the first kind at once.
+namespace hqr.fm
+
+/// A register from 0 to 511 is set, in one of the turns that the driver has 120 of in a second.
+@derive(Copy, Eq, Show)
+pub struct Write { pub turn: u32, pub register: u16, pub value: u8 }
+
+const VOICES: u64 = 18
+/// How many notes it knows of at once, heard or not.
+const NOTES: u64 = 20
+const NONE: u64 = 255
+/// The channel for drums, whose notes are sounds of their own in this bank.
+const DRUMS: u64 = 9
+const DRUM_BANK: u64 = 127
+/// The first voice of each four oscillators, in the order that they are taken.
+const FOURS: [u64; 6] = [0, 1, 2, 9, 10, 11]
+/// What of a voice is to be written.
+const TIMES: u64 = 128
+const LOUDNESS: u64 = 64
+const FADES: u64 = 32
+const WAVES: u64 = 16
+const SIDES: u64 = 8
+const PITCH: u64 = 1
+const ALL: u64 = 249
+const KEY: u64 = 32
+/// The pitch of the C above the middle one, in the fourth octave: the table that the driver has follows from it to the last bit.
+const C: f64 = 689.765
+/// The sounds that channels 1 to 9 have at first, those of a Roland MT-32.
+const PROGRAMS: [u64; 9] = [68, 48, 95, 78, 41, 3, 110, 122, 255]
+
+/// One sound of the file.
+struct Timbre { bank: u64, patch: u64, data: Vec<u8> }
+
+struct Channel {
+    volume: u64 = 127
+    pan: u64 = 64
+    expression: u64 = 127
+    modulation: u64 = 0
+    bend: u64 = 8192
+    pedal: u64 = 0
+    protected: u64 = 0
+    bank: u64 = 0
+    program: u64 = NONE
+    timbre: u64 = NONE
+    /// How many voices play for it.
+    voices: u64 = 0
+}
+
+struct Note {
+    on: bool = false
+    channel: u64 = 0
+    key: u64 = 0
+    /// What it is played as, before the sound's own shift.
+    pitch: i64 = 0
+    shift: i64 = 0
+    velocity: u64 = 0
+    timbre: u64 = 0
+    four: bool = false
+    voice: u64 = NONE
+    /// The pedal holds it.
+    held: bool = false
+    pressed: bool = false
+    /// The last that was written of its pitch.
+    high: u64 = 0
+    /// What is to be written.
+    todo: u64 = 0
+}
+
+pub struct Driver {
+    timbres: Vec<Timbre> = []
+    channels: Vec<Channel>
+    notes: Vec<Note>
+    /// Which channel each voice plays for.
+    taken: Vec<u64>
+    /// Which voices are joined in fours.
+    joined: u64 = 0
+    last_two: u64 = 17
+    last_four: u64 = 5
+    pitches: Vec<u64>
+    pub turn: u64 = 0
+    pub writes: Vec<Write> = []
+}
+
+/// The driver as it is once it has set up the chip.
+pub fn driver() -> Driver {
+    let pitches = Vec.with_capacity<u64>(192)
+    for i in 0..192u64 { pitches.push(std.f64.round(C * std.f64.pow(2.0, i.to_f64() / 192.0) / (if i < 110 { 1.0 } else { 2.0 })).to_u64()) }
+    let d = Driver { channels: Vec.filled<Channel>(16, Channel {}), notes: Vec.filled<Note>(NOTES, Note {}), taken: Vec.filled<u64>(VOICES, NONE), pitches: move pitches }
+    for i in 0..PROGRAMS.len() { d.channels[i + 1].program = PROGRAMS[i] }
+    d.write(261, 1)
+    d.write(260, 0)
+    for bank in 0..2u64 {
+        for r in 1..=245u64 {
+            let place = r & 31
+            let value: u64 = if place > 21 || r < 32 { 0 } else { match r >> 5 { 1 => 1, 2 => 63, 3 => 255, 4 => 15, _ => 0 } }
+            let first: u64 = if r == 1 { 32 } else if r == 4 { 96 } else if r == 189 { 192 } else { value }
+            d.write(bank << 8 | r, if bank == 0 { first } else if r == 5 { 1 } else { value })
+        }
+    }
+    d
+}
+
+/// Gives it a sound. False if it isn't of a kind that it can play.
+pub fn Driver.install(mut d: Driver, bank: u64, patch: u64, move data: Vec<u8>) -> bool {
+    if data.len() != 25 && data.len() != 14 { return false }
+    if d.timbre(bank, patch) != NONE { return true }
+    d.timbres.push(Timbre { bank, patch, data: move data })
+    for i in 0..16u64 { if d.channels[i].program == patch && d.channels[i].bank == bank { d.channels[i].timbre = d.timbres.len() - 1 } }
+    true
+}
+
+priv fn Driver.timbre(d: Driver, bank: u64, patch: u64) -> u64 { d.timbres.find_index({ t => t.bank == bank && t.patch == patch }) ?? NONE }
+
+priv fn Driver.write(mut d: Driver, register: u64, value: u64) { d.writes.push(Write { turn: d.turn.to_u32(), register: register.to_u16(), value: (value & 255).to_u8() }) }
+
+/// Writes for a voice's first or second oscillator.
+priv fn Driver.write_slot(mut d: Driver, voice: u64, second: u64, register: u64, value: u64) {
+    let v = voice % 9
+    d.write(voice / 9 << 8 | register + v / 3 * 8 + v % 3 + 3 * second, value)
+}
+
+priv fn Driver.write_voice(mut d: Driver, voice: u64, register: u64, value: u64) { d.write(voice / 9 << 8 | register + voice % 9, value) }
+
+/// Which bit joins this voice with the one three before or after it.
+priv fn joins(voice: u64) -> u64 {
+    if voice % 9 > 5 { return 0 }
+    1 << (voice % 9 % 3 + (if voice > 8 { 3 } else { 0 }))
+}
+
+/// Products of two numbers up to 127 are again.
+priv fn product(a: u64, b: u64) -> u64 {
+    let v = a * b * 2 >> 8 & 255
+    if v == 0 { 0 } else { v + 1 }
+}
+
+/// A message as in a MIDI file.
+pub fn Driver.send(mut d: Driver, status: u64, a: u64, b: u64) {
+    let c = status & 15
+    match status >> 4 {
+        8 => d.release(c, a),
+        9 => if c >= 1 && c <= 9 { if b == 0 { d.release(c, a) } else { d.play(c, a, b) } },
+        11 => d.control(c, a, b),
+        12 => {
+            d.channels[c].program = a
+            d.channels[c].timbre = d.timbre(d.channels[c].bank, a)
+        }
+        14 => {
+            d.channels[c].bend = b << 7 | a
+            d.refresh(c, PITCH)
+        }
+        // How hard a key is held changes nothing.
+        _ => {}
+    }
+}
+
+priv fn Driver.control(mut d: Driver, c: u64, number: u64, value: u64) {
+    match number {
+        1 => {
+            d.channels[c].modulation = value
+            d.refresh(c, TIMES)
+        }
+        7 => {
+            d.channels[c].volume = value
+            d.refresh(c, LOUDNESS)
+        }
+        10 => {
+            d.channels[c].pan = value
+            d.refresh(c, SIDES)
+        }
+        11 => {
+            d.channels[c].expression = value
+            d.refresh(c, LOUDNESS)
+        }
+        64 => {
+            d.channels[c].pedal = value
+            if value < 64 { d.lift(c) }
+        }
+        112 => d.channels[c].protected = value,
+        114 => d.channels[c].bank = value,
+        121 => {
+            d.channels[c].pedal = 0
+            d.lift(c)
+            d.channels[c].modulation = 0
+            d.channels[c].expression = 127
+            d.channels[c].bend = 8192
+            d.refresh(c, TIMES | LOUDNESS | PITCH)
+        }
+        123 => for i in 0..NOTES { if d.notes[i].on && d.notes[i].channel == c { d.release(c, d.notes[i].pitch.to_u64()) } },
+        _ => {}
+    }
+}
+
+/// The pedal goes up. A drum it holds is looked for under another number than its key, and stays.
+priv fn Driver.lift(mut d: Driver, c: u64) { for i in 0..NOTES { if d.notes[i].on && d.notes[i].channel == c && d.notes[i].held { d.release(c, d.notes[i].pitch.to_u64()) } } }
+
+priv fn Driver.refresh(mut d: Driver, c: u64, what: u64) {
+    for i in 0..NOTES {
+        if !d.notes[i].on || d.notes[i].channel != c { continue }
+        d.notes[i].todo = d.notes[i].todo | what
+        d.update(i)
+    }
+}
+
+priv fn Driver.release(mut d: Driver, c: u64, key: u64) {
+    for i in 0..NOTES {
+        let n = d.notes[i]
+        if !n.on || n.key != key || n.channel != c { continue }
+        if d.channels[c].pedal >= 64 { d.notes[i].held = true } else {
+            d.leave(i)
+            d.notes[i].on = false
+        }
+    }
+}
+
+priv fn Driver.play(mut d: Driver, c: u64, key: u64, velocity: u64) {
+    let of = if c == DRUMS { d.timbre(DRUM_BANK, key) } else { d.channels[c].timbre }
+    if of == NONE { return }
+    let free = d.notes.find_index({ n => !n.on }) ?? NONE
+    if free == NONE { return }
+    // A sound of its own shifts the key, up or down, and a drum's is the key.
+    let own = d.timbres[of].data[2].to_i64()
+    let (pitch, shift) = if c == DRUMS { (own, 0i64) } else { (key.to_i64(), if own > 127 { own - 256 } else { own }) }
+    d.notes[free] = Note {
+        on: true, channel: c, key, pitch, shift,
+        velocity: 82 + 3 * (velocity >> 3), timbre: of, four: d.timbres[of].data.len() == 25, pressed: true, todo: ALL,
+    }
+    d.find_voice(free)
+}
+
+/// Gives a note a voice that is free, the next after the last that was given, or one that another note has.
+priv fn Driver.find_voice(mut d: Driver, i: u64) {
+    if d.notes[i].four {
+        for _ in 0..6u64 {
+            d.last_four = (d.last_four + 1) % 6
+            let v = FOURS[d.last_four]
+            if d.taken[v] == NONE && d.taken[v + 3] == NONE { return d.give(i, v) }
+        }
+    } else {
+        for _ in 0..VOICES {
+            d.last_two = (d.last_two + 1) % VOICES
+            if d.taken[d.last_two] == NONE { return d.give(i, d.last_two) }
+        }
+    }
+    d.share_out()
+}
+
+/// The driver can have let go of the voice that it is about to give, and then counts one that isn't there.
+priv fn Driver.give(mut d: Driver, i: u64, voice: u64) {
+    let c = d.notes[i].channel
+    d.notes[i].voice = voice
+    d.channels[c].voices += 1
+    if voice == NONE { return }
+    d.taken[voice] = c
+    if d.notes[i].four { d.taken[voice + 3] = c }
+    d.notes[i].todo = ALL
+    d.update(i)
+}
+
+/// Takes a note's voice away, which lets go of its key.
+priv fn Driver.leave(mut d: Driver, i: u64) {
+    let n = d.notes[i]
+    if n.voice == NONE { return }
+    d.notes[i].pressed = false
+    d.notes[i].todo = n.todo | PITCH
+    d.update(i)
+    d.channels[n.channel].voices -= 1
+    if n.four { d.taken[n.voice + 3] = NONE }
+    d.taken[n.voice] = NONE
+    d.notes[i].voice = NONE
+    d.notes[i].on = false
+}
+
+/// Notes without a voice take those of others: the more voices a channel has, the less its notes count.
+priv fn Driver.share_out(mut d: Driver) {
+    let worth = Vec.filled<u64>(NOTES, 0)
+    let count: u64 = 0
+    for i in 0..NOTES {
+        let n = d.notes[i]
+        if !n.on { continue }
+        count += 1
+        worth[i] = (if d.channels[n.channel].protected >= 64 { 65_535 } else { 32_767 }) - d.channels[n.channel].voices
+    }
+    while count > 0 {
+        let (most, least, least_four): (u64, u64, u64) = (0, 65_535, 65_535)
+        let (needs, has, has_four) = (NONE, NONE, NONE)
+        for i in 0..NOTES {
+            let n = d.notes[i]
+            if !n.on { continue }
+            if n.voice == NONE {
+                if worth[i] >= most {
+                    most = worth[i]
+                    needs = i
+                }
+                continue
+            }
+            if n.voice % 9 < 3 && worth[i] <= least_four {
+                least_four = worth[i]
+                has_four = i
+            }
+            if worth[i] <= least {
+                least = worth[i]
+                has = i
+            }
+        }
+        if most < least || most == 0 { return }
+        if d.notes[needs].four {
+            // Where only second halves of fours are taken the driver takes whatever its memory holds.
+            if has_four == NONE { return }
+            has = has_four
+            if !d.notes[has].four {
+                // The other half goes too. It is looked for by the note's place instead of its voice.
+                let other = beside(has)
+                if d.notes.find_index({ n => n.on && n.voice == other }) is .Some(o) { d.leave(o) }
+            }
+        }
+        if has == NONE { return }
+        let voice = d.notes[has].voice
+        d.leave(has)
+        d.give(needs, voice)
+        count -= 1
+    }
+}
+
+/// The voice that this one makes four oscillators with. The driver asks this of notes, of which there are more than voices.
+priv fn beside(voice: u64) -> u64 { if voice > 17 { voice - 12 } else if voice % 9 > 5 { NONE } else if voice % 9 > 2 { voice - 3 } else { voice + 3 } }
+
+/// Writes what is to be written of a note.
+priv fn Driver.update(mut d: Driver, i: u64) {
+    let n = d.notes[i]
+    if n.voice == NONE { return }
+    let (c, t) = (d.channels[n.channel], d.timbres[n.timbre].data.clone())
+    let loud = product(product(c.volume, c.expression), n.velocity)
+    let joined = if n.four { d.joined | joins(n.voice) } else { d.joined & ~joins(n.voice) }
+    if joined != d.joined {
+        d.joined = joined
+        d.write(260, joined)
+        if !n.four {
+            // The voice that isn't joined any more is made silent.
+            for second in 0..2u64 { d.write_slot(beside(n.voice), second, 128, 15) }
+            d.write_voice(beside(n.voice), 176, 0)
+        }
+    }
+    // Which oscillators are heard, and so get quieter: with four, by how both halves are joined.
+    let kind = if n.four { (t[8].to_u64() & 1) | t[8].to_u64() >> 6 & 2 } else { t[8].to_u64() & 1 }
+    if n.four {
+        d.half(n, c, n.voice + 3, t[14..18], t[20..24], (t[18], t[24]), kind >> 1, [2u64, 2, 2, 3][kind], loud)
+        d.half(n, c, n.voice, t[3..7], t[9..13], (t[7], t[13]), kind & 1 | t[8].to_u64() & 14, [0u64, 1, 2, 1][kind], loud)
+    } else { d.half(n, c, n.voice, t[3..7], t[9..13], (t[7], t[13]), kind | t[8].to_u64() & 14, kind | 2, loud) }
+    if n.todo & PITCH != 0 { d.tune(i, c.bend) }
+    d.notes[i].todo = 0
+}
+
+/// Writes for two oscillators. Each has four numbers and a wave.
+priv fn Driver.half(mut d: Driver, n: Note, c: Channel, voice: u64, first: [u8], second: [u8], waves: (u8, u8), joined: u64, heard: u64, loud: u64) {
+    if n.todo & TIMES != 0 {
+        let shakes: u64 = if c.modulation >= 64 { 64 } else { 0 }
+        d.write_slot(voice, 0, 32, first[0].to_u64() | shakes)
+        d.write_slot(voice, 1, 32, second[0].to_u64() | shakes)
+    }
+    if n.todo & LOUDNESS != 0 {
+        for k in 0..2u64 {
+            let v = (if k == 0 { first[1] } else { second[1] }).to_u64()
+            let level = 63 - (v & 63)
+            if heard >> k & 1 != 0 { level = level * loud / 127 }
+            d.write_slot(voice, k, 64, 63 - level | v & 192)
+        }
+    }
+    if n.todo & FADES != 0 {
+        d.write_slot(voice, 0, 96, first[2].to_u64())
+        d.write_slot(voice, 1, 96, second[2].to_u64())
+        d.write_slot(voice, 0, 128, first[3].to_u64())
+        d.write_slot(voice, 1, 128, second[3].to_u64())
+    }
+    if n.todo & WAVES != 0 {
+        d.write_slot(voice, 1, 224, waves.1.to_u64())
+        d.write_slot(voice, 0, 224, waves.0.to_u64())
+    }
+    if n.todo & SIDES != 0 { d.write_voice(voice, 192, joined | (if c.pan <= 27 { 32 } else if c.pan >= 100 { 16 } else { 48 })) }
+}
+
+/// Presses or lets go of a note's key, or changes its pitch.
+priv fn Driver.tune(mut d: Driver, i: u64, bend: u64) {
+    let n = d.notes[i]
+    if !n.pressed {
+        d.write_voice(n.voice, 176, n.high & 223)
+        return
+    }
+    // In 16ths of a halftone, within 8 octaves.
+    let key = n.pitch + n.shift - 12
+    while key < 0 { key += 12 }
+    while key > 95 { key -= 12 }
+    let fine = key * 256 + ((bend / 32).to_i64() - 256) * 12 + 8
+    // Rounded down, also below 0.
+    let at = (fine + 65_536) / 16 - 4096
+    while at < 0 { at += 192 }
+    while at > 1535 { at -= 192 }
+    let place = at.to_u64()
+    let (octave, pitch) = (place / 192, d.pitches[place % 192])
+    if place % 192 < 110 { if octave > 0 { octave -= 1 } else { pitch = pitch >> 1 } }
+    let high = octave << 2 | pitch >> 8 & 3 | KEY
+    d.write_voice(n.voice, 160, pitch & 255)
+    d.notes[i].high = high
+    d.write_voice(n.voice, 176, high)
+}

@@ -92,12 +92,13 @@ struct Tunes {
 fn State.in_music(s: State) -> bool { s.tabs[s.tab].kind == .Music }
 
 fn music_kept(p: hqr.pieces.Piece) -> str {
-    match p.way { .Vorbis => "Ogg Vorbis", .Wave => "WAV", .Track => "CD track" }
+    match p.way { .Vorbis => "Ogg Vorbis", .Wave => "WAV", .Track => "CD track", .Notes => "MIDI" }
 }
 
 priv fn music_facts(mut s: State, set: hqr.gallery.Set) {
     let p = set.music[s.picked]
-    s.facts = [("File", p.name.clone()), ("Stored as", music_kept(p))]
+    // The panel has room for four with the length. Notes have no file of their own.
+    s.facts = if p.way == .Notes { [("Stored as", p.name.clone()), ("Played by", "Sound Blaster FM")] } else { [("File", p.name.clone()), ("Stored as", music_kept(p))] }
     let count = s.places_heard().len()
     s.facts.push(("Heard in", if count == 1 { "1 scene" } else if count == 0 { "no scene" } else { "$count scenes" }))
 }

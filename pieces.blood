@@ -1,8 +1,8 @@
 /// The music of a game: which pieces there are, by the numbers that its scenes and scripts use, and where each is kept.
 ///
 /// LBA1 plays numbers 1 to 9 off its CD, as tracks 2 to 10, when there is one (`PlayMusic` in `AMBIANCE.C`), and every
-/// other number as MIDI, which isn't read here. The CD is an image beside the game's files, and a cue sheet says where the
-/// tracks are. LBA2 has 25 pieces with names (`ListJingle` in `MUSIC.CPP`): WAV files in a folder `MUSIC`, there or on
+/// other number as MIDI, off entry N of `MIDI_SB.HQR` with a Sound Blaster, whose instruments are in `SAMPLE.OPL`. Without the CD
+/// all are MIDI. The CD is an image beside the game's files, and a cue sheet says where the tracks are. LBA2 has 25 pieces with names (`ListJingle` in `MUSIC.CPP`): WAV files in a folder `MUSIC`, there or on
 /// its CD, some of them audio tracks of the CD in some releases, and in today's releases Ogg Vorbis under other names.
 namespace hqr.pieces
 
@@ -13,14 +13,16 @@ const NAMES: [str; 25] = [
     "JADPCM16", "JADPCM17", "JADPCM18", "LOGADPCM",
 ]
 /// What the games' sources call some: "theme LBA2", "Musique Mosquibees", the menu's and the company's logo (`DEFINES.H`,
-/// `MUSIC.H`), and in LBA1 the dream before the first film (`PERSO.C`) and the menu (`GAMEMENU.C`).
+/// `MUSIC.H`), and in LBA1 the dream before the first film (`PERSO.C`), the menu and the company's logo (`GAMEMENU.C`).
 const CALLED_2: [(u64, str); 4] = [(6, "Theme"), (2, "Mosquibees"), (21, "Menu"), (24, "Logo")]
-const CALLED_1: [(u64, str); 2] = [(1, "Dream"), (9, "Menu")]
+const CALLED_1: [(u64, str); 3] = [(1, "Dream"), (9, "Menu"), (31, "Logo")]
 /// LBA2's CD with one audio track has the theme on it, and that with more has numbers 1 to 6 (lba2cc's `CDTRACKS.CPP`).
 const THEME: u64 = 6
 const TRACKS_1: u64 = 9
 /// The longest cue sheet.
 const SHEET_MAX: u64 = 65_536
+/// The longest archive of notes, and the longest file of instruments. LBA1's have 56 KB and 5 KB.
+pub const NOTES_MAX: u64 = 4_194_304
 const SECTOR: u64 = 2352
 const SECTORS_SECOND: u64 = 75
 /// The silence before an audio track, in sectors, which isn't part of any.
@@ -32,7 +34,7 @@ const BROKEN: u64 = 3
 const QUIET: i64 = 8
 
 @derive(Copy, Eq, Show)
-pub enum Way { Vorbis, Wave, Track }
+pub enum Way { Vorbis, Wave, Track, Notes }
 
 pub struct Piece {
     /// What the game's scenes and scripts call it by.
@@ -41,7 +43,10 @@ pub struct Piece {
     /// What it is about, if the sources say.
     pub called: str
     pub way: Way
+    /// Its bytes, or for notes the archive that they are an entry of, by the piece's number.
     pub span: hqr.disc.Span
+    /// The file of the instruments that play notes.
+    pub instruments: Option<hqr.disc.Span> = .None
 }
 
 /// The pieces of a game whose files are in `dir`. What can't be read is left out.
@@ -50,6 +55,7 @@ pub fn find(dir: str, game: u64) -> Vec<Piece> needs { std.sys.Fs } {
     let out: Vec<Piece> = []
     if game == 1 {
         for t in tracks { if t.number >= 2 && t.number < 2 + TRACKS_1 { out.push(Piece { number: t.number - 1, name: "Track ${t.number}", called: called(CALLED_1, t.number - 1), way: t.way, span: t.span.clone() }) } }
+        add_notes(dir, mut out)
         return out
     }
     let own = files(dir)
@@ -73,6 +79,29 @@ pub fn find(dir: str, game: u64) -> Vec<Piece> needs { std.sys.Fs } {
         if move found is .Some(f) { out.push(Piece { number: i, name: name.clone(), called: called(CALLED_2, i), way: f.0, span: move f.1 }) }
     }
     out
+}
+
+/// The numbers that the CD doesn't have, as notes.
+priv fn add_notes(dir: str, mut out: Vec<Piece>) needs { std.sys.Fs } {
+    let (archive, instruments): (Option<hqr.disc.Span>, Option<hqr.disc.Span>) = (.None, .None)
+    for e in std.sys.Fs.list(dir) ?? [] {
+        if e.kind == .Dir { continue }
+        match std.text.ascii_upper_str(e.name) {
+            "MIDI_SB.HQR" => archive = (try hqr.disc.plain("$dir/${e.name}")).ok(),
+            "SAMPLE.OPL" => instruments = (try hqr.disc.plain("$dir/${e.name}")).ok(),
+            _ => {}
+        }
+    }
+    if archive is .Some(a) && instruments is .Some(i) {
+        if a.size > NOTES_MAX { return }
+        let .Some(all) = (try hqr.archive.parse(a.read() ?? [])).ok() else { return }
+        for n in 0..all.slots.len() {
+            if all.slots[n] is .Entry(_) && !out.any({ p => p.number == n }) {
+                out.push(Piece { number: n, name: "MIDI $n", called: called(CALLED_1, n), way: .Notes, span: a.clone(), instruments: .Some(i.clone()) })
+            }
+        }
+        out.sort_by { p, q => p.number.cmp(q.number) }
+    }
 }
 
 /// For a game without music: the file that a cue sheet in `dir` says its tracks are in, and whether that isn't there or can't be read.

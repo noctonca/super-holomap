@@ -1,0 +1,441 @@
+/// The sound chip of a Sound Blaster 16, Yamaha's YMF262 or OPL3: it makes notes out of 36 oscillators, by turns 18 pairs or
+/// fours of them, as numbers written to its registers say. Its rhythm mode and its timers, which LBA1's driver leaves alone,
+/// aren't here.
+///
+/// This is a translation of Nuked OPL3, version 1.8, into Blood, changed on 2026-12-29: the oscillators are worked out one after
+/// the other for up to 64 moments at once, and the two tables that the chip has inside are computed.
+///
+/// Copyright (C) 2013-2020 Nuke.YKT
+///
+/// Nuked OPL3 is free software: you can redistribute it and/or modify it under the terms of the GNU Lesser General Public
+/// License as published by the Free Software Foundation, either version 2.1 of the License, or (at your option) any later
+/// version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+/// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details. Its text is
+/// in cpp/opl3/LICENSE.
+///
+/// Thanks, from there: MAME Development Team (Jarek Burczynski, Tatsuyuki Satoh), for how feedback is worked out;
+/// forums.submarine.org.uk (carbon14, opl3), for the tremolo and the phases; OPLx decapsulated (Matthew Gambrell, Olli
+/// Niemitalo), for the tables; siliconpr0n.org (John McMaster, digshadow), for pictures of the chip.
+namespace hqr.opl3
+
+/// How many moments a second it makes: the clock that it and the timer of a PC divide, by 288.
+pub const RATE: u64 = 49_716
+/// The tremolo changes only every so many moments, and all else that all oscillators share even less often.
+const BLOCK: u64 = 64
+const SLOTS: u64 = 36
+/// Where an oscillator's sound goes or comes from, if not from one of them: nowhere, and its own.
+const NOWHERE: u64 = 36
+const ITSELF: u64 = 37
+/// No louder than nothing.
+const SILENT: u64 = 511
+/// The four parts of a note.
+const ATTACK: u64 = 0
+const DECAY: u64 = 1
+const SUSTAIN: u64 = 2
+const RELEASE: u64 = 3
+/// How many times as fast an oscillator goes, in halves.
+const TIMES: [u64; 16] = [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 20, 24, 24, 30, 30]
+/// How much quieter high notes get.
+const LOWER: [u64; 16] = [0, 32, 40, 45, 48, 51, 53, 55, 56, 58, 59, 60, 61, 62, 63, 64]
+const LOWER_BY: [u64; 4] = [8, 1, 2, 0]
+const STEPS: [u64; 16] = [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 1, 1, 0]
+/// The first oscillator of each channel. The second is three later.
+const FIRST: [u64; 18] = [0, 1, 2, 6, 7, 8, 12, 13, 14, 18, 19, 20, 24, 25, 26, 30, 31, 32]
+/// The most that attenuation and wave come to together.
+const LEVELS: u64 = 16_384
+const WAVE: u64 = 1024
+/// In a table of waves: the lower half of one.
+const BELOW: u64 = 32_768
+
+struct Slot {
+    channel: u64
+    /// Its last sound, and the one before.
+    out: i64 = 0
+    before: i64 = 0
+    /// How much quieter it is than it could be, and in which part of the note.
+    level: u64 = SILENT
+    part: u64 = RELEASE
+    phase: u64 = 0
+    key: bool = false
+    tremolo: bool = false
+    vibrato: bool = false
+    holds: bool = false
+    follows: bool = false
+    times: u64 = 1
+    lower: u64 = 8
+    lowered: u64 = 0
+    quiet: u64 = 0
+    attack: u64 = 0
+    decay: u64 = 0
+    sustain: u64 = 0
+    release: u64 = 0
+    wave: u64 = 0
+    /// Whose sound bends its wave.
+    from: u64 = NOWHERE
+    left: bool = false
+    right: bool = false
+}
+
+/// Two oscillators by themselves, or the first or second two of four.
+@derive(Copy, Eq)
+enum Role { Two, Four, Rest }
+
+@derive(Copy)
+struct Channel {
+    role: Role = .Two
+    /// What was last written of its pitch, and what counts.
+    said: (u64, u64)
+    pitch: u64 = 0
+    octave: u64 = 0
+    key: u64 = 0
+    feedback: u64 = 0
+    adds: bool = false
+    left: bool = true
+    right: bool = true
+}
+
+/// What never changes: every wave as it is before it is made loud, and how loud each attenuation is.
+pub struct Tables { waves: Vec<u16>, powers: Vec<i16> }
+
+pub struct Chip {
+    slots: Vec<Slot>
+    channels: Vec<Channel>
+    timer: u64 = 0
+    /// The clock of the parts of notes goes at half the speed. What it last did, and whether it does something next.
+    slow: u64 = 0
+    odd: bool = false
+    adds: u64 = 0
+    fine: u64 = 0
+    wide: bool = false
+    split: bool = false
+    /// Where the tremolo and the vibrato are, and how strong they are.
+    trembles: u64 = 0
+    tremolo: u64 = 0
+    shakes: u64 = 0
+    deep: bool = false
+    broad: bool = false
+    /// The left side of the next moment, which the chip has ready a moment early.
+    late: i64 = 0
+}
+
+pub fn tables() -> Tables {
+    let sine = Vec.with_capacity<u64>(256)
+    for i in 0..256u64 { sine.push(std.f64.round(-std.f64.log2(std.f64.sin((i.to_f64() + 0.5) * std.f64.PI / 512.0)) * 256.0).to_u64()) }
+    let waves = Vec.with_capacity<u16>(8 * WAVE)
+    for kind in 0..8u64 {
+        for p in 0..WAVE {
+            let low = p & 255
+            let round = if p & 256 != 0 { sine[255 - low] } else { sine[low] }
+            let twice = sine[(if p & 128 != 0 { (p ^ 255) << 1 } else { p << 1 }) & 255]
+            let v = match kind {
+                0 => round + (if p & 512 != 0 { BELOW } else { 0 }),
+                1 => if p & 512 != 0 { 4096 } else { round },
+                2 => round,
+                3 => if p & 256 != 0 { 4096 } else { sine[low] },
+                4 => (if p & 512 != 0 { 4096 } else { twice }) + (if p & 768 == 256 { BELOW } else { 0 }),
+                5 => if p & 512 != 0 { 4096 } else { twice },
+                6 => if p & 512 != 0 { BELOW } else { 0 },
+                _ => if p & 512 != 0 { ((511 - (p & 511)) << 3) + BELOW } else { p << 3 },
+            }
+            waves.push(v.to_u16())
+        }
+    }
+    let loud = Vec.with_capacity<u64>(256)
+    for i in 0..256u64 { loud.push(std.f64.round(std.f64.pow(2.0, (255 - i).to_f64() / 256.0) * 1024.0).to_u64()) }
+    let powers = Vec.with_capacity<i16>(LEVELS)
+    for i in 0..LEVELS {
+        let level = std.num.min(i, 8191)
+        powers.push(((loud[level & 255] << 1) >> (level >> 8)).to_i16())
+    }
+    Tables { waves: move waves, powers: move powers }
+}
+
+pub fn chip() -> Chip {
+    let slots = Vec.filled<Slot>(SLOTS, Slot { channel: 0 })
+    for c in 0..18u64 { for i in 0..2u64 { slots[FIRST[c] + 3 * i].channel = c } }
+    let out = Chip { slots: move slots, channels: Vec.filled<Channel>(18, Channel { said: (0, 0) }) }
+    for c in 0..18u64 { out.wire(c) }
+    out
+}
+
+pub fn Chip.kept(c: Chip) -> Chip {
+    Chip {
+        slots: c.slots.clone(), channels: c.channels.clone(), timer: c.timer, slow: c.slow, odd: c.odd, adds: c.adds, fine: c.fine, wide: c.wide, split: c.split,
+        trembles: c.trembles, tremolo: c.tremolo, shakes: c.shakes, deep: c.deep, broad: c.broad, late: c.late,
+    }
+}
+
+/// Writes to a register, from 0 to 511.
+pub fn Chip.write(mut c: Chip, register: u64, value: u64) {
+    let (bank, low) = (register >> 8 & 1, register & 255)
+    let group = low >> 4
+    if group == 10 || group == 11 || group == 12 {
+        if register == 189 {
+            c.deep = value & 128 != 0
+            c.broad = value & 64 != 0
+        }
+        if low & 15 < 9 { c.write_channel(9 * bank + (low & 15), group, value) }
+        return
+    }
+    if group == 0 {
+        if register == 260 { c.pair_up(value) } else if register == 261 { c.wide = value & 1 != 0 } else if register == 8 { c.split = value & 64 != 0 }
+        return
+    }
+    // The oscillators of three channels, and then those that are paired with them.
+    let place = low & 31
+    if place > 21 || place & 7 > 5 { return }
+    let i = 18 * bank + 6 * (place >> 3) + (place & 7)
+    let (high, rest) = (value >> 4 & 15, value & 15)
+    match group >> 1 {
+        1 => {
+            c.slots[i].tremolo = value & 128 != 0
+            c.slots[i].vibrato = value & 64 != 0
+            c.slots[i].holds = value & 32 != 0
+            c.slots[i].follows = value & 16 != 0
+            c.slots[i].times = TIMES[rest]
+        }
+        2 => {
+            c.slots[i].lower = LOWER_BY[value >> 6 & 3]
+            c.slots[i].quiet = (value & 63) << 2
+            c.lower(i)
+        }
+        3 => {
+            c.slots[i].attack = high
+            c.slots[i].decay = rest
+        }
+        4 => {
+            c.slots[i].sustain = if high == 15 { 31 } else { high }
+            c.slots[i].release = rest
+        }
+        7 => c.slots[i].wave = value & (if c.wide { 7 } else { 3 }),
+        _ => {}
+    }
+}
+
+priv fn Chip.write_channel(mut c: Chip, n: u64, group: u64, value: u64) {
+    if group == 12 {
+        c.channels[n].feedback = value >> 1 & 7
+        c.channels[n].adds = value & 1 != 0
+        c.channels[n].left = !c.wide || value & 16 != 0
+        c.channels[n].right = !c.wide || value & 32 != 0
+        c.wire(if c.channels[n].role == .Rest { n - 3 } else { n })
+        return
+    }
+    let was = c.channels[n].said
+    c.channels[n].said = if group == 10 { (was.0 & 768 | value, was.1) } else { (was.0 & 255 | (value & 3) << 8, value >> 2 & 7) }
+    // The second half of four goes by what the first is told.
+    if c.channels[n].role == .Rest { return }
+    c.tune(n, c.channels[n].said)
+    if c.channels[n].role == .Four { c.tune(n + 3, c.channels[n].said) }
+    if group == 11 {
+        for i in 0..(if c.channels[n].role == .Four { 4 } else { 2u64 }) { c.slots[FIRST[n] + 3 * i].key = value & 32 != 0 }
+    }
+}
+
+/// Sets a channel to a pitch and an octave, and with them how fast its notes fade and how much quieter they are.
+priv fn Chip.tune(mut c: Chip, n: u64, to: (u64, u64)) {
+    c.channels[n].pitch = to.0
+    c.channels[n].octave = to.1
+    c.channels[n].key = to.1 << 1 | (to.0 >> (if c.split { 8 } else { 9 })) & 1
+    for i in 0..2u64 { c.lower(FIRST[n] + 3 * i) }
+}
+
+priv fn Chip.lower(mut c: Chip, i: u64) {
+    let of = c.channels[c.slots[i].channel]
+    c.slots[i].lowered = (LOWER[of.pitch >> 6] << 2).saturating_sub((8 - of.octave) << 5)
+}
+
+/// Which of the first channels have four oscillators, with those of the channel three after it.
+priv fn Chip.pair_up(mut c: Chip, value: u64) {
+    for bit in 0..6u64 {
+        let n = if bit < 3 { bit } else { bit + 6 }
+        if value >> bit & 1 != 0 {
+            c.channels[n].role = .Four
+            c.channels[n + 3].role = .Rest
+            c.tune(n + 3, (c.channels[n].pitch, c.channels[n].octave))
+        } else {
+            c.channels[n].role = .Two
+            c.channels[n + 3].role = .Two
+            c.tune(n + 3, c.channels[n + 3].said)
+            c.wire(n + 3)
+        }
+        c.wire(n)
+    }
+}
+
+/// Joins a channel's oscillators: which bends which, and which are heard.
+priv fn Chip.wire(mut c: Chip, n: u64) {
+    let (a, first) = (FIRST[n], c.channels[n])
+    c.slots[a].from = ITSELF
+    if first.role == .Two {
+        c.slots[a + 3].from = if first.adds { NOWHERE } else { a }
+        c.hear([a], first.adds, first)
+        c.hear([a + 3], true, first)
+        return
+    }
+    let second = c.channels[n + 3]
+    // Of the first two one is heard if they are added, or if only the second two bend each other.
+    c.slots[a + 3].from = if first.adds { NOWHERE } else { a }
+    c.slots[a + 6].from = if !first.adds && second.adds { NOWHERE } else { a + 3 }
+    c.slots[a + 9].from = if first.adds && second.adds { NOWHERE } else { a + 6 }
+    c.hear([a], first.adds, second)
+    c.hear([a + 3], !first.adds && second.adds, second)
+    c.hear([a + 6], first.adds && second.adds, second)
+    c.hear([a + 9], true, second)
+}
+
+priv fn Chip.hear(mut c: Chip, which: [u64], heard: bool, by: Channel) {
+    for i in which {
+        c.slots[i].left = heard && by.left
+        c.slots[i].right = heard && by.right
+    }
+}
+
+/// Adds the next `count` moments to `out`, left and right.
+pub fn Chip.play(mut c: Chip, t: Tables, count: u64, mut out: Vec<i16>) {
+    let left = count
+    // The sound of each oscillator, after its last from before.
+    let sounds = Vec.filled<i64>((SLOTS + 2) * (BLOCK + 1), 0)
+    let clocks = Vec.filled<u64>(BLOCK, 0)
+    while left > 0 {
+        // Another depth of the tremolo is heard one moment late.
+        let some = if c.tremolo != c.trembling() { 1 } else { std.num.min(left, BLOCK - c.timer % BLOCK) }
+        c.block(t, some, mut sounds, mut clocks, mut out)
+        left -= some
+    }
+}
+
+priv fn Chip.block(mut c: Chip, t: Tables, count: u64, mut sounds: Vec<i64>, mut clocks: Vec<u64>, mut out: Vec<i16>) {
+    for i in 0..count {
+        // What the clock says: whether it moves, how rare that is, and the last two bits of where it is.
+        clocks[i] = if c.odd { 1 | c.adds << 1 | c.fine << 5 } else { c.fine << 5 }
+        if c.odd {
+            let zeros: u64 = 0
+            while zeros < 13 && c.slow >> zeros & 1 == 0 { zeros += 1 }
+            c.adds = if zeros > 12 { 0 } else { zeros + 1 }
+            c.fine = c.slow & 3
+            c.slow += 1
+        }
+        c.odd = !c.odd
+    }
+    let stride = BLOCK + 1
+    for i in 0..SLOTS {
+        let s = c.slots[i]
+        sounds[i * stride] = s.out
+        let of = c.channels[s.channel]
+        c.slots[i] = s.sound(of, t, c.tremolo, c.step(s, of), clocks[..count], mut sounds, i * stride + 1)
+    }
+    c.mix(count, sounds, mut out)
+    c.timer += count
+    if c.timer % 64 == 0 { c.trembles = (c.trembles + 1) % 210 }
+    c.tremolo = c.trembling()
+    if c.timer % 1024 == 0 { c.shakes = (c.shakes + 1) & 7 }
+}
+
+priv fn Chip.trembling(c: Chip) -> u64 { (if c.trembles < 105 { c.trembles } else { 210 - c.trembles }) >> (if c.deep { 2 } else { 4 }) }
+
+/// How far an oscillator goes in a moment.
+priv fn Chip.step(c: Chip, s: Slot, of: Channel) -> u64 {
+    let pitch = of.pitch
+    if s.vibrato && c.shakes & 3 != 0 {
+        let by = (pitch >> 7 & 7) >> (c.shakes & 1) >> (if c.broad { 0 } else { 1 })
+        pitch = if c.shakes & 4 != 0 { pitch - by } else { pitch + by }
+    }
+    ((pitch << of.octave) >> 1) * s.times >> 1
+}
+
+/// The chip works out some oscillators only after a side has been added up, so that those are a moment late there.
+priv fn Chip.mix(mut c: Chip, count: u64, sounds: [i64], mut out: Vec<i16>) {
+    let stride = BLOCK + 1
+    let (left, right) = (Vec.filled<i64>(count, 0), Vec.filled<i64>(count, 0))
+    for i in 0..SLOTS {
+        let s = c.slots[i]
+        if s.left {
+            let from = i * stride + (if i < 33 { 1 } else { 0 })
+            let some = sounds[from..from + count]
+            for k in 0..count { left[k] += some[k] }
+        }
+        if s.right {
+            let from = i * stride + (if i < 15 { 1 } else { 0 })
+            let some = sounds[from..from + count]
+            for k in 0..count { right[k] += some[k] }
+        }
+    }
+    for k in 0..count {
+        out.push(std.num.clamp(c.late, -32768, 32767).to_i16())
+        out.push(std.num.clamp(right[k], -32768, 32767).to_i16())
+        c.late = left[k]
+    }
+}
+
+/// How fast a part of a note goes: 0 for not at all, or 4 to 63 and one more.
+priv fn Slot.speed(s: Slot, of: Channel, rate: u64) -> u64 {
+    if rate == 0 { return 0 }
+    let v = (if s.follows { of.key } else { of.key >> 2 }) + (rate << 2)
+    std.num.min(v >> 2, 15) << 2 | v & 3
+}
+
+/// By how much the clock moves a note on now, as a power of two, or 0.
+priv fn moves(speed: u64, clock: u64) -> u64 {
+    let (high, low) = (speed >> 2, speed & 3)
+    if speed == 0 { return 0 }
+    if high < 12 {
+        if clock & 1 == 0 { return 0 }
+        return match high + (clock >> 1 & 15) { 12 => 1, 13 => low >> 1, 14 => low & 1, _ => 0 }
+    }
+    let v = std.num.min((high & 3) + STEPS[low * 4 + (clock >> 5)], 3)
+    if v == 0 { clock & 1 } else { v }
+}
+
+/// Works out one oscillator for as many moments as there are clocks, into `sounds` from `at` on, and gives it as it is then.
+priv fn Slot.sound(s: Slot, of: Channel, t: Tables, tremolo: u64, step: u64, clocks: [u64], mut sounds: Vec<i64>, at: u64) -> Slot {
+    let now = s
+    let (level, part, phase, last, before) = (s.level, s.part, s.phase, s.out, s.before)
+    let still = s.quiet + (s.lowered >> s.lower) + (if s.tremolo { tremolo } else { 0 })
+    let own = s.from == ITSELF && of.feedback != 0
+    let bend = (9 - of.feedback).to_i64()
+    let from = (if s.from == ITSELF { NOWHERE } else { s.from }) * (BLOCK + 1) + 1
+    let speeds = [s.speed(of, s.attack), s.speed(of, s.decay), if s.holds { 0 } else { s.speed(of, s.release) }, s.speed(of, s.release)]
+    // Nothing about how loud it is changes: it is over, or is held.
+    let steady = if s.key { part == SUSTAIN && speeds[SUSTAIN] == 0 && level < 504 } else { part == RELEASE && level == SILENT }
+    let kind = s.wave * WAVE
+    for i in 0..clocks.len() {
+        let bent = if own { (before + last) >> bend } else { sounds[from + i] }
+        before = last
+        last = t.voice(kind, phase >> 9, bent, level + still)
+        sounds[at + i] = last
+        if steady {
+            phase = (phase + step) & 0xffff_ffff
+            continue
+        }
+        // What this moment does to the note is heard in the next.
+        let start = s.key && part == RELEASE
+        let speed = speeds[if start { ATTACK } else { part }]
+        let by = moves(speed, clocks[i])
+        let over = level & 504 == 504
+        let (next, turn) = (level, part)
+        if part == ATTACK {
+            // Towards 0, the faster the further away it is.
+            if level == 0 { turn = DECAY } else if s.key && by > 0 && speed < 60 { next -= (level + (16 >> by)) >> (4 - by) }
+        } else if start { if speed >= 60 { next = 0 } } else {
+            if part == DECAY && level >> 4 == s.sustain { turn = SUSTAIN } else if by > 0 && !over { next += 1 << (by - 1) }
+            if over { next = SILENT }
+        }
+        level = next & 511
+        part = if !s.key { RELEASE } else if start { ATTACK } else { turn }
+        phase = ((if start { 0 } else { phase }) + step) & 0xffff_ffff
+    }
+    now.level = level
+    now.part = part
+    now.phase = phase
+    now.out = last
+    now.before = before
+    now
+}
+
+/// The sound of a wave at a place, bent by another, at so much attenuation.
+priv fn Tables.voice(t: Tables, kind: u64, at: u64, bent: i64, quieter: u64) -> i64 {
+    let v = t.waves[kind + ((at.to_i64() + bent) & 1023).to_u64()].to_u64()
+    let loud = t.powers[(v & 32_767) + quieter * 8].to_i64()
+    if v >= BELOW { -1 - loud } else { loud }
+}

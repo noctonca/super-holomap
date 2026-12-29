@@ -44,7 +44,7 @@ priv fn turn(found: [Vec<hqr.pieces.Piece>], mut drawn: Vec<Drawn>) -> u32 needs
     if what == FIND {
         for i in 0..found.len() {
             let out = ""
-            for p in found[i] { out.push("${p.number}\t${p.name}\t${p.called}\t${match p.way { .Vorbis => 0u64, .Wave => 1, .Track => 2 }}\t${p.span.size}\n") }
+            for p in found[i] { out.push("${p.number}\t${p.name}\t${p.called}\t${match p.way { .Vorbis => 0u64, .Wave => 1, .Track => 2, .Notes => 3 }}\t${p.span.size}\n") }
             Tunes.pieces(i.to_u32() + 1, out[..])
         }
     } else if what == OPEN || what == SHAPE {
@@ -55,7 +55,14 @@ priv fn turn(found: [Vec<hqr.pieces.Piece>], mut drawn: Vec<Drawn>) -> u32 needs
     } else if what == GO { music.Music.go(asked[1]) } else if what == MORE {
         let some: Vec<i16> = []
         let end = false
-        while !end && some.len() < SOME { end = music.Music.more(mut some) == .End }
+        while !end && some.len() < SOME {
+            match music.Music.more(mut some) {
+                .Got => {}
+                // Far into a piece of notes it takes a while. Other things may be asked for meanwhile.
+                .Later => break,
+                .End => end = true,
+            }
+        }
         Tunes.samples(some)
         if end { return 2 }
     } else if what == CLOSE { music.Music.close() }
