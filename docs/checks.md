@@ -130,6 +130,8 @@ In GOG's LBA1 the cue sheet is 2 seconds late from track 3 on, so by the sheet e
 The viewer starts them where the sound does. The first three sectors there are broken, a gap and a loud click,
 and are left out, 0.04 s. Beside a copy of the CD, whose sheet is right, 98.2% of the samples are the same and the tracks begin at most 0.05 s apart.
 
+The web page reads the music with the same Blood in WebAssembly, which is compared with the desktop's ([more](web.md#how-it-is-checked)).
+
 What the speaker is given is checked through macOS's own sound engine, playing into memory (`speaker/stream_tests.blood`), and the viewer's part with a
 made-up speaker (`viewer/tab_music_tests.blood`). Nobody has yet listened. Opening the longest Vorbis piece takes about 13 ms, a jump mostly under 1 ms and at most 6. A
 frame of a playing piece takes 3 to 7 ms on average, and up to 12 more on the sheet while the waves are being read. How long a real speaker takes to start wasn't measured.

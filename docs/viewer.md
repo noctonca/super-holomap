@@ -166,12 +166,12 @@ LBA2's named sounds, and its rooms where they have names.
 Only 22 of LBA2's 607 sounds have a name here, after what lba2cc's source calls the ones that the program
 plays by itself. The rest, and all 230 of LBA1's, have only a number, and the viewer says so.
 
-**Music** is beside the sounds and voices, in the program for macOS. LBA1 has nine pieces and LBA2 25, each with its whole wave and, on the right,
+**Music** is beside the sounds and voices. LBA1 has nine pieces and LBA2 25, each with its whole wave and, on the right,
 its length, how it is stored and how many scenes play it, by the number that a scene begins with or by what its people do.
 Enter, a click on the chosen one or the button plays it: above are its pitches, low ones left, and below is its wave. P, Space or a click
 pauses, Left and Right go five seconds, Home goes to the start, and a click in the wave anywhere. `.` and `,` go to
 the next and the one before; the next also follows by itself, and after the last it stops. R or the words at the top right go to a place where the piece is
-heard, each time to another, and Escape comes back. In an open room M or "Music" in the corner goes to the piece it begins with, if it is here.
+heard, each time to another, and Escape comes back to where the piece was. In an open room M or "Music" in the corner goes to the piece it begins with, if it is here.
 
 Few pieces have names: Dream and Menu in LBA1, and Theme, Mosquibees, Menu and Logo in LBA2, after what the two sources call them. The others
 have the name of their file or the number of their track.
@@ -185,8 +185,7 @@ What the releases have:
 - **LBA2** in GOG's and Steam's newer release has a folder `Music` of 25 Ogg Vorbis files. GOG's older one has the theme as `LBA2.OGG`, and the
   other 24 as WAV files in the image `LBA2.GOG`. The demo has nine of them in a folder.
 
-The page for the browser has no music yet. It would need the names of these files in `web/page/files.js`, the reading in a worker as the films have it, and a way to give the browser
-sound bit by bit.
+The page for the browser plays the same from the same files ([more](web.md#the-music)).
 
 LBA2's rooms have names when `scripts/build.sh` finds lba2cc's `docs/SCENES.md`; it writes them to
 `build/names`, not into this repository, as the list they come from has no licence. LBA1's have only

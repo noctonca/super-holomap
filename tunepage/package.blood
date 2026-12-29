@@ -1,0 +1,15 @@
+/// The part of the web page that reads the music, a program of its own: the page loads it only where there is some, and
+/// runs it on a thread of its own, so that the viewer never waits for it.
+Package {
+    name: "tunepage"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["desk_*", "tunes_start"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+    deps: [
+        Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
+        Dep { name: "desk", caps: [.Fs, .Clock], allow_ffi: true }
+        Dep { name: "music", caps: [.Fs, .Env, .Stdio, .Clock] }
+    ]
+}

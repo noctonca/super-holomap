@@ -1,7 +1,7 @@
 /// The music alone, for comparing it with other programs. No sound is played.
 namespace music
 
-const USAGE: str = "usage: music vorbis FILE... | list GAME DIR | samples GAME DIR | jumps GAME DIR | hurt CASES FILE"
+const USAGE: str = "usage: music vorbis FILE... | list GAME DIR | samples GAME DIR [NUMBER...] | jumps GAME DIR | hurt CASES FILE"
 
 const JUMPS: u64 = 60
 /// The first pages of a file, which say how the rest is kept, are about this long.
@@ -16,8 +16,8 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             for path in args[1..] { vorbis(path)? }
         } else if args.len() == 3 && args[0] == "list" {
             for p in found(args[1], args[2])? { std.sys.Stdio.write_out("${p.number} ${p.name} ${p.way} ${p.span.size} ${p.span.path} ${p.called}\n")? }
-        } else if args.len() == 3 && args[0] == "samples" {
-            for p in found(args[1], args[2])? { samples(p)? }
+        } else if args.len() >= 3 && args[0] == "samples" {
+            for p in found(args[1], args[2])? { if args.len() == 3 || args[3..].any({ a => a == "${p.number}" }) { samples(p)? } }
         } else if args.len() == 3 && args[0] == "jumps" {
             for p in found(args[1], args[2])? { jumps(p)? }
         } else if args.len() == 3 && args[0] == "hurt" {

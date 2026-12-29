@@ -9,9 +9,14 @@ const LANGUAGES = ['EN', 'FR', 'DE', 'SP', 'IT', 'PO']
 /** What can have films in it: the CD's image, LBA2's archive, and LBA1's as files. */
 const FILMS = [null, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|FLA\/[^/]+)$/, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|(VIDEO\/)?VIDEO\.HQR)$/]
 
+/** What can have music in it: the CD's image and its cue sheet, and LBA2's as files. */
+const MUSIC = [null, /^[^/]+\.(DOT|BIN|IMG|CUE|DAT)$/, /^([^/]+\.(GOG|DOT|BIN|ISO|IMG|CUE|DAT|OGG)|MUSIC\/[^/]+\.(OGG|WAV))$/]
+/** A cue sheet alone is no music, and other files end in the same way. */
+const SHEET = /\.(CUE|DAT)$/
+
 /**
- * `chosen` is a list of { path, file }. Gives the files to read, as [path for the program, file], and as `films` those
- * that can have films in them, which are far too large to read whole.
+ * `chosen` is a list of { path, file }. Gives the files to read, as [path for the program, file], and as `films` and `music`
+ * those that can have some in them, which are far too large to read whole.
  */
 export function pick(chosen) {
   const dirs = new Map()
@@ -20,7 +25,7 @@ export function pick(chosen) {
     if (!dirs.has(dir)) dirs.set(dir, new Map())
     dirs.get(dir).set(name, file)
   }
-  const out = [], films = []
+  const out = [], films = [], music = []
   for (const { game, sign, files } of GAMES) {
     // Of several copies of a game, the one with the most of its files, and then with voices.
     let best = null, most = 0
@@ -36,11 +41,14 @@ export function pick(chosen) {
     const spoken = [...voices].filter(([name]) => name.endsWith('.VOX'))
     const language = LANGUAGES.find(l => spoken.some(([name]) => name.startsWith(`${l}_`)))
     for (const [name, file] of spoken) if (language && name.startsWith(`${language}_`)) out.push([`/${game}/VOX/${name}`, file])
-    const large = ['', 'FLA/', 'VIDEO/'].flatMap(sub => [...dirs.get(best + sub) ?? []].map(([name, file]) => [sub + name, file])).filter(([name]) => FILMS[game].test(name))
+    const under = subs => subs.flatMap(sub => [...dirs.get(best + sub) ?? []].map(([name, file]) => [sub + name, file]))
+    const large = under(['', 'FLA/', 'VIDEO/']).filter(([name]) => FILMS[game].test(name))
+    const tunes = under(['', 'MUSIC/']).filter(([name]) => MUSIC[game].test(name))
+    if (tunes.some(([name]) => !SHEET.test(name))) music.push(...tunes.map(([name, file]) => [`/${game}/${name}`, file]))
     // LBA2's list of their names is in RESS.HQR.
     if (large.length) films.push(...[...large, ...(has.has('RESS.HQR') ? [['RESS.HQR', has.get('RESS.HQR')]] : [])].map(([name, file]) => [`/${game}/${name}`, file]))
   }
-  return Object.assign(out, { films })
+  return Object.assign(out, { films, music })
 }
 
 /** Reads them all, saying how far it is, from 0 to 1. */

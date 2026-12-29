@@ -12,13 +12,13 @@ export const wait = ms => new Promise(r => setTimeout(r, ms))
 /**
  * Opens the page and runs `work` with it. GAME is a folder with one game or both; `shape` is "1100x760".
  * `before` is a function that the page runs before any of its own code. `films` has it take the large files with the
- * films as well. Ends the process.
+ * films and the music as well. Ends the process.
  */
 export async function withPage({ game, shape, ratio = 2, limit = 50000, before, films = false }, work) {
   const page = join(dirname(fileURLToPath(import.meta.url)), '../build/page')
   const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.ttf': 'font/ttf' }
   const under = (dir, path = '') => readdirSync(dir).flatMap(n => statSync(join(dir, n)).isDirectory() ? under(join(dir, n), `${path}${n}/`) : [path + n])
-  const names = under(game).filter(n => (films ? /\.(HQR|ILE|OBL|VOX|DOT|GOG|FLA)$/i : /^(?!.*VIDEO\.HQR$).*\.(HQR|ILE|OBL|VOX)$/i).test(n))
+  const names = under(game).filter(n => (films ? /\.(HQR|ILE|OBL|VOX|DOT|GOG|FLA|OGG|WAV|DAT|CUE)$/i : /^(?!.*VIDEO\.HQR$).*\.(HQR|ILE|OBL|VOX)$/i).test(n))
   const server = createServer((q, a) => {
     const path = decodeURIComponent(q.url.split('?')[0])
     const from = join(page, path === '/' ? 'index.html' : path)

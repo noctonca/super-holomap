@@ -1,6 +1,6 @@
 # The web page
 
-`build/page` is the same viewer in WebAssembly, 1.9 MB and 690 KB on the way, for any plain web server. Choose or drop the folder
+`build/page` is the same viewer in WebAssembly, 2.2 MB and 800 KB on the way, for any plain web server. Choose or drop the folder
 of your games: the page reads the files on your computer and sends nothing anywhere. Building it needs
 LLVM's `wasm-ld`, which emscripten brings along; without it `scripts/build.sh` leaves the page out.
 
@@ -28,12 +28,39 @@ itself opens as fast as without films, 0.3 s.
 `films.wasm` has libsmacker in it, under the LGPL 2.1, and its text is beside the page as `LIBSMACKER-LICENSE.txt`. To use
 a changed one, change `smacker/libsmacker/` and run `scripts/page.sh`: everything it is made of is in this repository.
 
+## The music
+
+`tunes.wasm` (`tunepage/`, 330 KB and 124 KB on the way) reads the music, on another thread of its own. It is apart from `films.wasm` so that neither
+waits for the other, and a folder without films needn't load libsmacker; what both share is in `desk/` and `web/page/desk.js`. The page fetches it only
+when there are files that can have music in them: LBA1's image `LBA.DOT`, whose tracks its cue sheet `LBA.DAT` lists, and for LBA2 `LBA2.GOG`, `LBA2.OGG`
+or the folder `Music`. CD tracks and WAV files are read in pieces, and an Ogg Vorbis file, at most a few MB, whole. The thread makes the waves too, so of
+those only 4,096 numbers a piece come to the viewer.
+
+The sound comes to the viewer up to a second ahead, and from there goes to the browser (`flows` in `web/page/tunes.js`): each bit is a buffer, started by
+the clock of an `AudioContext` right where the one before ends. The context runs at the piece's own rate, so every bit starts on a sample and there is no
+seam. Pause stops that clock, and the wave and the pitches go by it, less what the browser says it is late. That needs no thread for the sound, no file
+made up for the browser, and nothing special of the server, as an `AudioWorklet` with shared memory would. A page that isn't in front gets no frames:
+there the music should stop after what it has, under a second, and go on when it is back, which wasn't tried. If the browser lets nothing be heard, the piece
+goes on silent.
+
+Firefox lets a thread's messages to itself go before those of the page, for as long as there are any. A piece then opened only when all waves were
+there, so the threads now wait by the clock at every fourth turn, films too.
+
+Measured as above: 60 frames a second while a piece plays, the longest 18 ms. In Node the slowest piece opens in 27 ms, and reading takes at most 7 MB of memory.
+
 ## How it is checked
 
 `scripts/page_test.mjs` runs the page's program in Node and compares an open globe, island, room, model, object and
 screen of each game with the desktop viewer, to the pixel, and goes to places from the holomap and back. It
 reads films in Node from the real files, in pieces, and compares the sheet's stills and an open film with the desktop viewer, and every fifth change on the screen of
-all of LBA1's films and two of LBA2's, with all of their sound, with what the desktop's `reel play` gives. `verify.sh` includes it. `scripts/browser_test.mjs` opens the real
+all of LBA1's films and two of LBA2's, with all of their sound, with what the desktop's `reel play` gives. `verify.sh` includes it.
+
+With `--music`, a part of its own there, it reads five pieces from start to end and after jumps, one of each way they are kept, and compares each sample with
+the desktop's, and all the waves, to the pixel. Then it plays one of each game through the page with a made-up `AudioContext`: what that is told to play is the
+desktop's samples without a gap, from the start, after a jump, and back from a room. The bars of the pitches aren't compared. `scripts/browser_music.mjs`, by
+hand, puts a recorder before the browser's real speaker in Firefox: what came out was the desktop's samples, for a CD track and for Ogg Vorbis files at both rates, some seconds of each.
+
+`scripts/browser_test.mjs` opens the real
 page in Firefox without a window and saves what it shows; Firefox is the only browser it has been run in. An
 island held about 56 frames a second there. It plays sounds without anybody hearing them.
 

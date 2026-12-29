@@ -153,6 +153,8 @@ pub struct State {
     pub toured: Vec<(u64, viewer.globe.View)> = []
     /// The film or piece of music that is open, in the same way.
     pub film: Option<Film> = .None
+    /// Where a piece of music goes on once the user is back from a scene that plays it.
+    pub rest: Option<Rest> = .None
     /// The scenes of each game that has the files for them.
     pub stages: Vec<Scenes> = []
     pub exploring: bool = false

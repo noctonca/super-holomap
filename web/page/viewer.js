@@ -2,6 +2,7 @@
 import { open, EVENT, WHEEL_PRECISE } from './core.js'
 import { pick, read, dropped } from './files.js'
 import { ask } from './films.js'
+import { ask as askTunes, flows as makeFlows } from './tunes.js'
 
 const FONT = 'Zilla Slab'
 /** The smallest window the viewer is laid out for. In a smaller one it is drawn smaller. */
@@ -134,6 +135,9 @@ const sounds = {
   },
 }
 
+const flows = makeFlows(rate => new AudioContext({ sampleRate: rate, latencyHint: 'playback' }), () => performance.now())
+for (const name of ['keydown', 'pointerdown']) addEventListener(name, () => flows.again(), { capture: true })
+
 function listen(post) {
   const mods = e => (e.metaKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.ctrlKey ? 8 : 0)
   const at = e => { const { small } = size(); return [Math.round(e.clientX / small * 16), Math.round(e.clientY / small * 16)] }
@@ -171,17 +175,18 @@ const program = WebAssembly.compileStreaming(fetch('viewer.wasm'))
 program.catch(() => {})
 let busy = false
 
-/** Starts the program that reads the films, on a thread of its own, and gives `ask`'s side of it and the lists of them. */
-async function start(files) {
-  const worker = new Worker(new URL('films.js', import.meta.url), { type: 'module' })
-  const films = ask(message => worker.postMessage(message))
+/** Starts the program that reads the films or the music, on a thread of its own, and gives `ask`'s side of it and the lists of them. */
+async function start(script, ask, files) {
+  if (!files.length) return { lists: [] }
+  const worker = new Worker(new URL(script, import.meta.url), { type: 'module' })
+  const side = ask(message => worker.postMessage(message))
   const lists = await new Promise(done => {
-    worker.onmessage = ({ data }) => { if (data.kind === 'reels') done(data.lists); else films.take(data) }
+    worker.onmessage = ({ data }) => { if (data.kind === 'lists') done(data.lists); else side.take(data) }
     // Everything else is there without it.
-    worker.onerror = x => { console.error(x.message); films.take({ kind: 'broken' }); done([]) }
+    worker.onerror = x => { console.error(x.message); side.take({ kind: 'broken' }); done([]) }
     worker.postMessage({ kind: 'files', files })
   })
-  return { films, lists }
+  return { side, lists }
 }
 
 async function show(chosen) {
@@ -190,15 +195,16 @@ async function show(chosen) {
   try {
     const picked = pick(chosen)
     if (!picked.length) throw Error('No Little Big Adventure files were found there. Look for the folder that has RESS.HQR in it.')
-    const reels = picked.films.length ? start(picked.films).catch(x => { console.error(x); return { lists: [] } }) : { lists: [] }
+    const without = x => { console.error(x); return { lists: [] } }
+    const large = [start('films.js', ask, picked.films).catch(without), start('tunes.js', askTunes, picked.music).catch(without)]
     const files = await read(picked, part => say(`Reading your files, ${Math.round(part * 100)}%`))
     say('Opening them')
     await document.fonts.load(`700 20px "${FONT}"`)
     const module = await program
-    const { films, lists } = await reels
-    for (const [path, list] of lists) files.set(path, list)
+    const [films, tunes] = await Promise.all(large)
+    for (const [path, list] of [...films.lists, ...tunes.lists]) files.set(path, list)
     await new Promise(done => setTimeout(done, 30))
-    const viewer = open(module, files, screen, sounds, () => performance.now(), films)
+    const viewer = open(module, files, screen, sounds, () => performance.now(), films.side, tunes.side, flows)
     files.clear()
     document.body.className = 'open'
     listen(viewer.post)

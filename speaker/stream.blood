@@ -4,8 +4,10 @@ namespace speaker
 @derive(Copy)
 pub struct Flow { engine: Object, node: Object, format: Object, pub channels: u64 }
 
-/// For tests with a made-up speaker, which plays nothing.
-pub fn made_up(channels: u64) -> Flow { Flow { engine: Object { raw: 0 }, node: Object { raw: 0 }, format: Object { raw: 0 }, channels } }
+/// One that somebody else plays, who knows it by its number.
+pub fn numbered(number: u64, channels: u64) -> Flow { Flow { engine: Object { raw: number }, node: Object { raw: 0 }, format: Object { raw: 0 }, channels } }
+
+pub fn Flow.number(f: Flow) -> u64 { f.engine.raw }
 
 pub service Stream {
     /// `.None` if there is nothing to play it. It is silent until `run`.

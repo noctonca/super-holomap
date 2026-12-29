@@ -1,5 +1,5 @@
 // Runs the web page's program without a browser and compares it with the desktop viewer: the open island,
-// model, object, room, film and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR...
+// model, object, room, film and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR... With --music in front it does only the music.
 import { readFileSync, readdirSync, statSync, mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { inflateSync } from 'node:zlib'
@@ -8,7 +8,9 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { open, EVENT } from '../web/page/core.js'
 import { pick, read } from '../web/page/files.js'
+import { flows as makeFlows } from '../web/page/tunes.js'
 import { compare, reels, LOOK_BYTES } from './page_films.mjs'
+import { tunes, samples, readWhole, speaker, find, READ } from './page_tunes.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const module = new WebAssembly.Module(readFileSync(join(root, 'build/page/viewer.wasm')))
@@ -49,7 +51,7 @@ function png(path) {
 const SETS = {
   Holomap: ['Holomap'],
   Islands: ['Islands'], Models: ['Models', 'Objects'], Rooms: ['Rooms'], Films: ['Films'],
-  Pictures: ['Sprites', 'World', 'Animated', 'Bricks', 'Screens'], Sounds: ['Sounds', 'Voices'],
+  Pictures: ['Sprites', 'World', 'Animated', 'Bricks', 'Screens'], Sounds: ['Sounds', 'Voices', 'Music'],
 }
 const OPENED = ['Holomap', 'Islands', 'Models', 'Objects', 'Rooms', 'Screens']
 /** How wide these are on the screen, in points: the sheet, and an open film. */
@@ -224,11 +226,11 @@ function tape(now) {
     hush() { given = null; since = null },
   }
 }
-/** The page's program with a screen of its own, what is on that, and a clock to turn. `large` are the files with films. */
-function begin(files, large = []) {
+/** The page's program with a screen of its own, what is on that, and a clock to turn. `large` are the files with films, and `music` those with music. */
+function begin(files, large = [], music = []) {
   let clock = 0, shown = [], last = 0, shape = { width: 1024, height: 710, scale: 2 }
-  const all = new Map(files), films = large.length ? reels(large) : null
-  for (const [path, list] of films?.lists ?? []) all.set(path, list)
+  const all = new Map(files), films = large.length ? reels(large) : null, songs = music.length ? tunes(music) : null
+  for (const [path, list] of [...films?.lists ?? [], ...songs?.lists ?? []]) all.set(path, list)
   const images = new Map()
   const screen = {
     size: () => shape,
@@ -239,14 +241,15 @@ function begin(files, large = []) {
     fullscreen() {},
   }
   const sounds = films ? tape(() => clock) : { play: () => 0, heard: () => -1, hold() {}, go() {}, hush() {} }
-  const viewer = open(module, all, screen, sounds, () => clock, films?.films)
+  const heard = speaker(() => clock)
+  const viewer = open(module, all, screen, sounds, () => clock, films?.films, songs?.side, makeFlows(heard.make, () => clock))
   // What is asked of the films is there by the next frame.
-  const frame = () => { viewer.frame(); films?.run() }
+  const frame = () => { viewer.frame(); films?.run(); songs?.run() }
   frame()
   return {
-    films, sounds, frame,
+    films, sounds, frame, songs, heard,
     /** A picture that is this wide on the screen, in points. */
-    image: wide => { const t = shown.find(t => t.kind === 'image' && t.rect[2] === wide); return t && { ...images.get(t.id), rect: t.rect } },
+    image: (wide, high) => { const t = shown.find(t => t.kind === 'image' && t.rect[2] === wide && (!high || t.rect[3] === high)); return t && { ...images.get(t.id), rect: t.rect } },
     key(code) { viewer.post(EVENT.key, 0, code, code); frame() },
     resize(width, height) { shape = { width, height, scale: 2 }; frame(); frame() },
     said: () => shown.filter(t => t.kind === 'text').map(t => t.text),
@@ -327,7 +330,93 @@ function cinema(page, dir, group) {
   console.log(`same: the stills and an open film of ${dir.split('/').at(-1)}, "${first}"`)
 }
 
-for (const dir of process.argv.slice(2)) {
+/** The sheet's waves, and pieces that are played, held, skipped in and left for a room and back. Says what is wrong. */
+function concert(page, dir, game, theirs) {
+  const { key, said, wait, frame, image, songs, heard } = page
+  const line = () => said().find(t => /\.$/.test(t)) ?? ''
+  const shot = (...what) => { const to = join(temporary, 'tune.png'); execFileSync(join(root, 'build/viewer'), [...what.map(w => w === '' ? to : w), dir]); return png(to) }
+  const SPACE = 32, HOME = 63273, NEXT = 46, R = 114, WAVE = [944, 128]
+  const names = songs.lists.flatMap(([, list]) => new TextDecoder().decode(list).trim().split('\n').map(line => line.split('\t'))).filter(p => p.length > 1)
+  const groups = [...new Set(said())].filter(t => SETS[t])
+  const group = 49 + groups.indexOf('Sounds')
+  key(group)
+  // Its sets are in a row there, and the key goes from one to the next.
+  for (const set of SETS.Sounds.slice(1)) if (said().includes(set)) key(group)
+  const there = () => names.filter(([, name, called]) => said().includes(called || name)).length
+  for (let i = 0; i < 300 && there() < names.length; i++) frame()
+  if (there() < names.length) return `${there()} waves of ${names.length}`
+  frame()
+  const stills = image(SHEET)
+  if (!stills) return 'no sheet'
+  const wrong = different(stills, shot('--shot', '', 'Music', '0'))
+  if (wrong) return `${wrong} pixels of the waves`
+  const [first] = READ[game], index = names.findIndex(([n]) => Number(n) === first)
+  for (let i = 0; i < index; i++) key(RIGHT)
+  /** Whether what the speaker has played last is the piece at that moment, and so long. */
+  const plays = (number, near, least) => {
+    const some = heard.heard(heard.last()).at(-1), piece = theirs.get(number)
+    if (!some || some.length < least * piece.rate * piece.channels) return `the speaker has played ${some?.length ?? 0} samples of piece ${number}`
+    if (find(some, piece, Math.round(near * piece.rate)) < 0) return `the speaker plays something else than piece ${number} from ${near} s on, or with a gap`
+  }
+  const pass = seconds => { for (let i = 0; i < seconds * 20; i++) wait(50) }
+  key(ENTER)
+  pass(3)
+  let bad = plays(first, 0, 2.5)
+  if (bad) return bad
+  if (!/0:0[23] of/.test(line())) return `after 3 seconds: ${line()}`
+  key(SPACE)
+  pass(1)
+  const held = line()
+  pass(1)
+  if (line() !== held || !held.includes('Paused')) return `held: ${line()}`
+  key(HOME)
+  key(RIGHT)
+  key(RIGHT)
+  wait(0)
+  const wave = image(...WAVE)
+  if (!wave) return 'no wave'
+  const off = different(wave, shot('--explore', '', 'Music', String(index)))
+  if (off) return `${off} pixels of the open piece's wave, ${line()}`
+  key(SPACE)
+  pass(2)
+  if ((bad = plays(first, 10, 1.5))) return `after a jump ${bad}`
+  // To a room that plays it, and back to where it was.
+  const before = line()
+  key(R)
+  wait(100)
+  if (line() === before || !heard.contexts.every(c => c.closed)) return `R gave ${line()}, or the music went on`
+  key(ESCAPE)
+  pass(2)
+  if ((bad = plays(first, 12, 1.5))) return `back from a room ${bad}`
+  const was = line()
+  key(NEXT)
+  pass(1)
+  if (line() === was || !line().includes('0:00 of') && !line().includes('0:01 of')) return `the next one: ${line()}`
+  if (heard.contexts.filter(c => !c.closed).length !== 1) return 'more than one speaker is open'
+  key(ESCAPE)
+  wait(16)
+  // Gone before it is there.
+  key(ENTER)
+  key(ESCAPE)
+  pass(0.5)
+  if (!heard.contexts.every(c => c.closed)) return 'Escape left the music on'
+  // To the end of the last, which stays there.
+  for (let i = 0; i < names.length; i++) key(RIGHT)
+  key(ENTER)
+  pass(0.5)
+  for (let i = 0; i < 100 && !line().includes('The end.'); i++) { key(RIGHT); wait(300) }
+  if (!line().includes('The end.')) return `the last one's end: ${line()}`
+  console.log(`same: the waves of the ${names.length} pieces of ${dir.split('/').at(-1)} and of an open one, and what the speaker is given as it plays, without a gap: from its start, after a jump, and back from a room; "${before}"`)
+}
+
+const only = process.argv[2] === '--music'
+for (const dir of only ? process.argv.slice(3) : []) {
+  const picked = pick(under(dir)), files = await read(picked, () => {}), game = picked.music[0]?.[0][1] === '1' ? 1 : 2
+  const theirs = samples(game, dir, READ[game])
+  const bad = !picked.music.length ? 'no files with it' : readWhole(game, dir, picked.music, theirs) ?? concert(begin(files, [], picked.music), dir, game, theirs)
+  if (bad) { failed++; console.log(`DIFFERENT: music: ${bad}`) }
+}
+for (const dir of only ? [] : process.argv.slice(2)) {
   const picked = pick(under(dir)), files = await read(picked, () => {})
   const { key, said, wait, view, resize } = begin(files)
   const before = failed
