@@ -32,6 +32,13 @@ pub fn distance(x: i64, z: i64) -> i64 {
     if out * out > all { out - 1 } else { out }
 }
 
+/// The same with how much higher it is.
+pub fn distance_up(x: i64, y: i64, z: i64) -> i64 {
+    let all = x * x + y * y + z * z
+    let out = std.f64.floor(std.f64.sqrt(all.to_f64())).to_i64()
+    if out * out > all { out - 1 } else { out }
+}
+
 /// Which way a point is that lies `x` and `z` from here.
 pub fn Compass.way(c: Compass, x: i64, z: i64) -> i64 { if c.units == .Lba1 { c.old_way(x, z) } else { c.new_way(x, z) } }
 

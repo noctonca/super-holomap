@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | lines DIR | hurt-scripts CASES DIR | people DIR | outdoors VIEWS DIR | walks DIR | walked DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | lines DIR | hurt-scripts CASES DIR | people DIR | outdoors VIEWS DIR | walks DIR | lives DIR EVERY | walked DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -44,6 +44,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 2 && args[0] == "scripts" { return scripts(args[1])? }
     if n == 3 && args[0] == "outdoors" { return outdoors(args[2], number(args[1])?)? }
     if n == 2 && args[0] == "walks" { return walks(args[1])? }
+    if n == 3 && args[0] == "lives" { return lives(args[1], number(args[2])?)? }
     if n == 2 && args[0] == "walked" { return walked(args[1])? }
     if n == 3 && args[0] == "tell" { return tell(args[1], number(args[2])?)? }
     if n == 2 && args[0] == "lines" { return lines(args[1])? }
@@ -1471,6 +1472,98 @@ fn walks(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.
         }
     }
     std.sys.Stdio.eprintln("$game: $count walks of a minute")
+}
+
+/// Everybody in LBA2's rooms lives there together for a minute, without Twinsen and with him in a few places, as
+/// cpp/lives.cpp has it. That file says what is written.
+fn lives(dir: str, every: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let stage = stage_in(dir)?
+    let sets = hqr.gallery.open(dir) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        f => fail Refused { text: f.text() },
+    }
+    let (rooms, cast): (Option<u64>, Option<hqr.gallery.Cast>) = (.None, .None)
+    for i in 0..sets.len() {
+        if sets[i].name == "LBA2 rooms" { rooms = .Some(i) }
+        if sets[i].name == "LBA2 models" { cast = sets[i].cast.clone() }
+    }
+    let (.Some(rooms), .Some(cast)) = (rooms, cast) else { fail Refused { text: "no rooms of LBA2" } }
+    let (count, minutes): (u64, u64) = (0, 0)
+    for n in 0..stage.len() {
+        if n % every != 0 { continue }
+        let .Some(place) = stage.room_of(n) else { continue }
+        let data = stage.bytes(n) catch { f => fail Refused { text: f.text() } }
+        let scene = stage.scene(n) catch { f => fail Refused { text: f.text() } }
+        let all = hqr.script.read(data, scene) catch { f => fail Refused { text: "scene $n: $f" } }
+        let solids = sets[rooms].solids(place) catch { f => fail Refused { text: f.text() } }
+        let codes = sets[rooms].codes(place) catch { f => fail Refused { text: f.text() } }
+        let kits = hqr.living.kits(stage, scene, all, cast)
+        let places: Vec<Option<(hqr.scene.Spot, i64)>> = [.None, .Some((scene.start, 0))]
+        for part in 1u64..3 {
+            let i = 2 + (all.len().to_i64() - 2) * part.to_i64() / 3
+            if i < 1 || i >= all.len().to_i64() { continue }
+            let at = scene.actors[i.to_u64() - 1].at
+            places.push(.Some((hqr.scene.Spot { x: at.x, y: at.y, z: at.z + 700 }, 2048)))
+        }
+        for z in scene.zones {
+            if z.kind == 2 { places.push(.Some((hqr.scene.Spot { x: (z.low.x + z.high.x) / 2, y: z.low.y, z: (z.low.z + z.high.z) / 2 }, 0))) }
+        }
+        let usual = places.len()
+        for story in 1i64..5 { places.push(if story % 2 == 1 { .None } else { places[1] }) }
+        for p in 0..places.len() {
+            let w = hqr.living.world(scene, all, kits.clone(), solids, codes)
+            if p >= usual { w.has_any_story(n.to_i64() * 16 + (p - usual).to_i64() + 1, if p - usual > 1 { 16 } else { 4 }) }
+            if places[p] is .Some(there) { w.puts_him(there.0, there.1) }
+            let out = std.bytes.Bytes.new()
+            put_words(mut out, [-1, n.to_i64(), p.to_i64(), all.len().to_i64()])
+            let last: Vec<Vec<i64>> = []
+            let sum: i64 = -1
+            for step in 0i64..1500 {
+                w.asked = places[p] is .Some(_) && step % 50 == 49
+                w.goes()
+                for s in w.said { put_words(mut out, [step, 1001, s.who.to_i64(), s.text]) }
+                for i in 0..w.people.len() {
+                    let now = noted(w, i)
+                    if step == 0 { last.push(now.clone()) } else if last[i] == now { continue }
+                    put_words(mut out, [step, i.to_i64()])
+                    put_words(mut out, now)
+                    last[i] = now
+                }
+                if w.sum() != sum {
+                    sum = w.sum()
+                    put_words(mut out, [step, 1000, sum & 65535, sum >> 16])
+                }
+            }
+            std.sys.Stdio.write_out(out)?
+            minutes += 1
+        }
+        count += 1
+    }
+    std.sys.Stdio.eprintln("LBA2: $minutes minutes of life in $count rooms")
+}
+
+fn put_words(mut out: std.bytes.Bytes, some: Vec<i64>) { for v in some { out.push_u16_le((v & 65535).to_u16()) } }
+
+/// What is compared of somebody in each step.
+fn noted(w: hqr.living.World, i: u64) -> Vec<i64> {
+    noted_of(w.people[i], i, w.ground.things[i].by)
+}
+
+fn noted_of(p: hqr.living.Person, i: u64, by: i64) -> Vec<i64> {
+    let a: view hqr.walk.Walker = p.walker
+    let track = if a.step is .Some(s) && s < a.steps.len() { a.steps[s].at.to_i64() } else { -1 }
+    let places = p.places()
+    let trail = p.trail()
+    trail = (trail ^ trail >> 16) & 65535
+    if i == 0 { return [0, 0, 0, 0, 0, 0, 0, places[0], 0, 0, 0, p.points, 0, 0, a.zone, 0, 0, 0, places[1], 0, 0, 0, trail] }
+    let flags: i64 = 0
+    let bits = [a.falling, a.part_of_room, p.dead, a.flags >> 9 & 1 == 1, a.flags >> 11 & 1 == 1, a.flags & 1 == 1, a.flags >> 1 & 1 == 1]
+    for b in 0..bits.len() { if bits[b] { flags += 1i64 << b.to_i64() } }
+    let thing = a.flags & hqr.scene.SPRITE != 0
+    [
+        a.at.x, a.at.y, a.at.z, a.beta, a.alpha, track, a.label, places[0], a.shown(), if thing { -1 } else { a.playing() }, flags, p.points, a.met, if a.bumped { 128 } else { 0 },
+        a.zone, by, posed(a) & 65535, places[2], places[1], if thing { 0 } else { a.look }, if thing { 0 } else { a.use.to_i64() }, a.mode, trail,
+    ]
 }
 
 /// A number for how somebody stands.

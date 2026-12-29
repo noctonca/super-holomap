@@ -164,6 +164,19 @@ people() {
     python3 cpp/stand_ins.py build/people/parts/stand_ins.c build/people/parts/walks.o $parts
     clang -w -c build/people/parts/stand_ins.c -o build/people/parts/stand_ins.o
     clang++ build/people/parts/walks.o build/people/parts/stand_ins.o $parts -o build/hqr-cpp-walks
+    # And living there together. Nobody is hit in this copy.
+    mkdir -p build/lives
+    sed '/#include "C_EXTERN.H"/d' "$room/GERELIFE.CPP" > build/lives/GERELIFE.CPP
+    sed 's/^void HitObj(.*{/& return;/' "$room/OBJECT.CPP" > build/lives/OBJECT.CPP
+    grep -q '{ return;' build/lives/OBJECT.CPP
+    (cd build/lives && clang++ -c -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$here/build/people" -I"$lib/H" \
+        -I"$room" -I"$ext" -I"$here/build/empty" -I"$here/cpp" -DLZ_CPP="\"$lz\"" -DGRILLE_CPP="\"$here/build/people/GRILLE.CPP\"" \
+        -DSCENES_INC="\"$here/build/lba2cc-scenes.inc\"" -DPEOPLE_INC="\"$here/build/people/parts.inc\"" \
+        -DGERELIFE_CPP="\"$here/build/lives/GERELIFE.CPP\"" "$here"/cpp/lives.cpp OBJECT.CPP)
+    parts="$(echo "$parts" | grep -v '/OBJECT.o$') build/lives/OBJECT.o"
+    python3 cpp/stand_ins.py build/lives/stand_ins.c build/lives/lives.o $parts
+    clang -w -c build/lives/stand_ins.c -o build/lives/stand_ins.o
+    clang++ build/lives/lives.o build/lives/stand_ins.o $parts -o build/hqr-cpp-lives
 }
 also people
 # The scenes outdoors with their people, by AffScene itself with the land's code around it. After the rooms' people, whose

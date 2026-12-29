@@ -195,6 +195,19 @@ Random numbers are the same ones in all, but not the games' own. Which tracks be
 scripts for the viewer and has only unit tests. One line of lba2cc is put right first: a new animation with more groups than the last one read
 its own from the wrong place (`ANIM.CPP`; the original `ANIM.ASM` has it right).
 
+**Lives.** Everybody in each of LBA2's 148 rooms lives there for a minute of the game, 1,500 rounds, in `living.blood` and by lba2cc's own
+`DoDir`, `DoTrack`, `DoAnim`, `CheckZoneSce` and `DoLife` (`cpp/lives.cpp`), with everybody in each other's way. It is done without
+Twinsen; with him where one comes in, before two of the others and in the middle of each place that scripts ask about; and four times with
+the story's and the scene's notes, keys and money at random: 1,987 minutes. He stands still, and asks for the action every two seconds.
+After every round all is the same: where everybody is, how they are turned, their pose, look, animation, life points and flags, who or what
+they touch, who carries them, their zone, where both scripts are, which orders ran, every answer, what was said, all notes, and the random
+numbers. `verify.sh` does every third room, and all with `LIVES_EVERY=1` in about 20 s. Broken on purpose, each of five small changes
+to distances, carrying, touching and conditions was found.
+Both sides leave out the same: hits, wagons that roll, what animations do by themselves, rooms rebuilt, and the orders listed in
+[viewer.md](viewer.md). So nothing says that these would come out right. 19 of the kinds of orders in those rooms never came up, so they are only read from the source: 39, 40, 62, 66, 67, 71, 78, 82, 98, 99, 100, 110, 126, 129,
+134, 139, 144, 151 and 154 of `LIFE2` in `script.blood`; nor did "in sight" for anybody but Twinsen. Scene 188 names point 255,
+which isn't there; the game takes what lies behind the last one, and here the order isn't run.
+
 `scripts/page_test.mjs` goes through the ways out of 20 rooms of each game in the page's program and back with Escape.
 It opens the scripts of four people in each and looks whether drawing only what changes as they walk gives what drawing everything gives.
 In Node, a step of a room with everybody walking takes about 3 ms at 1024 by 710 and 10 ms in the fullest. In a window of
