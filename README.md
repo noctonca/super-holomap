@@ -3,7 +3,7 @@
 Look through everything in **Little Big Adventure 1 and 2**, from your own copy of the games: fly over the
 islands, open up the rooms, watch the characters move, and play the sounds, voices and music.
 
-![Flying over Citadel Island, Twinsen turning and walking, his house built up and cut open, and a voice found by its words](docs/super-holomap.gif)
+![The holomap and an island's plan, Citadel Island from the air, Twinsen's house and out by a door, people walking in Esmer Base, what a clerk is told to say, the films, and LBA1's holomap and somebody on their way](docs/super-holomap.gif)
 
 **[Open it in your browser](https://noctonca.github.io/super-holomap/)** and choose your game's folder, the one with
 `RESS.HQR` in it or one above it. Your files stay on your computer: the page reads them there and sends nothing. It
