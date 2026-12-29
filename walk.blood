@@ -341,10 +341,15 @@ pub fn Walker.playing(w: Walker) -> i64 { if w.act is .Some(i) { w.kit.acts[i].s
 /// Goes on from order `step`, as `LM_SET_TRACK` has it.
 pub fn Walker.start(mut w: Walker, step: u64) { w.step = .Some(step) }
 
+/// The game has them but doesn't draw them.
+pub fn Walker.is_unseen(w: Walker) -> bool { w.flags & hqr.scene.INVISIBLE != 0 }
+
 /// Of what they have on, in LBA1: how many groups. An animation may move more.
 pub fn Walker.groups_worn(w: Walker) -> u64 { if w.guise is .Some(i) { w.kit.guises[i].groups } else { 0 } }
 
 fn Walker.is_sprite(w: Walker) -> bool { w.flags & hqr.scene.SPRITE != 0 }
+
+pub fn Ground.whole_turn(g: Ground) -> i64 { g.last_angle() + 1 }
 
 /// The next step begins for everybody.
 pub fn Ground.tick(mut g: Ground) {
@@ -1187,6 +1192,14 @@ priv fn Ground.solid(mut g: Ground, x: i64, y: i64, z: i64) -> i64 {
     if up >= hqr.room.LAYERS.to_i64() && g.units == .Lba2 { return 0 }
     let at = ((south * side + east) * hqr.room.LAYERS.to_i64() + up).to_u64()
     if at < g.solids.len() { g.solids[at].to_i64() } else { 0 }
+}
+
+/// Somebody put on top of a cell, or on its slope.
+pub fn Walker.set_down(w: Walker, mut g: Ground, at: hqr.scene.Spot) -> hqr.scene.Spot {
+    let to = at
+    let under = g.solid(at.x, at.y - 1, at.z)
+    if under > 1 { w.level(g, under, mut to) }
+    to
 }
 
 /// `ReajustPos`: up or down onto the slope of the last cell.
