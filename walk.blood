@@ -283,8 +283,6 @@ pub struct Walker {
     pub look: i64 = 0
     next_guise: Option<u64> = .None
     changing: bool = false
-    /// Outdoors: the block that they stand on.
-    on: Option<u64> = .None
 }
 
 const ONE: i64 = 65536
@@ -1186,7 +1184,7 @@ priv fn Walker.paces1(mut w: Walker, g: Ground, i: u64, mut to: hqr.scene.Spot) 
 // The ground.
 
 /// `WorldColBrick`: how the cell there stops people. It is kept, for `level`.
-priv fn Ground.solid(mut g: Ground, x: i64, y: i64, z: i64) -> i64 {
+fn Ground.solid(mut g: Ground, x: i64, y: i64, z: i64) -> i64 {
     let side = hqr.room.SIDE.to_i64()
     // LBA1 counts from the middle of a cell.
     let half = if g.units == .Lba1 { CELL / 2 } else { 0 }
@@ -1350,7 +1348,7 @@ priv fn clear_of(old: i64, at: i64, low: i64, high: i64) -> i64 {
 
 // The others, in LBA2.
 
-priv fn Ground.carrier_of(g: Ground, w: Walker) -> i64 { if w.me is .Some(me) { g.things[me].by } else { -1 } }
+fn Ground.carrier_of(g: Ground, w: Walker) -> i64 { if w.me is .Some(me) { g.things[me].by } else { -1 } }
 
 /// Tells the others how they are now.
 pub fn Walker.shows_to(w: Walker, mut g: Ground) {
@@ -1370,8 +1368,11 @@ pub fn Walker.lets_go(mut w: Walker, mut g: Ground) {
     let .Some(me) = w.me else { return }
     w.enters(g)
     g.drops(me)
-    g.things[me].by = -1
+    g.lets_down(me)
 }
+
+/// Nobody carries them any more. What stands there still does.
+pub fn Ground.lets_down(mut g: Ground, who: u64) { if g.things[who].by < ON_BLOCK { g.things[who].by = -1 } }
 
 /// `CheckZoneSce`, for the zones that anybody can be in.
 pub fn Walker.enters(mut w: Walker, g: Ground) {
@@ -1419,19 +1420,21 @@ priv fn Ground.code_at(g: Ground, x: i64, y: i64, z: i64) -> i64 {
     if at < g.codes.len() { g.codes[at].to_i64() } else { 0 }
 }
 
+priv fn Walker.code_there(w: Walker, g: Ground, x: i64, y: i64, z: i64) -> i64 { if g.land is .Some(l) { w.code_under(g, l, x, y, z) } else { g.code_at(x, y, z) } }
+
 /// `GereCodesJeu`: what the floor does to them.
-priv fn Walker.treads(mut w: Walker, g: Ground, mut to: hqr.scene.Spot) {
+fn Walker.treads(mut w: Walker, g: Ground, mut to: hqr.scene.Spot) {
     if w.flags & ON_CODES == 0 {
         w.code = 0
         return
     }
     if !w.coded {
-        let new = g.code_at(to.x, to.y - 1, to.z)
+        let new = w.code_there(g, to.x, to.y - 1, to.z)
         let old = w.code >> 4
         // A thing is still on what one of its corners is on.
         let stays = false
         if w.is_sprite() && new >> 4 == 0 && old != 0 {
-            for c in [(0u64, 4u64), (0, 5), (1, 4), (1, 5)] { if g.code_at(to.x + w.box[c.0], to.y - 1, to.z + w.box[c.1]) >> 4 == old { stays = true } }
+            for c in [(0u64, 4u64), (0, 5), (1, 4), (1, 5)] { if w.code_there(g, to.x + w.box[c.0], to.y - 1, to.z + w.box[c.1]) >> 4 == old { stays = true } }
         }
         w.code = if stays { w.code & 0xF0 | new & 15 } else { new }
     }
@@ -1462,10 +1465,15 @@ priv fn Walker.treads(mut w: Walker, g: Ground, mut to: hqr.scene.Spot) {
 }
 
 /// `CheckCarryBy`: they go where whoever carries them goes, and turn with them.
-priv fn Walker.is_carried(mut w: Walker, mut g: Ground, mut to: hqr.scene.Spot) {
+fn Walker.is_carried(mut w: Walker, mut g: Ground, mut to: hqr.scene.Spot) {
     let .Some(me) = w.me else { return }
     if g.things[me].by < 0 { return }
     let c = g.things[g.things[me].by.to_u64()].clone()
+    // The land rises over it.
+    if g.land is .Some(l) && l.height(to.x, to.z, w.code >> 4) > c.at.y + c.box[3] {
+        g.things[me].by = -1
+        return
+    }
     if (to.x != w.at.x || to.z != w.at.z) && w.mode != WAGON { w.holds_on(g, c, to) }
     let (x, z) = (to.x - c.was.x, to.z - c.was.z)
     let by = c.beta - c.was_beta
@@ -1507,7 +1515,7 @@ priv fn Walker.is_on(w: Walker, to: hqr.scene.Spot, o: Thing) -> bool {
 }
 
 /// `IsObjCol`
-priv fn Walker.overlaps(w: Walker, g: Ground, to: hqr.scene.Spot) -> bool {
+fn Walker.overlaps(w: Walker, g: Ground, to: hqr.scene.Spot) -> bool {
     let .Some(me) = w.me else { return false }
     for i in 0..g.things.len() {
         let o = g.things[i].clone()
@@ -1517,7 +1525,7 @@ priv fn Walker.overlaps(w: Walker, g: Ground, to: hqr.scene.Spot) -> bool {
 }
 
 /// `CheckObjCol`: beside whoever they run into, or up on what carries people. Who can be pushed is, by the next step.
-priv fn Walker.meets(mut w: Walker, mut g: Ground, mut to: hqr.scene.Spot) {
+fn Walker.meets(mut w: Walker, mut g: Ground, mut to: hqr.scene.Spot) {
     w.met = NOBODY
     let .Some(me) = w.me else { return }
     // How low and high they are is looked at once.
@@ -1569,7 +1577,7 @@ priv fn Walker.steps_aside(w: Walker, mut g: Ground, o: Thing, mut to: hqr.scene
             _ => to.z += z
         }
         if !above { return false }
-        if g.solid(to.x, to.y, to.z) == 0 { return true }
+        if g.is_air(w, to) { return true }
     }
     false
 }

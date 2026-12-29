@@ -214,7 +214,15 @@ Both sides leave out the same: hits, wagons that roll, what animations do by the
 134, 139, 144, 151 and 154 of `LIFE2` in `script.blood`; nor did the questions 6 and 26, for somebody else's look and the choice, or "in sight" for anybody but Twinsen. Scene 188 names point 255,
 which isn't there; the game takes what lies behind the last one, and here the order isn't run.
 
-With `--lives`, `scripts/page_test.mjs` puts Twinsen in a room of the page, drags, turns and takes him away, and looks that all wait while somebody speaks and that no voice begins unasked.
+**Lives outdoors.** The same for LBA2's 74 scenes outdoors, on their land, with `DoAnimExt`, `ReajustPosExt` and the rest of the land's code (`cpp/lives.cpp` built with
+`OUTDOORS_MAIN`): 930 minutes, without Twinsen, with him and with the notes at random, and all is the same after every round. `verify.sh` does every third scene, `LIVES_EVERY=1` all.
+He stands where he is put, so how he himself walks, drives or slides outdoors is in neither. Extras thrown or found are left out on both sides, as in rooms.
+Orders that are in those lives but never came up: 22, 39, 40, 64, 66, 79, 88, 89, 96, 110, 111, 126, 129, 134, 149 and 153 of `LIFE2`; and the question 26.
+Broken on purpose in nine places, five were found: standing on somebody, keeping out of each other, somebody just below, blocks that carry, and the note of the wide format.
+Not found, so only read from the source: pushing a thing, the land rising over whoever carries one, no ground code while carried, and when a block no longer carries.
+For somebody dead `LM_SET_DIR_OBJ` of lba2cc (`GERELIFE.CPP`) reads one byte too few, and runs whom to follow as an order. It came up only where Twinsen isn't there; here nothing is run.
+
+With `--lives`, `scripts/page_test.mjs` listens to scene 92 of an island, looks that nobody else speaks, and puts Twinsen in a room of the page, drags, turns and takes him away, and looks that all wait while somebody speaks and that no voice begins unasked.
 In Node, 148 rooms of LBA2 with him in them take 1.1 ms a frame at 1024 by 710 in the middle one and 4.0 in the fullest, where one frame in twenty takes over 10 ms. Opening one takes 13 ms, 40 at most.
 
 `scripts/page_test.mjs` goes through the ways out of 20 rooms of each game in the page's program and back with Escape.

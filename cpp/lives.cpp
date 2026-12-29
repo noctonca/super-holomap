@@ -1,11 +1,16 @@
-// Lets all people of LBA2's rooms live together with lba2cc's own code: DoDir, DoTrack, DoAnim, CheckZoneSce and DoLife
+// Lets all people of LBA2's rooms, or built with OUTDOORS_MAIN of its scenes outdoors, live together with lba2cc's own code: DoDir, DoTrack, DoAnim, CheckZoneSce and DoLife
 // in the order MainLoop has them, every 40 ms for a minute, first without Twinsen and then with him standing in a few
 // places. For comparison with `hqr-blood lives`. Nobody hits anybody here (HitObj returns at once in the copy of
 // OBJECT.CPP), rooms aren't rebuilt, wagons don't roll, and whoever asks the player something, or takes him elsewhere,
 // lives no further. Twinsen stays as he is, whatever a script does to him; only his zone and his life go on. What else
 // a script calls that isn't here is a stand-in (cpp/stand_ins.py).
+#ifdef OUTDOORS_MAIN
+#include "outdoors.cpp"
+#include <initializer_list>
+#else
 #define PEOPLE_MAIN people_main
 #include "people.cpp"
+#endif
 #undef main
 #include "COMPORTE.H"
 #include "GERETRAK.H"
@@ -17,9 +22,14 @@
 #include <SYSTEM/KEYBOARD_KEYS.H>
 #include <SYSTEM/LE.H>
 #include <SYSTEM/LOG.H>
-#include "walk_steps.h"
 #include <signal.h>
 #include <unistd.h>
+#ifdef OUTDOORS_MAIN
+enum { WHERE = CUBE_EXTERIEUR };
+#else
+enum { WHERE = CUBE_INTERIEUR };
+#define WALK_ANIM DoAnim
+#include "walk_steps.h"
 
 extern "C" {
 void StopOneSample(U32) {}
@@ -40,6 +50,7 @@ Func_WorldColBrick *PtrWorldColBrick = WorldColBrick;
 U8 PtrWorldCodeBrick(S32 x, S32 y, S32 z) {
     return x < 0 || x >= SIZE_BRICK_XZ * SIZE_CUBE_X || y < 0 || y >= SIZE_BRICK_Y * SIZE_CUBE_Y || z < 0 || z >= SIZE_BRICK_XZ * SIZE_CUBE_Z ? 0 : WorldCodeBrick(x, y, z);
 }
+#endif
 
 static void put(std::initializer_list<int> some) {
     S16 out[32];
@@ -87,6 +98,13 @@ static int stepped(const char *function, const char *what, int value) {
         if (*PtrPrg < NbBrickTrack) break;
         PtrPrg++;
         return LM_NOP;
+    // For somebody dead the game skips the way they are to go, but not whom to follow, and runs that as an order.
+    case LM_SET_DIR_OBJ: {
+        if (ListObjet[*PtrPrg].LifePoint > 0) break;
+        int way = PtrPrg[1];
+        PtrPrg += way == MOVE_FOLLOW || way == MOVE_SAME_XZ || way == MOVE_SAME_XZ_BETA || way == MOVE_CIRCLE || way == MOVE_CIRCLE2 ? 3 : 2;
+        return LM_NOP;
+    }
     case LM_ASK_CHOICE: case LM_ASK_CHOICE_OBJ: case LM_CHANGE_CUBE: case LM_GAME_OVER: case LM_THE_END: case LM_BRUTAL_EXIT:
         now->OffsetLife = -1;
         return LM_RETURN;
@@ -138,12 +156,18 @@ struct Place { int x, y, z, beta; };
 // `story` is 0 for its beginning, or a number for variables at random.
 static void live(int n, int number, const Place *place, int story) {
     scene_now = n, NumCube = -1, TimerRefHR = BEGIN;
+    // An island is as the story has it by then, and here always as at its beginning.
+    memset(ListVarGame, 0, sizeof(S16) * MAX_VARS_GAME);
+#ifdef OUTDOORS_MAIN
+    enter(n, false);
+#else
     LoadScene(n);
     InitGrille(n);
     InitObjects(anims, sizeof anims, GivePtrBody, GivePtrAnim);
+#endif
     memset(ListVarCube, 0, sizeof(U8) * MAX_VARS_CUBE), memset(ListVarGame, 0, sizeof(S16) * MAX_VARS_GAME);
     ListVarGame[FLAG_CLOVER] = 1;
-    NbLittleKeys = 0, NbGoldPieces = NbZlitosPieces = 0, MagicLevel = MagicPoint = 0, Comportement = 0, GameNbChoices = 0, NumObjFollow = -1, ActionNormal = 0, InventoryAction = -1;
+    NbLittleKeys = 0, NbGoldPieces = NbZlitosPieces = 0, MagicLevel = MagicPoint = 0, Comportement = 0, GameNbChoices = 0, NumObjFollow = -1, ActionNormal = 0, InventoryAction = -1, CinemaMode = FALSE;
     if (story) {
         U32 r = n * 16 + story;
         auto some = [&] { return (S32)((r = r * 1103515245 + 12345) >> 16 & 0x7FFF) % (story > 2 ? 16 : 4); };
@@ -151,7 +175,7 @@ static void live(int n, int number, const Place *place, int story) {
         for (int i = 0; i < MAX_VARS_CUBE; i++) ListVarCube[i] = some();
         NbLittleKeys = some(), NbGoldPieces = some() * 20;
     }
-    memset(TabInv, 0, sizeof TabInv);
+    memset(TabInv, 0, MAX_INVENTORY * sizeof *TabInv);
     ProcessorSignature.Family = 5;
     seed = 1, Col1 = 0;
     InitMove(&RealFalling, -2560), InitMove(&RealShifting, 640);
@@ -167,7 +191,7 @@ static void live(int n, int number, const Place *place, int story) {
         h->GenAnim = 255, h->Move = MOVE_MANUAL;
         InitBody(GEN_BODY_NORMAL, NUM_PERSO);
         InitAnim(GEN_ANIM_RIEN, ANIM_REPEAT, NUM_PERSO);
-        h->Obj.X = place->x, h->Obj.Y = place->y, h->Obj.Z = place->z, h->Obj.Beta = place->beta;
+        h->Obj.X = h->OldPosX = place->x, h->Obj.Y = h->OldPosY = place->y, h->Obj.Z = h->OldPosZ = place->z, h->Obj.Beta = place->beta;
     } else {
         h->Obj.X = CubeStartX, h->Obj.Y = CubeStartY, h->Obj.Z = CubeStartZ;
         h->WorkFlags |= OBJ_DEAD, h->LifePoint = 0, h->OffsetLife = -1;
@@ -199,7 +223,7 @@ static void live(int n, int number, const Place *place, int story) {
                 DoDir(i);
                 o->OldPosX = o->Obj.X, o->OldPosY = o->Obj.Y, o->OldPosZ = o->Obj.Z;
                 if (o->OffsetTrack != -1) DoTrack(i);
-                if (!FirstLoop) DoAnim(i);
+                if (!FirstLoop) WALK_ANIM(i);
                 if (o->Flags & CHECK_ZONE) CheckZoneSce(o, i);
                 if (o->OffsetLife != -1) DoLife(i);
                 stays();
@@ -228,7 +252,7 @@ int main(int argc, char **argv) {
         if (n % atoi(argv[2])) continue;
         NumCube = -1, TimerRefHR = BEGIN;
         LoadScene(n);
-        if (CubeMode != CUBE_INTERIEUR) continue;
+        if (CubeMode != WHERE) continue;
         // Where he comes in, and a step before two of the others, facing them.
         std::vector<Place> places = {{CubeStartX, CubeStartY, CubeStartZ, 0}};
         for (int part : {1, 2}) {

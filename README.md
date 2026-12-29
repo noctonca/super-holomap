@@ -29,7 +29,7 @@ No game files are included. You need either game, or both; the GOG releases and 
 
 The holomap, islands, rooms and models are drawn as the games draw them, to the pixel, and
 [checked against the games' own code](docs/checks.md). An open room has its people and
-things in it, who live there by their scripts, or in LBA1 walk where their tracks lead, and its ways out lead on to the next. The islands have the people of all their outdoor scenes, who follow their tracks.
+things in it, who live there by their scripts, or in LBA1 walk where their tracks lead, and its ways out lead on to the next. The islands have the people of all their outdoor scenes, who live there too.
 
 ## Keys
 

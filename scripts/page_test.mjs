@@ -338,6 +338,41 @@ function meet({ key, said, wait, view, drag }, group) {
   console.log(`same: people on an island move, are taken away and brought back, and open their scripts by S and by a click`)
 }
 
+/** On an island only whoever has their script open is heard to speak, their lives show there, and Space goes on. Says what is wrong. */
+function listen({ key, said, wait, sounds }, group) {
+  const NEXT = 46, SPACE = 32, H = 104, L = 108, S = 115
+  const who = () => said().find(t => /of scene \d+\.$/.test(t)), speaking = () => said().includes('Go on')
+  key(49 + group)
+  key(ENTER)
+  // At the beginning of the story no. 4 of scene 92 is hidden, comes after 13 seconds and speaks twice.
+  for (let isle = 0; isle < 12; isle++, key(NEXT)) {
+    wait(0)
+    key(H)
+    const first = (key(S), who())
+    for (let n = 0; n < 300 && !/\b4 of scene 92\.$/.test(who()); n++) { key(S); wait(0); if (who() === first) break }
+    if (!/\b4 of scene 92\.$/.test(who())) { if (who()) key(ESCAPE); continue }
+    if (!said().includes('Part 1')) key(L)
+    let spoke = 0, answered = false
+    for (let i = 0; i < 100; i++) {
+      wait(200)
+      answered ||= said().some(t => /^(yes|no)(, |$)/.test(t))
+      if (!speaking()) continue
+      if (!spoke++ && !said().includes('Voices')) return 'there is no way to hear them'
+      if (sounds.given()) return 'a voice begins unasked'
+      key(SPACE)
+    }
+    if (!answered) return `no answers in: ${said().join('|')}`
+    if (spoke !== 2) return `they spoke ${spoke} times`
+    key(ESCAPE)
+    key(ESCAPE)
+    key(ENTER)
+    for (let i = 0; i < 100; i++) { wait(200); if (speaking()) return 'somebody speaks over the island with no script open' }
+    console.log('same: on an island whoever has their script open speaks, their life is answered there, and otherwise nobody speaks')
+    return
+  }
+  return 'no. 4 of scene 92 is on no island'
+}
+
 /** Words that stop everybody, and are heard only once that is asked for; and Twinsen put into a room of LBA2, moved, turned, asked for and taken away. Says what is wrong. */
 function live({ key, said, wait, view, drag, sounds }, group) {
   const NEXT = 46, SPACE = 32, A = 97, L = 108, P = 112, Q = 113, S = 115, V = 118, W = 119
@@ -674,6 +709,8 @@ for (const dir of process.argv[2] === '--lives' ? process.argv.slice(3) : []) {
   const page = begin(await read(await pick(under(dir)), () => {})), groups = [...new Set(page.said())].filter(t => SETS[t])
   const bad = live(page, groups.indexOf('Rooms'))
   if (bad) { failed++; console.log(`DIFFERENT: lives in rooms: ${bad}`) }
+  const worse = groups.includes('Islands') && listen(begin(await read(await pick(under(dir)), () => {})), groups.indexOf('Islands'))
+  if (worse) { failed++; console.log(`DIFFERENT: lives on islands: ${worse}`) }
 }
 for (const dir of process.argv[2] === '--music' ? process.argv.slice(3) : []) {
   const picked = await pick(under(dir)), files = await read(picked, () => {}), game = picked.music[0]?.[0][1] === '1' ? 1 : 2

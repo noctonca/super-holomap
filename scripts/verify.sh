@@ -248,6 +248,14 @@ lives() {
     cmp "$tmp/lives.c" "$tmp/lives.b"
     grep -q "LBA2: [0-9]* minutes of life in [1-9]" "$tmp/lives.2"
     echo "same: what everybody in those rooms does, asks and says at each step, and every variable, as with lba2cc's code"
+    # The same outdoors, by the land's code.
+    ./build/hqr-cpp-lives-outdoors "$ASSETS/lba2-gog-dosbox" "${LIVES_EVERY:-3}" | shasum -a 256 > "$tmp/lives.c" & c=$!
+    ./build/hqr-blood lives "$ASSETS/lba2-gog-dosbox" "${LIVES_EVERY:-3}" outdoors 2> "$tmp/lives.2" | shasum -a 256 > "$tmp/lives.b"
+    wait "$c"
+    cat "$tmp/lives.2"
+    cmp "$tmp/lives.c" "$tmp/lives.b"
+    grep -q "LBA2: [0-9]* minutes of life in [1-9][0-9]* scenes outdoors" "$tmp/lives.2"
+    echo "same: that in those scenes outdoors"
     if [ -f build/page/viewer.wasm ]; then node scripts/page_test.mjs --lives "$ASSETS/lba2-gog-dosbox"; else echo "SKIPPED: who lives in a room on the web page, not built"; fi
 }
 old_films() {

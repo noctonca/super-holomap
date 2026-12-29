@@ -1,6 +1,6 @@
 /// The other kind of ground: a square of one of LBA2's islands, with heights, slopes nobody can climb, water, and the
 /// boxes of what stands there. `DoAnimExt` of lba2cc's `EXTFUNC.CPP` moves people on it, with the helpers it has there
-/// and in `3DEXT/MAPTOOLS.CPP`. As in rooms, nobody is in anybody's way.
+/// and in `3DEXT/MAPTOOLS.CPP`.
 namespace hqr.walk
 
 /// Tiles along a side.
@@ -9,6 +9,8 @@ const TILES: i64 = 64
 const ROOT2: i64 = 1518500250
 /// Water that one can stand in.
 const FORD: i64 = 12
+/// `CARRY_BY_DECORS`: whoever has this in the number of who carries them stands on a block.
+const ON_BLOCK: i64 = 1024
 
 /// Something on the land that is in the way, or to stand on. `code` is what is special about its top.
 @derive(Copy)
@@ -28,7 +30,7 @@ pub struct Land {
     tile: i64 = 0
 }
 
-/// How they were before a step: where, whether on a block, and whether their animation held them up.
+/// How they were before a step: where, whether on somebody or a block, and whether their animation held them up.
 @derive(Copy)
 struct Before { at: hqr.scene.Spot, on: bool = false, floats: bool = false }
 
@@ -126,9 +128,8 @@ priv fn Land.top(mut l: Land, box: [i64; 6], ground: i64, y: i64) -> i64 {
 
 /// `DoAnim` outdoors.
 fn Walker.roams(mut w: Walker, mut g: Ground, old: hqr.scene.Spot) {
-    let .Some(l) = std.mem.replace(mut g.land, .None) else { return }
     let to = w.at
-    let before = Before { at: old, on: w.on is .Some(_), floats: w.floats }
+    let before = Before { at: old, on: g.carrier_of(w) >= 0, floats: w.floats }
     if w.is_sprite() {
         if w.speed != 0 && !w.falling {
             let (flat, down) = g.compass.turned(w.turn.delta(g.now), 0, w.alpha)
@@ -139,64 +140,93 @@ fn Walker.roams(mut w: Walker, mut g: Ground, old: hqr.scene.Spot) {
         w.paces2(g, i, mut to)
         w.at = old
     }
-    if w.on is .Some(b) && !l.blocks[b].meets([to.x + w.box[0], to.x + w.box[1], to.y + w.box[2] - 1, to.y + w.box[3] - 1, to.z + w.box[4], to.z + w.box[5]]) { w.on = .None }
-    if w.falling { to = hqr.scene.Spot { x: old.x, y: old.y + g.down, z: old.z } }
-    if w.flags & WALLS == 0 || w.settles(g, mut l, before, mut to) {
-        w.at = hqr.scene.Spot { x: std.num.clamp(to.x, CELL / 2, TILES * CELL - CELL / 2), y: to.y, z: std.num.clamp(to.z, CELL / 2, TILES * CELL - CELL / 2) }
-        w.wades(l)
+    if w.flags & PUSHABLE != 0 && !w.falling && w.me is .Some(me) {
+        to = hqr.scene.Spot { x: to.x + g.things[me].push[0], y: to.y, z: to.z + g.things[me].push[1] }
+        g.things[me].push = [0, 0]
     }
-    g.land = .Some(move l)
+    if g.block_under(w) is .Some(b) {
+        if g.land is .Some(l) && !l.blocks[b].meets([to.x + w.box[0], to.x + w.box[1], to.y + w.box[2] - 1, to.y + w.box[3] - 1, to.z + w.box[4], to.z + w.box[5]]) { g.puts(w, -1) }
+    } else { w.is_carried(mut g, mut to) }
+    if w.falling { to = hqr.scene.Spot { x: old.x, y: old.y + g.down, z: old.z } }
+    if w.flags & WALLS != 0 {
+        let .Some(l) = std.mem.replace(mut g.land, .None) else { return }
+        let gets_there = w.settles(mut g, mut l, before, mut to)
+        g.land = .Some(move l)
+        if !gets_there { return }
+    } else if w.flags & MEETS != 0 { w.meets(mut g, mut to) }
+    if g.brushed { w.bumped = true }
+    to.x = std.num.clamp(to.x, CELL / 2, TILES * CELL - CELL / 2)
+    to.z = std.num.clamp(to.z, CELL / 2, TILES * CELL - CELL / 2)
+    w.treads(g, mut to)
+    w.at = to
 }
 
-/// `GereCodesJeu`, of which only what the ground is stays: nobody dies here.
-priv fn Walker.wades(mut w: Walker, l: Land) {
-    if w.flags & ON_CODES == 0 { w.code = 0 } else {
-        let new = w.code_under(l, w.at.x, w.at.z)
-        let old = w.code >> 4
-        let stays = false
-        if w.is_sprite() && new >> 4 == 0 && old != 0 {
-            for c in [(0u64, 4u64), (0, 5), (1, 4), (1, 5)] { if w.code_under(l, w.at.x + w.box[c.0], w.at.z + w.box[c.1]) >> 4 == old { stays = true } }
-        }
-        w.code = if stays { w.code & 0xF0 | new & 15 } else { new }
-    }
+/// The block that somebody stands on. The game has it in the same number as whoever carries them.
+priv fn Ground.block_under(g: Ground, w: Walker) -> Option<u64> {
+    let by = g.carrier_of(w)
+    if by >= ON_BLOCK { .Some((by - ON_BLOCK).to_u64()) } else { .None }
+}
+
+/// From now on this carries them.
+priv fn Ground.puts(mut g: Ground, w: Walker, by: i64) { if w.me is .Some(me) { g.things[me].by = by } }
+
+/// The same as `Walker.meets` while the land is out of the ground.
+priv fn Walker.meets_there(mut w: Walker, mut g: Ground, mut l: Land, mut to: hqr.scene.Spot) {
+    g.land = .Some(std.mem.replace(mut l, Land { heights: [], depths: [], halves: [], blocks: [] }))
+    w.meets(mut g, mut to)
+    if std.mem.replace(mut g.land, .None) is .Some(back) { l = move back }
+}
+
+/// Whether there is only air at a spot, for `Walker.steps_aside`.
+fn Ground.is_air(mut g: Ground, w: Walker, at: hqr.scene.Spot) -> bool {
+    let .Some(l) = std.mem.replace(mut g.land, .None) else { return g.solid(at.x, at.y, at.z) == 0 }
+    let out = l.solid(at.x, at.y, at.z, w.code >> 4) == 0
+    g.land = .Some(move l)
+    out
 }
 
 /// `PtrWorldCodeBrick` and `GiveTerrainCodeJeu`
-priv fn Walker.code_under(w: Walker, l: Land, x: i64, z: i64) -> i64 {
-    if w.on is .Some(b) { return l.blocks[b].code }
-    if w.falling || w.flags & FALLS == 0 || l.height(x, z, 0) < w.at.y - 2 { return 0 }
+fn Walker.code_under(w: Walker, g: Ground, l: Land, x: i64, y: i64, z: i64) -> i64 {
+    if g.block_under(w) is .Some(b) { return l.blocks[b].code }
+    if g.carrier_of(w) >= 0 { return 0 }
+    if w.falling || w.flags & FALLS == 0 || l.height(x, z, 0) < y - 1 { return 0 }
     if x < 0 || z < 0 || x >= TILES * CELL || z >= TILES * CELL { return 0 }
     let word = l.word(tile_of(x, z) + l.half(x, z))
     (word >> 12 & 15) << 4 | word >> 8 & 15
 }
 
 /// The part of `DoAnimExt` about the land. False if they can't go there at all.
-fn Walker.settles(mut w: Walker, g: Ground, mut l: Land, before: Before, mut to: hqr.scene.Spot) -> bool {
+fn Walker.settles(mut w: Walker, mut g: Ground, mut l: Land, before: Before, mut to: hqr.scene.Spot) -> bool {
     let old = before.at
     let kind = w.code >> 4
-    if w.on is .None && l.solid(old.x, old.y, old.z, kind) != 0 { w.stands(mut l, mut to) }
-    if w.falling && w.on is .Some(_) { w.touches(g) }
+    if g.carrier_of(w) < 0 && l.solid(old.x, old.y, old.z, kind) != 0 { w.stands(mut g, mut l, old, mut to) }
+    if w.flags & MEETS != 0 { w.meets_there(mut g, mut l, mut to) }
+    if w.falling && g.carrier_of(w) >= 0 { w.touches(g) }
+    g.brushed = false
     l.last = .None
-    if w.shoved(mut l, old, mut to) {
-        if w.shoved(mut l, old, mut to) && l.bumps(w.box_above(to)) {
+    let there = to
+    if w.shoved(mut g, mut l, old, mut to) {
+        if w.shoved(mut g, mut l, old, mut to) && l.bumps(w.box_above(to)) {
             to.x = old.x
             to.z = old.z
         }
-        if w.on is .None && !before.on && !w.floats && l.stops(to.x, to.z) {
+        if g.carrier_of(w) < 0 && !before.on && !w.floats && l.stops(to.x, to.z) {
             to.x = old.x
             to.z = old.z
         }
     }
-    if !w.floats && w.on is .None && !before.on && w.slips(g, mut l, old, mut to) && (l.bumps(w.box_above(to)) || l.stops(to.x, to.z)) {
+    if !w.floats && g.carrier_of(w) < 0 && !before.on && w.slips(g, mut l, old, mut to) && (l.bumps(w.box_above(to)) || l.stops(to.x, to.z)) {
         to.x = old.x
         to.z = old.z
     }
+    if to != there && w.overlaps(g, to) { to = old }
     let at = l.solid(to.x, to.y, to.z, kind)
+    w.bumped = false
     if at == 1 {
         if w.falling {
             w.touches(g)
-            w.stands(mut l, mut to)
-        } else if !w.floats && w.on is .None {
+            w.stands(mut g, mut l, old, mut to)
+        } else if !w.floats && g.carrier_of(w) < 0 {
             if l.solid(to.x, to.y, old.z, kind) == 0 { to.z = old.z } else if l.solid(old.x, to.y, to.z, kind) == 0 { to.x = old.x } else { return false }
         }
         w.falling = false
@@ -204,24 +234,36 @@ fn Walker.settles(mut w: Walker, g: Ground, mut l: Land, before: Before, mut to:
     }
     if at != 0 {
         if w.falling { w.touches(g) }
-        if w.on is .None { w.stands(mut l, mut to) }
+        if g.carrier_of(w) < 0 { w.stands(mut g, mut l, old, mut to) }
         w.falling = false
         return true
     }
-    if w.flags & FALLS == 0 || w.on is .Some(_) { return true }
+    if w.flags & FALLS == 0 || g.carrier_of(w) >= 0 { return true }
     if l.solid(to.x, to.y - 1, to.z, kind) != 0 {
         if w.falling { w.touches(g) }
-        w.stands(mut l, mut to)
+        w.stands(mut g, mut l, old, mut to)
         return true
     }
     if w.floats { return true }
+    if !w.falling {
+        to.y -= STOREY / 2
+        w.meets_there(mut g, mut l, mut to)
+        if w.met == NOBODY { to.y += STOREY / 2 }
+    }
+    if w.met != NOBODY {
+        if w.falling { w.touches(g) }
+        return true
+    }
     if w.is_sprite() {
         for c in [(0u64, 4u64), (0, 5), (1, 4), (1, 5)] { if l.solid(to.x + w.box[c.0], to.y - 1, to.z + w.box[c.1], kind) == 1 { return true } }
         w.falling = true
     } else if l.solid(to.x, to.y - STOREY / 2, to.z, kind) == 0 && kind == 0 && (l.stops(to.x, to.z) || before.on || before.floats || w.falling) {
         w.falls_into(g, FALLING, false)
         w.falling = true
-    } else { w.stands(mut l, mut to) }
+    } else {
+        w.stands(mut g, mut l, old, mut to)
+        w.meets_there(mut g, mut l, mut to)
+    }
     true
 }
 
@@ -231,14 +273,14 @@ priv fn Walker.box_above(w: Walker, to: hqr.scene.Spot) -> [i64; 6] {
     box
 }
 
-/// `ReajustPosExt`: onto the block they last met, or the ground. The game also looks for people to stand on.
-priv fn Walker.stands(mut w: Walker, mut l: Land, mut to: hqr.scene.Spot) {
+/// `ReajustPosExt`: onto the block they last met, the ground, or whoever is between that and them.
+fn Walker.stands(mut w: Walker, mut g: Ground, mut l: Land, old: hqr.scene.Spot, mut to: hqr.scene.Spot) {
     let ground = l.height(to.x, to.z, w.code >> 4)
     if l.met is .Some(b) {
         if ground > l.blocks[b].high.y {
             to.y = ground
             l.met = .None
-            w.on = .None
+            g.puts(w, -1)
         } else { to.y = l.blocks[b].high.y + 1 }
         return
     }
@@ -246,12 +288,33 @@ priv fn Walker.stands(mut w: Walker, mut l: Land, mut to: hqr.scene.Spot) {
         to.y = ground
         return
     }
-    if w.on is .Some(_) { return }
-    to.y = l.top(w.box_at(to.x, to.y, to.z), ground, to.y)
+    if g.carrier_of(w) >= 0 { return }
+    let (y, on) = w.over(g, to, ground)
+    let top = l.top(w.box_at(to.x, to.y, to.z), ground, to.y)
+    // It can only be themselves while they fall fast.
+    if w.me is .Some(me) && on == me.to_i64() { if l.last is .Some(_) { to = old } else { to.y = ground } } else {
+        to.y = std.num.max(top, y)
+        g.puts(w, on)
+    }
+}
+
+/// `AdjustShadowObjects`: the top of the highest of those under a point, down to the ground, and who that is.
+priv fn Walker.over(w: Walker, g: Ground, to: hqr.scene.Spot, ground: i64) -> (i64, i64) {
+    let (y, on) = (ground, -1i64)
+    for i in 0..g.things.len() {
+        let o = g.things[i]
+        let (at, box) = if w.me == .Some(i) { (w.at, w.box) } else { (o.at, o.box) }
+        let (low, high) = (at.y + box[2], at.y + box[3])
+        if !o.there || o.flags & hqr.scene.INVISIBLE != 0 || low < y || high > to.y || high < y { continue }
+        if at.x + box[0] > to.x || at.x + box[1] < to.x || at.z + box[4] > to.z || at.z + box[5] < to.z { continue }
+        y = high
+        on = i.to_i64()
+    }
+    (y, on)
 }
 
 /// `DoCornerReajustDecors`: over, under or beside a block that is in the way. Whether there is one.
-priv fn Walker.shoved(mut w: Walker, mut l: Land, old: hqr.scene.Spot, mut to: hqr.scene.Spot) -> bool {
+priv fn Walker.shoved(mut w: Walker, mut g: Ground, mut l: Land, old: hqr.scene.Spot, mut to: hqr.scene.Spot) -> bool {
     let end = TILES * CELL - 1
     if to.x < 0 || to.z < 0 || to.x > end || to.z > end { return false }
     let box = w.box_at(to.x, to.y, to.z)
@@ -262,7 +325,7 @@ priv fn Walker.shoved(mut w: Walker, mut l: Land, old: hqr.scene.Spot, mut to: h
         to.y = l.height(to.x, to.z, w.code >> 4)
         if to.y <= b.high.y {
             to.y = b.high.y + 1
-            w.on = .Some(i)
+            g.puts(w, i.to_i64() | ON_BLOCK)
         }
         return true
     }
@@ -270,7 +333,7 @@ priv fn Walker.shoved(mut w: Walker, mut l: Land, old: hqr.scene.Spot, mut to: h
         to.y = std.num.max(b.low.y - w.box[3] - 1, old.y - STOREY / 2)
         return true
     }
-    w.blocked = true
+    g.brushed = true
     let (back_x, back_z) = (b.meets(w.box_at(old.x, to.y, to.z)), b.meets(w.box_above(hqr.scene.Spot { x: to.x, y: to.y, z: old.z })))
     let both = b.meets(w.box_at(old.x, to.y, old.z))
     if back_z && !(back_x && both) { to.x = if old.x > to.x { b.high.x - w.box[0] + 1 } else { b.low.x - w.box[1] - 1 } }

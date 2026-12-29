@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | lines DIR | hurt-scripts CASES DIR | people DIR | outdoors VIEWS DIR | walks DIR [outdoors] | lives DIR EVERY | walked DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | lines DIR | hurt-scripts CASES DIR | people DIR | outdoors VIEWS DIR | walks DIR [outdoors] | lives DIR EVERY [outdoors] | walked DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -45,7 +45,8 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 3 && args[0] == "outdoors" { return outdoors(args[2], number(args[1])?)? }
     if n == 2 && args[0] == "walks" { return walks(args[1], false)? }
     if n == 3 && args[0] == "walks" && args[2] == "outdoors" { return walks(args[1], true)? }
-    if n == 3 && args[0] == "lives" { return lives(args[1], number(args[2])?)? }
+    if n == 3 && args[0] == "lives" { return lives(args[1], number(args[2])?, false)? }
+    if n == 4 && args[0] == "lives" && args[3] == "outdoors" { return lives(args[1], number(args[2])?, true)? }
     if n == 2 && args[0] == "walked" { return walked(args[1])? }
     if n == 3 && args[0] == "tell" { return tell(args[1], number(args[2])?)? }
     if n == 2 && args[0] == "lines" { return lines(args[1])? }
@@ -1460,6 +1461,8 @@ fn walks(dir: str, outdoors: bool) needs { std.sys.Fs, std.sys.Stdio } fails { R
                 g.land = land.clone()
                 let w = g.somebody(scene.actors[i - 1], all[i].track, kit.clone())
                 w.start(from)
+                g.things = [hqr.walk.Thing { there: true }]
+                w.me = .Some(0)
                 // Nobody else walks, so whoever they follow stands where the scene has them; the hero is where he comes in.
                 let leader = scene.actors[i - 1].info[3]
                 let other: (hqr.scene.Spot, i64) = if leader <= 0 || leader.to_u64() >= all.len() { (scene.start, 0) } else { (scene.actors[leader.to_u64() - 1].at, scene.actors[leader.to_u64() - 1].beta) }
@@ -1496,9 +1499,9 @@ priv fn isle_of(dir: str, file: str) -> hqr.isle.Isle needs { std.sys.Fs } fails
     fail Refused { text: "no island $file in $dir" }
 }
 
-/// Everybody in LBA2's rooms lives there together for a minute, without Twinsen and with him in a few places, as
+/// Everybody in LBA2's rooms, or in its scenes outdoors, lives there together for a minute, without Twinsen and with him in a few places, as
 /// cpp/lives.cpp has it. That file says what is written.
-fn lives(dir: str, every: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+fn lives(dir: str, every: u64, outdoors: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     let stage = stage_in(dir)?
     let sets = hqr.gallery.open(dir) catch {
         std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
@@ -1511,14 +1514,24 @@ fn lives(dir: str, every: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refus
     }
     let (.Some(rooms), .Some(cast)) = (rooms, cast) else { fail Refused { text: "no rooms of LBA2" } }
     let (count, minutes): (u64, u64) = (0, 0)
+    let opened: Option<(str, hqr.isle.Isle)> = .None
     for n in 0..stage.len() {
         if n % every != 0 { continue }
-        let .Some(place) = stage.room_of(n) else { continue }
+        let room = stage.room_of(n)
+        if room is .Some(_) == outdoors { continue }
         let data = stage.bytes(n) catch { f => fail Refused { text: f.text() } }
         let scene = stage.scene(n) catch { f => fail Refused { text: f.text() } }
         let all = hqr.script.read(data, scene) catch { f => fail Refused { text: "scene $n: $f" } }
-        let solids = sets[rooms].solids(place) catch { f => fail Refused { text: f.text() } }
-        let codes = sets[rooms].codes(place) catch { f => fail Refused { text: f.text() } }
+        let (solids, codes): (Vec<u8>, Vec<u8>) = ([], [])
+        let land: Option<hqr.walk.Land> = .None
+        if room is .Some(place) {
+            solids = sets[rooms].solids(place) catch { f => fail Refused { text: f.text() } }
+            codes = sets[rooms].codes(place) catch { f => fail Refused { text: f.text() } }
+        } else {
+            let file = hqr.stage.isles_of(scene)[0].clone()
+            if opened is .None || opened is .Some(o) && o.0 != file { opened = .Some((file.clone(), isle_of(dir, file)?)) }
+            if opened is .Some(o) { land = o.1.land((scene.square.0.to_i64(), scene.square.1.to_i64())) }
+        }
         let kits = hqr.living.kits(stage, scene, all, cast)
         let places: Vec<Option<(hqr.scene.Spot, i64)>> = [.None, .Some((scene.start, 0))]
         for part in 1u64..3 {
@@ -1534,6 +1547,7 @@ fn lives(dir: str, every: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refus
         for story in 1i64..5 { places.push(if story % 2 == 1 { .None } else { places[1] }) }
         for p in 0..places.len() {
             let w = hqr.living.world(scene, all, kits.clone(), solids, codes)
+            w.ground.land = land.clone()
             if p >= usual { w.has_any_story(n.to_i64() * 16 + (p - usual).to_i64() + 1, if p - usual > 1 { 16 } else { 4 }) }
             if places[p] is .Some(there) { w.puts_him(there.0, there.1) }
             let out = std.bytes.Bytes.new()
@@ -1561,7 +1575,7 @@ fn lives(dir: str, every: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refus
         }
         count += 1
     }
-    std.sys.Stdio.eprintln("LBA2: $minutes minutes of life in $count rooms")
+    std.sys.Stdio.eprintln("LBA2: $minutes minutes of life in $count ${if outdoors { "scenes outdoors" } else { "rooms" }}")
 }
 
 fn put_words(mut out: std.bytes.Bytes, some: Vec<i64>) { for v in some { out.push_u16_le((v & 65535).to_u16()) } }

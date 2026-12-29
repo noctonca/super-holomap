@@ -273,8 +273,6 @@ fn State.rows_of(s: State, who: u64, life: bool) -> Vec<Row> {
         let step: Option<u64> = if life && !l.heading { l.step } else { .None }
         asks.push(false)
         let .Some(i) = step else { continue }
-        // Nobody lives on an island here.
-        if s.fly is .Some(_) { continue }
         let o = c.scripts[who].life[i].clone()
         asks[asks.len() - 1] = o.asked is .Some(_)
         if c.scene.units == .Lba2 && hqr.living.is_left_out(who, o.code, if o.args.is_empty() { 0 } else { o.args[0] }) {

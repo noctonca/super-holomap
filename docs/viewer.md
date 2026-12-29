@@ -140,13 +140,19 @@ closer and further. The water moves as in the game. "Emerald Moon, unused file" 
 source of the game never loads it, and its ground is stored in another way than the rest. It opens as the
 large picture shows it at that moment, an island that you flew over is where you left it as long as the
 viewer is open, and Home goes back to its first view. The camera keeps out of the ground, and climbs
-before it comes to a cliff. H shows the things and people that the story hides at its start, all at once, also those
-that take each other's place. Rain isn't there, and the fog ends the view where the game's does.
+before it comes to a cliff. H shows the things and people that the story hides, all at once, also those
+that take each other's place; whoever has left is not there either. Rain isn't there, and the fog ends the view where the game's does.
 
-People, animals, vehicles and doors are there as at the beginning of the story, and follow their tracks over the land. T takes them away
+People, animals, vehicles and doors are there as at the beginning of the story, and live by their scripts as in a room. T takes them away
 and brings them back. The games have one scene of an island at a time; here those of all its squares are there at once, each as it is
 in its own scene. Of several scenes for one place, only the first is shown. Citadel and Celebration have the same people on their later land.
-Lives aren't run here, so people don't talk, don't choose another track, and walk through each other. Twinsen isn't there, nor are shadows, nor anybody in the picture beside the sheet.
+Each scene lives by itself, with its own notes, and knows nobody of another. Whoever doesn't belong to the beginning leaves at once, so nobody is near Twinsen's house then.
+You don't see that: each scene has lived for five rounds, a fifth of a second, before it is shown, by when all who leave at once have left and all who start in the air have landed.
+Twinsen isn't there and can't be put there, so most have little to say: no. 4 of scene 92 speaks after 13 seconds, no. 3 of scene 60 after 53. Shadows are left out, and so is everybody in the picture beside the sheet.
+
+People speak only while you have their script open, and then also what their script has others say; so nothing is said over a flight. Their scene waits until the words are read, the
+others go on. Closing the script ends it. The script shows what ran, with the answers, as in a room, and "Voices" in the corner beside it lets them be heard.
+After a break of more than ten seconds, as with the window hidden, all go on from where they were.
 
 Click somebody, or press S for whoever is nearest to the middle and then for the next, to read their scripts in the same panel as in a room.
 S and a click on a line that names somebody fly there, to a side from which they can be seen; the view then goes along with them until you fly on. "Start" beside a track makes

@@ -119,6 +119,9 @@ static void enter(int n, bool start = true) {
 
 #define WALK_ANIM DoAnimExt
 #include "walk_alone.h"
+#ifdef OUTDOORS_MAIN
+#define main OUTDOORS_MAIN
+#endif
 
 int main(int argc, char **argv) {
     if (argc != 2 && argc != 3) { fprintf(stderr, "usage: hqr-cpp-outdoors LBA2DIR < views | hqr-cpp-outdoors LBA2DIR walks\n"); return 2; }

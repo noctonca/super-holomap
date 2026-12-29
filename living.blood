@@ -38,6 +38,8 @@ const RAIL: i64 = 9
 /// Variables of the game.
 const CLOVER: u64 = 251
 const CHAPTER: u64 = 253
+/// Whether a scene in the wide format was cut short, which nobody does here.
+const CUT_SHORT: u64 = 249
 /// The animation of who speaks.
 const TALKING: u64 = 28
 
@@ -60,6 +62,7 @@ const FALLABLE: u64 = 26
 const SET_DIR: u64 = 27
 const SET_DIR_OF: u64 = 28
 const CAM_FOLLOW: u64 = 29
+const CINEMA: u64 = 92
 const SET_CUBE_VAR: u64 = 31
 const SET_LIFE: u64 = 33
 const SET_LIFE_OF: u64 = 34
@@ -237,6 +240,7 @@ pub struct World {
     /// Twinsen is to do what the action key does in the next round, and whether he is doing it.
     pub asked: bool = false
     action: bool = false
+    cinema: i64 = 0
     /// What was said in the last round.
     pub said: Vec<Said> = []
 }
@@ -567,7 +571,11 @@ priv fn World.does(mut w: World, i: u64, o: Order, at: u64) -> bool {
         }
         CAM_FOLLOW => {
             // The camera stays, but the game looks which zone they are in.
-            if first.to_u64() < w.people.len() { w.people[first.to_u64()].walker.enters(w.ground) }
+            if first.to_u64() < w.people.len() && (first != 0 || w.has_him()) { w.people[first.to_u64()].walker.enters(w.ground) }
+        }
+        CINEMA => {
+            if first != 0 && first != w.cinema { w.game[CUT_SHORT] = 0 }
+            w.cinema = first
         }
         code => {
             if ends(code) {
@@ -628,7 +636,7 @@ priv fn hqr.walk.Walker.takes(mut w: hqr.walk.Walker, mut g: hqr.walk.Ground, mo
         FOLLOW => w.info[3] = of
         ALONG | ALONG_TURNED => {
             w.info[3] = of
-            if w.me is .Some(me) { g.things[me].by = -1 }
+            if w.me is .Some(me) { g.lets_down(me) }
         }
         ROUND | ROUND_FACING => {
             w.info[3] = of
