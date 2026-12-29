@@ -5,6 +5,8 @@ namespace viewer
 const FOLK_NS: u64 = hqr.walk.STEP_NS
 /// After a longer break they go on from where they were.
 const CATCH_UP: u64 = 1500
+/// `LM_POS_POINT`: somebody is at a point at once.
+const POS_POINT: u64 = 58
 
 struct Folk {
     people: hqr.people.People
@@ -14,15 +16,20 @@ struct Folk {
     step: u64 = 0
     /// Nobody moves, so one step is enough.
     still: bool
-    /// The step of their track that each one starts with, counted as the scripts count.
+    /// The scene with Twinsen after all others, and what each of them can look like and do.
+    scene: hqr.scene.Scene
+    kits: Vec<hqr.walk.Kit> = []
+    codes: Vec<u8> = []
+    /// The step of their track that each one starts with, counted as the scripts count, where nobody lives yet: in LBA1.
     begins: Vec<Option<u64>> = []
-    /// Once they walk: what they walk on, who does, in the order of the scene, and the step they are at.
-    ground: Option<hqr.walk.Ground> = .None
-    goers: Vec<Goer> = []
+    /// Once they live, and the step they are at.
+    world: Option<hqr.living.World> = .None
     walked: u64 = 0
+    /// Somebody stands otherwise than in the picture.
+    moved: bool = false
+    /// What was said last by each, and when, so that nobody says the same over and over.
+    said: Vec<(hqr.living.Said, u64)> = []
 }
-
-struct Goer { who: u64, walker: hqr.walk.Walker }
 
 /// Whoever is in the chosen room, and its ways out for the state. Empty without the game's scenes, or where nobody is.
 fn people_in(mut s: State, sets: Vec<hqr.gallery.Set>) -> Vec<Folk> {
@@ -36,12 +43,19 @@ fn people_in(mut s: State, sets: Vec<hqr.gallery.Set>) -> Vec<Folk> {
     }
     let .Some((people, scene, bytes)) = move found else { return [] }
     let scripts = (try hqr.script.read(bytes, scene)).ok() ?? []
-    for p in scripts { people.reaches(hqr.walk.spots(scene, p.track)) }
+    for p in scripts {
+        people.reaches(hqr.walk.spots(scene, p.track))
+        people.reaches(hqr.walk.spots(scene, [step.clone() for step in p.life if step.code == POS_POINT]))
+    }
     s.doors = s.doors_of(scene, (people.bounds.left, people.bounds.top))
-    let begins = hqr.begins.tracks(scripts, scene)
+    let begins: Vec<Option<u64>> = if scene.units == .Lba1 { hqr.begins.tracks(scripts, scene) } else { [] }
+    let kits: Vec<hqr.walk.Kit> = []
+    if s.scenes() is .Some(p) && s.set_of(.Models) is .Some(i) && sets[i].cast is .Some(cast) { kits = hqr.living.kits(p.stage, scene, scripts, cast) }
+    let codes: Vec<u8> = if scene.units == .Lba2 { (try sets[s.tab].codes(s.picked)).ok() ?? [] } else { [] }
+    let all = hqr.living.with_twinsen(scene)
     s.cast = .Some(Cast { scene: move scene, scripts: move scripts })
     let still = people.still()
-    [Folk { people: move people, still, begins }]
+    [Folk { people: move people, still, begins, scene: move all, kits: move kits, codes: move codes }]
 }
 
 /// The size of the room's picture with everybody in it.
@@ -56,90 +70,101 @@ fn Folk.spot(f: Folk, at: hqr.scene.Spot) -> (i64, i64) {
     (x - f.people.bounds.left, y - f.people.bounds.top)
 }
 
-/// Those start to walk whose track begins with the scene, or who go after somebody, and whoever was asked to. Or all are
-/// back where they were.
+/// They begin to live, or all are back where they were; and what the user has asked for since is done.
 fn Folk.heed(mut f: Folk, mut s: State, sets: Vec<hqr.gallery.Set>) fails { hqr.people.Fault } {
-    let .Some(c) = s.cast else { return }
-    let .Some(p) = s.scenes() else { return }
+    let (told, asks) = (s.told, s.asks.clone())
+    s.told = .None
+    s.asks = []
     if !s.walks {
-        if f.ground is .None { return }
-        f.ground = .None
-        f.goers = []
-        f.step = std.u64.MAX
-        f.people.back(p.stage, c.scene, sets)?
+        if f.world is .None { return }
+        f.world = .None
+        f.said = []
+        f.moved = true
+        s.words = []
+        s.him = false
+        let .Some(p) = s.scenes() else { return }
+        f.people.back(p.stage, f.scene, sets)?
         return
     }
-    if f.ground is .None {
-        f.ground = .Some(hqr.walk.ground(c.scene.units, c.scene, f.people.solids))
+    let .Some(c) = s.cast else { return }
+    let .Some(p) = s.scenes() else { return }
+    if f.kits.len() != c.scripts.len() { return }
+    if f.world is .None {
+        let w = hqr.living.world(c.scene, c.scripts, f.kits.clone(), f.people.solids, f.codes)
+        if c.scene.units == .Lba1 { w.has_only_tracks(f.begins) }
+        f.world = .Some(move w)
         f.walked = s.moved_ns / FOLK_NS
-        // In a picture they have walked all the time.
+        // In a picture they have lived all the time.
         if !s.lively { f.walked = 0 }
-        for who in 1..c.scripts.len() {
-            if f.begins[who] is .None && !hqr.walk.is_led(c.scene.actors[who - 1]) { continue }
-            f.joins(s, sets, who)
-            if f.begins[who] is .Some(step) { f.goers[f.goers.len() - 1].walker.start(step) }
+    }
+    if told is .None && asks.is_empty() { return }
+    let .Some(w) = f.world.take() else { return }
+    if told is .Some((who, step)) { w.starts(who, step) }
+    for ask in asks {
+        let part = hqr.people.Part { layers: if s.view is .Some(v) { v.layers } else { hqr.room.LAYERS }, cut: if s.view is .Some(v) { v.cut } else { 0 } }
+        let beta = w.people[0].walker.beta
+        match ask {
+            .Start => w.puts_him(c.scene.start, 0)
+            .Put(x, y) => {
+                let at = (x + f.people.bounds.left.to_f64(), y + f.people.bounds.top.to_f64())
+                if f.people.top_at(at, part) is .Some(top) {
+                    let floor = w.floor(top)
+                    w.puts_him(floor, if w.has_him() { beta } else { 0 })
+                }
+            }
+            .Turn(by) => if w.has_him() { w.puts_him(w.people[0].walker.at, beta + by * w.whole_turn() / 8) }
+            .Act => w.asked = true
+            .Away => w.takes_him()
         }
     }
-    let .Some((who, step)) = s.told else { return }
-    s.told = .None
-    if who == 0 || who >= c.scripts.len() { return }
-    let at: Option<u64> = .None
-    for i in 0..f.goers.len() { if f.goers[i].who == who { at = .Some(i) } }
-    if at is .None { f.joins(s, sets, who) }
-    f.goers[at ?? f.goers.len() - 1].walker.start(step)
+    if w.shows_him(mut f, p.stage, sets)? { f.moved = true }
+    s.him = w.has_him()
+    if s.him { s.placing = false }
+    f.world = .Some(move w)
 }
 
-/// One more walks, from where the scene has them.
-priv fn Folk.joins(mut f: Folk, s: State, sets: Vec<hqr.gallery.Set>, who: u64) {
-    let .Some(c) = s.cast else { return }
-    let .Some(p) = s.scenes() else { return }
-    let .Some(g) = f.ground else { return }
-    let track = c.scripts[who].track
-    let kit = hqr.walk.Kit {}
-    if s.set_of(.Models) is .Some(i) && sets[i].cast is .Some(cast) { kit = hqr.walk.kit(p.stage, c.scene, who - 1, track, cast) }
-    f.goers.push(Goer { who, walker: g.somebody(c.scene.actors[who - 1], track, move kit) })
+/// Twinsen in the picture as he is now, or not.
+priv fn hqr.living.World.shows_him(w: hqr.living.World, mut f: Folk, stage: hqr.stage.Stage, sets: Vec<hqr.gallery.Set>) -> bool fails { hqr.people.Fault } {
+    let last = f.scene.actors.len() - 1
+    f.people.stand(stage, f.scene, sets, last, hqr.people.standing(w.people[0].walker, stage, f.scene, last))?
 }
 
-/// Lets them walk up to `step`, and puts them there.
-fn Folk.walk(mut f: Folk, s: State, sets: Vec<hqr.gallery.Set>, step: u64) fails { hqr.people.Fault } {
-    let .Some(c) = s.cast else { return }
-    let .Some(p) = s.scenes() else { return }
-    let .Some(g) = f.ground.take() else { return }
+/// Lets them live up to `step`, and puts them there. Once somebody says something, that is the last step.
+fn Folk.walk(mut f: Folk, mut s: State, sets: Vec<hqr.gallery.Set>, step: u64) fails { hqr.people.Fault } {
+    let .Some(w) = f.world.take() else { return }
     if step < f.walked || step - f.walked > CATCH_UP { f.walked = step }
     if step > f.walked {
-        for _ in f.walked..step {
-            g.tick()
-            for i in 0..f.goers.len() {
-                let after = f.led_by(c.scene, f.goers[i].who)
-                f.goers[i].walker.goes(mut g, after)
+        while f.walked < step {
+            w.goes()
+            f.walked += 1
+            if s.hears(mut f.said, w.said, f.walked) {
+                if s.lively {
+                    s.moved_ns = f.walked * FOLK_NS
+                    break
+                }
             }
         }
-        f.walked = step
-        for goer in f.goers { f.people.stand(p.stage, c.scene, sets, goer.who - 1, hqr.people.standing(goer.walker, p.stage, c.scene, goer.who - 1))? }
+        let .Some(p) = s.scenes() else { return }
+        for i in 1..w.people.len() { if f.people.stand(p.stage, f.scene, sets, i - 1, hqr.people.standing(w.people[i].walker, p.stage, f.scene, i - 1))? { f.moved = true } }
+        if w.shows_him(mut f, p.stage, sets)? { f.moved = true }
     }
-    f.ground = .Some(move g)
+    f.world = .Some(move w)
 }
 
-/// Where whoever they go after is, and how that one is turned. Twinsen isn't there.
-priv fn Folk.led_by(f: Folk, scene: hqr.scene.Scene, who: u64) -> Option<(hqr.scene.Spot, i64)> {
-    let .Some(number) = hqr.walk.leader(scene.actors[who - 1]) else { return .None }
-    if number <= 0 || number.to_u64() > scene.actors.len() { return .None }
-    for g in f.goers { if g.who == number.to_u64() { return .Some((g.walker.at, g.walker.beta)) } }
-    let a = scene.actors[number.to_u64() - 1]
-    .Some((a.at, a.beta))
-}
+/// The order of their track that somebody is at, and what of their life ran in the last round.
+fn Folk.order_of(f: Folk, who: u64) -> Option<u64> { if f.world is .Some(w) && who < w.people.len() { w.people[who].walker.step } else { .None } }
 
-/// The order somebody is at.
-fn Folk.order_of(f: Folk, who: u64) -> Option<u64> {
-    for g in f.goers { if g.who == who { return g.walker.step } }
-    .None
+fn Folk.ran_by(f: Folk, who: u64) -> Vec<hqr.living.Ran> {
+    let .Some(w) = f.world else { return [] }
+    if who >= w.people.len() { return [] }
+    if w.people[who].stopped is .Some(step) { [hqr.living.Ran { step }] } else { w.people[who].ran.clone() }
 }
 
 /// The picture at this moment, with whoever walks where they are by now.
 fn Folk.shown(mut f: Folk, mut s: State, sets: Vec<hqr.gallery.Set>, part: hqr.people.Part) -> Option<Vec<hqr.people.Area>> fails { hqr.gallery.Fault } {
     try {
         f.heed(mut s, sets)?
-        f.walk(s, sets, s.moved_ns / FOLK_NS)?
+        f.walk(mut s, sets, s.moved_ns / FOLK_NS)?
     } catch {
         hqr.people.Fault.Gallery { fault } => fail fault
         hqr.people.Fault.Model { actor, fault } => fail hqr.gallery.Fault.Model { slot: actor, fault }
@@ -149,9 +174,11 @@ fn Folk.shown(mut f: Folk, mut s: State, sets: Vec<hqr.gallery.Set>, part: hqr.p
 
 /// Brings the picture up to that part of the room and that moment. What has changed in it, or none if it is all new.
 fn Folk.draw(mut f: Folk, part: hqr.people.Part, ns: u64) -> Option<Vec<hqr.people.Area>> fails { hqr.gallery.Fault } {
-    let step = if f.still && f.goers.is_empty() { 0 } else { ns / FOLK_NS }
+    // Those who live are only drawn again when one of them stands otherwise.
+    let step = if f.still && f.world is .None { 0 } else { ns / FOLK_NS }
     let all = f.scenery.is_empty() || f.scenery[0].part != part
-    if !all && f.step == step { return .Some([]) }
+    if !all && !f.moved && (f.step == step || f.world is .Some(_)) { return .Some([]) }
+    f.moved = false
     f.step = step
     if all { f.scenery = [f.people.scenery(part)] }
     let out = f.people.show(mut f.scenery[0], step * FOLK_NS / 1_000_000) catch {

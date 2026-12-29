@@ -29,7 +29,7 @@ No game files are included. You need either game, or both; the GOG releases and 
 
 The holomap, islands, rooms and models are drawn as the games draw them, to the pixel, and
 [checked against the games' own code](docs/checks.md). An open room has its people and
-things in it, who walk where their tracks lead, and its ways out lead on to the next. Nobody is on the islands yet.
+things in it, who live there by their scripts, or in LBA1 walk where their tracks lead, and its ways out lead on to the next. Nobody is on the islands yet.
 
 ## Keys
 
@@ -41,7 +41,8 @@ things in it, who walk where their tracks lead, and its ways out lead on to the 
 | **Enter**, **Escape** | Open, and go back |
 | **,** and **.** | With something open, the one before and the next |
 | **/** | Find a voice by its words, or an island or sound by its name |
-| **P** | Play or stop; over an island, circle; in a room, let people walk or put them back |
+| **P** | Play or stop; over an island, circle; in a room, let people live or put them back |
+| **W** | In a room of LBA2, put Twinsen there or take him away; **Q** and **E** turn him, **A** is the action key |
 | **Left**, **Right**, **Space** | In a film or a piece of music, 5 seconds back or on, and pause |
 | **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another of LBA2's planets or islands |
 | **R** | Turn an open model; from a piece of music or a voice, go to a room where it is heard |

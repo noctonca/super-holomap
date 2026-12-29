@@ -71,6 +71,7 @@ fn go_beside(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage, to: u64) {
 /// Shows a room that was read, all of it and with whoever is there, from its middle or from where one comes in.
 fn enter(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage, move room: hqr.gallery.Room) {
     g.folk = people_in(mut s, sets)
+    s.palette = sets[s.tab].palette.clone()
     let (width, height) = if g.folk.is_empty() { room.size() } else { g.folk[0].size() }
     let view = viewer.explore.View.of(width, height, room.layers(), s.layout.view())
     if !g.folk.is_empty() && s.arrive is .Some(at) { view = view.on(g.folk[0].spot(at)) }

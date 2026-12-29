@@ -97,7 +97,8 @@ priv fn room(s: State, mut v: ui.View<Msg>) {
     }
     places(s, mut v)
     own_tune(s, mut v)
-    own_walks(s, mut v)
+    corner(s, mut v)
+    words_box(s, mut v)
 }
 
 /// The game's title, or both with the one being looked at in white and a key between them.
@@ -239,7 +240,13 @@ fn State.pressed(s: State, keys: str) -> Option<Msg> {
     let page = s.layout.per_page()
     match keys {
         "Esc" => .Some(.Leave),
+        "Enter" if s.placing => .Some(.Him(.Start)),
         "Enter" => .Some(.Explore),
+        "Space" => .Some(.Heard),
+        "W" => .Some(.Him(.Ask)),
+        "A" => .Some(.Him(.Act)),
+        "Q" => .Some(.Him(.Turn(1))),
+        "E" => .Some(.Him(.Turn(-1))),
         "P" => .Some(.Play),
         "PgDn" => .Some(if s.exploring { Msg.Peel(false) } else { Msg.Move(page, 1) }),
         "PgUp" => .Some(if s.exploring { Msg.Peel(true) } else { Msg.Move(page, -1) }),

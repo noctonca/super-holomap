@@ -1,5 +1,5 @@
 // Runs the web page's program without a browser and compares it with the desktop viewer: the open island,
-// model, object, room, film and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR... With --music in front it does only the music, and with --lines what people say.
+// model, object, room, film and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR... With --music in front it does only the music, with --lines what people say, and with --lives who lives in a room.
 import { readFileSync, readdirSync, statSync, mkdtempSync, mkdirSync, symlinkSync, rmSync, openSync, readSync, closeSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { inflateSync } from 'node:zlib'
@@ -286,6 +286,79 @@ function speak({ key, said, wait, view, sounds }, group) {
   console.log(`same: ${heard} voices from the sheet and from the script that has them said, there and back, and ${silent} that no room has`)
 }
 
+/** Words that stop everybody, and are heard only once that is asked for; and Twinsen put into a room of LBA2, moved, turned, asked for and taken away. Says what is wrong. */
+function live({ key, said, wait, view, drag, sounds }, group) {
+  const NEXT = 46, SPACE = 32, A = 97, L = 108, P = 112, Q = 113, S = 115, V = 118, W = 119
+  const line = () => said().find(t => /\.$/.test(t)), speaking = () => said().includes('Go on')
+  const same = (a, b) => a.length === b.length && a.every((n, i) => n === b[i])
+  const now = () => view().rgba.slice()
+  key(49 + group)
+  key(ENTER)
+  // Beside a chair in Twinsen's house.
+  const spot = [460, 283], other = [560, 340]
+  let before = now()
+  key(W)
+  if (!said().includes('Way in') || !line().startsWith('Click')) return `W asks for no place: ${line()}`
+  key(ESCAPE)
+  if (said().includes('Way in') || !said().includes('Stand still')) return 'Escape does not cancel that'
+  key(P)
+  const alone = now()
+  key(W)
+  drag(spot)
+  if (!said().includes('Take away') || !said().includes('Stand still')) return `a click puts nobody there: ${said().join('|')}`
+  key(P)
+  if (said().includes('Take away') || !same(now(), alone)) return 'P leaves Twinsen or somebody else where they were'
+  key(W)
+  key(ENTER)
+  if (!said().includes('Take away')) return 'Enter puts nobody at the way in'
+  before = now()
+  key(Q)
+  if (same(now(), before)) return 'Q does not turn him'
+  key(W)
+  key(W)
+  drag(spot)
+  before = now()
+  drag(spot, [spot[0] + 20, spot[1] + 10], other)
+  if (same(now(), before)) return 'Twinsen cannot be dragged'
+  // With him there a script says so, and what ran is answered.
+  const answered = () => said().some(t => /^(yes|no)(, |$)/.test(t))
+  for (let i = 0; i < 8 && !answered(); i++) {
+    key(S)
+    if (!said().includes('Part 1')) key(L)
+    wait(400)
+  }
+  if (!answered()) return `no answers in: ${said().join('|')}`
+  key(ESCAPE)
+  key(A)
+  key(W)
+  if (said().includes('Take away')) return 'W does not take him away'
+  // From room to room, until somebody speaks.
+  let spoke = 0, heard = 0
+  for (let room = 0; room < 148 && heard < 2; room++, key(NEXT)) {
+    for (let i = 0; i < 40 && !speaking(); i++) wait(50)
+    if (!speaking()) continue
+    spoke++
+    const here = line()
+    if (sounds.given()) return `a voice begins by itself in: ${here}`
+    before = now()
+    wait(200)
+    if (!same(now(), before)) return `not all wait for who speaks in: ${here}`
+    if (said().includes('Voices')) {
+      key(V)
+      if (!said().includes('Quiet') || !sounds.given()) return `V lets nobody be heard in: ${here}`
+      heard++
+      key(V)
+      if (sounds.given()) return `V again leaves the voice on in: ${here}`
+      key(V)
+    }
+    for (let i = 0; i < 20 && speaking(); i++) key(SPACE)
+    if (speaking() || sounds.given()) return `Space does not go on in: ${here} ${said().slice(-8).join("|")} ${!!sounds.given()}`
+    if (said().includes('Quiet')) key(V)
+  }
+  if (heard < 2) return `only ${heard} of ${spoke} who speak are heard`
+  console.log(`same: Twinsen can be put in a room, dragged, turned and taken away, ${spoke} times all wait while somebody speaks, and nobody is heard unasked`)
+}
+
 let failed = 0
 const temporary = mkdtempSync(join(tmpdir(), 'page-'))
 /** A speaker whose sound is where the clock is. It gives nothing but the last thing it was given. */
@@ -324,6 +397,12 @@ function begin(files, large = [], music = []) {
     films, sounds, frame, songs, heard,
     /** A picture that is this wide on the screen, in points. */
     image: (wide, high) => { const t = shown.find(t => t.kind === 'image' && t.rect[2] === wide && (!high || t.rect[3] === high)); return t && { ...images.get(t.id), rect: t.rect } },
+    /** Pressed at the first point and let go at the last, all of them in the window. */
+    drag(...points) {
+      for (const [i, [x, y]] of points.entries()) { viewer.post(i ? EVENT.move : EVENT.down, 0, x * 16, y * 16); frame() }
+      viewer.post(EVENT.up, 0, ...points.at(-1).map(n => n * 16))
+      frame()
+    },
     key(code) { viewer.post(EVENT.key, 0, code, code); frame() },
     resize(width, height) { shape = { width, height, scale: 2 }; frame(); frame() },
     said: () => shown.filter(t => t.kind === 'text').map(t => t.text),
@@ -533,11 +612,16 @@ function concert(page, dir, game, theirs, first = READ[game][0]) {
   console.log(`same: ${drawn ? 'the waves' : 'the wave of one'} of the ${names.length} pieces of ${dir.split('/').at(-1)}${drawn ? ' and of an open one' : ''}, and what the speaker is given as it plays, without a gap: from its start, after a jump, and back from a room${aside ? ', and from its music to that' : ''}; "${before}"`)
 }
 
-const only = ['--music', '--lines'].includes(process.argv[2])
+const only = ['--music', '--lines', '--lives'].includes(process.argv[2])
 for (const dir of process.argv[2] === '--lines' ? process.argv.slice(3) : []) {
   const page = begin(await read(await pick(under(dir)), () => {})), groups = [...new Set(page.said())].filter(t => SETS[t])
   const bad = speak(page, groups.indexOf('Sounds'))
   if (bad) { failed++; console.log(`DIFFERENT: lines that are heard: ${bad}`) }
+}
+for (const dir of process.argv[2] === '--lives' ? process.argv.slice(3) : []) {
+  const page = begin(await read(await pick(under(dir)), () => {})), groups = [...new Set(page.said())].filter(t => SETS[t])
+  const bad = live(page, groups.indexOf('Rooms'))
+  if (bad) { failed++; console.log(`DIFFERENT: lives in rooms: ${bad}`) }
 }
 for (const dir of process.argv[2] === '--music' ? process.argv.slice(3) : []) {
   const picked = await pick(under(dir)), files = await read(picked, () => {}), game = picked.music[0]?.[0][1] === '1' ? 1 : 2
@@ -615,7 +699,7 @@ for (const dir of only ? [] : process.argv.slice(2)) {
       // The chosen place's name is written over the picture, and only the desktop's picture has it.
       if (tab === 'Holomap' && y > mine.h - 80 && Math.abs(x - mine.w / 2) < 500) continue
       // So are a room's words in its corner.
-      if (tab === 'Rooms' && y < 72 && x < 380) continue
+      if (tab === 'Rooms' && y < 72 && x < 1100) continue
       if (mine.rgba[at + 3] === 255 && [0, 1, 2].some(i => mine.rgba[at + i] !== theirs.out[from + i])) different++
     }
     if (different) failed++

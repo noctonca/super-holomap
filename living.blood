@@ -111,6 +111,7 @@ const SET_LADDER: u64 = 107
 const SET_ARMOUR: u64 = 108
 const SET_ARMOUR_OF: u64 = 109
 const ADD_POINTS: u64 = 110
+const AND_IF: u64 = 112
 const SWITCH: u64 = 113
 const OR_CASE: u64 = 114
 const CASE: u64 = 115
@@ -134,7 +135,20 @@ const RESTORE_LIFE_OF: u64 = 140
 const FLOW_OF: u64 = 146
 const ANIM_TALKING: u64 = 147
 /// Those that only say where something begins or ends, or that change what nobody sees or asks for here.
-const NOTHING: [u64; 17] = [1, 16, 32, 68, 74, 75, 77, 90, 106, 111, 112, 116, 118, 132, 141, 149, 150]
+const NOTHING: [u64; 14] = [1, 16, 32, 68, 74, 75, 77, 90, 106, 116, 118, 141, 149, 150]
+
+// Those that end a life here, that are run, and that are done to who lives by them. Armour is for fights.
+const ENDING: [u64; 6] = [ASK_CHOICE, ASK_CHOICE_OF, CHANGE_CUBE, GAME_OVER, THE_END, BRUTAL_EXIT]
+const RUN: [u64; 54] = [
+    0, SNIF, OFFSET, NEVERIF, RETURN, 12, SWIF, ONEIF, ELSE, OR_IF, AND_IF, SWITCH, OR_CASE, CASE, BREAK, END_LIFE, END_BEHAVIOUR, SET_CUBE_VAR, ADD_CUBE_VAR, SUB_CUBE_VAR,
+    SET_GAME_VAR, ADD_GAME_VAR, SUB_GAME_VAR, NEXT_CHAPTER, USE_KEY, GIVE_GOLD, ADD_GOLD, MAGIC_LEVEL, SUB_MAGIC, FULL_POINT, USED_INVENTORY, ACTION, MESSAGE, ADD_MESSAGE,
+    MESSAGE_ZOE, MESSAGE_OF, ADD_MESSAGE_OF, SET_LADDER, SET_ESCALATOR, SET_RAIL, SET_LIFE, SAVE_LIFE, RESTORE_LIFE, SET_LIFE_OF, SAVE_LIFE_OF, RESTORE_LIFE_OF,
+    TRACK_TO_VAR, SET_TRACK_OF, SET_DIR_OF, BODY_OF, ANIM_OF, KILL, SUICIDE, SET_ARMOUR_OF,
+]
+const OWN: [u64; 28] = [
+    SET_TRACK, STOP_TRACK, RESTORE_TRACK, SET_DIR, BODY, NO_BODY, ANIM, ANIM_SET, ANIM_TALKING, SET_FRAME, SET_SPRITE, SET_FRAME_3DS, FALLABLE, OBJ_COL, INVISIBLE, BRICK_COL,
+    BACKGROUND, BETA, INVERSE_BETA, POS_POINT, DOOR_LEFT, DOOR_RIGHT, DOOR_UP, DOOR_DOWN, TRACK_TO_VAR, VAR_TO_TRACK, SET_ARMOUR, SET_HIT_ZONE,
+]
 
 // Questions.
 const Q_COL: u64 = 0
@@ -205,8 +219,6 @@ pub struct Person {
     pub talks: u64 = TALKING
     /// What ran in the last round.
     pub ran: Vec<Ran> = []
-    /// For each order whether it was to be run and is not here.
-    pub skipped: Vec<bool>
     /// The order that their life can't go on after here.
     pub stopped: Option<u64> = .None
 }
@@ -233,14 +245,20 @@ pub struct World {
 pub fn twinsen(scene: hqr.scene.Scene, at: hqr.scene.Spot, beta: i64) -> hqr.scene.Actor {
     hqr.scene.Actor {
         flags: MEETS | WALLS | IN_ZONES | ON_CODES | FALLS, who: 0, look: 0, doing: 0, sprite: -1, at, hit: 0, options: 0, beta, speed: 40, mode: BY_HAND, info: [0, 0, 0, 0],
-        bonus: 0, colour: 0, playing: .None, armour: 0, points: 200, track: scene.track, life: scene.life,
+        bonus: 0, colour: if scene.units == .Lba1 { 4 } else { 12 }, playing: .None, armour: 0, points: 200, track: scene.track, life: scene.life,
     }
+}
+
+/// The scene with him after all others, to be seen in it.
+pub fn with_twinsen(scene: hqr.scene.Scene) -> hqr.scene.Scene {
+    let all = scene.clone()
+    all.actors.push(twinsen(scene, scene.start, 0))
+    all
 }
 
 /// What each of them, Twinsen first, needs for their track and for what anybody's life can do to them.
 pub fn kits(stage: hqr.stage.Stage, scene: hqr.scene.Scene, scripts: Vec<hqr.script.Pair>, cast: hqr.gallery.Cast) -> Vec<hqr.walk.Kit> {
-    let all = scene.clone()
-    all.actors.push(twinsen(scene, scene.start, 0))
+    let all = with_twinsen(scene)
     let out = [hqr.walk.kit(stage, all, all.actors.len() - 1, [], cast)]
     for i in 1..scripts.len() {
         let k = hqr.walk.kit(stage, scene, i - 1, scripts[i].track, cast)
@@ -255,7 +273,7 @@ pub fn kits(stage: hqr.stage.Stage, scene: hqr.scene.Scene, scripts: Vec<hqr.scr
             match s.code {
                 BODY | BODY_OF => if !thing { out[of].adds_look(stage, scene, of - 1, s.args[given].to_u64(), cast) }
                 ANIM | ANIM_OF | ANIM_SET => if !thing { out[of].adds_act(stage, scene.actors[of - 1].who, s.args[given].to_u64(), cast) }
-                SET_SPRITE => if thing { out[of].adds_sprite(stage, scene, of - 1, s.args[0]) }
+                SET_SPRITE => if thing && scene.units == .Lba2 { out[of].adds_sprite(stage, scene, of - 1, s.args[0]) }
                 _ => {}
             }
         }
@@ -275,7 +293,7 @@ pub fn world(scene: hqr.scene.Scene, scripts: Vec<hqr.script.Pair>, move kits: V
             _ => {}
         }
     }
-    g.first = true
+    g.first = scene.units == .Lba2
     let w = World { ground: move g, people: [], cube: Vec.filled<i64>(256, 0), game: Vec.filled<i64>(256, 0), used: Vec.filled<bool>(256, false) }
     w.game[CLOVER] = 1
     let i: u64 = 0
@@ -286,7 +304,7 @@ pub fn world(scene: hqr.scene.Scene, scripts: Vec<hqr.script.Pair>, move kits: V
         w.ground.things.push(hqr.walk.Thing {})
         let life = [short(s) for s in scripts[i].life]
         let count = life.len()
-        w.people.push(Person { walker: move walker, life: move life, points: a.points.to_i64(), turned: Vec.filled<bool>(count, false), skipped: Vec.filled<bool>(count, false) })
+        w.people.push(Person { walker: move walker, life: move life, points: a.points.to_i64(), turned: Vec.filled<bool>(count, false) })
         w.people[i].walker.shows_to(mut w.ground)
         i += 1
     }
@@ -305,12 +323,29 @@ priv fn short(s: hqr.script.Step) -> Order {
     Order { code: s.code, at: s.at, args, asked: s.asked, jump: if s.jump is .Some(j) { j.step } else { .None } }
 }
 
+/// Nobody lives by their script, but whoever's track begins at once goes along it.
+pub fn World.has_only_tracks(mut w: World, begins: Vec<Option<u64>>) {
+    for i in 1..w.people.len() {
+        w.people[i].step = .None
+        if begins[i] is .Some(step) { w.people[i].walker.start(step) }
+    }
+}
+
+/// Somebody starts their track at this step.
+pub fn World.starts(mut w: World, who: u64, step: u64) { if who > 0 && who < w.people.len() { w.people[who].walker.start(step) } }
+
+/// A spot on top of a cell, down on its slope if it has one.
+pub fn World.floor(mut w: World, at: hqr.scene.Spot) -> hqr.scene.Spot { w.people[0].walker.set_down(mut w.ground, at) }
+
 /// Twinsen isn't there, or not any more.
 pub fn World.takes_him(mut w: World) {
     w.people[0].step = .None
     w.people[0].ran = []
     w.dies(0)
 }
+
+/// How far a whole turn is.
+pub fn World.whole_turn(w: World) -> i64 { w.ground.whole_turn() }
 
 pub fn World.has_him(w: World) -> bool { !w.people[0].dead }
 
@@ -453,24 +488,44 @@ priv fn Person.turns(mut p: Person, given: u64, at: u64, so: bool) -> bool {
     }
 }
 
+/// Whether an order isn't run here, in the life of `who`: hits, films, music and sounds, the camera, the inventory, what is
+/// given or thrown, pieces of rooms, and all that would be done to Twinsen but to his notes. The life goes on after it,
+/// but for those that `ends`.
+pub fn is_left_out(who: u64, code: u64, first: i64) -> bool {
+    match code {
+        CAM_FOLLOW | FLOW_OF => true
+        SET_TRACK_OF | STOP_TRACK_OF | RESTORE_TRACK_OF | SET_DIR_OF | BODY_OF | ANIM_OF | KILL | SET_POINTS | SUB_POINTS | ADD_POINTS | SET_ARMOUR_OF => first == 0
+        SUICIDE => who == 0
+        _ => ends(code) || !is_nothing(code) && !is_run(code) || who == 0 && is_done_to_oneself(code)
+    }
+}
+
+/// Nobody answers here, and nobody goes elsewhere, so a life ends with a question or a way out.
+pub fn ends(code: u64) -> bool { is_one_of(code, ENDING[..]) }
+
+priv fn is_nothing(code: u64) -> bool { is_one_of(code, NOTHING[..]) }
+
+priv fn is_run(code: u64) -> bool { is_one_of(code, RUN[..]) || is_done_to_oneself(code) }
+
+priv fn is_done_to_oneself(code: u64) -> bool { is_one_of(code, OWN[..]) }
+
+priv fn is_one_of(code: u64, some: [u64]) -> bool {
+    for n in some { if n == code { return true } }
+    false
+}
+
 /// Does an order. Whether the round goes on.
 priv fn World.does(mut w: World, i: u64, o: Order, at: u64) -> bool {
     let first = o.args[0]
+    let left_out = is_left_out(i, o.code, first)
     match o.code {
         0 | END_LIFE => {
             w.people[i].step = .None
             return false
         }
         RETURN | END_BEHAVIOUR => return false
-        // Nobody answers, and nobody goes elsewhere.
-        ASK_CHOICE | ASK_CHOICE_OF | CHANGE_CUBE | GAME_OVER | THE_END | BRUTAL_EXIT => {
-            w.people[i].step = .None
-            w.people[i].skipped[at] = true
-            w.people[i].stopped = .Some(at)
-            return false
-        }
         SUICIDE => {
-            if i == 0 { w.people[0].skipped[at] = true } else { w.dies(i) }
+            if !left_out { w.dies(i) }
             return false
         }
         SET_CUBE_VAR => w.cube[first.to_u64()] = o.args[1] & 255
@@ -504,27 +559,26 @@ priv fn World.does(mut w: World, i: u64, o: Order, at: u64) -> bool {
         SAVE_LIFE_OF => if w.alive(first) { w.people[first.to_u64()].kept = w.people[first.to_u64()].step }
         RESTORE_LIFE_OF => if w.alive(first) { w.people[first.to_u64()].step = w.people[first.to_u64()].kept }
         FLOW_OF => {
+            // Only the random numbers that it takes.
             if w.alive(first) { for n in [256i64, 128, 256] { let _ = w.ground.below(n) } }
-            w.people[i].skipped[at] = true
         }
         SET_TRACK_OF | STOP_TRACK_OF | RESTORE_TRACK_OF | SET_DIR_OF | BODY_OF | ANIM_OF | KILL | SET_POINTS | SUB_POINTS | ADD_POINTS | SET_ARMOUR_OF => {
-            if first == 0 { w.people[i].skipped[at] = true } else if first.to_u64() < w.people.len() { if o.code == KILL { w.dies(first.to_u64()) } else { w.people[first.to_u64()].is_told(mut w.ground, o) } }
+            if !left_out && first.to_u64() < w.people.len() { if o.code == KILL { w.dies(first.to_u64()) } else { w.people[first.to_u64()].is_told(mut w.ground, o) } }
         }
         CAM_FOLLOW => {
+            // The camera stays, but the game looks which zone they are in.
             if first.to_u64() < w.people.len() { w.people[first.to_u64()].walker.enters(w.ground) }
-            w.people[i].skipped[at] = true
         }
         code => {
-            if is_nothing(code) { return true }
-            if i == 0 || !w.people[i].obeys(mut w.ground, mut w.game, o) { w.people[i].skipped[at] = true }
+            if ends(code) {
+                w.people[i].step = .None
+                w.people[i].stopped = .Some(at)
+                return false
+            }
+            if !left_out { w.people[i].obeys(mut w.ground, mut w.game, o) }
         }
     }
     true
-}
-
-priv fn is_nothing(code: u64) -> bool {
-    for n in NOTHING { if n == code { return true } }
-    false
 }
 
 /// Whether there is somebody of that number to do something to.
@@ -584,8 +638,8 @@ priv fn hqr.walk.Walker.takes(mut w: hqr.walk.Walker, mut g: hqr.walk.Ground, mo
     }
 }
 
-/// What an order does to who lives by it. Whether it is one that is run here.
-priv fn Person.obeys(mut p: Person, mut g: hqr.walk.Ground, mut game: Vec<i64>, o: Order) -> bool {
+/// What an order does to who lives by it.
+priv fn Person.obeys(mut p: Person, mut g: hqr.walk.Ground, mut game: Vec<i64>, o: Order) {
     let first = o.args[0]
     match o.code {
         SET_TRACK => p.walker.sent(o.jump)
@@ -624,7 +678,7 @@ priv fn Person.obeys(mut p: Person, mut g: hqr.walk.Ground, mut game: Vec<i64>, 
         }
         POS_POINT => {
             // Scene 188 of LBA2 names a point that there isn't.
-            if first < 0 || first.to_u64() >= g.points.len() { return false }
+            if first < 0 || first.to_u64() >= g.points.len() { return }
             p.walker.at = g.point(first)
             if p.walker.mode == WAGON { p.walker.info = [0, 0, 0, 0] }
             p.walker.lets_go(mut g)
@@ -637,11 +691,8 @@ priv fn Person.obeys(mut p: Person, mut g: hqr.walk.Ground, mut game: Vec<i64>, 
             if found is .None { found = p.walker.labelled(0) }
             p.walker.sent(found)
         }
-        // Armour is for fights.
-        SET_ARMOUR => {}
-        _ => return false
+        _ => {}
     }
-    true
 }
 
 /// A door that is open at once.

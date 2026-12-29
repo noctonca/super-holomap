@@ -4,7 +4,7 @@
 /// or a title. A folder can also hold the games' own folders, and without one the viewer asks for it.
 namespace viewer
 
-const USAGE: str = "usage: viewer [--size WxH] [DIR...] | viewer [--size WxH] [--who N] [--at SECONDS] --shot|--explore OUT.png SET PICTURE DIR..."
+const USAGE: str = "usage: viewer [--size WxH] [DIR...] | viewer [--size WxH] [--who N|--life N] [--him X,Y] [--at SECONDS] --shot|--explore OUT.png SET PICTURE DIR..."
 const NOTHING: str = "No archives of Little Big Adventure 1 or 2 in"
 /// Beside the program.
 const FONT_FILE: str = "fonts/ZillaSlab-Bold.ttf"
@@ -24,10 +24,18 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             layout = size(args[1])?
             args = args[2..].to_vec()
         }
-        // Somebody's scripts in an open room: Twinsen's are 0.
+        // Somebody's scripts in an open room, or what they do of the two: Twinsen's are 0.
         let who: Option<u64> = .None
-        if args.len() >= 2 && args[0] == "--who" {
+        let life = args.len() >= 2 && args[0] == "--life"
+        if args.len() >= 2 && (args[0] == "--who" || life) {
             who = .Some(number(args[1], 1000)?)
+            args = args[2..].to_vec()
+        }
+        // Twinsen stands in it all the time, at this point of the view.
+        let him: Option<(u64, u64)> = .None
+        if args.len() >= 2 && args[0] == "--him" {
+            let comma = args[1].find(",") catch { _ => fail Refused { text: USAGE } }
+            him = .Some((number(args[1][..comma], 8000)?, number(args[1][comma + 1..], 8000)?))
             args = args[2..].to_vec()
         }
         // How long they have been moving there, in seconds.
@@ -46,7 +54,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             s.0.split()
             s.0.picked = number(args[3], s.0.tabs[s.0.tab].count)?
             s.0.exploring = args[0] == "--explore" && s.0.opens()
-            provide { ui.WindowHost, player.Player.Live, smacker.Smacker.Live, smacker.Library, music.Music.Live } { shot(move s.0, s.1, move picture, args[1], who, ns)? }
+            provide { ui.WindowHost, player.Player.Live, smacker.Smacker.Live, smacker.Library, music.Music.Live } { shot(move s.0, s.1, move picture, args[1], who, ns, him, life)? }
         } else {
             if !args.is_empty() && args[0].starts_with("-") { fail Refused { text: USAGE } }
             let dirs = find_games(if args.is_empty() { [ask()?] } else { args[..].to_vec() })?
@@ -198,18 +206,26 @@ pub fn Show.close(mut p: Show) needs { ui.WindowHost, speaker.Speaker, player.Pl
     p.sh.close()
 }
 
-fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str, who: Option<u64> = .None, ns: u64 = SHOT_NS) needs { ui.WindowHost, std.sys.Env, std.sys.Clock, player.Player, music.Music } fails { Refused } {
+fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str, who: Option<u64> = .None, ns: u64 = SHOT_NS, at: Option<(u64, u64)> = .None, life: bool = false) needs { ui.WindowHost, std.sys.Env, std.sys.Clock, player.Player, music.Music } fails { Refused } {
     let sh = ui.Window.open(s.layout.width.to_f32(), s.layout.height.to_f32(), "Super Holomap", .Dark, .Headless {})
     if !sh.is_open() { fail Refused { text: "no GPU surface could be opened" } }
     let _ = sh.font(FONT, "${beside()}/$FONT_FILE", 3)
     let w = ui.Scene.open<Msg>(1024, s.layout.width.to_f32(), s.layout.height.to_f32())
     let stage = Stage.new(move picture)
     // Nothing moves in a picture.
-    s.moved_ns = ns
+    s.moved_ns = if at is .Some(_) { 0 } else { ns }
     s.lively = false
     while read_films(mut s, sets, mut stage) || read_music(mut s, sets, mut stage) || refresh(mut s, sets, mut sh, mut stage) {}
+    if at is .Some((x, y)) {
+        him(mut s, .Ask)
+        him(mut s, .Put(x.to_f32(), y.to_f32()))
+        let _ = refresh(mut s, sets, mut sh, mut stage)
+        s.moved_ns = ns
+        while refresh(mut s, sets, mut sh, mut stage) {}
+    }
     if who is .Some(n) {
         about(mut s, .Pick(n))
+        if life && s.panel is .Some(p) && !p.life { about(mut s, .Other) }
         while refresh(mut s, sets, mut sh, mut stage) {}
     }
     plasma(mut s, mut sh, 0.0)
