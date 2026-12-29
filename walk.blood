@@ -1,8 +1,8 @@
 /// People and things of a room following their tracks. A step here is a round of `MainLoop` in `SOURCES/PERSO.C` of LBA1
 /// or `PERSO.CPP` of lba2cc, 40 ms long: `DoDir` turns somebody, `DoTrack` goes through their track's orders until one has
 /// to wait, and `DoAnim` moves them as their animation says, onto the ground and against the walls (`OBJECT` and
-/// `GERETRAK`). In LBA2 they are in each other's way and carry each other if the ground knows of them all (`Thing`);
-/// whoever walks alone has nobody around.
+/// `GERETRAK`). They are in each other's way and carry each other if the ground knows of them all (`Thing`); whoever walks
+/// alone has nobody around.
 namespace hqr.walk
 
 /// A step in LBA2's milliseconds and in LBA1's ticks.
@@ -70,6 +70,7 @@ const OPEN_UP: u64 = 23
 const OPEN_DOWN: u64 = 24
 const CLOSE: u64 = 25
 const WAIT_DOOR: u64 = 26
+const SOUND_RANDOM: u64 = 27
 const FACE_HERO: u64 = 33
 const ANGLE_RANDOM: u64 = 34
 const WAIT_TENTHS: u64 = 36
@@ -161,7 +162,7 @@ pub struct Ground {
     seed: i64 = 1
     /// The cell last looked at, along x, up and along z.
     cell: [i64; 3] = [0, 0, 0]
-    /// LBA2: everybody in the scene, the hero first, if they are to be in each other's way; and the zones.
+    /// Everybody in the scene, the hero first, if they are to be in each other's way; and the zones.
     pub things: Vec<Thing> = []
     pub zones: Vec<hqr.scene.Zone> = []
     /// `hqr.room.codes`: what is special about a floor. Conveyors go `shift` further in this step.
@@ -474,7 +475,7 @@ pub fn Walker.clear(mut w: Walker, g: Ground) {
     w.turn = Turn { since: g.now, cur: w.beta & g.last_angle(), end: w.beta & g.last_angle() }
 }
 
-priv fn Ground.last_angle(g: Ground) -> i64 { if g.units == .Lba1 { 1023 } else { 4095 } }
+fn Ground.last_angle(g: Ground) -> i64 { if g.units == .Lba1 { 1023 } else { 4095 } }
 
 /// `GetRealAngle`
 priv fn Turn.old_angle(mut t: Turn, now: i64) -> i64 {
@@ -673,7 +674,7 @@ priv fn Walker.obeys(mut w: Walker, mut g: Ground, s: hqr.script.Step, at: u64) 
         POS_POINT => {
             if w.is_sprite() { w.speed = 0 }
             w.at = g.point(first)
-            w.lets_go(mut g)
+            if !old { w.lets_go(mut g) }
             true
         }
         LABEL => {
@@ -710,6 +711,11 @@ priv fn Walker.obeys(mut w: Walker, mut g: Ground, s: hqr.script.Step, at: u64) 
         }
         SET_FRAME => {
             if !w.is_sprite() { w.set_frame(g, first.to_u64()) }
+            true
+        }
+        SOUND_RANDOM if old => {
+            // How high it is, which counts for the random numbers after it.
+            let _ = g.below(2048)
             true
         }
         _ => !w.animated || w.obeys_frames(g, s.code, first)
@@ -1010,6 +1016,7 @@ priv fn Walker.moves(mut w: Walker, mut g: Ground, old: hqr.scene.Spot) {
         w.glides(g, mut to)
         if w.flags & PUSHABLE != 0 && !w.falling && w.me is .Some(me) {
             to = hqr.scene.Spot { x: to.x + g.things[me].push[0], y: to.y, z: to.z + g.things[me].push[1] }
+            if g.units == .Lba1 && w.flags & BOXY != 0 { to = hqr.scene.Spot { x: to.x / STRIDE * STRIDE, y: to.y, z: to.z / STRIDE * STRIDE } }
             g.things[me].push = [0, 0]
         }
     } else if w.act is .Some(i) {
@@ -1018,12 +1025,14 @@ priv fn Walker.moves(mut w: Walker, mut g: Ground, old: hqr.scene.Spot) {
             w.at = old
         }
     }
-    if g.units == .Lba2 { w.is_carried(mut g, mut to) }
+    if g.units == .Lba2 { w.is_carried(mut g, mut to) } else { w.is_borne(mut g, mut to) }
     if w.falling { to = hqr.scene.Spot { x: old.x, y: old.y + g.down, z: old.z } }
     if g.units == .Lba2 { w.treads(g, mut to) }
     if w.flags & WALLS != 0 {
         if !w.lands(mut g, old, mut to) { return }
-    } else if g.units == .Lba2 && w.flags & MEETS != 0 { w.meets(mut g, mut to) }
+        // Below LBA1's rooms there is nothing.
+        if g.units == .Lba1 && g.cell[1] == -1 { w.drowned = true }
+    } else if w.flags & MEETS != 0 { w.meets(mut g, mut to) }
     if g.brushed { w.bumped = true }
     let (low, high): (i64, i64) = if g.units == .Lba1 { (0, 63 * CELL) } else { (CELL / 2, 64 * CELL - CELL / 2) }
     w.at = hqr.scene.Spot { x: std.num.clamp(to.x, low, high), y: if w.flags & DEEP != 0 { to.y } else { std.num.max(to.y, 0) }, z: std.num.clamp(to.z, low, high) }
@@ -1121,7 +1130,7 @@ fn Walker.paces2(mut w: Walker, g: Ground, i: u64, mut to: hqr.scene.Spot) {
 /// Their animation goes on, wherever it would take them.
 pub fn Walker.breathes(mut w: Walker, g: Ground) {
     let to = w.at
-    if g.units == .Lba2 && w.act is .Some(i) { w.paces2(g, i, mut to) }
+    if w.act is .Some(i) { if g.units == .Lba2 { w.paces2(g, i, mut to) } else { w.paces1(g, i, mut to) } }
 }
 
 /// An angle as the short way there.
@@ -1243,8 +1252,8 @@ priv fn Walker.lands(mut w: Walker, mut g: Ground, old: hqr.scene.Spot, mut to: 
         to.y = to.y / STOREY * STOREY + STOREY
         w.at.y = to.y
     } else if !w.on_rails() { w.level(g, under, mut to) }
-    if new && w.flags & MEETS != 0 { w.meets(mut g, mut to) }
-    if new && w.falling && g.carrier_of(w) >= 0 { w.touches(g) }
+    if w.flags & MEETS != 0 { w.meets(mut g, mut to) }
+    if w.falling && g.carrier_of(w) >= 0 { w.touches(g) }
     w.blocked = false
     g.brushed = false
     if !new || w.flags & FLOOR_ONLY == 0 {
@@ -1268,7 +1277,7 @@ priv fn Walker.lands(mut w: Walker, mut g: Ground, old: hqr.scene.Spot, mut to: 
     }
     if at != 0 {
         if w.falling { w.touches(g) }
-        if g.carrier_of(w) < 0 && !w.on_rails() { w.level(g, at, mut to) }
+        if !new || g.carrier_of(w) < 0 && !w.on_rails() { w.level(g, at, mut to) }
         w.falling = false
         return true
     }
@@ -1346,7 +1355,7 @@ priv fn clear_of(old: i64, at: i64, low: i64, high: i64) -> i64 {
     if old > at { (at / CELL + 1) * CELL - low } else { at / CELL * CELL - high - 1 }
 }
 
-// The others, in LBA2.
+// The others.
 
 fn Ground.carrier_of(g: Ground, w: Walker) -> i64 { if w.me is .Some(me) { g.things[me].by } else { -1 } }
 
@@ -1376,11 +1385,10 @@ pub fn Ground.lets_down(mut g: Ground, who: u64) { if g.things[who].by < ON_BLOC
 
 /// `CheckZoneSce`, for the zones that anybody can be in.
 pub fn Walker.enters(mut w: Walker, g: Ground) {
-    let y = std.num.max(w.at.y, 0)
     w.zone = -1
     w.coded = false
     for z in g.zones {
-        if z.kind != SCRIPTED && z.kind != CONVEYOR || !z.has(hqr.scene.Spot { x: w.at.x, y, z: w.at.z }) { continue }
+        if z.kind != SCRIPTED && (z.kind != CONVEYOR || g.units == .Lba1) || !g.is_in(z, w.at) { continue }
         if z.kind == SCRIPTED { w.zone = z.number } else if z.info[1] != 0 && g.carrier_of(w) < 0 {
             let code: i64 = match z.info[2] { 1 => NORTHWARD, 2 => SOUTHWARD, 4 => EASTWARD, 8 => WESTWARD, _ => 0 }
             if code != 0 {
@@ -1404,6 +1412,12 @@ const GAS: i64 = 11
 const MOVING_LAVA: i64 = 13
 const MOVING_GAS: i64 = 14
 const MOVING_WATER: i64 = 15
+
+/// Whether a zone counts for who is there. In LBA1 its far sides are part of it.
+pub fn Ground.is_in(g: Ground, z: hqr.scene.Zone, at: hqr.scene.Spot) -> bool {
+    if g.units == .Lba2 { return z.has(hqr.scene.Spot { x: at.x, y: std.num.max(at.y, 0), z: at.z }) }
+    at.x >= z.low.x && at.x <= z.high.x && at.y >= z.low.y && at.y <= z.high.y && at.z >= z.low.z && at.z <= z.high.z
+}
 
 /// `ZonePointInBox`
 pub fn hqr.scene.Zone.has(z: hqr.scene.Zone, at: hqr.scene.Spot) -> bool {
@@ -1526,6 +1540,7 @@ fn Walker.overlaps(w: Walker, g: Ground, to: hqr.scene.Spot) -> bool {
 
 /// `CheckObjCol`: beside whoever they run into, or up on what carries people. Who can be pushed is, by the next step.
 fn Walker.meets(mut w: Walker, mut g: Ground, mut to: hqr.scene.Spot) {
+    if g.units == .Lba1 { return w.runs_into(mut g, mut to) }
     w.met = NOBODY
     let .Some(me) = w.me else { return }
     // How low and high they are is looked at once.
@@ -1596,3 +1611,70 @@ priv fn Walker.pushes(w: Walker, mut g: Ground, i: u64, to: hqr.scene.Spot) {
 }
 
 priv fn quarter(angle: i64) -> i64 { (angle + 512 & 4095) / 1024 }
+
+// The others, in LBA1.
+
+/// How far a box of LBA1 goes at a time.
+const STRIDE: i64 = CELL / 4
+
+/// They go where whoever carries them goes, as long as they stand on it.
+priv fn Walker.is_borne(w: Walker, mut g: Ground, mut to: hqr.scene.Spot) {
+    let .Some(me) = w.me else { return }
+    if g.things[me].by < 0 { return }
+    let c = g.things[g.things[me].by.to_u64()].clone()
+    to = hqr.scene.Spot { x: to.x - c.was.x + c.at.x, y: to.y - c.was.y + c.at.y, z: to.z - c.was.z + c.at.z }
+    if !w.touching(to, c) || !w.is_on(to, c) { g.things[me].by = -1 }
+}
+
+/// `CheckObjCol` of LBA1: beside whoever they run into, if both are square, or not there at all. Where they run into
+/// somebody is looked at once, before they are put anywhere.
+priv fn Walker.runs_into(mut w: Walker, mut g: Ground, mut to: hqr.scene.Spot) {
+    w.met = NOBODY
+    let .Some(me) = w.me else { return }
+    if w.is_unseen() { return }
+    let from = to
+    for i in 0..g.things.len() {
+        let o = g.things[i].clone()
+        if i == me || !o.there || o.by == me.to_i64() || !w.touching(from, o) || !w.level_with(from, o) { continue }
+        w.met = i.to_i64()
+        if o.flags & CARRIER != 0 && (w.falling || w.touching(to, o) && w.is_on(to, o)) {
+            to.y = o.at.y + o.box[3] - w.box[2] + 1
+            g.things[me].by = i.to_i64()
+            continue
+        }
+        // The game would hurt whoever they step on now.
+        let way = g.quarter_of(g.compass.way(o.at.x - to.x, o.at.z - to.z))
+        if o.flags & PUSHABLE != 0 && w.flags & PUSHABLE == 0 {
+            if o.flags & BOXY == 0 { g.things[i].push = [to.x - w.was.x, to.z - w.was.z] } else if way == g.quarter_of(w.beta) {
+                // As it is then put on a whole step, the game has it go farther one way than the other.
+                match way {
+                    0 => g.things[i].push[1] = STRIDE + STRIDE / 2
+                    1 => g.things[i].push[0] = STRIDE + STRIDE / 2
+                    2 => g.things[i].push[1] = -STRIDE / 2
+                    _ => g.things[i].push[0] = -STRIDE / 2
+                }
+            }
+        }
+        if is_square(o.box) && is_square(w.box) {
+            match way {
+                0 => to.z = o.at.z + o.box[4] - w.box[5]
+                1 => to.x = o.at.x + o.box[0] - w.box[1]
+                2 => to.z = o.at.z + o.box[5] - w.box[4]
+                _ => to.x = o.at.x + o.box[1] - w.box[0]
+            }
+        } else if !w.falling { to = w.was }
+    }
+}
+
+priv fn is_square(box: [i64; 6]) -> bool { box[1] - box[0] == box[5] - box[4] }
+
+priv fn Ground.quarter_of(g: Ground, angle: i64) -> i64 {
+    let whole = g.whole_turn()
+    (angle + whole / 8 & whole - 1) / (whole / 4)
+}
+
+/// Whether the floor under them is LBA1's water, in which things and all but Twinsen perish.
+pub fn Walker.is_in_water(w: Walker, g: Ground) -> bool {
+    if w.flags & ON_CODES == 0 || w.at.y < 1 { return false }
+    g.code_at(w.at.x + CELL / 2, w.at.y - 1, w.at.z + CELL / 2) == 0xF1
+}
