@@ -167,6 +167,13 @@ the window of a sliding door follow from that is written again on both sides, fr
 windows and animated sprites for LBA2. Places on islands are only checked to be on squares with land. An actor
 that the story hides or changes as soon as the scene runs is still shown as the scene starts it.
 
+**Scenes outdoors with their people.** LBA2's 74 scenes outdoors have 664 people and things besides those that have no look, 129 of them hidden.
+`cpp/outdoors.cpp` draws each scene with lba2cc's own `LoadScene`, `InitGrilleExt`, `StartInitAllObjs` and `AffScene`, with shadows off and without the hero,
+and all is the same to the pixel in 1,850 views, 25 of each scene, from which 530 of the 535 that aren't hidden are seen; 7,400 views were the same by hand.
+A scene's own square is the one looked at, as in the game. What the viewer shows is more: the people of all scenes of an island at once, which the
+game never does, so that is only checked a scene at a time. This found two faults in the land that its own check
+had missed: the sea under a square with no other beside it, and light that slips below 0 on a wall.
+
 **Rooms with their people.** All 148 rooms of LBA2 with the 1,413 people and things in them are the same to the pixel as lba2cc
 draws them (`cpp/people.cpp`): its own `LoadScene`, `StartInitAllObjs` and `AffScene`, with shadows off and without the hero.
 For LBA1, `scripts/people1.py` runs `RELENT.EXE` itself in an emulator, on 734 screens with all 968 of them; four screens differ, and

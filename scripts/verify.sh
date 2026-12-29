@@ -208,6 +208,12 @@ people() {
     # Every fifth room; all of them with 1, in about 20 s.
     uv run -q --with unicorn==2.1.4 --with capstone python scripts/people1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE" "${PEOPLE_EVERY:-5}"
 }
+outdoors() {
+    ./build/hqr-blood outdoors "${OUTDOORS_VIEWS:-25}" "$ASSETS/lba2-gog-dosbox" 2> "$tmp/out.2" | ./build/hqr-cpp-outdoors "$ASSETS/lba2-gog-dosbox" > "$tmp/out.c"
+    cat "$tmp/out.2" "$tmp/out.c"
+    grep -q "views of scenes outdoors with 664 people" "$tmp/out.2"
+    echo "same: LBA2's 74 scenes outdoors with everybody in them, pixel for pixel, as lba2cc draws them"
+}
 walks() {
     ./build/hqr-cpp-walks "$ASSETS/lba2-gog-dosbox" | shasum -a 256 > "$tmp/walks.c" & c=$!
     ./build/hqr-blood walks "$ASSETS/lba2-gog-dosbox" 2> "$tmp/walks.2" | shasum -a 256 > "$tmp/walks.b"
@@ -381,7 +387,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people walks old_films films player music midi page page_music damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks old_films films player music midi page page_music damage"
 start seeds tests $short
 finish $short
 start models

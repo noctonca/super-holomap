@@ -22,11 +22,11 @@ test "LBA1's people are painted from the back, and equal ones as its sort leaves
 priv fn cube(x: i64, y: i64, z: i64) -> Box { Box { low: [x, y, z], high: [x + 10, y + 10, z + 10] } }
 
 test "LBA2's boxes are painted from the back, and a ring of them ends" {
-    assert by_boxes([cube(20, 0, 0), cube(0, 0, 0)]) == [1, 0]
-    assert by_boxes([cube(0, 20, 0), cube(0, 0, 0), cube(0, 0, 20)]).len() == 3
+    assert by_boxes([cube(20, 0, 0), cube(0, 0, 0)], .None) == [1, 0]
+    assert by_boxes([cube(0, 20, 0), cube(0, 0, 0), cube(0, 0, 20)], .None).len() == 3
     // Each of these is behind the next, and the last behind the first.
     let ring: Vec<Box> = [Box { low: [0, 0, 0], high: [30, 10, 10] }, Box { low: [20, 0, 20], high: [30, 30, 30] }, Box { low: [0, 20, 0], high: [10, 30, 30] }]
-    let order = by_boxes(ring)
+    let order = by_boxes(ring, .None)
     order.sort()
     assert order == [0, 1, 2]
 }

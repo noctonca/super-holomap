@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | lines DIR | hurt-scripts CASES DIR | people DIR | walks DIR | walked DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | lines DIR | hurt-scripts CASES DIR | people DIR | outdoors VIEWS DIR | walks DIR | walked DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -42,6 +42,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 2 && args[0] == "scenes" { return scenes(args[1])? }
     if n == 2 && args[0] == "people" { return people(args[1])? }
     if n == 2 && args[0] == "scripts" { return scripts(args[1])? }
+    if n == 3 && args[0] == "outdoors" { return outdoors(args[2], number(args[1])?)? }
     if n == 2 && args[0] == "walks" { return walks(args[1])? }
     if n == 2 && args[0] == "walked" { return walked(args[1])? }
     if n == 3 && args[0] == "tell" { return tell(args[1], number(args[2])?)? }
@@ -1201,6 +1202,62 @@ fn people(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys
         std.sys.Stdio.write_out(out)?
     }
     std.sys.Stdio.eprintln("${if stage.units == .Lba1 { "LBA1" } else { "LBA2" }}: $rooms rooms with $there people and things in them, and $hidden hidden")
+}
+
+/// Every scene outdoors with its people and things as they are at the start, from `views` places each: around some of
+/// them, close by and far off. Before each picture come its width and height, the scene, what it looks at from the
+/// square's corner, the turn, tilt and distance, the zoom, and its number. `cpp/outdoors.cpp` draws the same.
+fn outdoors(dir: str, views: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let stage = stage_in(dir)?
+    let sets = hqr.gallery.open(dir) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        f => fail Refused { text: f.text() },
+    }
+    let distances: [i64; 5] = [6000, 10500, 4200, 17000, 8000]
+    let tilts: [i64; 6] = [341, 150, 500, 80, 700, 250]
+    let (count, there, hidden, met): (i64, u64, u64, u64) = (0, 0, 0, 0)
+    for place in hqr.gallery.isles_in(dir)? {
+        let opened: Option<hqr.isle.Isle> = .None
+        for n in 0..stage.len() {
+            let .Some(people) = hqr.people.gather_outdoors(stage, n, sets) else { continue }
+            let scene = stage.scene(n) catch { f => fail Refused { text: f.text() } }
+            if hqr.stage.isles_of(scene)[0] != place.file { continue }
+            if opened is .None {
+                let (isle, _) = hqr.gallery.open_isle(dir, place) catch {
+                    std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+                    f => fail Refused { text: f.text() },
+                }
+                opened = .Some(move isle)
+            }
+            let .Some(isle) = opened else { continue }
+            let square = (scene.square.0.to_i64(), scene.square.1.to_i64())
+            let all = people.all.len()
+            there += all
+            for who in people.all { if who.hidden { hidden += 1 } }
+            let seen = Vec.filled<bool>(all, false)
+            let places: Vec<hqr.outdoors.Place> = [hqr.outdoors.Place { people: move people, square }]
+            for v in 0..views {
+                let k = count * 7 + v.to_i64()
+                let near = scene.start
+                if !scene.actors.is_empty() { near = scene.actors[(k.to_u64() * 5 + 1) % scene.actors.len()].at }
+                let (x, z) = (std.num.clamp(near.x + (k * 977) % 3000 - 1500, 0, hqr.isle.SQUARE - 1), std.num.clamp(near.z + (k * 1301) % 3000 - 1500, 0, hqr.isle.SQUARE - 1))
+                let (width, height): (u64, u64) = if v % 5 == 4 { (641, 353) } else { (640, 480) }
+                let view = hqr.isle.View {
+                    x: square.0 * hqr.isle.SQUARE + x, z: square.1 * hqr.isle.SQUARE + z, y: near.y + (k * 131) % 1000,
+                    turn: (k * 577) % 4096, tilt: tilts[(k % 6).to_u64()], distance: distances[(k % 5).to_u64()], zoom: if k % 11 == 5 { 1100 } else { 600 },
+                }
+                let picture = hqr.isle.draw(isle, view, width, height)
+                for one in hqr.outdoors.draw(mut picture, isle, view, places, 0, hqr.outdoors.Part { far: true }) { seen[one.who] = true }
+                let out = std.bytes.Bytes.new()
+                push_all(mut out, [width.to_i64(), height.to_i64(), n.to_i64(), x, view.y, z, view.turn, view.tilt, view.distance, view.zoom, count])
+                out.push_bytes(picture.pixels)
+                std.sys.Stdio.write_out(out)?
+                count += 1
+            }
+            for one in seen { if one { met += 1 } }
+        }
+    }
+    std.sys.Stdio.eprintln("LBA2: $count views of scenes outdoors with $there people and things, $hidden hidden, $met seen")
 }
 
 /// Every room with everybody where they are after `PICTURE` steps of the track they start with, as cpp/walks.cpp has it.

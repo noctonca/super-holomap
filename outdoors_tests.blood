@@ -1,0 +1,99 @@
+namespace hqr.outdoors
+
+/// Somebody 200 wide and high whose front, in colour 33, faces the view.
+priv fn somebody(at: hqr.scene.Spot, flags: u64, baked: bool) -> hqr.people.Person fails { hqr.model.Fault } {
+    let stand = hqr.people.Stand { at, look: hqr.stage.Look.Nothing, box: [-100, 0, -100, 100, 200, 100], turn: 0, baked }
+    hqr.people.Person {
+        actor: 1, hidden: false, door: false, flags, start: stand.clone(), now: move stand, before: .Around { x: 0, y: 0, z: 0 }, moves: .None,
+        box: hqr.people.Box { low: [at.x - 100, at.y, at.z - 100], high: [at.x + 100, at.y + 200, at.z + 100] },
+        shown: hqr.people.Shown.New { model: hqr.model.parse(hqr.model.sample())? },
+    }
+}
+
+priv fn place(move all: Vec<hqr.people.Person>) -> Vec<Place> {
+    [Place { square: (7, 7), people: hqr.people.People {
+        units: .Lba2, light: (0, 0), skin: hqr.fill.Skin { page: [], shades: [] }, all: move all, front: (0, 0), solids: [], columns: [], left: 0,
+        bounds: hqr.people.Area { left: 0, top: 0, right: -1, bottom: -1 }, room: hqr.gallery.Room { placed: [], bank: [] },
+    } }]
+}
+
+priv fn level() -> hqr.isle.View {
+    hqr.isle.View { x: 7 * hqr.isle.SQUARE + 16000, y: 900, z: 7 * hqr.isle.SQUARE + 16000, turn: 0, tilt: 0, distance: 10500, zoom: 600 }
+}
+
+priv const HERE: hqr.scene.Spot = hqr.scene.Spot { x: 16000, y: 900, z: 16000 }
+priv const MIDDLE: u64 = 24 * 64 + 32
+
+test "somebody is painted over the land, and the land over them where it is nearer" {
+    let isle = hqr.isle.flat_isle()?
+    let places = place([somebody(HERE, 0, false)?])
+    let picture = hqr.isle.draw(isle, level(), 64, 48)
+    let seen = draw(mut picture, isle, level(), places, 0)
+    assert seen.len() == 1 && seen[0].who == 0 && picture.pixels[MIDDLE] == 33
+    // A cliff between them and the view.
+    isle.cliff(65, 4000)
+    picture = hqr.isle.draw(isle, level(), 64, 48)
+    let land = picture.pixels.clone()
+    draw(mut picture, isle, level(), places, 0)
+    assert picture.pixels == land
+}
+
+test "who is hidden, gone, on another part of the map or behind the view isn't painted" {
+    let isle = hqr.isle.flat_isle()?
+    let places = place([somebody(HERE, 0, false)?])
+    let picture = hqr.isle.draw(isle, level(), 64, 48)
+    let land = picture.pixels.clone()
+    places[0].people.all[0].hidden = true
+    assert draw(mut picture, isle, level(), places, 0).is_empty() && picture.pixels == land
+    assert draw(mut picture, isle, level(), places, 0, Part { hidden: true }).len() == 1
+    picture.pixels = land.clone()
+    places[0].people.all[0].hidden = false
+    places[0].people.all[0].gone = true
+    assert draw(mut picture, isle, level(), places, 0).is_empty()
+    places[0].people.all[0].gone = false
+    isle.squares[0].fog = hqr.depth.Fog.new(2000, 8000)
+    assert draw(mut picture, isle, level(), places, 0).is_empty()
+    assert draw(mut picture, isle, level(), places, 0, Part { far: true }).len() == 1
+    picture.pixels = land.clone()
+    places[0].square = (9, 7)
+    assert draw(mut picture, isle, level(), places, 0).is_empty()
+    places[0].square = (7, 7)
+    let back = level()
+    back.distance = 1000
+    assert draw(mut picture, isle, back, places, 0).is_empty() && picture.pixels == land
+}
+
+test "the nearer one is painted last, whichever comes first in the scene" {
+    let isle = hqr.isle.flat_isle()?
+    let near = hqr.scene.Spot { x: 16000, y: 900, z: 17000 }
+    for swapped in [false, true] {
+        let places = place(if swapped { [somebody(near, 0, false)?, somebody(HERE, 0, false)?] } else { [somebody(HERE, 0, false)?, somebody(near, 0, false)?] })
+        let picture = hqr.isle.draw(isle, level(), 64, 48)
+        let seen = draw(mut picture, isle, level(), places, 0)
+        assert seen.len() == 2 && (seen[1].who == 0) == swapped
+    }
+}
+
+test "those that go by depth leave the depths as they were" {
+    let isle = hqr.isle.flat_isle()?
+    let picture = hqr.isle.draw(isle, level(), 64, 48)
+    let depth = picture.depth.clone()
+    draw(mut picture, isle, level(), place([somebody(HERE, 1 << 20, false)?]), 0)
+    assert picture.pixels[MIDDLE] == 33 && picture.depth == depth
+}
+
+test "a sprite's side starts further on where the picture cuts it off" {
+    assert side(10, 8, -4, ONE, 64) == (Along { first: 6, texel: 0, step: ONE }, 14)
+    assert side(-3, 8, 0, ONE, 64) == (Along { first: 0, texel: 3 * ONE, step: ONE }, 5)
+    // Twice as large.
+    let (from, end) = side(10, 8, 0, 2 * ONE, 20)
+    assert from.first == 10 && from.step == ONE / 2 && end == 20
+}
+
+test "a line that leaves the picture ends at its side" {
+    let c = hqr.fill.Canvas.new(8, 8, 0)
+    line(mut c, hqr.model.Seen { x: -4, y: 3, z: -1, ok: true }, hqr.model.Seen { x: 20, y: 3, z: -1, ok: true }, 7)
+    for i in 0..8 { assert c.pixels[3 * 8 + i] == 7 }
+    line(mut c, hqr.model.Seen { x: -4, y: -9, z: -1, ok: true }, hqr.model.Seen { x: 20, y: -1, z: -1, ok: true }, 9)
+    for p in c.pixels { assert p != 9 }
+}
