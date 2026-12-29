@@ -1,0 +1,42 @@
+namespace hqr.ogg
+
+/// A page of stream 7 with these pieces, all of byte `with`.
+fn page(number: u64, flags: u8, time: u64, lens: [u8], with: u8) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_bytes(std.bytes.of_str("OggS"))
+    out.push(0)
+    out.push(flags)
+    out.push_u64_le(time)
+    for n in [7u64, number, 0] { for i in 0..4u32 { out.push((n >> (i * 8) & 255).to_u8()) } }
+    out.push(lens.len().to_u8())
+    out.push_bytes(lens)
+    for n in lens { for _ in 0..n.to_u64() { out.push(with) } }
+    sign(mut out)
+    out
+}
+
+test "packets go on from page to page" {
+    let data = page(0, 2, 0, [3, 255], 65)
+    data.append_move(page(1, 1, std.u64.MAX, [255], 66))
+    data.append_move(page(2, 1, 500, [0, 2], 67))
+    let p = read(data.clone())?
+    assert p.count() == 3 && p.end == 500
+    let one: Vec<u8> = []
+    p.packet(1, mut one)
+    assert one.len() == 510 && one[0] == 65 && one[509] == 66 && p.first(1) == 65
+    p.packet(2, mut one)
+    assert one == [67, 67]
+}
+
+test "a file that is damaged, cut or in another order is refused by name" {
+    assert (try read([])) is .Err(Fault.NotOgg)
+    let data = page(0, 2, 0, [3], 65)
+    let last = page(2, 4, 9, [4], 66)
+    let hurt = data.clone()
+    hurt[HEAD + 2] ^= 1
+    assert (try read(move hurt)) is .Err(Fault.Damaged { at: 0 })
+    assert (try read(data[..data.len() - 1].to_vec())) is .Err(Fault.Short { at: 0 })
+    let gap = data.clone()
+    gap.append_move(move last)
+    assert (try read(move gap)) is .Err(Fault.Order { at }) && at == data.len()
+}

@@ -1,6 +1,7 @@
 // The browser's side of the viewer: a canvas for its window, and the keys, the mouse and the sounds.
 import { open, EVENT, WHEEL_PRECISE } from './core.js'
 import { pick, read, dropped } from './files.js'
+import { ask } from './films.js'
 
 const FONT = 'Zilla Slab'
 /** The smallest window the viewer is laid out for. In a smaller one it is drawn smaller. */
@@ -107,9 +108,22 @@ const sounds = {
     const url = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
     const one = { audio: new Audio(url), url, over: false }
     one.audio.onended = () => { one.over = true }
-    one.audio.play().catch(() => { one.over = true })
+    // A film goes on without its sound where the browser won't have any.
+    one.start = () => one.audio.play().catch(x => {
+      if (x.name === 'AbortError') return
+      if (wav instanceof Blob && !one.audio.muted) { one.audio.muted = true; one.start() } else one.over = true
+    })
+    one.start()
     playing.set(++sound, one)
     return sound
+  },
+  hold(id) { playing.get(id)?.audio.pause() },
+  go(id, seconds) {
+    const one = playing.get(id)
+    if (!one) return
+    one.over = false
+    one.audio.currentTime = seconds
+    one.start()
   },
   heard: id => { const one = playing.get(id); return !one || one.over ? -1 : one.audio.currentTime },
   hush(id) {
@@ -157,18 +171,34 @@ const program = WebAssembly.compileStreaming(fetch('viewer.wasm'))
 program.catch(() => {})
 let busy = false
 
+/** Starts the program that reads the films, on a thread of its own, and gives `ask`'s side of it and the lists of them. */
+async function start(files) {
+  const worker = new Worker(new URL('films.js', import.meta.url), { type: 'module' })
+  const films = ask(message => worker.postMessage(message))
+  const lists = await new Promise(done => {
+    worker.onmessage = ({ data }) => { if (data.kind === 'reels') done(data.lists); else films.take(data) }
+    // Everything else is there without it.
+    worker.onerror = x => { console.error(x.message); films.take({ kind: 'broken' }); done([]) }
+    worker.postMessage({ kind: 'files', files })
+  })
+  return { films, lists }
+}
+
 async function show(chosen) {
   if (busy) return
   busy = true
   try {
     const picked = pick(chosen)
     if (!picked.length) throw Error('No Little Big Adventure files were found there. Look for the folder that has RESS.HQR in it.')
+    const reels = picked.films.length ? start(picked.films).catch(x => { console.error(x); return { lists: [] } }) : { lists: [] }
     const files = await read(picked, part => say(`Reading your files, ${Math.round(part * 100)}%`))
     say('Opening them')
     await document.fonts.load(`700 20px "${FONT}"`)
     const module = await program
+    const { films, lists } = await reels
+    for (const [path, list] of lists) files.set(path, list)
     await new Promise(done => setTimeout(done, 30))
-    const viewer = open(module, files, screen, sounds, () => performance.now())
+    const viewer = open(module, files, screen, sounds, () => performance.now(), films)
     files.clear()
     document.body.className = 'open'
     listen(viewer.post)

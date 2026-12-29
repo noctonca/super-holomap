@@ -1,0 +1,32 @@
+namespace speaker
+
+test "a stream plays what it is given, holds, and begins again" {
+    provide { Engine, Stream.Memory, Tape.Live } {
+        let .Some(f) = Stream.open(22_050, 2) else {
+            assert false
+            return
+        }
+        let given: Vec<i16> = []
+        for i in 0..3000i64 {
+            given.push((i * 7 % 20_000 - 10_000).to_i16())
+            given.push((-i).to_i16())
+        }
+        Stream.give(f, given[..2000])
+        Stream.give(f, given[2000..])
+        assert Stream.run(f)
+        let heard = Tape.heard(f, 2000)
+        heard.append_move(Tape.heard(f, 1500))
+        assert heard[..6000] == given[..]
+        for v in heard[6000..] { assert v == 0 }
+        assert Stream.at(f) is .Some(at) && at >= 2000
+        Stream.give(f, given)
+        Stream.hold(f)
+        assert Stream.at(f) is .None
+        for v in Tape.heard(f, 100) { assert v == 0 }
+        Stream.cut(f)
+        Stream.give(f, given[1000..2000])
+        assert Stream.run(f)
+        assert Tape.heard(f, 500) == given[1000..2000].to_vec()
+        Stream.close(f)
+    }
+}

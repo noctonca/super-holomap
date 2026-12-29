@@ -139,6 +139,11 @@ fn film_keys(mut v: ui.View<Msg>) {
 fn read_films(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage) -> bool needs { player.Player, std.sys.Clock } {
     let until = std.sys.Clock.now() + if s.exploring { OPEN_READ_NS } else { READ_NS }
     let set = sets[s.tab]
+    if g.opening && (!s.exploring || set.films is .None) {
+        // The user didn't wait for it.
+        g.opening = false
+        player.Player.close(.Whole)
+    }
     if set.films is .None { return false }
     if !s.exploring { return read_stills(mut s, set, mut g, until) }
     if s.film is .None || g.roll.is_empty() || (g.roll[0].set, g.roll[0].index) != (s.tab, s.picked) {
@@ -154,6 +159,12 @@ fn read_films(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage) -> bool ne
     let more = false
     match player.Player.show(.Whole, f.to ?? f.us, until) {
         .Coming => {
+            s.film = .Some(f)
+            return true
+        }
+        .Late { pixels, palette } => {
+            g.roll[0].fresh = .Some((move pixels, move palette))
+            f.lit = true
             s.film = .Some(f)
             return true
         }
@@ -177,6 +188,7 @@ fn read_films(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage) -> bool ne
 /// Opens the chosen film. If it can't be read, the one before stays open, or the sheet says why.
 priv fn open_film(mut s: State, set: hqr.gallery.Set, mut g: Stage) needs { player.Player } {
     let .Some(films) = set.films else { return }
+    g.opening = false
     let length = player.Player.open(.Whole, films.list[s.picked], films.bank) catch {
         f => {
             if s.film is .Some(_) && !g.roll.is_empty() {
@@ -186,10 +198,16 @@ priv fn open_film(mut s: State, set: hqr.gallery.Set, mut g: Stage) needs { play
             } else {
                 leave(mut s)
                 s.alert = true
-                s.voice = "Can't be played. ${f.reason()}"
+                s.voice = "This film can't be played."
+                s.whys = ["${s.called()} ${f.reason()}"]
             }
             return
         }
+    }
+    let .Some(length) = length else {
+        // The film before goes on until then.
+        g.opening = true
+        return
     }
     let was: Option<speaker.Playing> = if g.roll.is_empty() { .None } else { g.roll[0].playing }
     g.roll = [Roll { set: s.tab, index: s.picked, over: was }]
@@ -257,10 +275,11 @@ fn clock(us: u64) -> str {
 
 /// Draws what is new of the open film.
 priv fn show_film(mut s: State, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost } {
-    let .Some(f) = s.film else { return false }
-    if g.roll.is_empty() { return false }
+    let coming = g.opening && s.say("${s.called()} Opening.")
+    let .Some(f) = s.film else { return coming }
+    if g.roll.is_empty() { return coming }
     let held = if s.playing { "" } else if f.us >= f.long { " The end." } else { " Paused." }
-    let changed = s.say("${s.called()} ${clock(f.to ?? f.us)} of ${clock(f.long)}.$held")
+    let changed = coming || !g.opening && s.say(if f.ready { "${s.called()} ${clock(f.to ?? f.us)} of ${clock(f.long)}.$held" } else { "${s.called()} Opening." })
     let (area, bar) = film_area(s.layout.view())
     if std.mem.replace(mut g.roll[0].fresh, .None) is .Some(picture) {
         s.room = send(mut sh, s.room, enlarged(picture.0, picture.1, area.w * viewer.look.DENSITY / FILM_W))
@@ -344,10 +363,14 @@ priv fn read_stills(mut s: State, set: hqr.gallery.Set, mut g: Stage, until: u64
     }
     if want is .Some(i) {
         while std.sys.Clock.now() < until {
-            if look_for_still(s.tab, i, set, mut g.stills, until) {
-                // The large picture is of it.
-                if i == s.picked { g.picked = .None }
-                break
+            match look_for_still(s.tab, i, set, mut g.stills, until) {
+                .Looking => {}
+                .Coming => break,
+                .Found => {
+                    // The large picture is of it.
+                    if i == s.picked { g.picked = .None }
+                    break
+                }
             }
         }
         return true
@@ -356,26 +379,36 @@ priv fn read_stills(mut s: State, set: hqr.gallery.Set, mut g: Stage, until: u64
     false
 }
 
-/// Looks at one more picture of a film. True once its still is there.
-fn look_for_still(tab: u64, index: u64, set: hqr.gallery.Set, mut t: Stills, until: u64) -> bool needs { player.Player } {
-    let .Some(films) = set.films else { return true }
+@derive(Copy, Eq)
+enum Search {
+    Looking
+    /// The next picture takes longer to get to.
+    Coming
+    Found
+}
+
+/// Looks at one more picture of a film.
+fn look_for_still(tab: u64, index: u64, set: hqr.gallery.Set, mut t: Stills, until: u64) -> Search needs { player.Player } {
+    let .Some(films) = set.films else { return .Found }
     if t.film != .Some((tab, index)) {
-        t.film = .Some((tab, index))
+        t.film = .None
         t.best = .None
         t.from = .None
-        t.length = player.Player.open(.Taste, films.list[index], .None) catch {
+        let length = player.Player.open(.Taste, films.list[index], .None) catch {
             f => {
-                t.film = .None
                 t.all.push(Still { set: tab, index, pixels: [], palette: [], wrong: f.reason() })
-                return true
+                return .Found
             }
         }
+        let .Some(length) = length else { return .Coming }
+        t.film = .Some((tab, index))
+        t.length = length
         t.next = std.num.min(STILL_FROM_US, t.length.us / 2)
-        return false
+        return .Looking
     }
     let enough = false
     match player.Player.show(.Taste, t.next, until) {
-        .Coming => return false,
+        .Coming | .Late { .. } => return .Coming,
         .Same => {}
         .Picture { pixels, palette } => {
             let (light, spread) = lights(pixels, palette)
@@ -385,7 +418,7 @@ fn look_for_still(tab: u64, index: u64, set: hqr.gallery.Set, mut t: Stills, unt
         }
     }
     t.next += STILL_STEP_US
-    if !enough && t.next < std.num.min(t.length.us, STILL_TO_US) { return false }
+    if !enough && t.next < std.num.min(t.length.us, STILL_TO_US) { return .Looking }
     let still = Still { set: tab, index, pixels: [], palette: [], long: t.length.whole, wrong: "It has no pictures." }
     if std.mem.replace(mut t.best, .None) is .Some(b) {
         still.wrong = ""
@@ -394,7 +427,7 @@ fn look_for_still(tab: u64, index: u64, set: hqr.gallery.Set, mut t: Stills, unt
         still.palette = b.3.clone()
     }
     t.all.push(move still)
-    true
+    .Found
 }
 
 /// How light a picture is, and how much its pixels differ in that, both of 255.
@@ -419,7 +452,7 @@ priv fn sample_film(s: State, set: hqr.gallery.Set, mut g: Stage, until: u64) ne
     if g.stills.film != .Some((s.tab, s.picked)) {
         g.stills.film = .None
         g.stills.from = .None
-        g.stills.length = player.Player.open(.Taste, films.list[s.picked], .None) catch {
+        let length = player.Player.open(.Taste, films.list[s.picked], .None) catch {
             f => {
                 // The file is gone since.
                 g.stills.all[i].wrong = f.reason()
@@ -427,14 +460,17 @@ priv fn sample_film(s: State, set: hqr.gallery.Set, mut g: Stage, until: u64) ne
                 return
             }
         }
+        let .Some(length) = length else { return }
+        g.stills.length = length
         g.stills.film = .Some((s.tab, s.picked))
     }
     let start = g.stills.all[i].at
     if g.stills.length.us <= start { return }
     if g.stills.from is .None || g.lives_from > (g.stills.from ?? 0) { g.stills.from = .Some(now) }
     let gone = (now - (g.stills.from ?? now)) / 1000
-    if player.Player.show(.Taste, start + gone % (g.stills.length.us - start), until) is .Picture { pixels, palette } {
-        g.stills.fresh = .Some((pixels.clone(), palette.clone()))
+    match player.Player.show(.Taste, start + gone % (g.stills.length.us - start), until) {
+        .Picture { pixels, palette } | .Late { pixels, palette } => g.stills.fresh = .Some((pixels.clone(), palette.clone())),
+        .Same | .Coming => {}
     }
 }
 
@@ -508,6 +544,7 @@ priv fn film_length(mut s: State, g: Stage) {
         s.facts.push(("Length", clock(g.stills.all[i].long)))
     } else {
         s.alert = true
-        s.voice = "Can't be played. ${g.stills.all[i].wrong}"
+        s.voice = "This film can't be played."
+        s.whys = ["${s.called()} ${g.stills.all[i].wrong}"]
     }
 }

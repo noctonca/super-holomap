@@ -1,0 +1,107 @@
+/// Playing the games' music. The viewer asks for two pieces at a time, one to be heard and one to be drawn, and gets their
+/// samples in order from wherever it wants. What is read of a piece stays here.
+namespace music
+
+@derive(Copy, Eq)
+pub enum Place { Heard, Drawn }
+
+pub enum Fault {
+    Io { fault: std.sys.IoError }
+    Vorbis { fault: hqr.vorbis.Fault }
+    Wave { fault: hqr.longwave.Fault }
+    /// Music isn't played here.
+    Nowhere
+}
+
+pub fn Fault.reason(f: Fault) -> str {
+    match f {
+        .Io { fault } => "${fault.path}: could not be read",
+        .Vorbis { fault } => "$fault",
+        .Wave { fault } => "$fault",
+        .Nowhere => "Music can't be played here",
+    }
+}
+
+/// What was opened: samples a second, channels, and how many samples each of those has.
+@derive(Copy, Eq, Show)
+pub struct Size { pub rate: u64, pub channels: u64, pub len: u64 }
+
+pub fn Size.us(s: Size) -> u64 { s.len * 1_000_000 / s.rate }
+
+pub service Music {
+    /// The pieces of the game whose files are in `dir`, or none.
+    fn find(dir: str, game: u64) -> Vec<hqr.pieces.Piece>;
+    /// Opens a piece in place of the one that is in this place. If it can't be read, that one stays.
+    fn open(place: Place, piece: hqr.pieces.Piece) -> Size fails { Fault };
+    /// What is read next starts at this sample.
+    fn go(place: Place, at: u64);
+    /// Adds the next samples to `out`, less than a tenth of a second of them, channel by channel within each moment. False at the end.
+    fn more(place: Place, mut out: Vec<i16>) -> bool;
+    fn close(place: Place);
+}
+
+/// There is no music.
+pub layer Music.None: Music {
+    fn find(dir: str, game: u64) -> Vec<hqr.pieces.Piece> {
+        let _ = dir.len() + game
+        []
+    }
+    fn open(place: Place, piece: hqr.pieces.Piece) -> Size fails { Fault } {
+        let _ = place
+        let _ = piece.number
+        fail .Nowhere
+    }
+    fn go(place: Place, at: u64) { let _ = (place, at) }
+    fn more(place: Place, mut out: Vec<i16>) -> bool {
+        let _ = place
+        out.clear()
+        false
+    }
+    fn close(place: Place) { let _ = place }
+}
+
+/// One of the two.
+pub struct Source { stream: Vec<hqr.vorbis.Stream> = [], wave: Vec<hqr.longwave.Wave> = [] }
+
+pub struct Kept { heard: Vec<Source> = [], drawn: Vec<Source> = [] }
+
+pub layer Music.Live: Music needs { std.sys.Fs } {
+    let kept: std.sync.Mutex<Kept> = std.sync.Mutex.new(Kept {})
+    fn find(dir: str, game: u64) -> Vec<hqr.pieces.Piece> { hqr.pieces.find(dir, game) }
+    fn open(place: Place, piece: hqr.pieces.Piece) -> Size fails { Fault } {
+        let (source, size) = read(piece)?
+        kept.with { mut k => if place == .Heard { k.heard = [move source] } else { k.drawn = [move source] } }
+        size
+    }
+    fn go(place: Place, at: u64) {
+        kept.with { mut k => if place == .Heard { for i in 0..k.heard.len() { k.heard[i].go(at) } } else { for i in 0..k.drawn.len() { k.drawn[i].go(at) } } }
+    }
+    fn more(place: Place, mut out: Vec<i16>) -> bool {
+        kept.with { mut k =>
+            if place == .Heard { !k.heard.is_empty() && k.heard[0].more(mut out) } else { !k.drawn.is_empty() && k.drawn[0].more(mut out) }
+        }
+    }
+    fn close(place: Place) { kept.with { mut k => if place == .Heard { k.heard = [] } else { k.drawn = [] } } }
+}
+
+pub fn read(piece: hqr.pieces.Piece) -> (Source, Size) needs { std.sys.Fs } fails { Fault } {
+    if piece.way == .Vorbis {
+        let data = piece.span.read() catch { fault => fail Fault.Io(fault) }
+        let s = hqr.vorbis.open(move data) catch { fault => fail Fault.Vorbis(fault) }
+        let size = Size { rate: s.rate, channels: s.channels, len: s.len }
+        return (Source { stream: [move s] }, size)
+    }
+    let w = if piece.way == .Track { hqr.longwave.track(piece.span.clone()) } else {
+        hqr.longwave.open(piece.span) catch {
+            std.sys.IoError { path, kind } => fail Fault.Io { fault: std.sys.IoError { path, kind } },
+            fault => fail Fault.Wave(fault),
+        }
+    }
+    let size = Size { rate: w.rate, channels: w.channels, len: w.len }
+    (Source { wave: [move w] }, size)
+}
+
+pub fn Source.go(mut s: Source, at: u64) { if s.stream.is_empty() { s.wave[0].go(at) } else { s.stream[0].go(at) } }
+
+/// A file that can't be read any more ends there.
+pub fn Source.more(mut s: Source, mut out: Vec<i16>) -> bool needs { std.sys.Fs } { if s.stream.is_empty() { s.wave[0].more(mut out) ?? false } else { s.stream[0].more(mut out) } }

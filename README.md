@@ -1,7 +1,7 @@
 # Super Holomap
 
 Look through everything in **Little Big Adventure 1 and 2**, from your own copy of the games: fly over the
-islands, open up the rooms, watch the characters move, and play the sounds and voices.
+islands, open up the rooms, watch the characters move, and play the sounds, voices and music.
 
 ![Flying over Citadel Island, Twinsen turning and walking, his house built up and cut open, and a voice found by its words](docs/super-holomap.gif)
 
@@ -21,14 +21,15 @@ No game files are included. You need either game, or both; the GOG releases and 
 | **Models** | 132, with their animations | 469, with their animations |
 | **Objects** | 28, from the inventory | 99, the inventory and more |
 | **Sprites and bricks** | all | all, and the animated ones |
-| **Films** | 23, in the program for macOS | 34, in the program for macOS |
+| **Films** | 23, with their sound | 34, with their sound |
 | **Full-screen pictures** | 9 | 39 |
 | **Sounds** | 230 | 607 |
 | **Voices** | with the words they say | with the words they say |
+| **Music** | the CD's 9 pieces, in the program for macOS | 25 pieces, in the program for macOS |
 
 The holomap, islands, rooms and models are drawn as the games draw them, to the pixel, and
 [checked against the games' own code](docs/checks.md). An open room has its people and
-things in it, and its ways out lead on to the next. Nobody is on the islands yet, and there is no music.
+things in it, and its ways out lead on to the next. Nobody is on the islands yet, and LBA1's MIDI music isn't here.
 
 ## Keys
 
@@ -41,10 +42,11 @@ things in it, and its ways out lead on to the next. Nobody is on the islands yet
 | **,** and **.** | With something open, the one before and the next |
 | **/** | Find a voice by its words, or an island or sound by its name |
 | **P** | Play or stop; over an island, circle |
-| **Left**, **Right**, **Space** | In a film, 5 seconds back or on, and pause |
+| **Left**, **Right**, **Space** | In a film or a piece of music, 5 seconds back or on, and pause |
 | **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another of LBA2's planets or islands |
-| **R** | Turn an open model |
+| **R** | Turn an open model; from a piece of music, go to a room where it is heard |
 | **H**, **M** | Over an island, show what the story hides, and hide the map |
+| **M** | In a room, go to its music |
 | **B** | Light or dark behind sprites and bricks |
 | **F** | Full screen |
 
@@ -52,7 +54,7 @@ In something open, drag or use the arrow keys to move, turn or fly, and **+** an
 Down take a room apart by its layers, go through a model's animations, or rise and sink over an island. **[** and
 **]** cut a room open from the front. In a room, **D** marks a way out and
 Enter goes through it, or click it. Click somebody, or press **S**, to read their scripts in words. **T** takes the people out, and **H** adds those the game hides.
-The mouse does all but the layers, cuts, people, animations and flying.
+The keys named in the band below can be clicked too, so the mouse does nearly all but cutting a room open and **H**.
 [More about each](docs/viewer.md).
 
 ## Building it
@@ -96,7 +98,7 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 
 Under licences of their own: `rust/src/lz.rs`, from opar (MIT or Apache-2.0, texts in `rust/`), and Zilla Slab in
 `viewer/fonts/` (SIL Open Font License), and libsmacker in `smacker/libsmacker/` (LGPL 2.1 or later), which reads LBA2's films
-and is in the program for macOS: pass `smacker/libsmacker/COPYING.txt` on with it.
+and is in the program for macOS and in the web page: pass `smacker/libsmacker/COPYING.txt` on with them.
 
 Little Big Adventure was made by Adeline Software. This is a fan project, not connected with the games' owners. The
 pictures in the GIF are the games' own.

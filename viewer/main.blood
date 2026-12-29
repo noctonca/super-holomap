@@ -32,24 +32,29 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
         }
         if args.len() >= 5 && (args[0] == "--shot" || args[0] == "--explore") {
             let dirs = find_games(args[4..].to_vec())?
-            let s = provide { player.Player.Live, smacker.Smacker.Live, smacker.Library } { open_state(dirs, read_names("${beside()}/names/lba2-scenes.txt"))? }
+            let s = provide { player.Player.Live, smacker.Smacker.Live, smacker.Library, music.Music.Live } { open_state(dirs, read_names("${beside()}/names/lba2-scenes.txt"))? }
+            s.0.explain()
             s.0.layout = layout
-            let picture = menu_picture(dirs)?
+            let picture = menu_picture(dirs)
             s.0.tab = titled(s.0, args[2]) ?? number(args[2], s.0.tabs.len())?
             s.0.split()
             s.0.picked = number(args[3], s.0.tabs[s.0.tab].count)?
             s.0.exploring = args[0] == "--explore" && s.0.opens()
-            provide { ui.WindowHost, player.Player.Live, smacker.Smacker.Live, smacker.Library } { shot(move s.0, s.1, move picture, args[1], who)? }
+            provide { ui.WindowHost, player.Player.Live, smacker.Smacker.Live, smacker.Library, music.Music.Live } { shot(move s.0, s.1, move picture, args[1], who)? }
         } else {
             if !args.is_empty() && args[0].starts_with("-") { fail Refused { text: USAGE } }
             let dirs = find_games(if args.is_empty() { [ask()?] } else { args[..].to_vec() })?
-            let s = provide { player.Player.Live, smacker.Smacker.Live, smacker.Library } { open_state(dirs, read_names("${beside()}/names/lba2-scenes.txt"))? }
+            let s = provide { player.Player.Live, smacker.Smacker.Live, smacker.Library, music.Music.Live } { open_state(dirs, read_names("${beside()}/names/lba2-scenes.txt"))? }
             s.0.layout = layout
-            let picture = menu_picture(dirs)?
-            provide { ui.WindowHost, speaker.Speaker.Live, speaker.Cocoa, player.Player.Live, smacker.Smacker.Live, smacker.Library } {
+            let picture = menu_picture(dirs)
+            provide { ui.WindowHost, speaker.Speaker.Live, speaker.Cocoa, speaker.Stream.Live, speaker.Engine, music.Music.Live, player.Player.Live, smacker.Smacker.Live, smacker.Library } {
                 let show = Show.open(move s.0, move s.1, move picture, "${beside()}/$FONT_FILE")?
                 show.frame()
-                while show.wait() { show.frame() }
+                show.s.explain()
+                while show.wait() {
+                    show.frame()
+                    show.s.explain()
+                }
                 show.close()
             }
         }
@@ -64,6 +69,12 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             1
         }
     }
+}
+
+/// Says in the terminal what was wrong with what couldn't be read.
+priv fn State.explain(mut s: State) needs { std.sys.Stdio } {
+    for why in s.whys { std.sys.Stdio.eprintln("viewer: $why") }
+    s.whys = []
 }
 
 /// "1440x900", in points.
@@ -141,13 +152,15 @@ pub fn Show.open(move s: State, move sets: Vec<hqr.gallery.Set>, move picture: O
 }
 
 /// Draws what has changed.
-pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Speaker, player.Player } {
+pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Speaker, player.Player, speaker.Stream, music.Music } {
     p.s.layout = fitted(p.sh, p.s.layout)
     p.s.split()
     let now = std.sys.Clock.now() - p.start
     viewer.wave.follow(mut p.s, p.sets[p.s.tab], mut p.stage.heard)
     hear_film(mut p.s, mut p.stage)
     let _ = read_films(mut p.s, p.sets, mut p.stage)
+    hear_music(mut p.s, mut p.stage)
+    let _ = read_music(mut p.s, p.sets, mut p.stage)
     let changed = refresh(mut p.s, p.sets, mut p.sh, mut p.stage)
     if changed || p.drawn is .None || now >= (p.drawn ?? 0) + PLASMA_NS {
         plasma(mut p.s, mut p.sh, now.to_f64() / 1e9)
@@ -172,13 +185,14 @@ pub fn Show.take(mut p: Show, ev: ui.engine.HostEvent) {
     if ui.engine.route_event_tick_with(ev, mut p.w, mut p.s, draw, on) { let _ = ui.engine.dispatch_host_event_with(ev, mut p.w, mut p.s, draw, on) }
 }
 
-pub fn Show.close(mut p: Show) needs { ui.WindowHost, speaker.Speaker, player.Player } {
+pub fn Show.close(mut p: Show) needs { ui.WindowHost, speaker.Speaker, player.Player, speaker.Stream, music.Music } {
     viewer.wave.hush(mut p.stage.heard)
     close_film(mut p.stage)
+    close_music(mut p.stage)
     p.sh.close()
 }
 
-fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str, who: Option<u64> = .None) needs { ui.WindowHost, std.sys.Env, std.sys.Clock, player.Player } fails { Refused } {
+fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str, who: Option<u64> = .None) needs { ui.WindowHost, std.sys.Env, std.sys.Clock, player.Player, music.Music } fails { Refused } {
     let sh = ui.Window.open(s.layout.width.to_f32(), s.layout.height.to_f32(), "Super Holomap", .Dark, .Headless {})
     if !sh.is_open() { fail Refused { text: "no GPU surface could be opened" } }
     let _ = sh.font(FONT, "${beside()}/$FONT_FILE", 3)
@@ -187,7 +201,7 @@ fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>
     // Nothing moves in a picture.
     s.moved_ns = SHOT_NS
     s.lively = false
-    while read_films(mut s, sets, mut stage) || refresh(mut s, sets, mut sh, mut stage) {}
+    while read_films(mut s, sets, mut stage) || read_music(mut s, sets, mut stage) || refresh(mut s, sets, mut sh, mut stage) {}
     if who is .Some(n) {
         about(mut s, .Pick(n))
         while refresh(mut s, sets, mut sh, mut stage) {}

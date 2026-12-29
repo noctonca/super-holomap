@@ -31,7 +31,7 @@ fn go_beside(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage, to: u64) {
         g.turned = .None
         return
     }
-    if s.in_films() {
+    if s.in_films() || s.in_music() {
         s.picked = to
         return
     }

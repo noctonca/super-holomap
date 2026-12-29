@@ -2,12 +2,15 @@
 
 Give it the folder of either game, both, or one that holds them, up to two folders down; with none, it
 asks. Of several copies of a game it takes the one with the most of its files. A set whose files aren't
-there is left out, so LBA2's demo opens too, without its animated sprites.
+there is left out, so LBA2's demo opens too, without its animated sprites. One whose file is damaged is left out as well,
+and the band first says which file that is, until you do something: "BODY.HQR can't be read, so LBA2 has no models or
+people in its rooms." What exactly is wrong is printed in the terminal.
 
 With both games, Tab or a click on a title goes to the other one, at the same kind of set where it has
 one. The rows under the titles are groups, and keys 1 to 7 open them. A group with more than one set has a row for
 each over its pictures; click one, or press the group's key again for the next. Each group opens at the set you
-were last at, and each set remembers what you chose.
+were last at, and each set remembers what you chose. With something open, its own row goes back to the sheet. The keys that
+the band below names can be clicked as well.
 
 It starts at the **holomap**, open, and with both games at LBA2's: Twinsun as the game shows it, with arrows over its islands. Left and Right
 go to the next place, and the globe turns there as in the game, in half a second. Drag it to turn it freely, and what
@@ -44,12 +47,12 @@ the sheet, to leaf through. With Shift, Page Up and Page Down go ten pages.
 
 All bricks of a page are drawn at one scale. Sprites have three, by their own size: 4 times up to 22 pixels,
 twice up to 64, and as they are above that. B puts a light grey behind sprites and bricks, for the dark
-ones. Under a brick is how many of the game's rooms have it, and Enter goes to the first; bricks in none may
+ones. Under a brick is how many of the game's rooms have it. Enter opens the first, and Escape comes back; bricks in none may
 be in the pieces a game swaps in.
 
 Each of LBA2's animated sprites is one picture that plays when it is chosen, and P holds it at a frame or
 lets it go on. A frame takes 80 ms, which is a guess and not the game's own timing. A picture that can't be
-read is a red square, with the reason in the band below.
+read is a red square, and the reason is printed in the terminal.
 `build/viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file, no window, and `--explore` does
 the same for an open room, model, screen or island. A film is drawn ten seconds in. SET counts from 0 in the order of the rows, LBA1's first, or is a title, like Films.
 `--size 1728x1080` before either makes the picture as large as such a window.
@@ -71,7 +74,7 @@ does a film's sound have to be made before it starts: half a second for the intr
 
 The picture is where the sound is, so they stay together. LBA2's introduction has voices in three languages and is played in English, as
 the game does. LBA1's films light up out of the dark as in the game. Both games darken the last picture once a film is over; here it stays.
-LBA1's sound is four times as loud as its sound driver mixes it, which is quiet next to the rest here. The music that its films ask the game for isn't here.
+LBA1's sound is four times as loud as its sound driver mixes it, which is quiet next to the rest here. The music that its films ask the game for isn't played with them.
 
 The full-screen pictures are under Pictures, as Screens. Each is in its own palette, which the facts give the slot of;
 LBA1's menu is in the game's main one. A picture has a name if the game's source has a constant for it. In LBA2 that
@@ -153,7 +156,29 @@ there; meanwhile every letter is part of the words, P and F too. It works for wh
 LBA2's named sounds, and its rooms where they have names.
 
 Only 22 of LBA2's 607 sounds have a name here, after what lba2cc's source calls the ones that the program
-plays by itself. The rest, and all 230 of LBA1's, have only a number, and the viewer says so. Music isn't here.
+plays by itself. The rest, and all 230 of LBA1's, have only a number, and the viewer says so.
+
+**Music** is beside the sounds and voices, in the program for macOS. LBA1 has nine pieces and LBA2 25, each with its whole wave and, on the right,
+its length, how it is stored and how many scenes play it, by the number that a scene begins with or by what its people do.
+Enter, a click on the chosen one or the button plays it: above are its pitches, low ones left, and below is its wave. P, Space or a click
+pauses, Left and Right go five seconds, Home goes to the start, and a click in the wave anywhere. `.` and `,` go to
+the next and the one before; the next also follows by itself, and after the last it stops. R or the words at the top right go to a place where the piece is
+heard, each time to another, and Escape comes back. In an open room M or "Music" in the corner goes to the piece it begins with, if it is here.
+
+Few pieces have names: Dream and Menu in LBA1, and Theme, Mosquibees, Menu and Logo in LBA2, after what the two sources call them. The others
+have the name of their file or the number of their track.
+
+What the releases have:
+
+- **LBA1** has its music twice. Nine pieces, numbers 1 to 9, are CD audio, which GOG's release keeps in the image `LBA.DOT`. The rest, up to number 32, are
+  only notes for a sound card or synthesiser, in `MIDI_MI.HQR` and `MIDI_SB.HQR`. Those aren't here, and more than half of the rooms ask for one of them.
+  Notes need instruments. The game's own, for the Sound Blaster's FM chip, are in `SAMPLE.AD` and `SAMPLE.OPL`, so it would take that chip, and what the
+  sound driver does with it, written again and checked against the driver.
+- **LBA2** in GOG's and Steam's newer release has a folder `Music` of 25 Ogg Vorbis files. GOG's older one has the theme as `LBA2.OGG`, and the
+  other 24 as WAV files in the image `LBA2.GOG`. The demo has nine of them in a folder.
+
+The page for the browser has no music yet. It would need the names of these files in `web/page/files.js`, the reading in a worker as the films have it, and a way to give the browser
+sound bit by bit.
 
 LBA2's rooms have names when `scripts/build.sh` finds lba2cc's `docs/SCENES.md`; it writes them to
 `build/names`, not into this repository, as the list they come from has no licence. LBA1's have only

@@ -1,0 +1,115 @@
+/// Music that isn't packed, or in blocks that each stand alone: LBA2's WAV files, whose samples are plain or IMA ADPCM, and the
+/// audio tracks of a CD's image, which are nothing but samples. It is read a little at a time, from any place.
+namespace hqr.longwave
+
+const PCM: u64 = 1
+const IMA: u64 = 17
+const RATE_MAX: u64 = 192_000
+/// A WAV file's own head is this long at most.
+const HEAD_MAX: u64 = 4096
+/// About as much is read at once.
+const LUMP: u64 = 32_768
+/// A CD's sound: so many samples a second of two channels, 16 bits each.
+const CD_RATE: u64 = 44_100
+const CD_MOMENT: u64 = 4
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    NotWave
+    Codec { codec: u64, bits: u64 }
+    Rate { rate: u64 }
+    Channels { channels: u64 }
+    BlockSize { size: u64 }
+    NoSamples
+}
+
+pub struct Wave {
+    pub rate: u64
+    pub channels: u64
+    /// Whether it is ADPCM.
+    pub packed: bool
+    /// How long it is, in samples of each channel.
+    pub len: u64
+    data: hqr.disc.Span
+    /// The bytes of a block, and how many moments it has. A block of plain samples is a moment.
+    block: u64
+    moments: u64
+    /// The block to read next, and how many of its moments aren't wanted.
+    next: u64
+    skip: u64
+}
+
+/// An audio track of a CD's image.
+pub fn track(move data: hqr.disc.Span) -> Wave { Wave { rate: CD_RATE, channels: 2, packed: false, len: data.size / CD_MOMENT, data: move data, block: CD_MOMENT, moments: 1, next: 0, skip: 0 } }
+
+/// A WAV file.
+pub fn open(file: hqr.disc.Span) -> Wave needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let head = part(file, 0, HEAD_MAX)?
+    if head.len() < 12 || head[..4] != std.bytes.of_str("RIFF") || head[8..12] != std.bytes.of_str("WAVE") { fail .NotWave }
+    let format: Option<u64> = .None
+    let at: u64 = 12
+    while at + 8 <= head.len() {
+        let (from, size) = (at + 8, std.bytes.load_u32_le(head, at + 4).to_u64())
+        if head[at..at + 4] == std.bytes.of_str("fmt ") {
+            if size < 16 || from + 16 > head.len() { fail .NotWave }
+            format = .Some(from)
+        }
+        if head[at..at + 4] == std.bytes.of_str("data") {
+            let .Some(f) = format else { fail .NotWave }
+            let there = std.num.min(size, file.size - from)
+            return wave(head[f..f + 16], (try file.part(from, there)).ok() ?? file.clone())?
+        }
+        at = from + size + size % 2
+    }
+    fail .NoSamples
+}
+
+priv fn wave(format: [u8], move data: hqr.disc.Span) -> Wave fails { Fault } {
+    let codec = std.bytes.load_u16_le(format, 0).to_u64()
+    let channels = std.bytes.load_u16_le(format, 2).to_u64()
+    let rate = std.bytes.load_u32_le(format, 4).to_u64()
+    let block = std.bytes.load_u16_le(format, 12).to_u64()
+    let bits = std.bytes.load_u16_le(format, 14).to_u64()
+    if rate == 0 || rate > RATE_MAX { fail Fault.Rate(rate) }
+    if channels == 0 || channels > 2 { fail Fault.Channels(channels) }
+    let packed = codec == IMA && bits == 4
+    if !packed && (codec != PCM || bits != 16) { fail Fault.Codec { codec, bits } }
+    let head = hqr.sound.BLOCK_HEAD * channels
+    // Of ADPCM only whole groups of 4 bytes for each channel.
+    if packed && (block <= head || block % head != 0) { fail Fault.BlockSize(block) }
+    let (bytes, moments): (u64, u64) = if packed { (block, (block - head) * 2 / channels + 1) } else { (2 * channels, 1) }
+    let len = data.size / bytes * moments
+    if len == 0 { fail .NoSamples }
+    Wave { rate, channels, packed, len, data: move data, block: bytes, moments, next: 0, skip: 0 }
+}
+
+/// Up to `size` bytes of it, fewer at its end.
+priv fn part(all: hqr.disc.Span, from: u64, size: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let start = std.num.min(from, all.size)
+    let .Some(p) = (try all.part(start, std.num.min(size, all.size - start))).ok() else { return [] }
+    p.read()?
+}
+
+/// Goes to moment `at`: what is read next starts there.
+pub fn Wave.go(mut w: Wave, at: u64) {
+    w.next = std.num.min(at, w.len) / w.moments
+    w.skip = std.num.min(at, w.len) % w.moments
+}
+
+/// Adds the next samples to `out`, channel by channel within each moment. False at the end.
+pub fn Wave.more(mut w: Wave, mut out: Vec<i16>) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = w.len / w.moments
+    if w.next >= all { return false }
+    let count = std.num.min(std.num.max(LUMP / w.block, 1), all - w.next)
+    let data = part(w.data, w.next * w.block, count * w.block)?
+    w.next += count
+    if !w.packed {
+        for i in 0..data.len() / 2 { out.push(hqr.sound.wrap(std.bytes.load_u16_le(data, i * 2))) }
+        return true
+    }
+    let made: Vec<i16> = []
+    for i in 0..data.len() / w.block { hqr.sound.adpcm(data[i * w.block..(i + 1) * w.block], w.channels, mut made) }
+    for v in made[std.num.min(w.skip * w.channels, made.len())..] { out.push(v) }
+    w.skip = 0
+    true
+}

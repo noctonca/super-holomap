@@ -96,4 +96,5 @@ priv fn room_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 's' }, none, .About(.Next(1)))
     v.key(.Char { ch: 's' }, shift, .About(.Next(-1)))
     v.key(.Char { ch: 'l' }, none, .About(.Other))
+    v.key(.Char { ch: 'm' }, none, .Tune(.Own))
 }

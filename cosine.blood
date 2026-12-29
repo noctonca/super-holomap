@@ -1,0 +1,98 @@
+/// Sums of cosines, which Vorbis keeps a sound as: `size` numbers in, and `size` out, where number `n` is the sum over all
+/// `k` of `in[k] * cos(pi / size * (n + 1/2) * (k + 1/2))`. It is done by a fast transform of half as many complex
+/// numbers, which takes them apart by fours.
+namespace hqr.cosine
+
+pub struct Plan {
+    size: u64
+    /// Before and after the transform, each number is turned by these.
+    turn: Vec<(f32, f32)>
+    /// The transform's own, for a whole turn in `size / 2` steps.
+    steps: Vec<(f32, f32)>
+    a: Vec<(f32, f32)>
+    b: Vec<(f32, f32)>
+}
+
+/// `size` is a power of two, from 4 on.
+pub fn plan(size: u64) -> Plan {
+    let half = size / 2
+    let p = Plan { size, turn: [], steps: [], a: Vec.filled(half, (0.0, 0.0)), b: Vec.filled(half, (0.0, 0.0)) }
+    for i in 0..half {
+        p.turn.push(at((8 * i + 1).to_f64() / (16 * size).to_f64()))
+        p.steps.push(at(i.to_f64() / half.to_f64()))
+    }
+    p
+}
+
+/// This part of a turn, backwards.
+priv fn at(part: f64) -> (f32, f32) {
+    let (s, c) = std.f64.sin_cos(-part * std.f64.TAU)
+    (c.to_f32(), s.to_f32())
+}
+
+@inline
+priv fn times(a: (f32, f32), b: (f32, f32)) -> (f32, f32) { (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0) }
+
+/// Puts the sums of `data` in its place.
+pub fn Plan.sums(mut p: Plan, mut data: [f32]) {
+    let half = p.size / 2
+    for n in 0..half { p.a[n] = times((data[2 * n], data[p.size - 1 - 2 * n]), p.turn[n]) }
+    let flipped = p.transform()
+    let from = if flipped { p.b.view_of() } else { p.a.view_of() }
+    for k in 0..half {
+        let v = times(from[k], p.turn[k])
+        data[2 * k] = v.0
+        data[p.size - 1 - 2 * k] = -v.1
+    }
+}
+
+/// The fast transform of `a`. True if it ends in `b`.
+priv fn Plan.transform(mut p: Plan) -> bool {
+    // Each round makes one transform of four (or two) shorter ones; `stride` of them are done side by side.
+    let (len, stride) = (p.size / 2, 1u64)
+    let flipped = false
+    while len > 1 {
+        if len % 4 == 0 {
+            if flipped { four(p.steps, p.b, mut p.a, len, stride) } else { four(p.steps, p.a, mut p.b, len, stride) }
+            len /= 4
+            stride *= 4
+        } else {
+            if flipped { two(p.steps, p.b, mut p.a, len, stride) } else { two(p.steps, p.a, mut p.b, len, stride) }
+            len /= 2
+            stride *= 2
+        }
+        flipped = !flipped
+    }
+    flipped
+}
+
+priv fn four(steps: [(f32, f32)], from: [(f32, f32)], mut to: [(f32, f32)], len: u64, stride: u64) {
+    let quarter = len / 4
+    for m in 0..quarter {
+        let (w1, w2, w3) = (steps[m * stride], steps[2 * m * stride], steps[3 * m * stride])
+        let (f, t) = (m * stride, 4 * m * stride)
+        let far = quarter * stride
+        let (i0, i1, i2, i3) = (from[f..f + stride], from[f + far..f + far + stride], from[f + 2 * far..f + 2 * far + stride], from[f + 3 * far..f + 3 * far + stride])
+        for i in 0..stride {
+            let (a, b, c, d) = (i0[i], i1[i], i2[i], i3[i])
+            let (sum, dif) = ((a.0 + c.0, a.1 + c.1), (a.0 - c.0, a.1 - c.1))
+            let (side, turned) = ((b.0 + d.0, b.1 + d.1), (b.1 - d.1, d.0 - b.0))
+            to[t + i] = (sum.0 + side.0, sum.1 + side.1)
+            to[t + stride + i] = times((dif.0 + turned.0, dif.1 + turned.1), w1)
+            to[t + 2 * stride + i] = times((sum.0 - side.0, sum.1 - side.1), w2)
+            to[t + 3 * stride + i] = times((dif.0 - turned.0, dif.1 - turned.1), w3)
+        }
+    }
+}
+
+priv fn two(steps: [(f32, f32)], from: [(f32, f32)], mut to: [(f32, f32)], len: u64, stride: u64) {
+    let half = len / 2
+    for m in 0..half {
+        let w = steps[m * stride]
+        for i in 0..stride {
+            let (a, b) = (from[m * stride + i], from[(m + half) * stride + i])
+            to[2 * m * stride + i] = (a.0 + b.0, a.1 + b.1)
+            to[(2 * m + 1) * stride + i] = times((a.0 - b.0, a.1 - b.1), w)
+        }
+    }
+}

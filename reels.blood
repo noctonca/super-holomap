@@ -19,7 +19,7 @@ pub struct Reels {
 }
 
 /// How a CD's image can end.
-const IMAGES: [str; 5] = [".DOT", ".GOG", ".BIN", ".ISO", ".IMG"]
+pub const IMAGES: [str; 5] = [".DOT", ".GOG", ".BIN", ".ISO", ".IMG"]
 const OLD: str = ".FLA"
 const BANK: str = "FLASAMP.HQR"
 const VIDEO: str = "VIDEO.HQR"

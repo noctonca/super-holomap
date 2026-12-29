@@ -1,0 +1,10 @@
+/// The music of both games: finding it, and playing it piece by piece.
+Package {
+    name: "music"
+    version: "0.1.0"
+    entry: "music.main"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
+    ]
+}

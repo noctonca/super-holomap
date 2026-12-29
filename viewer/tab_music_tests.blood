@@ -1,0 +1,252 @@
+namespace viewer
+
+@derive(Copy)
+struct Read { number: u64, at: u64 }
+
+/// Pieces of ten seconds, with 1000 samples in each. Every sample says which second it is of. Number 1 can't be read.
+layer Music.Seconds: music.Music {
+    fn find(dir: str, game: u64) -> Vec<hqr.pieces.Piece> {
+        let _ = dir.len() + game
+        []
+    }
+    let places: std.sync.Mutex<Vec<Read>> = std.sync.Mutex.new([Read { number: 0, at: 0 }, Read { number: 0, at: 0 }])
+    fn open(place: music.Place, piece: hqr.pieces.Piece) -> music.Size fails { music.Fault } {
+        if piece.number == 1 { fail .Nowhere }
+        places.with { mut p =>
+            let i: u64 = if place == .Heard { 0 } else { 1 }
+            p[i] = Read { number: piece.number, at: 0 }
+        }
+        music.Size { rate: 1000, channels: 1, len: 10_000 }
+    }
+    fn go(place: music.Place, at: u64) {
+        places.with { mut p =>
+            let i: u64 = if place == .Heard { 0 } else { 1 }
+            p[i].at = at
+        }
+    }
+    fn more(place: music.Place, mut out: Vec<i16>) -> bool {
+        let from = places.with { mut p =>
+            let i: u64 = if place == .Heard { 0 } else { 1 }
+            let at = p[i].at
+            p[i].at = std.num.min(at + 50, 10_000)
+            at
+        }
+        for i in from..std.num.min(from + 50, 10_000) { out.push((i / 1000 + 1).to_i16()) }
+        from < 10_000
+    }
+    fn close(place: music.Place) { let _ = place }
+}
+
+@derive(Copy)
+struct Heard { got: u64, first: i16, at: u64, on: bool, opened: u64, closed: u64 }
+
+/// A speaker that is half a second further each time it is asked, while it plays and has something to play.
+layer Stream.Halves: speaker.Stream {
+    let tape: std.sync.Mutex<Heard> = std.sync.Mutex.new(Heard { got: 0, first: 0, at: 0, on: false, opened: 0, closed: 0 })
+    fn open(rate: u64, channels: u64) -> Option<speaker.Flow> {
+        let _ = rate
+        tape.with { mut t =>
+            t = Heard { got: 0, first: 0, at: 0, on: false, opened: t.opened + 1, closed: t.closed }
+        }
+        .Some(speaker.made_up(channels))
+    }
+    fn give(f: speaker.Flow, samples: [i16]) {
+        let _ = f.channels
+        tape.with { mut t =>
+            if t.got == 0 && !samples.is_empty() { t.first = samples[0] }
+            t.got += samples.len()
+        }
+    }
+    fn run(f: speaker.Flow) -> bool {
+        let _ = f.channels
+        tape.with { mut t =>
+            t.on = true
+        }
+        true
+    }
+    fn hold(f: speaker.Flow) {
+        let _ = f.channels
+        tape.with { mut t =>
+            t.on = false
+        }
+    }
+    fn cut(f: speaker.Flow) {
+        let _ = f.channels
+        tape.with { mut t =>
+            t = Heard { got: 0, first: 0, at: 0, on: false, opened: t.opened, closed: t.closed }
+        }
+    }
+    fn at(f: speaker.Flow) -> Option<u64> {
+        let _ = f.channels
+        tape.with { mut t =>
+            if t.on { t.at = std.num.min(t.at + 500, t.got) }
+            .Some(t.at)
+        }
+    }
+    fn close(f: speaker.Flow) {
+        let _ = f.channels
+        tape.with { mut t =>
+            t.closed += 1
+            t.on = false
+        }
+    }
+}
+
+priv fn pieces() -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs } fails { std.sys.IoError, hqr.archive.Fault } {
+    std.sys.Fs.write("/A.WAV", [1])?
+    let (list, names, numbers): (Vec<hqr.pieces.Piece>, Vec<str>, Vec<u64>) = ([], [], [])
+    for number in 0..4u64 {
+        list.push(hqr.pieces.Piece { number, name: "M$number", called: "", way: .Wave, span: hqr.disc.plain("/A.WAV")? })
+        names.push("M$number")
+        numbers.push(number)
+    }
+    let set = hqr.gallery.Set {
+        name: "LBA1 music", archive: hqr.archive.parse([4, 0, 0, 0])?, layout: .Plain, first: 0, count: 4, palette: [], animations: [],
+        rooms: .None, cast: .None, films: .None, music: move list,
+    }
+    (State { tabs: [Tab { name: "LBA1 music", title: "Music", kind: .Music, group: .Sounds, count: 4, names: move names, numbers: move numbers }] }, [move set])
+}
+
+/// As a frame of the window does it.
+priv fn round(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage) needs { music.Music, speaker.Stream, std.sys.Clock } {
+    hear_music(mut s, mut g)
+    if s.beside is .Some(to) {
+        go_beside(mut s, sets, mut g, to)
+        s.beside = .None
+    }
+    let _ = read_music(mut s, sets, mut g)
+}
+
+priv fn half(s: State) -> u64 { if s.film is .Some(f) { f.us / 500_000 } else { 99 } }
+
+test "a piece plays, is held, goes elsewhere, and the next follows it" {
+    provide { std.sys.MemFs, Music.Seconds, Stream.Halves, std.sys.Clock.Fixed } {
+        let (s, sets) = pieces()?
+        let g = Stage.new(.None)
+        tell(mut s, .Pick(2))
+        tell(mut s, .Explore)
+        round(mut s, sets, mut g)
+        assert s.playing && half(s) == 0 && s.film is .Some(f) && f.long == 10_000_000
+        for _ in 0..3 { round(mut s, sets, mut g) }
+        assert half(s) == 3
+        tell(mut s, .Play)
+        for _ in 0..3 { round(mut s, sets, mut g) }
+        assert !s.playing && half(s) == 3
+        tell(mut s, .Play)
+        round(mut s, sets, mut g)
+        assert half(s) == 4
+        // While it is held it can go elsewhere, and what it reads then is of there.
+        tell(mut s, .Play)
+        tell(mut s, .Seek(0.65))
+        for _ in 0..2 { round(mut s, sets, mut g) }
+        assert !s.playing && half(s) == 13
+        tell(mut s, .Play)
+        round(mut s, sets, mut g)
+        assert half(s) == 14 && g.music.reel[0].sound[0] == 7 && g.music.reel[0].from == 6500
+        tell(mut s, .Skip(-1))
+        round(mut s, sets, mut g)
+        assert half(s) == 5 && g.music.reel[0].sound[0] == 3
+        // Of what was heard long ago nothing is kept.
+        for _ in 0..12 { round(mut s, sets, mut g) }
+        assert half(s) == 17 && g.music.reel[0].from >= 4000 && g.music.reel[0].sound.len() < 4500
+        for _ in 0..5 { round(mut s, sets, mut g) }
+        assert s.picked == 3 && s.playing && half(s) <= 2
+        // The last one stays at its end, until it is played again.
+        for _ in 0..25 { round(mut s, sets, mut g) }
+        assert s.picked == 3 && !s.playing && half(s) == 20
+        tell(mut s, .Play)
+        round(mut s, sets, mut g)
+        assert s.playing && half(s) <= 1
+        tell(mut s, .Leave)
+        round(mut s, sets, mut g)
+        assert s.film is .None && !s.playing && g.music.reel.is_empty()
+    }
+}
+
+test "a piece that can't be read leaves the open one playing" {
+    provide { std.sys.MemFs, Music.Seconds, Stream.Halves, std.sys.Clock.Fixed } {
+        let (s, sets) = pieces()?
+        let g = Stage.new(.None)
+        tell(mut s, .Explore)
+        for _ in 0..3 { round(mut s, sets, mut g) }
+        tell(mut s, .Beside(1))
+        for _ in 0..2 { round(mut s, sets, mut g) }
+        assert s.picked == 0 && s.alert && s.exploring && half(s) == 4
+    }
+}
+
+test "without a speaker the clock moves the music" {
+    provide { std.sys.MemFs, Music.Seconds, speaker.Stream.None, std.sys.Clock.Fixed } {
+        let (s, sets) = pieces()?
+        let g = Stage.new(.None)
+        tell(mut s, .Explore)
+        for _ in 0..3 { round(mut s, sets, mut g) }
+        assert s.playing && g.music.reel[0].on && g.music.reel[0].flow is .None
+    }
+}
+
+test "every piece gets its whole shape" {
+    provide { std.sys.MemFs, Music.Seconds, std.sys.Clock.Fixed } {
+        let (s, sets) = pieces()?
+        let g = Stage.new(.None)
+        tell(mut s, .Pick(3))
+        while read_music(mut s, sets, mut g) {}
+        assert g.music.shapes.len() == 4 && g.music.shapes[0].index == 3
+        for p in g.music.shapes {
+            if p.index == 1 {
+                assert !p.wrong.is_empty()
+                continue
+            }
+            assert p.whole && p.read == 10_000 && p.peaks[0] == (0, 1) && p.peaks[SHAPE - 1] == (0, 10)
+            // In ten columns each is of its own second.
+            let ten = p.columns(10)
+            for i in 0..10u64 { assert ten[i].1 >= i.to_i64() + 1 && ten[i].1 <= i.to_i64() + 2 }
+        }
+    }
+}
+
+test "a tone lifts the bar of its pitch, which then sinks" {
+    let sound: Vec<i16> = []
+    for i in 0..44_100u64 {
+        let v = (std.f64.sin(2.0 * std.f64.PI * 1000.0 * i.to_f64() / 44_100.0) * 20_000.0).to_i16()
+        sound.push(v)
+        sound.push(v)
+    }
+    let t = Tunes { reel: [Reel { set: 0, index: 0, size: music.Size { rate: 44_100, channels: 2, len: 44_100 }, sound: move sound }] }
+    let levels = pitches(mut t, 10_000)
+    let top: u64 = 0
+    for b in 0..BARS { if levels[b] > levels[top] { top = b } }
+    let low = LOWEST * std.f64.pow(HIGHEST / LOWEST, top.to_f64() / BARS.to_f64())
+    let high = LOWEST * std.f64.pow(HIGHEST / LOWEST, (top + 1).to_f64() / BARS.to_f64())
+    assert low < 1015.0 && high > 985.0 && levels[top] > 0.9 && levels[4] < 0.1 && levels[BARS - 4] < 0.1
+    sink(mut t, levels, 1_000_000_000)
+    sink(mut t, Vec.filled<f64>(BARS, 0.0), 1_350_000_000)
+    assert (t.levels[top] - (levels[top] - 0.5)).abs() < 0.001
+    // Past the end there is silence.
+    for l in pitches(mut t, 44_100) { assert l == 0.0 }
+}
+
+test "a click holds the music, and its wave takes it anywhere" {
+    let s = State { tabs: [Tab { name: "LBA1 music", title: "Music", kind: .Music, group: .Sounds, count: 1, names: ["A"], numbers: [1] }] }
+    s.exploring = true
+    s.playing = true
+    s.film = .Some(Film { long: 10_000_000, ready: true, lit: true })
+    let w = ui.Scene.open<Msg>(512, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let (bars, wave) = music_area(s.layout.view())
+    w.input_with(mut s, .Down { x: (bars.x + 50).to_f32(), y: (bars.y + 50).to_f32() }, draw, on)
+    w.input_with(mut s, .Up { x: (bars.x + 50).to_f32(), y: (bars.y + 50).to_f32() }, draw, on)
+    assert !s.playing
+    w.input_with(mut s, .Down { x: (wave.x + wave.w / 2).to_f32(), y: (wave.y + 60).to_f32() }, draw, on)
+    assert s.film is .Some(f) && f.to == .Some(5_000_000)
+}
+
+test "the bars and the wave fit any window" {
+    for (w, h) in [(1024u64, 710u64), (1440, 900), (1920, 1200), (3000, 1000)] {
+        let view = viewer.layout.Layout.of(w, h).view()
+        let (bars, wave) = music_area(view)
+        assert bars.x >= view.x && bars.x + bars.w <= view.x + view.w && bars.h > 100
+        assert bars.y + bars.h <= wave.y && wave.y + wave.h <= view.y + view.h
+    }
+}

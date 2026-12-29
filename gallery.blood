@@ -96,12 +96,14 @@ pub struct Set {
     pub atlas: Option<hqr.atlas.Atlas> = .None
     /// Set when they are films, which have no pictures here: `player` reads them.
     pub films: Option<hqr.reels.Reels> = .None
+    /// Set when they are pieces of music, which `music` reads.
+    pub music: Vec<hqr.pieces.Piece> = []
     /// LBA1's holomap, which is one globe.
     pub planet: Option<hqr.oldglobe.Globe> = .None
 }
 
 /// Its pictures are the bricks that rooms are built of.
-pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() && s.atlas is .None && s.planet is .None && s.films is .None }
+pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() && s.atlas is .None && s.planet is .None && s.films is .None && s.music.is_empty() }
 
 pub struct Land { pub place: Place, opened: Opened }
 
@@ -178,42 +180,110 @@ priv fn has(dir: str, files: [str]) -> bool needs { std.sys.Fs } fails { std.sys
     true
 }
 
+/// A set that isn't there, though its files are: what it would have been, the file that is to blame, and what is wrong.
+pub struct Lost { pub what: str, pub file: str, pub why: str, pub missing: bool = false }
+
+/// One or two sets each, in the order they are opened in. A holomap is in the colours of the islands.
+const LBA1_PARTS: [str; 9] = ["sprites", "bricks", "rooms", "models", "objects", "holomap", "screens", "sounds", "voices"]
+const LBA2_PARTS: [str; 12] = ["sprites", "world", "animated", "bricks", "rooms", "models", "objects", "screens", "islands", "holomap", "sounds", "voices"]
+
 /// The sets of the game whose archives are in `dir`: those it has the files for. A demo lacks some.
 pub fn open(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     let .Some(found) = game_in(dir)? else { fail Fault.NoGame(dir.clone()) }
     if !has(dir, ["RESS.HQR"])? { fail Fault.NoGame(dir.clone()) }
-    if found.0 == 1 { open_lba1(dir)? } else { open_lba2(dir)? }
-}
-
-priv fn open_lba1(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     let palette = read_palette(dir)?
     let out: Vec<Set> = []
-    if has(dir, ["SPRITES.HQR"])? { out.push(whole("LBA1 sprites", "$dir/SPRITES.HQR", .Runs, palette)?) }
-    if has(dir, ["LBA_BRK.HQR"])? { out.push(whole("LBA1 bricks", "$dir/LBA_BRK.HQR", .Brick, palette)?) }
-    if has(dir, ["LBA_BRK.HQR", "LBA_BLL.HQR"])? { out.push(open_lba1_rooms(dir, palette)?) }
-    if has(dir, ["BODY.HQR", "ANIM.HQR", "FILE3D.HQR"])? { out.push(open_lba1_models(dir, palette)?) }
-    if has(dir, ["INVOBJ.HQR"])? { out.push(open_object_set(dir, 1, palette)?) }
-    if open_planet(dir, palette) is .Some(map) { out.push(move map) }
-    add_screens("$dir/RESS.HQR", 1, palette, mut out)?
-    add_sounds(dir, 1, palette, mut out)?
+    for part in parts(found.0) { out.append_move(open_part(dir, found.0, part, palette, out)?) }
     out
 }
 
-priv fn open_lba2(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
-    let palette = read_palette(dir)?
+/// The same, but what can't be read is left out and named.
+pub fn open_most(dir: str) -> (Vec<Set>, Vec<Lost>) needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let .Some(found) = game_in(dir)? else { fail Fault.NoGame(dir.clone()) }
+    let (out, lost): (Vec<Set>, Vec<Lost>) = ([], [])
+    let there = has(dir, ["RESS.HQR"])?
+    let (palette, why): (Option<Vec<u8>>, str) = (.None, "")
+    if there {
+        palette = .Some(read_palette(dir) catch {
+            std.sys.IoError { path, .. } => {
+                why = "$path: could not be read"
+                []
+            }
+            f => {
+                why = f.text()
+                []
+            }
+        })
+    }
+    if !why.is_empty() { palette = .None }
+    for part in parts(found.0) {
+        // The others need no colours from there.
+        if palette is .None && part != "sounds" && part != "voices" && !(part == "screens" && found.0 == 2) {
+            lost.push(Lost { what: part.clone(), file: "RESS.HQR", why: why.clone(), missing: !there })
+            continue
+        }
+        let more = open_part(dir, found.0, part, palette ?? Vec.filled<u8>(PALETTE_BYTES, 0), out) catch {
+            std.sys.IoError { path, .. } => {
+                lost.push(Lost { what: part.clone(), file: last_name(path), why: "$path: could not be read" })
+                []
+            }
+            f => {
+                lost.push(Lost { what: part.clone(), file: f.file(), why: f.text() })
+                []
+            }
+        }
+        out.append_move(move more)
+    }
+    (move out, move lost)
+}
+
+priv fn parts(game: u64) -> Vec<str> { if game == 1 { LBA1_PARTS[..].to_vec() } else { LBA2_PARTS[..].to_vec() } }
+
+/// The file that a fault is in, without its folder.
+pub fn Fault.file(f: Fault) -> str {
+    match f {
+        .Archive { path, .. } => last_name(path),
+        .Odd(path) => last_name(path),
+        .Isle { path, .. } => last_name(path),
+        .Holomap(_) => "HOLOMAP.HQR",
+        .Planet(_) => "RESS.HQR",
+        _ => "",
+    }
+}
+
+fn last_name(path: str) -> str {
+    match (try path.rfind("/")).ok() {
+        .Some(slash) => path[slash + 1..].clone(),
+        .None => path.clone(),
+    }
+}
+
+/// The sets of one of the parts. None without the files for it.
+priv fn open_part(dir: str, game: u64, part: str, palette: Vec<u8>, before: Vec<Set>) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     let out: Vec<Set> = []
-    if has(dir, ["SPRITES.HQR"])? { out.push(whole("LBA2 sprites", "$dir/SPRITES.HQR", .Runs, palette)?) }
-    if has(dir, ["SPRIRAW.HQR"])? { out.push(whole("LBA2 world", "$dir/SPRIRAW.HQR", .Plain, palette)?) }
-    if has(dir, ["ANIM3DS.HQR"])? { out.push(open_lba2_animated("$dir/ANIM3DS.HQR", palette)?) }
-    out.push(open_lba2_bricks("$dir/LBA_BKG.HQR", read_room_palette(dir)?)?)
-    out.push(open_lba2_rooms(dir)?)
-    if has(dir, ["BODY.HQR", "ANIM.HQR"])? { out.push(open_lba2_models(dir)?) }
-    if has(dir, ["OBJFIX.HQR"])? { out.push(open_object_set(dir, 2, read_room_palette(dir)?)?) }
-    if has(dir, ["SCREEN.HQR"])? { add_screens("$dir/SCREEN.HQR", 2, palette, mut out)? }
-    let isles = open_lba2_isles(dir)?
-    if open_holomap(dir, isles, palette)? is .Some(map) { out.push(move map) }
-    if isles.count > 0 { out.push(move isles) }
-    add_sounds(dir, 2, palette, mut out)?
+    match part {
+        "sprites" => if has(dir, ["SPRITES.HQR"])? { out.push(whole("LBA$game sprites", "$dir/SPRITES.HQR", .Runs, palette)?) },
+        "world" => if has(dir, ["SPRIRAW.HQR"])? { out.push(whole("LBA2 world", "$dir/SPRIRAW.HQR", .Plain, palette)?) },
+        "animated" => if has(dir, ["ANIM3DS.HQR"])? { out.push(open_lba2_animated("$dir/ANIM3DS.HQR", palette)?) },
+        "bricks" if game == 1 => if has(dir, ["LBA_BRK.HQR"])? { out.push(whole("LBA1 bricks", "$dir/LBA_BRK.HQR", .Brick, palette)?) },
+        "bricks" => out.push(open_lba2_bricks("$dir/LBA_BKG.HQR", read_room_palette(dir)?)?),
+        "rooms" if game == 1 => if has(dir, ["LBA_BRK.HQR", "LBA_BLL.HQR"])? { out.push(open_lba1_rooms(dir, palette)?) },
+        "rooms" => out.push(open_lba2_rooms(dir)?),
+        "models" if game == 1 => if has(dir, ["BODY.HQR", "ANIM.HQR", "FILE3D.HQR"])? { out.push(open_lba1_models(dir, palette)?) },
+        "models" => if has(dir, ["BODY.HQR", "ANIM.HQR"])? { out.push(open_lba2_models(dir)?) },
+        "objects" if game == 1 => if has(dir, ["INVOBJ.HQR"])? { out.push(open_object_set(dir, 1, palette)?) },
+        "objects" => if has(dir, ["OBJFIX.HQR"])? { out.push(open_object_set(dir, 2, read_room_palette(dir)?)?) },
+        "holomap" if game == 1 => if open_planet(dir, palette)? is .Some(map) { out.push(move map) },
+        "holomap" => if open_holomap(dir, before, palette)? is .Some(map) { out.push(move map) },
+        "screens" if game == 1 => add_screens("$dir/RESS.HQR", 1, palette, mut out)?,
+        "screens" => if has(dir, ["SCREEN.HQR"])? { add_screens("$dir/SCREEN.HQR", 2, palette, mut out)? },
+        "islands" => {
+            let isles = open_lba2_isles(dir)?
+            if isles.count > 0 { out.push(move isles) }
+        }
+        "sounds" => add_sounds(dir, game, palette, mut out)?,
+        _ => add_voices(dir, game, palette, mut out)?,
+    }
     out
 }
 
@@ -239,7 +309,18 @@ pub fn film_set(game: u64, move films: hqr.reels.Reels) -> Set fails { Fault } {
     }
 }
 
-/// The game's sounds, and its voices.
+/// The same for music.
+pub fn music_set(game: u64, move music: Vec<hqr.pieces.Piece>) -> Set fails { Fault } {
+    let s = film_set(game, hqr.reels.Reels { list: [], bank: .None })?
+    s.name = "LBA$game music"
+    s.films = .None
+    s.count = music.len()
+    for p in music { s.names.push(if p.called.is_empty() { p.name.clone() } else { p.called.clone() }) }
+    s.music = move music
+    s
+}
+
+/// The game's sounds.
 priv fn add_sounds(dir: str, game: u64, palette: Vec<u8>, mut out: Vec<Set>) needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     let path = "$dir/SAMPLES.HQR"
     if !has(dir, ["SAMPLES.HQR"])? { return }
@@ -248,9 +329,18 @@ priv fn add_sounds(dir: str, game: u64, palette: Vec<u8>, mut out: Vec<Set>) nee
     s.count = sounds.count()
     s.sounds = .Some(move sounds)
     if s.count > 0 { out.push(move s) }
+}
+
+priv fn add_voices(dir: str, game: u64, palette: Vec<u8>, mut out: Vec<Set>) needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let path = "$dir/SAMPLES.HQR"
+    if !has(dir, ["SAMPLES.HQR"])? { return }
     let found = hqr.bank.voices(dir, game) catch {
         std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
-        fault => fail Fault.Archive { path: "$dir/VOX", fault },
+        fault => {
+            // Their words are in a file of their own.
+            if has(dir, ["TEXT.HQR"])? { let _ = open_archive("$dir/TEXT.HQR")? }
+            fail Fault.Archive { path: "$dir/VOX", fault }
+        }
     }
     if found is .Some(voices) {
         let v = whole("LBA$game voices", path, .Brick, palette)?
@@ -277,13 +367,13 @@ priv fn open_lba2_isles(dir: str) -> Set needs { std.sys.Fs } fails { Fault, std
     s
 }
 
-/// The holomap, in the colours of the islands. Without its file, or with one that can't be read, there is none.
-priv fn open_holomap(dir: str, isles: Set, palette: Vec<u8>) -> Option<Set> needs { std.sys.Fs } fails { std.sys.IoError } {
+/// The holomap, in the colours of the islands, which are among `before`. Without its file there is none.
+priv fn open_holomap(dir: str, before: Vec<Set>, palette: Vec<u8>) -> Option<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     if !has(dir, ["HOLOMAP.HQR"])? { return .None }
-    let .Some(s) = (try whole("LBA2 holomap", "$dir/HOLOMAP.HQR", .Brick, palette)).ok() else { return .None }
-    let .Some(map) = (try hqr.holomap.read(s.archive.clone())).ok() else { return .None }
+    let s = whole("LBA2 holomap", "$dir/HOLOMAP.HQR", .Brick, palette)?
+    let map = hqr.holomap.read(s.archive.clone()) catch { fault => fail Fault.Holomap(fault) }
     let looks: Vec<(str, str, Vec<u8>)> = []
-    for i in 0..isles.lands.len() { looks.push((isles.lands[i].place.file.clone(), isles.lands[i].place.name.clone(), isles.colours(i))) }
+    for isles in before { for i in 0..isles.lands.len() { looks.push((isles.lands[i].place.file.clone(), isles.lands[i].place.name.clone(), isles.colours(i))) } }
     let atlas = hqr.atlas.Atlas.new(move map, looks, hqr.bank.numbered(dir, hqr.bank.PLACE_NAMES, 2, 0), palette)
     for p in atlas.pages { s.names.push(p.name.clone()) }
     s.count = atlas.pages.len()
@@ -292,9 +382,10 @@ priv fn open_holomap(dir: str, isles: Set, palette: Vec<u8>) -> Option<Set> need
 }
 
 /// LBA1's holomap, if it is there: a demo may have none.
-priv fn open_planet(dir: str, palette: Vec<u8>) -> Option<Set> needs { std.sys.Fs } {
-    let .Some(s) = (try whole("LBA1 holomap", "$dir/RESS.HQR", .Brick, palette)).ok() else { return .None }
-    let .Some(map) = (try hqr.oldmap.read(s.archive)).ok() else { return .None }
+priv fn open_planet(dir: str, palette: Vec<u8>) -> Option<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let s = whole("LBA1 holomap", "$dir/RESS.HQR", .Brick, palette)?
+    if hqr.oldmap.TEXTURE_SLOT >= s.archive.slots.len() || !(s.archive.slots[hqr.oldmap.TEXTURE_SLOT] is .Entry(_)) { return .None }
+    let map = hqr.oldmap.read(s.archive) catch { fault => fail Fault.Planet(fault) }
     s.planet = .Some(hqr.oldglobe.Globe.new(move map, hqr.bank.numbered(dir, hqr.bank.PLACE_NAMES, 1, 0)))
     s.names = ["Twinsun"]
     s.count = 1
@@ -817,6 +908,7 @@ pub fn Set.frame(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
 pub fn Set.slot(s: Set, index: u64) -> u64 {
     if s.sounds is .Some(b) { return b.slot(index) }
     if s.films is .Some(f) { return f.list[index].slot }
+    if index < s.music.len() { return s.music[index].number }
     if index < s.screens.len() { return s.screens[index].0.slot }
     if s.atlas is .Some(a) { return a.slot(index) }
     if s.planet is .Some(_) { return hqr.oldmap.TEXTURE_SLOT }

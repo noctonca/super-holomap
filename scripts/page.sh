@@ -10,9 +10,11 @@ export WASM_LD
 mkdir -p build/page
 BLOOD_WASM_LD="$PWD/scripts/wasm-ld.sh" "${BLOOD:-$HOME/.blood/bin/blood}" build web.start \
     --target wasm32-unknown-unknown --emit cdylib -o build/page/viewer.wasm
-# Not for the page: it shows that the C which reads LBA2's films works there.
-BLOOD_WASM_LD="$WASM_LD" "${BLOOD:-$HOME/.blood/bin/blood}" build reelpage.read \
-    --target wasm32-unknown-unknown --emit cdylib -o build/reel.wasm
+# What reads the films is a program of its own, which the page loads only for somebody who has them.
+BLOOD_WASM_LD="$PWD/scripts/wasm-ld.sh" "${BLOOD:-$HOME/.blood/bin/blood}" build reelpage.start \
+    --target wasm32-unknown-unknown --emit cdylib -o build/page/films.wasm
 cp web/page/* viewer/fonts/ZillaSlab-Bold.ttf viewer/fonts/OFL.txt build/page/
+# libsmacker, which reads LBA2's films, is in films.wasm.
+cp smacker/libsmacker/COPYING.txt build/page/LIBSMACKER-LICENSE.txt
 # Part of Blood's own library is in the program.
 cp "${BLOOD_LICENSE:-$HOME/.blood/default/LICENSE}" build/page/BLOOD-LICENSE.txt

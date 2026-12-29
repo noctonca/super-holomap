@@ -223,8 +223,6 @@ films() {
     [ "$(cat "$tmp"/smk.reel.* | grep -c '^film')" = 34 ]
     # What the library says about them on stderr is long.
     ./build/reel hurt 0 1000 "$video" 18 2> /dev/null
-    [ -f build/reel.wasm ] || { echo "SKIPPED: a film in WebAssembly, not built"; return 0; }
-    node scripts/reel_test.mjs "$video" 18 "$tmp/smk.reel.16"
 }
 player() {
     # All of LBA1's, and of LBA2's the longest, which has a voice, and a few more, off the CD's image. Nothing is played aloud.
@@ -262,6 +260,31 @@ page() {
     [ -f build/page/viewer.wasm ] || { echo "SKIPPED: the web page, not built"; return 0; }
     node scripts/page_test.mjs $games
 }
+music() {
+    for of in "1 lba1-gog-dosbox/LBA.DOT" "2 lba2-gog-dosbox/LBA2.OGG" "2 lba2-gog-classic/Common/Music/track1.ogg"; do
+        at=$ASSETS/${of#* }
+        [ -f "$at" ] || { echo "SKIPPED: music, no $at"; continue; }
+        case $at in */Music/*) at=${at%/Music/*};; *) at=${at%/*};; esac
+        out=$tmp/pieces.$(echo "${of#* }" | cut -d/ -f1)
+        ./build/music samples "${of%% *}" "$at" > "$out" & a=$!
+        # The older release of LBA2 has every way that a piece is kept but the CD's.
+        case $at in *lba2-gog-dosbox) ./build/music jumps 2 "$at" > "$tmp/pieces.jumps";; esac
+        wait "$a"
+        ./build/hqr-cpp-music "${of%% *}" "$at" "$out"
+    done
+    if [ -f "$tmp/pieces.jumps" ]; then
+        [ "$(grep -c "60 jumps" "$tmp/pieces.jumps")" = 25 ]
+        echo "same: 60 jumps in each of LBA2's 25 pieces give the sound that is there"
+    fi
+    cd=$ASSETS/lba1-cd/cd
+    if [ -d "$cd" ] && [ -f "$tmp/pieces.lba1-gog-dosbox" ]; then
+        ./build/music samples 1 "$cd" > "$tmp/pieces.cd"
+        ./build/hqr-cpp-music same "$tmp/pieces.lba1-gog-dosbox" "$tmp/pieces.cd"
+    else echo "SKIPPED: LBA1's CD, no $cd"; fi
+    hurt=$ASSETS/lba2-gog-classic/Common/Music/LOGADPCM.ogg
+    if [ -f "$hurt" ]; then ./build/music hurt 500 "$hurt"; fi
+    rm -f "$tmp"/pieces.*
+}
 damage() {
     # Small archives, so that many damaged copies fit in a few seconds.
     for f in lba1-gog-dosbox/INVOBJ lba1-gog-dosbox/MIDI_MI lba1-gog-dosbox/TEXT lba2-gog-dosbox/OBJFIX; do
@@ -275,7 +298,8 @@ damage() {
 
 began=$(date +%s)
 start() {
-    for p in "$@"; do (set -e; "$p" $archives; echo "[$p: done at $(($(date +%s) - began)) s]") > "$tmp/$p.log" 2>&1 & echo $! > "$tmp/$p.pid"; done
+    # Each has a folder of its own, so that none writes over what another is comparing.
+    for p in "$@"; do (set -e; tmp=$tmp/$p; mkdir "$tmp"; "$p" $archives; echo "[$p: done at $(($(date +%s) - began)) s]") > "$tmp/$p.log" 2>&1 & echo $! > "$tmp/$p.pid"; done
 }
 failed=
 finish() {
@@ -286,7 +310,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts people walks old_films films player page damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts people walks old_films films player music page damage"
 start seeds tests $short
 finish $short
 start models

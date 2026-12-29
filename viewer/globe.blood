@@ -16,6 +16,8 @@ pub const RESTED_MS: u64 = 2200
 const UNITS: f64 = 651.9
 /// LBA1's globe is dragged round no faster than this makes it, where it would only spin about the middle.
 const LEAST: f64 = 0.2
+/// An arrow is clicked from no further than this, in points.
+const REACH: f32 = 22.0
 /// What was dragged just now may be dragged on.
 const SOON_MS: u64 = 200
 
@@ -77,6 +79,8 @@ pub struct View {
     pub came: Option<u64> = .Some(0)
     /// Where the arrows were drawn last, in points of the view, by the number of their stop.
     pub spots: Vec<(u64, u64, u64)> = []
+    /// The arrow that a click would take.
+    pub under: Option<u64> = .None
     /// What was dragged and is less than a unit.
     rest_x: f64 = 0.0
     rest_y: f64 = 0.0
@@ -181,6 +185,17 @@ priv fn View.tip(mut v: View, by: i64) {
     }
     let middle: i64 = if hqr.atlas.is_over(v.tilt) { 2048 } else { 0 }
     v.tilt = (middle + std.num.clamp(short(v.tilt - middle) + by, -1023, 1023)) & 4095
+}
+
+/// The arrow nearest to a point of the view, if one is near enough.
+pub fn View.nearest_spot(v: View, x: f32, y: f32) -> Option<u64> {
+    let best: Option<(u64, f32)> = .None
+    for spot in v.spots {
+        let (dx, dy) = (spot.1.to_f32() - x, spot.2.to_f32() - y)
+        let far = dx * dx + dy * dy
+        if far <= REACH * REACH && (best is .None || best is .Some(b) && far < b.1) { best = .Some((spot.0, far)) }
+    }
+    if best is .Some(b) { .Some(b.0) } else { .None }
 }
 
 /// Dragged by this many points, with what is under the mouse staying there: `lens` is as for `hqr.holomap.View.zoom`

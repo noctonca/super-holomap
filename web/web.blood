@@ -16,6 +16,19 @@ pub shareable extern service Page {
     fn hush(sound: u32) = "page_hush"
     /// The next thing the user did, as the toolkit's kind, keys held, and two numbers. False without one.
     fn event(mut into: [i32]) -> bool = "page_event"
+    fn hold(sound: u32) = "page_hold"
+    /// Goes on from this many seconds in.
+    fn go(sound: u32, seconds: f64) = "page_go"
+    /// Asks for a film, by its place, game and slot: 0 while it is being opened, then 1, once, with its times in `into`, or
+    /// 2 if it can't be, once, and `film_wrong` then says why, in the first so many bytes.
+    fn film_open(place: u32, game: u32, slot: u32, mut into: [u64]) -> u32 = "page_film_open"
+    fn film_wrong(mut into: [u8]) -> u32 = "page_film_wrong"
+    /// 0 while its sound is being made, then 1, or 2 without any.
+    fn film_sound() -> u32 = "page_film_sound"
+    /// 0 while its picture for a moment is being read, 1 if it is the one given last, 2 with it, and 3 with one that was
+    /// asked for before.
+    fn film_show(place: u32, us: u64, mut pixels: [u8], mut palette: [u8]) -> u32 = "page_film_show"
+    fn film_close(place: u32) = "page_film_close"
     /// Why nothing can be shown.
     fn failed(text: [u8]) = "page_failed"
     /// Keeps `frame`, to call it for every frame, and never returns: the viewer lives on this call's stack.
@@ -51,16 +64,73 @@ layer Speaker.Page: speaker.Speaker needs { Page } {
         let seconds = Page.heard(p.handle.to_u32())
         if seconds < 0.0 { .None } else { .Some(seconds) }
     }
-    /// Only films ask for these, and the page has none.
-    fn hold(p: speaker.Playing) { let _ = p.handle }
-    fn go(p: speaker.Playing, seconds: f64) { let _ = (p.handle, seconds) }
+    fn hold(p: speaker.Playing) { Page.hold(p.handle.to_u32()) }
+    fn go(p: speaker.Playing, seconds: f64) { Page.go(p.handle.to_u32(), seconds) }
     fn stop(p: speaker.Playing) { Page.hush(p.handle.to_u32()) }
+}
+
+/// What the page gives its speaker for the open film's sound, which stays with it: it can be 40 MB.
+const FILM_SOUND: [u8; 4] = [70, 73, 76, 77]
+const WRONG_BYTES: u64 = 200
+
+priv fn number(place: player.Place) -> u32 { if place == .Whole { 0 } else { 1 } }
+
+/// Films are read by another program, which the page runs beside this one (`reelpage`). It has said which there are, and
+/// the rest is asked for, and there some frames later.
+layer Player.Page: player.Player needs { Page } {
+    fn find(dir: str, game: u64) -> hqr.reels.Reels {
+        let out = hqr.reels.Reels { list: [], bank: .None }
+        let path = "$dir/FILMS"
+        let size = Page.size(path[..])
+        if size <= 0 { return move out }
+        let all = Vec.filled<u8>(size.to_u64(), 0)
+        Page.read(path[..], mut all)
+        for line in std.text.from_utf8_lossy(all).lines() {
+            let parts = line.split("	")
+            if parts.len() != 3 { continue }
+            let (slot, bytes) = (std.num.parse_u64(parts[1]) ?? 0, std.num.parse_u64(parts[2]) ?? 0)
+            out.list.push(hqr.reels.Reel { name: parts[0].clone(), old: game == 1, slot, span: hqr.disc.elsewhere(dir, bytes) })
+        }
+        out
+    }
+    fn open(place: player.Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) -> Option<player.Length> fails { player.Fault } {
+        let _ = bank is .None
+        let times: [u64; 2] = [0, 0]
+        match Page.film_open(number(place), if reel.old { 1 } else { 2 }, reel.slot.to_u32(), mut times) {
+            0 => .None,
+            1 => .Some(player.Length { us: times[0], whole: times[1] }),
+            _ => {
+                let text = Vec.filled<u8>(WRONG_BYTES, 0)
+                let size = Page.film_wrong(mut text).to_u64()
+                fail player.Fault.Said { text: std.text.from_utf8_lossy(text[..size]) }
+            }
+        }
+    }
+    fn sound(until: u64) -> Option<Vec<u8>> {
+        let _ = until
+        match Page.film_sound() {
+            0 => .None,
+            1 => .Some(FILM_SOUND[..].to_vec()),
+            _ => .Some([]),
+        }
+    }
+    fn show(place: player.Place, us: u64, until: u64) -> player.strip.Shown {
+        let _ = until
+        let (pixels, palette) = (Vec.filled<u8>(player.strip.WIDTH * player.strip.HEIGHT, 0), Vec.filled<u8>(768, 0))
+        match Page.film_show(number(place), us, mut pixels, mut palette) {
+            0 => .Coming,
+            1 => .Same,
+            2 => player.strip.Shown.Picture { pixels: move pixels, palette: move palette },
+            _ => player.strip.Shown.Late { pixels: move pixels, palette: move palette },
+        }
+    }
+    fn close(place: player.Place) { Page.film_close(number(place)) }
 }
 
 /// Opens the games that the page has files of and shows them, for as long as the page is there.
 @export("web_start")
 pub fn start() {
-    provide { Page, ui.WindowHost, std.sys.MemFs, Files.Page, std.sys.Clock.Fixed, Clock.Page, Speaker.Page, player.Player.None } {
+    provide { Page, ui.WindowHost, std.sys.MemFs, Files.Page, std.sys.Clock.Fixed, Clock.Page, Speaker.Page, Player.Page, speaker.Stream.None, music.Music.None } {
         try { show()? } catch {
             viewer.Refused { text } => Page.failed(text[..]),
             std.sys.IoError { path, .. } => Page.failed(("$path could not be read")[..]),
@@ -68,11 +138,13 @@ pub fn start() {
     }
 }
 
-priv fn show() needs { Page, ui.WindowHost, std.sys.Fs, std.sys.Clock, speaker.Speaker, player.Player } fails { viewer.Refused, std.sys.IoError } {
+priv fn show() needs { Page, ui.WindowHost, std.sys.Fs, std.sys.Clock, speaker.Speaker, player.Player, speaker.Stream, music.Music } fails { viewer.Refused, std.sys.IoError } {
     let dirs: Vec<str> = []
-    for dir in ["/1", "/2"] { if std.sys.Fs.exists("$dir/RESS.HQR")? { dirs.push(dir.clone()) } }
+    // The file that tells each game.
+    if std.sys.Fs.exists("/1/LBA_GRI.HQR")? { dirs.push("/1") }
+    if std.sys.Fs.exists("/2/LBA_BKG.HQR")? { dirs.push("/2") }
     let opened = viewer.open_state(dirs, [])?
-    let picture = viewer.menu_picture(dirs)?
+    let picture = viewer.menu_picture(dirs)
     let show = viewer.Show.open(move opened.0, move opened.1, move picture, "Zilla Slab")?
     let _ = Page.stay { count =>
         let next: [i32; 4] = [0, 0, 0, 0]

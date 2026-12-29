@@ -1,0 +1,21 @@
+namespace hqr.cosine
+
+test "the sums are those of the plain way" {
+    for size in [4u64, 8, 32, 128, 1024] {
+        let data: Vec<f32> = []
+        let seed: u64 = 12345
+        for _ in 0..size {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            data.push(seed.to_f32() / 1073741824.0 - 1.0)
+        }
+        let want: Vec<f64> = []
+        for n in 0..size {
+            let all = 0.0
+            for k in 0..size { all += data[k].to_f64() * std.f64.cos(std.f64.PI / size.to_f64() * (n.to_f64() + 0.5) * (k.to_f64() + 0.5)) }
+            want.push(all)
+        }
+        let p = plan(size)
+        p.sums(mut data)
+        for n in 0..size { assert (data[n].to_f64() - want[n]).abs() < 0.0001 }
+    }
+}

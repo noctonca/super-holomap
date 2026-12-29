@@ -99,7 +99,7 @@ the same library, so a mistake they share wouldn't show. **That library is not s
 of 2,000 damaged copies of one film, given to it directly, 416 crashed it. `smacker/guard.blood` therefore checks a whole film
 before the library sees it, and nothing it let through crashed: 1,000 copies in `verify.sh`, and 14,500 by hand with
 an address sanitizer in the C too. Evidence, not proof. A film whose pictures alone are damaged is let through and shows what it can.
-One film is also read in WebAssembly, and four of its frames are the same.
+The web page reads them with the same C in WebAssembly, which `scripts/page_test.mjs` compares with the desktop's ([more](web.md#the-films)).
 
 **How films are played.** `reel play` runs whole films through the part that the viewer plays them with (`player/`), on a clock it is given, and
 writes the picture and colours for every thousandth of a second, and the sound. For LBA1 that is compared with the game's own loop,
@@ -112,12 +112,27 @@ began a new piece, where it can forget the sample before.
 
 For LBA2, `cpp/player2.cpp` takes the pictures from flade's libsmacker and mixes the sound with lba2cc's own code (`PushCurrentFrameVideoAudio`).
 `verify.sh` does four films, among them the introduction with its voice; all 34 were the same by hand. A frame stays for
-the 66.66 ms that the file says; lba2cc drops the part after the point. Four jumps to random times in each film show what playing did.
+the 66.66 ms that the file says; lba2cc drops the part after the point. A jump back to the start and four to random times in each film
+show what playing did. (The first found a fault: some of LBA2's films leave parts of their first picture as they were, which libsmacker doesn't blacken when it starts again.)
 That the viewer keeps the picture at the speaker's place is only tested with a made-up speaker (`viewer/tab_films_tests.blood`). Nobody has yet
 compared by ear.
 
 A frame of an open film takes about 5 ms to read, draw and show at 1024 by 710. The introduction, 76 MB, opens in half a second, with no
 frame of the window longer than 70 ms; LBA1's longest in 45 ms.
+
+**Music.** The Ogg Vorbis reader is written in Blood (`vorbis.blood`). All 25 files of LBA2's newer release and the one of the older are
+decoded beside stb_vorbis, in the copy that lba2cc has (`cpp/music.cpp`): of 157,709,332 samples 89,865 are off by 1, the rest are the same, as
+the last rounding may differ. libvorbis agreed by hand, also to within 1. LBA2's 24 WAV files are the same as by lba2cc's
+decoder, 116,886,996 samples. LBA1's nine tracks are the bytes of the disc's image. 60 jumps in each piece give the same sound as reading up to there; `verify.sh` does those of LBA2's older release.
+Damaged Vorbis files are played or refused: 500 copies in `verify.sh`, 80,150 by hand. Evidence, not proof.
+
+In GOG's LBA1 the cue sheet is 2 seconds late from track 3 on, so by the sheet each piece would lose its start and end with the next one's.
+The viewer starts them where the sound does. The first three sectors there are broken, a gap and a loud click,
+and are left out, 0.04 s. Beside a copy of the CD, whose sheet is right, 98.2% of the samples are the same and the tracks begin at most 0.05 s apart.
+
+What the speaker is given is checked through macOS's own sound engine, playing into memory (`speaker/stream_tests.blood`), and the viewer's part with a
+made-up speaker (`viewer/tab_music_tests.blood`). Nobody has yet listened. Opening the longest Vorbis piece takes about 13 ms, a jump mostly under 1 ms and at most 6. A
+frame of a playing piece takes 3 to 7 ms on average, and up to 12 more on the sheet while the waves are being read. How long a real speaker takes to start wasn't measured.
 
 Every scene of both games, 120 and 222 of them, is read as the games' own loaders read it (`cpp/scenes.cpp`,
 `cpp/scenes1.c`): `LoadScene` of lba2cc and of lba1-classic runs on the same files, and every light, sound, actor,
