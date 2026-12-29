@@ -3,13 +3,13 @@
 set -eu
 cd "$(dirname "$0")/.."
 [ -z "$(git status --porcelain)" ] || { echo "Commit your changes first." >&2; exit 1; }
-rm -f build/page/viewer.wasm build/page/films.wasm
+rm -f build/page/viewer.wasm build/page/films.wasm build/page/tunes.wasm
 scripts/page.sh
-[ -f build/page/viewer.wasm ] && [ -f build/page/films.wasm ] || { echo "The page was not built." >&2; exit 1; }
+[ -f build/page/viewer.wasm ] && [ -f build/page/films.wasm ] && [ -f build/page/tunes.wasm ] || { echo "The page was not built." >&2; exit 1; }
 cp LICENSE build/page/LICENSE.txt
 touch build/page/.nojekyll
 # A page is made of these files and no others, so nothing that was left in the folder goes along.
-files=".nojekyll BLOOD-LICENSE.txt LIBSMACKER-LICENSE.txt LICENSE.txt OFL.txt ZillaSlab-Bold.ttf core.js files.js films.js films.wasm index.html viewer.js viewer.wasm"
+files=".nojekyll BLOOD-LICENSE.txt LIBSMACKER-LICENSE.txt LICENSE.txt OFL.txt ZillaSlab-Bold.ttf core.js desk.js files.js films.js films.wasm index.html tunes.js tunes.wasm viewer.js viewer.wasm"
 index=$(mktemp -u)
 trap 'rm -f "$index"' EXIT
 for f in $files; do

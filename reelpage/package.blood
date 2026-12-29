@@ -9,6 +9,7 @@ Package {
     }
     deps: [
         Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
+        Dep { name: "desk", caps: [.Fs, .Clock], allow_ffi: true }
         Dep { name: "smacker", allow_ffi: true }
         Dep { name: "player", caps: [.Fs, .Env, .Stdio, .Clock], allow_ffi: true }
     ]

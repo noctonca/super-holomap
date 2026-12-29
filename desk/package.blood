@@ -1,0 +1,9 @@
+/// What the web page's programs for reading large files have in common: the files, a clock, and being asked for things.
+Package {
+    name: "desk"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["desk_*"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

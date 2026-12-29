@@ -34,9 +34,9 @@ const rect = (view, at) => [0, 4, 8, 12].map(i => view.getFloat32(at + i, true))
 /**
  * Starts the program with the user's files, a Map from "/1/RESS.HQR" and the like to bytes.
  * Gives `frame()`, which takes what was posted and draws, and `post(kind, mods, a, b)`. `films` is what `ask` in
- * films.js gives; without films it is never asked.
+ * films.js gives, and `tunes` that in tunes.js; without films or music they are never asked. `flows` plays the music.
  */
-export function open(module, files, screen, sounds, now, films) {
+export function open(module, files, screen, sounds, now, films, tunes, flows) {
   let e, call = null, failure = null
   const events = []
   const bytes = (at, size) => new Uint8Array(e.memory.buffer, at >>> 0, size >>> 0)
@@ -106,6 +106,35 @@ export function open(module, files, screen, sounds, now, films) {
       return state
     },
     page_film_close: place => films.close(place),
+    page_tune_open(game, number, at) {
+      const { state, rate, channels, len } = tunes.open(game, number)
+      if (state === 1) new BigUint64Array(e.memory.buffer, at >>> 0, 3).set([rate, channels, len].map(BigInt))
+      return state
+    },
+    page_tune_wrong: (at, room) => new TextEncoder().encodeInto(tunes.why(), bytes(at, room)).written,
+    page_tune_go: at => tunes.go(Number(at)),
+    page_tune_more(at, room) {
+      const some = tunes.more()
+      if (!some) return 0
+      new Int16Array(e.memory.buffer, at >>> 0, room >>> 0).set(some)
+      return some.length || -1
+    },
+    page_tune_close: () => tunes?.close(),
+    page_tune_shape(game, number, at, room, to, peakRoom) {
+      const shape = tunes.shape(game, number)
+      if (shape?.state === 1) {
+        new BigUint64Array(e.memory.buffer, at >>> 0, room >>> 0).set([...shape.size, shape.whole ? 1 : 0].map(BigInt))
+        new Int16Array(e.memory.buffer, to >>> 0, peakRoom >>> 0).set(shape.peaks)
+      }
+      return shape?.state ?? 0
+    },
+    page_flow_open: (rate, channels) => flows.open(rate, channels),
+    page_flow_give: (id, at, count) => flows.give(id, new Int16Array(e.memory.buffer, at >>> 0, count >>> 0)),
+    page_flow_run: id => flows.run(id) ? 1 : 0,
+    page_flow_hold: id => flows.hold(id),
+    page_flow_cut: id => flows.cut(id),
+    page_flow_at: id => flows.at(id),
+    page_flow_close: id => flows.close(id),
     page_heard: id => sounds.heard(id),
     page_hush: id => sounds.hush(id),
     page_event(at) {

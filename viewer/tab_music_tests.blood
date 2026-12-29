@@ -1,7 +1,7 @@
 namespace viewer
 
 @derive(Copy)
-struct Read { number: u64, at: u64 }
+struct Read { number: u64, at: u64, asked: u64 }
 
 /// Pieces of ten seconds, with 1000 samples in each. Every sample says which second it is of. Number 1 can't be read.
 layer Music.Seconds: music.Music {
@@ -9,32 +9,74 @@ layer Music.Seconds: music.Music {
         let _ = dir.len() + game
         []
     }
-    let places: std.sync.Mutex<Vec<Read>> = std.sync.Mutex.new([Read { number: 0, at: 0 }, Read { number: 0, at: 0 }])
-    fn open(place: music.Place, piece: hqr.pieces.Piece) -> music.Size fails { music.Fault } {
+    let open_one: std.sync.Mutex<Read> = std.sync.Mutex.new(Read { number: 0, at: 0, asked: 0 })
+    fn open(piece: hqr.pieces.Piece) -> Option<music.Size> fails { music.Fault } {
         if piece.number == 1 { fail .Nowhere }
-        places.with { mut p =>
-            let i: u64 = if place == .Heard { 0 } else { 1 }
-            p[i] = Read { number: piece.number, at: 0 }
+        open_one.with { mut p =>
+            p = Read { number: piece.number, at: 0, asked: 0 }
         }
-        music.Size { rate: 1000, channels: 1, len: 10_000 }
+        .Some(music.Size { rate: 1000, channels: 1, len: 10_000 })
     }
-    fn go(place: music.Place, at: u64) {
-        places.with { mut p =>
-            let i: u64 = if place == .Heard { 0 } else { 1 }
-            p[i].at = at
+    fn go(at: u64) {
+        open_one.with { mut p =>
+            p.at = at
         }
     }
-    fn more(place: music.Place, mut out: Vec<i16>) -> bool {
-        let from = places.with { mut p =>
-            let i: u64 = if place == .Heard { 0 } else { 1 }
-            let at = p[i].at
-            p[i].at = std.num.min(at + 50, 10_000)
+    fn more(mut out: Vec<i16>) -> music.More {
+        let from = open_one.with { mut p =>
+            let at = p.at
+            p.at = std.num.min(at + 50, 10_000)
             at
         }
-        for i in from..std.num.min(from + 50, 10_000) { out.push((i / 1000 + 1).to_i16()) }
-        from < 10_000
+        seconds(from, mut out)
+        if from < 10_000 { .Got } else { .End }
     }
-    fn close(place: music.Place) { let _ = place }
+    fn close() {}
+    fn draw(piece: hqr.pieces.Piece, mut shape: music.Shape, until: u64) -> bool fails { music.Fault } {
+        let _ = until
+        if piece.number == 1 { fail .Nowhere }
+        shape.size = music.Size { rate: 1000, channels: 1, len: 10_000 }
+        let some: Vec<i16> = []
+        seconds(shape.read, mut some)
+        shape.take(some)
+        shape.whole = shape.read == 10_000
+        true
+    }
+}
+
+priv fn seconds(from: u64, mut out: Vec<i16>) { for i in from..std.num.min(from + 50, 10_000) { out.push((i / 1000 + 1).to_i16()) } }
+
+/// The same from another thread: a piece is open when it is asked for the third time, and after a jump the first two times there
+/// is nothing yet, and then only a little at once.
+layer Music.Far: music.Music needs { music.Music } {
+    let seen: std.sync.Mutex<Read> = std.sync.Mutex.new(Read { number: 99, at: 0, asked: 0 })
+    fn open(piece: hqr.pieces.Piece) -> Option<music.Size> fails { music.Fault } {
+        let times = seen.with { mut p =>
+            p.asked = if p.number == piece.number { p.asked + 1 } else { 1 }
+            p.number = piece.number
+            p.at = 0
+            p.asked
+        }
+        if times < 3 { return .None }
+        seen.with { mut p =>
+            p.number = 99
+        }
+        music.Music.open(piece)?
+    }
+    fn go(at: u64) {
+        seen.with { mut p =>
+            p.at = 0
+        }
+        music.Music.go(at)
+    }
+    fn more(mut out: Vec<i16>) -> music.More {
+        let times = seen.with { mut p =>
+            p.at += 1
+            p.at
+        }
+        if times < 3 || times % 12 == 0 { .Later } else { music.Music.more(mut out) }
+    }
+    ..
 }
 
 @derive(Copy)
@@ -48,7 +90,7 @@ layer Stream.Halves: speaker.Stream {
         tape.with { mut t =>
             t = Heard { got: 0, first: 0, at: 0, on: false, opened: t.opened + 1, closed: t.closed }
         }
-        .Some(speaker.made_up(channels))
+        .Some(speaker.numbered(7, channels))
     }
     fn give(f: speaker.Flow, samples: [i16]) {
         let _ = f.channels
@@ -163,6 +205,65 @@ test "a piece plays, is held, goes elsewhere, and the next follows it" {
     }
 }
 
+test "a piece from another thread starts once enough of it is there, and the one before goes on until then" {
+    provide { std.sys.MemFs, Music.Seconds, Music.Far, Stream.Halves, std.sys.Clock.Fixed } {
+        let (s, sets) = pieces()?
+        let g = Stage.new(.None)
+        tell(mut s, .Pick(2))
+        tell(mut s, .Explore)
+        for _ in 0..2 { round(mut s, sets, mut g) }
+        assert g.music.opening && s.film is .None
+        round(mut s, sets, mut g)
+        assert !g.music.opening && half(s) == 0 && s.playing
+        for _ in 0..2 { round(mut s, sets, mut g) }
+        assert half(s) == 0 && !g.music.reel[0].on
+        for _ in 0..3 { round(mut s, sets, mut g) }
+        let was = half(s)
+        assert was > 0 && g.music.reel[0].on
+        tell(mut s, .Beside(1))
+        for _ in 0..2 { round(mut s, sets, mut g) }
+        assert s.picked == 3 && g.music.opening && g.music.reel[0].index == 2 && half(s) > was
+        round(mut s, sets, mut g)
+        assert g.music.reel[0].index == 3 && half(s) == 0
+        // To the end of the last: every sample was given.
+        for _ in 0..80 { round(mut s, sets, mut g) }
+        assert !s.playing && half(s) == 20 && g.music.reel[0].out
+        tell(mut s, .Leave)
+        round(mut s, sets, mut g)
+        // Gone before it is there.
+        tell(mut s, .Explore)
+        round(mut s, sets, mut g)
+        assert g.music.opening
+        tell(mut s, .Leave)
+        round(mut s, sets, mut g)
+        assert !g.music.opening && g.music.reel.is_empty()
+    }
+}
+
+test "back from a scene a piece goes on where it was, playing or held" {
+    provide { std.sys.MemFs, Music.Seconds, Stream.Halves, std.sys.Clock.Fixed } {
+        for playing in [true, false] {
+            let (s, sets) = pieces()?
+            let g = Stage.new(.None)
+            tell(mut s, .Explore)
+            // As `R` leaves it.
+            s.rest = .Some(Rest { set: 0, index: 0, us: 6_500_000, playing })
+            round(mut s, sets, mut g)
+            assert half(s) == 13 && s.playing == playing && s.rest is .None
+            for _ in 0..2 { round(mut s, sets, mut g) }
+            assert half(s) == (if playing { 15 } else { 13 })
+            if playing { assert g.music.reel[0].sound[0] == 7 }
+            // From the sheet it begins at its start.
+            tell(mut s, .Leave)
+            round(mut s, sets, mut g)
+            s.rest = .Some(Rest { set: 0, index: 0, us: 6_500_000, playing })
+            tell(mut s, .Explore)
+            round(mut s, sets, mut g)
+            assert half(s) == 0
+        }
+    }
+}
+
 test "a piece that can't be read leaves the open one playing" {
     provide { std.sys.MemFs, Music.Seconds, Stream.Halves, std.sys.Clock.Fixed } {
         let (s, sets) = pieces()?
@@ -197,7 +298,7 @@ test "every piece gets its whole shape" {
                 assert !p.wrong.is_empty()
                 continue
             }
-            assert p.whole && p.read == 10_000 && p.peaks[0] == (0, 1) && p.peaks[SHAPE - 1] == (0, 10)
+            assert p.of.whole && p.of.read == 10_000 && p.of.peaks[0] == (0, 1) && p.of.peaks[music.PARTS - 1] == (0, 10)
             // In ten columns each is of its own second.
             let ten = p.columns(10)
             for i in 0..10u64 { assert ten[i].1 >= i.to_i64() + 1 && ten[i].1 <= i.to_i64() + 2 }

@@ -1,0 +1,84 @@
+/// The files that the user gave the page, for a program that runs on a thread of its own. `web/page/desk.js` is the other side.
+namespace desk
+
+/// What the page does for such a program. A path is a game's number and a file's name, "/2/VIDEO/VIDEO.HQR".
+pub shareable extern service Desk {
+    /// How large a file is, or -1 without it.
+    fn size(path: [u8]) -> i64 = "desk_size"
+    /// Reads from there on, as much as there is room for. False if it couldn't.
+    fn read(path: [u8], at: u64, mut into: [u8]) -> bool = "desk_read"
+    /// The names of what is in a folder, a line each, folders with a "/" after them: how many bytes they are, and then the bytes.
+    fn list_size(dir: [u8]) -> u32 = "desk_list_size"
+    fn list(dir: [u8], mut into: [u8]) = "desk_list"
+    /// Nanoseconds that only go up.
+    fn now() -> u64 = "desk_now"
+    /// What is asked for: a number of the program's, and four more, as far as they matter to it.
+    fn asked(mut into: [u64]) = "desk_asked"
+    /// Keeps `turn`, to call it for each thing it asks for, and never returns.
+    fn stay(turn: |u32| -> u32) -> u32 = "desk_stay"
+}
+
+/// A large file is read in pieces of this size, so that it is never there twice.
+const PIECE_BYTES: u64 = 1_048_576
+/// EIO.
+const FAILED: i32 = 5
+
+priv fn wrong(kind: std.sys.IoKind, path: str) -> std.sys.IoError { std.sys.IoError { kind, path: path.clone() } }
+
+/// The files that the user gave the page, of which any part can be read. An open file is its number in `paths`.
+pub layer Files.Desk: std.sys.Fs needs { std.sys.Fs, Desk } {
+    let paths: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } {
+        let size = Desk.size(path[..])
+        if size < 0 { fail wrong(.NotFound, path) }
+        let out = Vec.filled<u8>(size.to_u64(), 0)
+        if !Desk.read(path[..], 0, mut out) { fail wrong(.Other { code: FAILED }, path) }
+        out
+    }
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } {
+        let names = Vec.filled<u8>(Desk.list_size(dir[..]).to_u64(), 0)
+        Desk.list(dir[..], mut names)
+        let out: Vec<std.sys.DirEntry> = []
+        for name in std.text.from_utf8_lossy(names).lines() { if name.ends_with("/") { out.push(std.sys.DirEntry { name: name[..name.len() - 1].clone(), kind: .Dir }) } else if !name.is_empty() { out.push(std.sys.DirEntry { name: name.clone(), kind: .File }) } }
+        out
+    }
+    fn exists(path: str) -> bool fails { std.sys.IoError } { Desk.size(path[..]) >= 0 }
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        let _ = how
+        if Desk.size(path[..]) < 0 { fail wrong(.NotFound, path) }
+        let number = paths.with { mut all =>
+            let was = all.find_index { p => p == path }
+            if was is .None { all.push(path.clone()) }
+            was ?? all.len() - 1
+        }
+        std.os.from_raw(number.to_i32())
+    }
+    fn size(fd: std.os.Fd) -> u64 fails { std.sys.IoError } {
+        let path = paths.with { mut all => all[fd.borrow().raw_fd().to_u64()].clone() }
+        Desk.size(path[..]).to_u64()
+    }
+    fn read_at(fd: std.os.Fd, at: u64, len: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        let path = paths.with { mut all => all[fd.borrow().raw_fd().to_u64()].clone() }
+        let count = std.num.min(len, Desk.size(path[..]).to_u64().saturating_sub(at))
+        let some = Vec.filled<u8>(std.num.min(count, PIECE_BYTES), 0)
+        let was = into.len()
+        into.reserve(count)
+        while into.len() - was < count {
+            let done = into.len() - was
+            some.truncate(std.num.min(count - done, PIECE_BYTES))
+            if !Desk.read(path[..], at + done, mut some) {
+                into.truncate(was)
+                fail wrong(.Other { code: FAILED }, path)
+            }
+            into.push_bytes(some)
+        }
+        count
+    }
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } { let _ = std.os.into_raw(move fd) }
+    ..
+}
+
+pub layer Clock.Desk: std.sys.Clock needs { std.sys.Clock, Desk } {
+    fn now() -> u64 { Desk.now() }
+    ..
+}

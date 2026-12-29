@@ -248,6 +248,10 @@ page() {
     [ -f build/page/viewer.wasm ] || { echo "SKIPPED: the web page, not built"; return 0; }
     node scripts/page_test.mjs $games
 }
+page_music() {
+    [ -f build/page/tunes.wasm ] || { echo "SKIPPED: the web page's music, not built"; return 0; }
+    node scripts/page_test.mjs --music $games
+}
 music() {
     for of in "1 lba1-gog-dosbox/LBA.DOT" "2 lba2-gog-dosbox/LBA2.OGG" "2 lba2-gog-classic/Common/Music/track1.ogg"; do
         at=$ASSETS/${of#* }
@@ -298,7 +302,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts people old_films films player music page damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts people old_films films player music page page_music damage"
 start seeds tests $short
 finish $short
 start models

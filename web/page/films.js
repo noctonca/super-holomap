@@ -1,11 +1,11 @@
 // The films. A program of its own reads them, `films.wasm`, on a thread of its own, so the viewer never waits for a
 // file or a frame. `ask` is the viewer's side of it and `serve` the thread's; they only send each other messages, so
 // scripts/page_test.mjs can run both. This file is also what the thread starts with, see its end.
+import { load, answer } from './desk.js'
 
 /** What a film is opened as: whole and with its sound, or only its beginning. */
 const WHOLE = 0
 const FIND = 1, OPEN = 2, SOUND = 3, SHOW = 4, CLOSE = 5
-const text = new TextDecoder(), code = new TextEncoder()
 
 /** The viewer's side. `send` takes a message to the thread, and `take` one from it. The rest is what web.blood asks for. */
 export function ask(send) {
@@ -72,53 +72,24 @@ export function ask(send) {
   }
 }
 
-class Stay {}
-
 /**
  * The thread's side. `files` is a Map from "/1/LBA.DOT" and the like to what `read(file, from, to)` takes, which gives
  * those bytes at once; each has a `size`. `tell` takes a message to the viewer. After `take`, `turn` does some of what
  * there is to do, and is false once there is nothing.
  */
 export function serve(module, files, read, tell, now) {
-  let e, call = null, asked = [], heard = null
+  let heard = null
   // For each place: which film is open, and what is still to be done.
   const places = [0, 1].map(place => ({ place, open: 0, want: null, close: false, sound: false, us: null }))
-  const bytes = (at, size) => new Uint8Array(e.memory.buffer, at >>> 0, size >>> 0)
-  const say = (at, size) => text.decode(bytes(at, size))
-  const names = (at, size) => {
-    const dir = `${say(at, size)}/`
-    return code.encode([...files.keys()].filter(p => p.startsWith(dir) && !p.slice(dir.length).includes('/')).map(p => p.slice(dir.length)).join('\n'))
-  }
-  const env = {
-    desk_size: (at, size) => BigInt(files.get(say(at, size))?.size ?? -1),
-    desk_read(path, size, from, to, room) {
-      try {
-        const got = read(files.get(say(path, size)), Number(from), Number(from) + (room >>> 0))
-        if (got.length !== room >>> 0) return 0
-        bytes(to, room).set(got)
-        return 1
-      } catch { return 0 }
-    },
-    desk_list_size: (at, size) => names(at, size).length,
-    desk_list(at, size, to, room) { bytes(to, room).set(names(at, size)) },
-    desk_now: () => BigInt(Math.round(now() * 1e6)),
-    desk_asked(at, room) { new BigUint64Array(e.memory.buffer, at >>> 0, room >>> 0).set(asked.map(BigInt)) },
+  const program = load(module, 'reels_start', files, read, now, (bytes, say) => ({
     desk_reels(game, at, size) { heard.push([`/${game}/FILMS`, bytes(at, size).slice()]) },
     desk_opened(us, whole) { heard = { us: Number(us), whole: Number(whole) } },
     desk_refused(at, size) { heard = { why: say(at, size) } },
     desk_sound(at, size) { heard = bytes(at, size).slice() },
     desk_picture(pixels, pixelCount, palette, paletteCount) { heard = { pixels: bytes(pixels, pixelCount).slice(), palette: bytes(palette, paletteCount).slice() } },
-    desk_stay(turn) {
-      call = e.__indirect_function_table.get(turn)
-      // As in core.js: what the program has open is on this call's stack, which is left as it is.
-      throw new Stay()
-    },
-  }
-  e = new WebAssembly.Instance(module, { env }).exports
-  e.__wasm_call_ctors?.()
-  try { e.reels_start() } catch (x) { if (!(x instanceof Stay)) throw x }
+  }))
   /** Has the program do one thing. Gives whether it is done, and then what came of it is in `heard`. */
-  const have = (...what) => { asked = [...what, 0, 0, 0, 0].slice(0, 5); heard = null; return call(0) === 1 }
+  const have = (...what) => { heard = null; return program.have(...what) === 1 }
 
   function step(p) {
     const { place } = p
@@ -142,7 +113,7 @@ export function serve(module, files, read, tell, now) {
   }
   return {
     /** Which films there are, as files for the viewer. */
-    reels() { heard = []; asked = [FIND, 0, 0, 0, 0]; call(0); return heard },
+    lists() { heard = []; program.have(FIND); return heard },
     take({ kind, place, id, game, slot, us }) {
       const p = places[place]
       if (kind === 'open') p.want = { id, game, slot }
@@ -151,35 +122,11 @@ export function serve(module, files, read, tell, now) {
       else if (id === p.open) p.us = us
     },
     turn: () => places.map(step).some(Boolean),
-    /** How much memory the program has taken, which it never gives back. */
-    memory: () => e.memory.buffer.byteLength,
+    memory: program.memory,
   }
 }
 
-// Only a thread has this way to read a part of a file at once.
-if (typeof FileReaderSync !== 'undefined') {
-  const reader = new FileReaderSync(), next = new MessageChannel()
-  let films = null, going = false
-  const post = message => {
-    if (message.kind === 'sound') message.wav = new Blob([message.wav], { type: 'audio/wav' })
-    postMessage(message, message.pixels ? [message.pixels.buffer, message.palette.buffer] : [])
-  }
-  // Between two turns the thread hears what else is asked for.
-  next.port1.onmessage = () => {
-    try { going = films.turn() } catch (x) { console.error(x); films = null; going = false; post({ kind: 'broken' }) }
-    if (going) next.port2.postMessage(0)
-  }
-  addEventListener('message', async ({ data }) => {
-    if (data.kind === 'files') {
-      try {
-        const module = await WebAssembly.compileStreaming(fetch(new URL('films.wasm', import.meta.url)))
-        films = serve(module, new Map(data.files), (file, from, to) => new Uint8Array(reader.readAsArrayBuffer(file.slice(from, to))), post, () => performance.now())
-        post({ kind: 'reels', lists: films.reels() })
-      } catch (x) { console.error(x); films = null; post({ kind: 'reels', lists: [] }) }
-      return
-    }
-    if (!films) return
-    films.take(data)
-    if (!going) { going = true; next.port2.postMessage(0) }
-  })
-}
+answer('films.wasm', serve, message => {
+  if (message.kind === 'sound') message.wav = new Blob([message.wav], { type: 'audio/wav' })
+  postMessage(message, message.pixels ? [message.pixels.buffer, message.palette.buffer] : [])
+})

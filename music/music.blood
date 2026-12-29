@@ -1,9 +1,6 @@
-/// Playing the games' music. The viewer asks for two pieces at a time, one to be heard and one to be drawn, and gets their
-/// samples in order from wherever it wants. What is read of a piece stays here.
+/// Playing the games' music. The viewer asks for one piece at a time to be heard, and gets its samples in order from wherever it
+/// wants, and for the shapes of others. What is read of a piece stays here.
 namespace music
-
-@derive(Copy, Eq)
-pub enum Place { Heard, Drawn }
 
 pub enum Fault {
     Io { fault: std.sys.IoError }
@@ -11,6 +8,8 @@ pub enum Fault {
     Wave { fault: hqr.longwave.Fault }
     /// Music isn't played here.
     Nowhere
+    /// What somebody else who reads it says.
+    Said { text: str }
 }
 
 pub fn Fault.reason(f: Fault) -> str {
@@ -19,6 +18,7 @@ pub fn Fault.reason(f: Fault) -> str {
         .Vorbis { fault } => "$fault",
         .Wave { fault } => "$fault",
         .Nowhere => "Music can't be played here",
+        .Said { text } => text.clone(),
     }
 }
 
@@ -28,60 +28,73 @@ pub struct Size { pub rate: u64, pub channels: u64, pub len: u64 }
 
 pub fn Size.us(s: Size) -> u64 { s.len * 1_000_000 / s.rate }
 
+/// What came when more was asked for: samples, nothing yet, or nothing any more.
+@derive(Copy, Eq)
+pub enum More { Got, Later, End }
+
 pub service Music {
     /// The pieces of the game whose files are in `dir`, or none.
     fn find(dir: str, game: u64) -> Vec<hqr.pieces.Piece>;
-    /// Opens a piece in place of the one that is in this place. If it can't be read, that one stays.
-    fn open(place: Place, piece: hqr.pieces.Piece) -> Size fails { Fault };
+    /// Opens a piece in place of the one that is open. If it can't be read, that one stays. `.None` while it is being
+    /// opened: that one stays until then, and whoever wants this one asks again.
+    fn open(piece: hqr.pieces.Piece) -> Option<Size> fails { Fault };
     /// What is read next starts at this sample.
-    fn go(place: Place, at: u64);
-    /// Adds the next samples to `out`, less than a tenth of a second of them, channel by channel within each moment. False at the end.
-    fn more(place: Place, mut out: Vec<i16>) -> bool;
-    fn close(place: Place);
+    fn go(at: u64);
+    /// Adds the next samples to `out`, less than a tenth of a second of them, channel by channel within each moment.
+    fn more(mut out: Vec<i16>) -> More;
+    fn close();
+    /// Goes on with the shape of a piece until the clock is at `until`, or it is whole. False if there is no more of it now.
+    fn draw(piece: hqr.pieces.Piece, mut shape: Shape, until: u64) -> bool fails { Fault };
 }
 
-/// There is no music.
-pub layer Music.None: Music {
-    fn find(dir: str, game: u64) -> Vec<hqr.pieces.Piece> {
-        let _ = dir.len() + game
-        []
-    }
-    fn open(place: Place, piece: hqr.pieces.Piece) -> Size fails { Fault } {
-        let _ = place
-        let _ = piece.number
-        fail .Nowhere
-    }
-    fn go(place: Place, at: u64) { let _ = (place, at) }
-    fn more(place: Place, mut out: Vec<i16>) -> bool {
-        let _ = place
-        out.clear()
-        false
-    }
-    fn close(place: Place) { let _ = place }
-}
-
-/// One of the two.
+/// One of the two ways to read a piece.
 pub struct Source { stream: Vec<hqr.vorbis.Stream> = [], wave: Vec<hqr.longwave.Wave> = [] }
 
-pub struct Kept { heard: Vec<Source> = [], drawn: Vec<Source> = [] }
+/// `of` says which piece is being drawn.
+pub struct Kept { heard: Vec<Source> = [], drawn: Vec<Source> = [], of: str = "" }
 
-pub layer Music.Live: Music needs { std.sys.Fs } {
+pub layer Music.Live: Music needs { std.sys.Fs, std.sys.Clock } {
     let kept: std.sync.Mutex<Kept> = std.sync.Mutex.new(Kept {})
     fn find(dir: str, game: u64) -> Vec<hqr.pieces.Piece> { hqr.pieces.find(dir, game) }
-    fn open(place: Place, piece: hqr.pieces.Piece) -> Size fails { Fault } {
+    fn open(piece: hqr.pieces.Piece) -> Option<Size> fails { Fault } {
         let (source, size) = read(piece)?
-        kept.with { mut k => if place == .Heard { k.heard = [move source] } else { k.drawn = [move source] } }
-        size
-    }
-    fn go(place: Place, at: u64) {
-        kept.with { mut k => if place == .Heard { for i in 0..k.heard.len() { k.heard[i].go(at) } } else { for i in 0..k.drawn.len() { k.drawn[i].go(at) } } }
-    }
-    fn more(place: Place, mut out: Vec<i16>) -> bool {
         kept.with { mut k =>
-            if place == .Heard { !k.heard.is_empty() && k.heard[0].more(mut out) } else { !k.drawn.is_empty() && k.drawn[0].more(mut out) }
+            k.heard = [move source]
+        }
+        .Some(size)
+    }
+    fn go(at: u64) { kept.with { mut k => for i in 0..k.heard.len() { k.heard[i].go(at) } } }
+    fn more(mut out: Vec<i16>) -> More { kept.with { mut k => if !k.heard.is_empty() && k.heard[0].more(mut out) { More.Got } else { More.End } } }
+    fn close() {
+        kept.with { mut k =>
+            k.heard = []
         }
     }
-    fn close(place: Place) { kept.with { mut k => if place == .Heard { k.heard = [] } else { k.drawn = [] } } }
+    fn draw(piece: hqr.pieces.Piece, mut shape: Shape, until: u64) -> bool fails { Fault } {
+        let name = "${piece.span.path} ${piece.number}"
+        if !kept.with({ mut k => k.of == name }) {
+            // Another was begun and isn't done: this one begins, or goes on where it was.
+            let (source, size) = read(piece)?
+            shape.size = size
+            if shape.read > 0 { source.go(shape.read) }
+            kept.with { mut k =>
+                k.drawn = [move source]
+                k.of = name.clone()
+            }
+        }
+        let some: Vec<i16> = []
+        while !shape.whole && std.sys.Clock.now() < until {
+            some.clear()
+            if kept.with({ mut k => k.drawn[0].more(mut some) }) { shape.take(some) } else { shape.whole = true }
+        }
+        if shape.whole {
+            kept.with { mut k =>
+                k.drawn = []
+                k.of = ""
+            }
+        }
+        true
+    }
 }
 
 pub fn read(piece: hqr.pieces.Piece) -> (Source, Size) needs { std.sys.Fs } fails { Fault } {

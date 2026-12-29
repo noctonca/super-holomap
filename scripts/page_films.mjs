@@ -43,7 +43,7 @@ export function reels(files) {
   let server
   const films = ask(message => server.take(message))
   server = serve(module, new Map(files), piece, message => films.take(message), () => performance.now())
-  return { films, lists: server.reels(), run() { while (server.turn()); }, memory: server.memory, read }
+  return { films, lists: server.lists(), run() { while (server.turn()); }, memory: server.memory, read }
 }
 
 /** Plays the films of a game and compares pictures and sound with the desktop's `reel play`. Says what is wrong. */

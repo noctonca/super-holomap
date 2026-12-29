@@ -1,0 +1,37 @@
+/// What a whole piece looks like.
+namespace music
+
+/// A piece is drawn from so many parts, each with its lowest and highest sample.
+pub const PARTS: u64 = 2048
+
+pub struct Shape {
+    pub size: Size
+    pub peaks: Vec<(i64, i64)>
+    /// How many moments of it have been read, and whether that is all.
+    pub read: u64 = 0
+    pub whole: bool = false
+}
+
+pub fn blank() -> Shape { Shape { size: Size { rate: 1, channels: 1, len: 0 }, peaks: Vec.filled(PARTS, (0, 0)) } }
+
+/// Adds the samples that come next.
+pub fn Shape.take(mut p: Shape, some: [i16]) {
+    let (channels, len) = (p.size.channels, std.num.max(p.size.len, 1))
+    let count = some.len() / channels
+    let i: u64 = 0
+    while i < count {
+        let part = std.num.min((p.read + i) * PARTS / len, PARTS - 1)
+        // Up to where the next part starts.
+        let to = std.num.min(std.num.max(((part + 1) * len + PARTS - 1) / PARTS - p.read, i + 1), count)
+        if part == PARTS - 1 { to = count }
+        let (low, high): (i16, i16) = (32767, -32768)
+        for v in some[i * channels..to * channels] {
+            low = std.num.min(low, v)
+            high = std.num.max(high, v)
+        }
+        let was = p.peaks[part]
+        p.peaks[part] = (std.num.min(was.0, low.to_i64()), std.num.max(was.1, high.to_i64()))
+        i = to
+    }
+    p.read += count
+}

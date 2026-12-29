@@ -25,7 +25,7 @@ No game files are included. You need either game, or both; the GOG releases and 
 | **Full-screen pictures** | 9 | 39 |
 | **Sounds** | 230 | 607 |
 | **Voices** | with the words they say | with the words they say |
-| **Music** | the CD's 9 pieces, in the program for macOS | 25 pieces, in the program for macOS |
+| **Music** | the CD's 9 pieces | 25 pieces |
 
 The holomap, islands, rooms and models are drawn as the games draw them, to the pixel, and
 [checked against the games' own code](docs/checks.md). An open room has its people and

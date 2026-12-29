@@ -29,6 +29,26 @@ pub shareable extern service Page {
     /// asked for before.
     fn film_show(place: u32, us: u64, mut pixels: [u8], mut palette: [u8]) -> u32 = "page_film_show"
     fn film_close(place: u32) = "page_film_close"
+    /// Asks for a piece of music, by its game and number: 0 while it is being opened, then 1, once, with its rate, channels and
+    /// length in `into`, or 2 if it can't be, once, and `tune_wrong` then says why.
+    fn tune_open(game: u32, number: u32, mut into: [u64]) -> u32 = "page_tune_open"
+    fn tune_wrong(mut into: [u8]) -> u32 = "page_tune_wrong"
+    fn tune_go(at: u64) = "page_tune_go"
+    /// How many samples came into `into`: 0 if there are none yet, and -1 at the end.
+    fn tune_more(mut into: [i16]) -> i32 = "page_tune_more"
+    fn tune_close() = "page_tune_close"
+    /// Asks for the shape of a piece: 0 if there is nothing new of it, 1 with some more or all of it, 2 if it can't be read.
+    /// `into` is its rate, channels, length, how much has been read and whether that is all.
+    fn tune_shape(game: u32, number: u32, mut into: [u64], mut peaks: [i16]) -> u32 = "page_tune_shape"
+    /// A sound that is given bit by bit gets a number, or 0 if there is nothing to play it on.
+    fn flow_open(rate: u32, channels: u32) -> u32 = "page_flow_open"
+    fn flow_give(flow: u32, samples: [i16]) = "page_flow_give"
+    fn flow_run(flow: u32) -> bool = "page_flow_run"
+    fn flow_hold(flow: u32) = "page_flow_hold"
+    fn flow_cut(flow: u32) = "page_flow_cut"
+    /// How many moments have been played, or -1 while it doesn't play.
+    fn flow_at(flow: u32) -> f64 = "page_flow_at"
+    fn flow_close(flow: u32) = "page_flow_close"
     /// Why nothing can be shown.
     fn failed(text: [u8]) = "page_failed"
     /// Keeps `frame`, to call it for every frame, and never returns: the viewer lives on this call's stack.
@@ -127,10 +147,92 @@ layer Player.Page: player.Player needs { Page } {
     fn close(place: player.Place) { Page.film_close(number(place)) }
 }
 
+/// So many samples come at once at most.
+const TUNE_ROOM: u64 = 8192
+
+/// Which game a folder of the page has: "/2".
+priv fn game_of(piece: hqr.pieces.Piece) -> u32 { if piece.span.path.starts_with("/1") { 1 } else { 2 } }
+
+priv fn tune_refused() -> music.Fault needs { Page } {
+    let text = Vec.filled<u8>(WRONG_BYTES, 0)
+    let size = Page.tune_wrong(mut text).to_u64()
+    music.Fault.Said { text: std.text.from_utf8_lossy(text[..size]) }
+}
+
+/// Music is read by another program too (`tunepage`), and its sound comes through here on its way to the browser's speaker.
+layer Music.Page: music.Music needs { Page } {
+    fn find(dir: str, game: u64) -> Vec<hqr.pieces.Piece> {
+        let _ = game
+        let out: Vec<hqr.pieces.Piece> = []
+        let path = "$dir/TUNES"
+        let size = Page.size(path[..])
+        if size <= 0 { return out }
+        let all = Vec.filled<u8>(size.to_u64(), 0)
+        Page.read(path[..], mut all)
+        for line in std.text.from_utf8_lossy(all).lines() {
+            let parts = line.split("	")
+            if parts.len() != 5 { continue }
+            let way = match parts[3] { "0" => hqr.pieces.Way.Vorbis, "1" => hqr.pieces.Way.Wave, _ => hqr.pieces.Way.Track }
+            out.push(hqr.pieces.Piece { number: std.num.parse_u64(parts[0]) ?? 0, name: parts[1].clone(), called: parts[2].clone(), way, span: hqr.disc.elsewhere(dir, std.num.parse_u64(parts[4]) ?? 0) })
+        }
+        out
+    }
+    fn open(piece: hqr.pieces.Piece) -> Option<music.Size> fails { music.Fault } {
+        let size: [u64; 3] = [0, 0, 0]
+        match Page.tune_open(game_of(piece), piece.number.to_u32(), mut size) {
+            0 => .None,
+            1 => .Some(music.Size { rate: size[0], channels: size[1], len: size[2] }),
+            _ => fail tune_refused(),
+        }
+    }
+    fn go(at: u64) { Page.tune_go(at) }
+    fn more(mut out: Vec<i16>) -> music.More {
+        let some = Vec.filled<i16>(TUNE_ROOM, 0)
+        let count = Page.tune_more(mut some)
+        if count < 0 { return .End }
+        if count == 0 { return .Later }
+        for v in some[..count.to_u64()] { out.push(v) }
+        .Got
+    }
+    fn close() { Page.tune_close() }
+    fn draw(piece: hqr.pieces.Piece, mut shape: music.Shape, until: u64) -> bool fails { music.Fault } {
+        let _ = until
+        let size: [u64; 5] = [0, 0, 0, 0, 0]
+        let peaks = Vec.filled<i16>(music.PARTS * 2, 0)
+        match Page.tune_shape(game_of(piece), piece.number.to_u32(), mut size, mut peaks) {
+            0 => {}
+            1 => {
+                shape.size = music.Size { rate: size[0], channels: size[1], len: size[2] }
+                shape.read = size[3]
+                shape.whole = size[4] == 1
+                for i in 0..music.PARTS { shape.peaks[i] = (peaks[2 * i].to_i64(), peaks[2 * i + 1].to_i64()) }
+            }
+            _ => fail tune_refused(),
+        }
+        false
+    }
+}
+
+layer Stream.Page: speaker.Stream needs { Page } {
+    fn open(rate: u64, channels: u64) -> Option<speaker.Flow> {
+        let flow = Page.flow_open(rate.to_u32(), channels.to_u32())
+        if flow == 0 { .None } else { .Some(speaker.numbered(flow.to_u64(), channels)) }
+    }
+    fn give(f: speaker.Flow, samples: [i16]) { Page.flow_give(f.number().to_u32(), samples) }
+    fn run(f: speaker.Flow) -> bool { Page.flow_run(f.number().to_u32()) }
+    fn hold(f: speaker.Flow) { Page.flow_hold(f.number().to_u32()) }
+    fn cut(f: speaker.Flow) { Page.flow_cut(f.number().to_u32()) }
+    fn at(f: speaker.Flow) -> Option<u64> {
+        let at = Page.flow_at(f.number().to_u32())
+        if at < 0.0 { .None } else { .Some(at.to_u64()) }
+    }
+    fn close(f: speaker.Flow) { Page.flow_close(f.number().to_u32()) }
+}
+
 /// Opens the games that the page has files of and shows them, for as long as the page is there.
 @export("web_start")
 pub fn start() {
-    provide { Page, ui.WindowHost, std.sys.MemFs, Files.Page, std.sys.Clock.Fixed, Clock.Page, Speaker.Page, Player.Page, speaker.Stream.None, music.Music.None } {
+    provide { Page, ui.WindowHost, std.sys.MemFs, Files.Page, std.sys.Clock.Fixed, Clock.Page, Speaker.Page, Player.Page, Stream.Page, Music.Page } {
         try { show()? } catch {
             viewer.Refused { text } => Page.failed(text[..]),
             std.sys.IoError { path, .. } => Page.failed(("$path could not be read")[..]),
