@@ -1,7 +1,8 @@
 /// People and things of a room following their tracks. A step here is a round of `MainLoop` in `SOURCES/PERSO.C` of LBA1
 /// or `PERSO.CPP` of lba2cc, 40 ms long: `DoDir` turns somebody, `DoTrack` goes through their track's orders until one has
 /// to wait, and `DoAnim` moves them as their animation says, onto the ground and against the walls (`OBJECT` and
-/// `GERETRAK`). What isn't here is what they do to each other: nobody is in anybody's way or carries anybody.
+/// `GERETRAK`). In LBA2 they are in each other's way and carry each other if the ground knows of them all (`Thing`);
+/// whoever walks alone has nobody around.
 namespace hqr.walk
 
 /// A step in LBA2's milliseconds and in LBA1's ticks.
@@ -17,21 +18,33 @@ const STOREY: i64 = 256
 /// Flags of an actor.
 const WALLS: u64 = 1 << 1
 const CLIPPED: u64 = 1 << 3
+const MEETS: u64 = 1 << 0
+const PUSHABLE: u64 = 1 << 4
+const ON_CODES: u64 = 1 << 6
 const FLOOR_ONLY: u64 = 1 << 7
+const CARRIER: u64 = 1 << 14
+const BOXY: u64 = 1 << 15
 const FALLS: u64 = 1 << 11
 /// LBA2: it can be below the floor.
 const DEEP: u64 = 1 << 20
 /// Ways to go about.
+const BY_HAND: i64 = 1
 const FOLLOW: i64 = 2
 const BY_TRACK: i64 = 3
 const ALONG: i64 = 6
 const ASTRAY: i64 = 7
+const WAGON: i64 = 8
+const ROUND: i64 = 9
+const ROUND_FACING: i64 = 10
 const ALONG_TURNED: i64 = 11
 /// What animations are for.
-const REST: u64 = 0
+pub const REST: u64 = 0
 const GOING: u64 = 1
 const FALLING: u64 = 7
 const LANDING: u64 = 8
+const HURT: [u64; 3] = [5, 6, 22]
+/// Nobody met: the games' 255.
+pub const NOBODY: i64 = 255
 /// Orders of a track.
 const BODY: u64 = 2
 const ANIM: u64 = 3
@@ -104,14 +117,14 @@ pub fn kit(stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, track: Ve
     k
 }
 
-priv fn Kit.adds_sprite(mut k: Kit, stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, sprite: i64) {
+pub fn Kit.adds_sprite(mut k: Kit, stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, sprite: i64) {
     for g in k.guises { if g.use == sprite { return } }
     let look = stage.look_as(scene, index, 0, sprite)
     if look is .Nothing || look is .Missing { return }
     k.guises.push(Guise { use: sprite, shown: sprite, box: stage.box_as(scene, index, 0, look, sprite.to_u64(), [0, 0, 0, 0, 0, 0]) })
 }
 
-priv fn Kit.adds_look(mut k: Kit, stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, use: u64, cast: hqr.gallery.Cast) {
+pub fn Kit.adds_look(mut k: Kit, stage: hqr.stage.Stage, scene: hqr.scene.Scene, index: u64, use: u64, cast: hqr.gallery.Cast) {
     for g in k.guises { if g.use == use.to_i64() { return } }
     let look = stage.look_as(scene, index, use, -1)
     let .Model { slot, .. } = look else { return }
@@ -127,7 +140,7 @@ priv fn Kit.adds_look(mut k: Kit, stage: hqr.stage.Stage, scene: hqr.scene.Scene
     k.guises.push(Guise { use: use.to_i64(), shown: slot.to_i64(), box: stage.box_as(scene, index, use, look, 0, body), groups })
 }
 
-priv fn Kit.adds_act(mut k: Kit, stage: hqr.stage.Stage, who: i64, use: u64, cast: hqr.gallery.Cast) {
+pub fn Kit.adds_act(mut k: Kit, stage: hqr.stage.Stage, who: i64, use: u64, cast: hqr.gallery.Cast) {
     for a in k.acts { if a.use == use { return } }
     let .Some(slot) = stage.motion(who, use) else { return }
     if (try cast.moves(slot)).ok() is .Some(moves) { k.acts.push(Act { use, slot, moves }) }
@@ -148,6 +161,33 @@ pub struct Ground {
     seed: i64 = 1
     /// The cell last looked at, along x, up and along z.
     cell: [i64; 3] = [0, 0, 0]
+    /// LBA2: everybody in the scene, the hero first, if they are to be in each other's way; and the zones.
+    pub things: Vec<Thing> = []
+    pub zones: Vec<hqr.scene.Zone> = []
+    /// `hqr.room.codes`: what is special about a floor. Conveyors go `shift` further in this step.
+    pub codes: Vec<u8> = []
+    belt: Turn = Turn { speed: 640 }
+    shift: i64 = 0
+    /// In the first step after a scene has begun nobody moves.
+    pub first: bool = false
+    /// The last one who touched the walls did so with a corner. The game doesn't reset it for those who don't.
+    brushed: bool = false
+}
+
+/// What others see of somebody.
+pub struct Thing {
+    pub there: bool = false
+    pub at: hqr.scene.Spot = hqr.scene.Spot { x: 0, y: 0, z: 0 }
+    pub box: [i64; 6] = [0, 0, 0, 0, 0, 0]
+    pub flags: u64 = 0
+    pub beta: i64 = 0
+    pub use: u64 = 0
+    /// Where they were and how they faced when their step began.
+    pub was: hqr.scene.Spot = hqr.scene.Spot { x: 0, y: 0, z: 0 }
+    pub was_beta: i64 = 0
+    /// Who carries them, -1 for nobody, and how far they are being pushed.
+    pub by: i64 = -1
+    pub push: [i64; 2] = [0, 0]
 }
 
 /// A change at a steady speed. LBA2 keeps the speed and what is left of a thousandth, LBA1 the ends and how long it takes.
@@ -218,6 +258,29 @@ pub struct Walker {
     last: i64 = 0
     begun: i64 = 0
     rate: i64 = 0
+    /// Which of `Ground.things` this is.
+    pub me: Option<u64> = .None
+    /// Whom they ran into, and whether into a wall, in the last step.
+    pub met: i64 = NOBODY
+    pub bumped: bool = false
+    pub was: hqr.scene.Spot = hqr.scene.Spot { x: 0, y: 0, z: 0 }
+    /// How they faced when their step began. While somebody carries them: the way from there to them, and how far.
+    was_beta: i64 = 0
+    arm: i64 = 0
+    /// What is special about the floor, and whether a zone has said so.
+    code: i64 = 0
+    coded: bool = false
+    /// They fell into water or worse.
+    pub drowned: bool = false
+    /// The last label of their track, -1 for none, and its order.
+    pub label: i64 = -1
+    pub label_at: Option<u64> = .Some(0)
+    /// The last zone of the scene's scripts they were in, -1 for none.
+    pub zone: i64 = -1
+    /// `GenBody`: the character's number of the look they were given. What they have on changes when they move next.
+    pub look: i64 = 0
+    next_guise: Option<u64> = .None
+    changing: bool = false
 }
 
 const ONE: i64 = 65536
@@ -245,8 +308,8 @@ pub fn ground(units: hqr.model.Units, scene: hqr.scene.Scene, solids: Vec<u8>) -
 /// Somebody as the scene starts, not on any track yet: `StartInitObj`.
 pub fn Ground.somebody(g: Ground, a: hqr.scene.Actor, steps: Vec<hqr.script.Step>, move kit: Kit) -> Walker {
     let w = Walker {
-        flags: a.flags, mode: a.mode, info: a.info, at: a.at, home: a.at, beta: a.beta, steps: steps.clone(), speed: if a.is_sprite() || g.units == .Lba1 { a.speed } else { pace(a.speed) }, turn: Turn {},
-        sprite: a.sprite, use: a.doing, part_of_room: a.flags & hqr.people.BAKED != 0, animated: a.playing is .Some(_), kit: move kit,
+        flags: a.flags, mode: a.mode, info: a.info, at: a.at, home: a.at, beta: a.beta, steps: steps.clone(), speed: if a.is_sprite() || g.units == .Lba1 || a.mode == WAGON { a.speed } else { pace(a.speed) }, turn: Turn {},
+        sprite: a.sprite, use: a.doing, look: a.look.to_i64(), part_of_room: a.flags & hqr.people.BAKED != 0, animated: a.playing is .Some(_), kit: move kit,
     }
     for s in w.steps { w.kept.push(if s.args.is_empty() { 0 } else { s.args[s.args.len() - 1] }) }
     if a.is_sprite() {
@@ -257,7 +320,7 @@ pub fn Ground.somebody(g: Ground, a: hqr.scene.Actor, steps: Vec<hqr.script.Step
         w.rate = if w.animated { a.info[3] } else { 0 }
         return w
     }
-    w.wears(g.units, a.look.to_i64())
+    w.wears(g, a.look.to_i64())
     if w.guise is .Some(_) || g.units == .Lba2 { let _ = w.plays(g, a.doing, true) }
     w.clear(g)
     w
@@ -291,27 +354,40 @@ pub fn Ground.tick(mut g: Ground) {
     } else {
         g.now += STEP2
         g.down = g.fall.delta(g.now)
+        g.shift = g.belt.delta(g.now)
     }
 }
 
 /// The random numbers of LBA1's C library, for both games. lba2cc has others.
-priv fn Ground.random(mut g: Ground) -> i64 {
+pub fn Ground.random(mut g: Ground) -> i64 {
     g.seed = (g.seed * 1103515245 + 12345) & 0xFFFFFFFF
     g.seed >> 16 & 0x7FFF
 }
 
-priv fn Ground.below(mut g: Ground, n: i64) -> i64 { if n == 0 { 0 } else { g.random() % n } }
+pub fn Ground.below(mut g: Ground, n: i64) -> i64 { if n == 0 { 0 } else { g.random() % n } }
 
-priv fn Ground.point(g: Ground, i: i64) -> hqr.scene.Spot {
+pub fn Ground.point(g: Ground, i: i64) -> hqr.scene.Spot {
     if i >= 0 && i.to_u64() < g.points.len() { g.points[i.to_u64()] } else { hqr.scene.Spot { x: 0, y: 0, z: 0 } }
 }
 
 /// One step of somebody. `others` is where whoever they follow is, and how they face.
 pub fn Walker.goes(mut w: Walker, mut g: Ground, other: Option<(hqr.scene.Spot, i64)>) {
+    w.steps_on(mut g, other)
+    w.is_drawn()
+}
+
+/// The same without being drawn after it.
+pub fn Walker.steps_on(mut w: Walker, mut g: Ground, other: Option<(hqr.scene.Spot, i64)>) {
+    if g.carrier_of(w) < 0 { w.was_beta = w.beta }
     if w.guise is .Some(_) { w.faces(mut g, other) }
-    let old = w.at
+    w.was = w.at
     if w.step is .Some(_) { w.follows(mut g) }
-    if w.guise is .Some(_) { w.moves(mut g, old) }
+    if w.guise is .Some(_) && !g.first { w.moves(mut g, w.was) }
+    w.shows_to(mut g)
+}
+
+/// They are in the picture as they are now, from which a new animation goes on.
+pub fn Walker.is_drawn(mut w: Walker) {
     w.drawn = w.part
     if w.drawing { w.fresh = false }
     w.noted = false
@@ -386,7 +462,7 @@ priv fn Walker.bends(mut w: Walker, g: Ground, to: i64) {
 }
 
 /// `ClearRealAngle`
-priv fn Walker.clear(mut w: Walker, g: Ground) {
+pub fn Walker.clear(mut w: Walker, g: Ground) {
     w.turn = Turn { since: g.now, cur: w.beta & g.last_angle(), end: w.beta & g.last_angle() }
 }
 
@@ -408,7 +484,7 @@ priv fn Turn.old_angle(mut t: Turn, now: i64) -> i64 {
 /// `DoDir`
 priv fn Walker.faces(mut w: Walker, mut g: Ground, other: Option<(hqr.scene.Spot, i64)>) {
     if w.falling { return }
-    if !w.is_sprite() {
+    if !w.is_sprite() && w.mode != WAGON && (w.mode != BY_HAND || g.units == .Lba1) {
         if g.units == .Lba1 { w.beta = w.turn.old_angle(g.now) } else if w.masters { w.turn.restart(g.now) } else { w.beta = w.turn.bounded(g.now) & 4095 }
     }
     match w.mode {
@@ -426,8 +502,31 @@ priv fn Walker.faces(mut w: Walker, mut g: Ground, other: Option<(hqr.scene.Spot
                 w.clear(g)
             }
         }
+        BY_HAND => if g.units == .Lba2 {
+            w.turn.change(g.now, 0)
+            if w.masters { w.turn.restart(g.now) }
+        }
+        ROUND | ROUND_FACING => if w.speed != 0 && g.units == .Lba2 { w.circles(g) }
         _ => {}
     }
+}
+
+/// `MOVE_CIRCLE`: around a point, as far from it as they were.
+priv fn Walker.circles(mut w: Walker, g: Ground) {
+    if w.info[2] == 0 { w.info[2] = g.now }
+    let middle = g.point(w.info[3])
+    let angle = (g.now - w.info[2]) * 320 / w.speed + w.info[1]
+    let (x, z) = g.compass.turned(0, w.info[0], angle)
+    w.at.x = middle.x + x
+    w.at.z = middle.z + z
+    w.beta = angle + (if w.mode == ROUND { 1024 } else { 2048 }) & 4095
+}
+
+/// Starts to go around the point in `info`.
+pub fn Walker.orbits(mut w: Walker, g: Ground, since: i64) {
+    let middle = g.point(w.info[3])
+    let (x, z) = (w.at.x - middle.x, w.at.z - middle.z)
+    w.info = [hqr.compass.distance(x, z), g.compass.way(x, z), since, w.info[3]]
 }
 
 /// `MOVE_RANDOM`: somewhere else now and then, and back from a wall. When next is in the first two numbers.
@@ -462,6 +561,33 @@ priv fn Walker.follows(mut w: Walker, mut g: Ground) {
     }
 }
 
+/// Another track, or none: `CleanTrack` and `Track_SetLabel`.
+pub fn Walker.sent(mut w: Walker, to: Option<u64>) {
+    if w.step is .Some(at) && at < w.steps.len() {
+        w.turns = false
+        match w.steps[at].code {
+            FACE_HERO | ANGLE_RANDOM => w.kept[at] = -1
+            WAIT_ANIMS | WAIT_SECONDS | WAIT_TENTHS | WAIT_SECONDS_RANDOM | WAIT_TENTHS_RANDOM => w.kept[at] = 0
+            ANGLE => w.kept[at] &= 0x7FFF
+            LOOP => w.kept[at] = w.steps[at].args[0]
+            _ => {}
+        }
+    }
+    w.step = to
+    if to is .Some(at) && at < w.steps.len() && w.steps[at].code == LABEL { w.passes(at) }
+}
+
+priv fn Walker.passes(mut w: Walker, at: u64) {
+    w.label = w.steps[at].args[0]
+    w.label_at = .Some(at)
+}
+
+/// The first place in the track with that label.
+pub fn Walker.labelled(w: Walker, label: i64) -> Option<u64> {
+    for i in 0..w.steps.len() { if w.steps[i].code == LABEL && w.steps[i].args[0] == label { return .Some(i) } }
+    .None
+}
+
 /// Does one order. Whether the next one follows at once; if this one has to wait, it is next again.
 priv fn Walker.obeys(mut w: Walker, mut g: Ground, s: hqr.script.Step, at: u64) -> bool {
     let first = if s.args.is_empty() { 0 } else { s.args[0] }
@@ -472,14 +598,11 @@ priv fn Walker.obeys(mut w: Walker, mut g: Ground, s: hqr.script.Step, at: u64) 
             return false
         }
         BODY => {
-            w.wears(g.units, first)
+            w.wears(g, first)
             true
         }
         NO_BODY => {
-            if !w.is_sprite() {
-                w.guise = .None
-                w.box = [0, 0, 0, 0, 0, 0]
-            }
+            w.wears(g, -1)
             true
         }
         ANIM => w.plays(g, first.to_u64(), false)
@@ -542,6 +665,11 @@ priv fn Walker.obeys(mut w: Walker, mut g: Ground, s: hqr.script.Step, at: u64) 
         POS_POINT => {
             if w.is_sprite() { w.speed = 0 }
             w.at = g.point(first)
+            w.lets_go(mut g)
+            true
+        }
+        LABEL => {
+            w.passes(at)
             true
         }
         GOTO => {
@@ -672,7 +800,7 @@ priv fn Walker.obeys_frames(mut w: Walker, g: Ground, code: u64, given: i64) -> 
 // How they look.
 
 /// `InitSprite`
-priv fn Walker.shows(mut w: Walker, sprite: i64) {
+pub fn Walker.shows(mut w: Walker, sprite: i64) {
     w.sprite = sprite
     for i in 0..w.kit.guises.len() {
         if w.kit.guises[i].use == sprite {
@@ -683,20 +811,39 @@ priv fn Walker.shows(mut w: Walker, sprite: i64) {
 }
 
 /// `InitBody`
-priv fn Walker.wears(mut w: Walker, units: hqr.model.Units, look: i64) {
+pub fn Walker.wears(mut w: Walker, g: Ground, look: i64) {
     if w.is_sprite() { return }
     let found: Option<u64> = .None
     for i in 0..w.kit.guises.len() { if w.kit.guises[i].use == look { found = .Some(i) } }
-    if found is .Some(i) {
-        if units == .Lba1 && w.guise is .Some(was) && was == i { return }
-        w.dressed = true
-        w.box = w.kit.guises[i].box
-    } else { w.box = [0, 0, 0, 0, 0, 0] }
-    w.guise = found
+    let .Some(i) = found else {
+        w.box = [0, 0, 0, 0, 0, 0]
+        w.guise = .None
+        w.changing = false
+        w.look = NOBODY
+        return
+    }
+    if g.units == .Lba1 && w.guise is .Some(was) && was == i { return }
+    w.box = w.kit.guises[i].box
+    if g.units == .Lba2 && w.shown() == w.kit.guises[i].shown && !g.first { return }
+    w.dressed = true
+    w.look = look
+    if g.units == .Lba1 || w.guise is .None || g.first {
+        w.guise = found
+        w.changing = false
+    } else {
+        w.next_guise = found
+        w.changing = true
+    }
+}
+
+/// `ObjectInitBody` leaves what they have on until the animation goes on.
+priv fn Walker.changes(mut w: Walker) {
+    if w.changing { w.guise = w.next_guise }
+    w.changing = false
 }
 
 /// `InitAnim`, on and on or once. Whether it is that animation now.
-priv fn Walker.plays(mut w: Walker, g: Ground, use: u64, start: bool) -> bool {
+pub fn Walker.plays(mut w: Walker, g: Ground, use: u64, start: bool) -> bool {
     let old = g.units == .Lba1
     if w.is_sprite() || old && w.guise is .None { return false }
     if old && w.act is .Some(_) && use == w.use { return true }
@@ -749,6 +896,7 @@ priv fn Walker.find(w: Walker, use: u64) -> Option<u64> {
 
 /// `ObjectInitAnim`, and what `InitAnim` of LBA1 does: from how they stand now to the first frame.
 priv fn Walker.begins(mut w: Walker, g: Ground, i: u64) {
+    w.changes()
     if g.units == .Lba2 && w.act is .Some(was) && w.kit.acts[was].slot == w.kit.acts[i].slot { return }
     let new = w.act is .None
     if !new { w.leaves() }
@@ -780,13 +928,32 @@ priv fn Walker.halt(mut w: Walker) {
     w.swung = [0, 0, 0]
 }
 
+/// `SetAnim`: an animation as if they had never had another.
+pub fn Walker.restarts(mut w: Walker, g: Ground, use: u64) {
+    w.once = false
+    w.alpha = 0
+    w.tilt = [0, 0]
+    w.guise = .None
+    w.changing = false
+    w.left = []
+    if w.is_sprite() { return }
+    w.act = .None
+    w.halt()
+    w.wears(g, if w.look == NOBODY { -1 } else { w.look })
+    let _ = w.plays(g, use, true)
+}
+
 /// `ObjectSetFrame`
-priv fn Walker.set_frame(mut w: Walker, g: Ground, frame: u64) {
+pub fn Walker.set_frame(mut w: Walker, g: Ground, frame: u64) {
     let .Some(i) = w.act else { return }
     let count = w.kit.acts[i].moves.frames_len()
     if frame >= count { return }
+    w.changes()
     w.halt()
     w.since = g.now
+    w.fresh = false
+    w.noted = false
+    w.drawing = false
     w.from = .Frame { at: frame }
     w.frame = if frame + 1 == count { 0 } else { frame + 1 }
     w.rules = w.kit.acts[i].moves.rules(w.frame)
@@ -830,14 +997,25 @@ priv fn Walker.posed(w: Walker, part: i64) -> Vec<hqr.model.Joint> {
 /// `DoAnim`, from `old`.
 priv fn Walker.moves(mut w: Walker, mut g: Ground, old: hqr.scene.Spot) {
     let to = w.at
-    if w.is_sprite() { w.glides(g, mut to) } else if w.act is .Some(i) {
+    if w.is_sprite() {
+        w.glides(g, mut to)
+        if w.flags & PUSHABLE != 0 && !w.falling && w.me is .Some(me) {
+            to = hqr.scene.Spot { x: to.x + g.things[me].push[0], y: to.y, z: to.z + g.things[me].push[1] }
+            g.things[me].push = [0, 0]
+        }
+    } else if w.act is .Some(i) {
         if g.units == .Lba1 { w.paces1(g, i, mut to) } else {
             w.paces2(g, i, mut to)
             w.at = old
         }
     }
+    if g.units == .Lba2 { w.is_carried(mut g, mut to) }
     if w.falling { to = hqr.scene.Spot { x: old.x, y: old.y + g.down, z: old.z } }
-    if w.flags & WALLS != 0 && !w.lands(mut g, old, mut to) { return }
+    if g.units == .Lba2 { w.treads(g, mut to) }
+    if w.flags & WALLS != 0 {
+        if !w.lands(mut g, old, mut to) { return }
+    } else if g.units == .Lba2 && w.flags & MEETS != 0 { w.meets(mut g, mut to) }
+    if g.brushed { w.bumped = true }
     let (low, high): (i64, i64) = if g.units == .Lba1 { (0, 63 * CELL) } else { (CELL / 2, 64 * CELL - CELL / 2) }
     w.at = hqr.scene.Spot { x: std.num.clamp(to.x, low, high), y: if w.flags & DEEP != 0 { to.y } else { std.num.max(to.y, 0) }, z: std.num.clamp(to.z, low, high) }
 }
@@ -892,6 +1070,7 @@ priv fn Walker.stops(mut w: Walker, g: Ground, mut to: hqr.scene.Spot) {
 
 /// `ObjectSetInterDep` and `GereObjAnim`: as far as the animation takes them by now.
 priv fn Walker.paces2(mut w: Walker, g: Ground, i: u64, mut to: hqr.scene.Spot) {
+    w.changes()
     let step = w.kit.acts[i].moves.stride(w.frame)
     let gone = g.now - w.since
     let dressed = w.dressed
@@ -928,6 +1107,12 @@ priv fn Walker.paces2(mut w: Walker, g: Ground, i: u64, mut to: hqr.scene.Spot) 
     if !last { return }
     if w.once { w.goes_on(g) }
     w.ended = true
+}
+
+/// Their animation goes on, wherever it would take them.
+pub fn Walker.breathes(mut w: Walker, g: Ground) {
+    let to = w.at
+    if g.units == .Lba2 && w.act is .Some(i) { w.paces2(g, i, mut to) }
 }
 
 /// An angle as the short way there.
@@ -1040,12 +1225,18 @@ priv fn Walker.lands(mut w: Walker, mut g: Ground, old: hqr.scene.Spot, mut to: 
     if under == 1 {
         to.y = to.y / STOREY * STOREY + STOREY
         w.at.y = to.y
-    } else { w.level(g, under, mut to) }
+    } else if !w.on_rails() { w.level(g, under, mut to) }
+    if new && w.flags & MEETS != 0 { w.meets(mut g, mut to) }
+    if new && w.falling && g.carrier_of(w) >= 0 { w.touches(g) }
     w.blocked = false
+    g.brushed = false
     if !new || w.flags & FLOOR_ONLY == 0 {
+        let there = to
         for c in [(0u64, 4u64), (1, 4), (1, 5), (0, 5)] { w.corner(mut g, old, mut to, w.box[c.0], w.box[c.1]) }
+        if new && to != there && w.overlaps(g, to) { to = old }
     }
     let at = g.solid(to.x, to.y, to.z)
+    if new { w.bumped = false }
     if at == 1 {
         if w.falling {
             w.touches(g)
@@ -1060,11 +1251,11 @@ priv fn Walker.lands(mut w: Walker, mut g: Ground, old: hqr.scene.Spot, mut to: 
     }
     if at != 0 {
         if w.falling { w.touches(g) }
-        w.level(g, at, mut to)
+        if g.carrier_of(w) < 0 && !w.on_rails() { w.level(g, at, mut to) }
         w.falling = false
         return true
     }
-    if w.flags & FALLS == 0 { return true }
+    if w.flags & FALLS == 0 || g.carrier_of(w) >= 0 { return true }
     let below = g.solid(to.x, to.y - 1, to.z)
     if below != 0 {
         if w.falling { w.touches(g) }
@@ -1079,16 +1270,27 @@ priv fn Walker.lands(mut w: Walker, mut g: Ground, old: hqr.scene.Spot, mut to: 
         return true
     }
     if w.floats { return true }
-    if !w.falling { to.y -= STOREY / 2 }
-    // Nobody is there to stand on, so half a storey is not given back.
-    to.y += if w.falling { 0 } else { STOREY / 2 }
-    if w.is_sprite() {
+    if !w.falling {
+        to.y -= STOREY / 2
+        w.meets(mut g, mut to)
+        if w.met == NOBODY { to.y += STOREY / 2 }
+    }
+    if w.met != NOBODY {
+        if w.falling { w.touches(g) }
+        return true
+    }
+    if w.mode == WAGON {
+        if w.info[0] == 0 { w.falling = true }
+    } else if w.is_sprite() {
         for c in [(0u64, 4u64), (0, 5), (1, 4), (1, 5)] { if g.solid(to.x + w.box[c.0], to.y - 1, to.z + w.box[c.1]) == 1 { return true } }
         w.falling = true
     } else if g.solid(to.x, to.y - STOREY / 2, to.z) == 0 {
         w.falls_into(g, FALLING, false)
         w.falling = true
-    } else { to.y = g.cell[1] * STOREY + STOREY }
+    } else {
+        to.y = g.cell[1] * STOREY + STOREY
+        if new { w.meets(mut g, mut to) }
+    }
     true
 }
 
@@ -1108,6 +1310,7 @@ priv fn Walker.corner(mut w: Walker, mut g: Ground, old: hqr.scene.Spot, mut to:
     if !new || under > 1 { w.level(g, under, mut c) }
     if g.solid(c.x, c.y, c.z) != 1 { return }
     w.blocked = true
+    g.brushed = new
     let (at_x, at_z) = (g.solid(old.x + x, c.y, c.z) == 1, g.solid(c.x, c.y, old.z + z) == 1)
     if !new {
         if at_z {
@@ -1125,3 +1328,244 @@ priv fn Walker.corner(mut w: Walker, mut g: Ground, old: hqr.scene.Spot, mut to:
 priv fn clear_of(old: i64, at: i64, low: i64, high: i64) -> i64 {
     if old > at { (at / CELL + 1) * CELL - low } else { at / CELL * CELL - high - 1 }
 }
+
+// The others, in LBA2.
+
+priv fn Ground.carrier_of(g: Ground, w: Walker) -> i64 { if w.me is .Some(me) { g.things[me].by } else { -1 } }
+
+/// Tells the others how they are now.
+pub fn Walker.shows_to(w: Walker, mut g: Ground) {
+    let .Some(me) = w.me else { return }
+    let (by, push) = (g.things[me].by, g.things[me].push)
+    g.things[me] = Thing { there: w.guise is .Some(_), at: w.at, box: w.box, flags: w.flags, beta: w.beta, use: w.use, was: w.was, was_beta: w.was_beta, by, push }
+}
+
+/// `CheckCarrier`: nobody is carried by `who` any more.
+pub fn Ground.drops(mut g: Ground, who: u64) {
+    if g.things[who].flags & CARRIER == 0 { return }
+    for i in 0..g.things.len() { if g.things[i].by == who.to_i64() { g.things[i].by = -1 } }
+}
+
+/// Put somewhere else, they are in the zone there, and neither carry anybody nor are carried.
+pub fn Walker.lets_go(mut w: Walker, mut g: Ground) {
+    let .Some(me) = w.me else { return }
+    w.enters(g)
+    g.drops(me)
+    g.things[me].by = -1
+}
+
+/// `CheckZoneSce`, for the zones that anybody can be in.
+pub fn Walker.enters(mut w: Walker, g: Ground) {
+    let y = std.num.max(w.at.y, 0)
+    w.zone = -1
+    w.coded = false
+    for z in g.zones {
+        if z.kind != SCRIPTED && z.kind != CONVEYOR || !z.has(hqr.scene.Spot { x: w.at.x, y, z: w.at.z }) { continue }
+        if z.kind == SCRIPTED { w.zone = z.number } else if z.info[1] != 0 && g.carrier_of(w) < 0 {
+            let code: i64 = match z.info[2] { 1 => NORTHWARD, 2 => SOUTHWARD, 4 => EASTWARD, 8 => WESTWARD, _ => 0 }
+            if code != 0 {
+                w.code = code << 4
+                w.coded = true
+            }
+        }
+    }
+}
+
+/// Kinds of zones, and kinds of floors.
+const SCRIPTED: i64 = 2
+const CONVEYOR: i64 = 7
+const WATER: i64 = 1
+const WESTWARD: i64 = 3
+const EASTWARD: i64 = 4
+const NORTHWARD: i64 = 5
+const SOUTHWARD: i64 = 6
+const LAVA: i64 = 9
+const GAS: i64 = 11
+const MOVING_LAVA: i64 = 13
+const MOVING_GAS: i64 = 14
+const MOVING_WATER: i64 = 15
+
+/// `ZonePointInBox`
+pub fn hqr.scene.Zone.has(z: hqr.scene.Zone, at: hqr.scene.Spot) -> bool {
+    at.x >= z.low.x && at.x < z.high.x && at.y >= z.low.y && at.y <= z.high.y && at.z >= z.low.z && at.z < z.high.z
+}
+
+priv fn Walker.on_rails(w: Walker) -> bool { w.mode == WAGON && w.info[0] != 0 }
+
+/// `PtrWorldCodeBrick`
+priv fn Ground.code_at(g: Ground, x: i64, y: i64, z: i64) -> i64 {
+    let side = hqr.room.SIDE.to_i64()
+    if x < 0 || y < 0 || z < 0 || x >= side * CELL || z >= side * CELL || y >= hqr.room.LAYERS.to_i64() * STOREY { return 0 }
+    let at = ((z / CELL * side + x / CELL) * hqr.room.LAYERS.to_i64() + y / STOREY).to_u64()
+    if at < g.codes.len() { g.codes[at].to_i64() } else { 0 }
+}
+
+/// `GereCodesJeu`: what the floor does to them.
+priv fn Walker.treads(mut w: Walker, g: Ground, mut to: hqr.scene.Spot) {
+    if w.flags & ON_CODES == 0 {
+        w.code = 0
+        return
+    }
+    if !w.coded {
+        let new = g.code_at(to.x, to.y - 1, to.z)
+        let old = w.code >> 4
+        // A thing is still on what one of its corners is on.
+        let stays = false
+        if w.is_sprite() && new >> 4 == 0 && old != 0 {
+            for c in [(0u64, 4u64), (0, 5), (1, 4), (1, 5)] { if g.code_at(to.x + w.box[c.0], to.y - 1, to.z + w.box[c.1]) >> 4 == old { stays = true } }
+        }
+        w.code = if stays { w.code & 0xF0 | new & 15 } else { new }
+    }
+    let turned: i64 = match w.code >> 4 {
+        WATER | LAVA | GAS | MOVING_LAVA | MOVING_GAS | MOVING_WATER => {
+            w.drowned = true
+            return
+        }
+        WESTWARD => {
+            to.x -= g.shift
+            3072
+        }
+        EASTWARD => {
+            to.x += g.shift
+            1024
+        }
+        NORTHWARD => {
+            to.z -= g.shift
+            2048
+        }
+        SOUTHWARD => {
+            to.z += g.shift
+            0
+        }
+        _ => return
+    }
+    if w.is_sprite() { w.beta = turned }
+}
+
+/// `CheckCarryBy`: they go where whoever carries them goes, and turn with them.
+priv fn Walker.is_carried(mut w: Walker, mut g: Ground, mut to: hqr.scene.Spot) {
+    let .Some(me) = w.me else { return }
+    if g.things[me].by < 0 { return }
+    let c = g.things[g.things[me].by.to_u64()].clone()
+    if (to.x != w.at.x || to.z != w.at.z) && w.mode != WAGON { w.holds_on(g, c, to) }
+    let (x, z) = (to.x - c.was.x, to.z - c.was.z)
+    let by = c.beta - c.was_beta
+    let turns = c.flags & hqr.scene.SPRITE == 0 && by != 0 && std.i64.abs(by) <= 1024
+    if turns {
+        let round = g.compass.turned(0, w.arm, c.beta + w.was_beta)
+        x = round.0
+        z = round.1
+        w.beta = w.beta + by & 4095
+        if w.mode != BY_HAND && w.mode != WAGON { w.clear(g) }
+    }
+    to = hqr.scene.Spot { x: x + c.at.x, y: to.y - c.was.y + c.at.y, z: z + c.at.z }
+    if turns {
+        // Not off its edge.
+        if to.x + w.box[1] <= c.at.x + c.box[0] { to.x = c.at.x + c.box[0] + 1 - w.box[1] }
+        if to.x + w.box[0] >= c.at.x + c.box[1] { to.x = c.at.x + c.box[1] - 1 - w.box[0] }
+        if to.z + w.box[5] <= c.at.z + c.box[4] { to.z = c.at.z + c.box[4] + 1 - w.box[5] }
+        if to.z + w.box[4] >= c.at.z + c.box[5] { to.z = c.at.z + c.box[5] - 1 - w.box[4] }
+    } else if !(w.touching(to, c) && w.is_on(to, c)) { g.things[me].by = -1 }
+}
+
+/// Keeps where they are on whoever carries them.
+priv fn Walker.holds_on(mut w: Walker, g: Ground, c: Thing, to: hqr.scene.Spot) {
+    w.was_beta = g.compass.way(to.x - c.at.x, to.z - c.at.z) - c.beta & 4095
+    w.arm = hqr.compass.distance(to.x - c.at.x, to.z - c.at.z)
+}
+
+/// Whether their boxes meet.
+priv fn Walker.touching(w: Walker, to: hqr.scene.Spot, o: Thing) -> bool {
+    to.x + w.box[0] < o.at.x + o.box[1] && to.x + w.box[1] > o.at.x + o.box[0] && to.z + w.box[4] < o.at.z + o.box[5] && to.z + w.box[5] > o.at.z + o.box[4]
+}
+
+priv fn Walker.level_with(w: Walker, to: hqr.scene.Spot, o: Thing) -> bool { to.y + w.box[2] < o.at.y + o.box[3] && to.y + w.box[3] > o.at.y + o.box[2] }
+
+/// Whether their feet are near its top.
+priv fn Walker.is_on(w: Walker, to: hqr.scene.Spot, o: Thing) -> bool {
+    let (feet, top) = (to.y + w.box[2], o.at.y + o.box[3])
+    feet <= top + 1 && feet > top - STOREY && to.y + w.box[3] > o.at.y + o.box[2]
+}
+
+/// `IsObjCol`
+priv fn Walker.overlaps(w: Walker, g: Ground, to: hqr.scene.Spot) -> bool {
+    let .Some(me) = w.me else { return false }
+    for i in 0..g.things.len() {
+        let o = g.things[i].clone()
+        if i != me && o.there && o.by != me.to_i64() && w.touching(to, o) && w.level_with(to, o) { return true }
+    }
+    false
+}
+
+/// `CheckObjCol`: beside whoever they run into, or up on what carries people. Who can be pushed is, by the next step.
+priv fn Walker.meets(mut w: Walker, mut g: Ground, mut to: hqr.scene.Spot) {
+    w.met = NOBODY
+    let .Some(me) = w.me else { return }
+    // How low and high they are is looked at once.
+    let height = to
+    for i in 0..g.things.len() {
+        // Once put somewhere else they can still be in the same one's way.
+        for _ in 0..MOST {
+            let o = g.things[i].clone()
+            if i == me || !o.there || o.by == me.to_i64() || !w.touching(to, o) || !w.level_with(height, o) { break }
+            w.met = i.to_i64()
+            if w.mode == WAGON && o.flags & hqr.scene.SPRITE == 0 { return }
+            let on = w.is_on(height, o)
+            if on && o.flags & CARRIER != 0 {
+                to.y = o.at.y + o.box[3] - w.box[2] + 1
+                if g.things[me].by != i.to_i64() && w.mode != WAGON {
+                    w.holds_on(g, o, to)
+                    g.things[me].by = i.to_i64()
+                }
+                break
+            }
+            // The game would hurt them now.
+            let above = on && o.flags & CARRIER == 0 && o.flags & hqr.scene.SPRITE == 0 && o.use != HURT[0] && o.use != HURT[1] && o.use != HURT[2]
+            if o.flags & PUSHABLE != 0 && w.flags & PUSHABLE == 0 { w.pushes(mut g, i, to) }
+            if above && w.flags & CARRIER != 0 {
+                to = w.was
+                break
+            }
+            if !w.steps_aside(mut g, o, mut to, above) { break }
+        }
+    }
+}
+
+/// Out of its box the shortest way. For somebody who came from above the ground there has to be free, which is looked for
+/// on each side, and then all is tried again.
+priv fn Walker.steps_aside(w: Walker, mut g: Ground, o: Thing, mut to: hqr.scene.Spot, above: bool) -> bool {
+    let (x0, x1, z0, z1) = (to.x + w.box[0], to.x + w.box[1], to.z + w.box[4], to.z + w.box[5])
+    let (ox0, ox1, oz0, oz1) = (o.at.x + o.box[0], o.at.x + o.box[1], o.at.z + o.box[4], o.at.z + o.box[5])
+    let x = std.num.min(std.i64.abs(ox1 - x0), std.i64.abs(x1 - ox0))
+    let z = std.num.min(std.i64.abs(oz1 - z0), std.i64.abs(z1 - oz0))
+    let side: u64 = if x < z { if x0 < ox0 || to.x <= o.at.x { 0 } else { 1 } } else if z0 < oz0 || to.z <= o.at.z { 2 } else { 3 }
+    let from = to
+    for turn in 0u64..4 {
+        to.x = from.x
+        to.z = from.z
+        match (side + turn) % 4 {
+            0 => to.x -= x
+            1 => to.x += x
+            2 => to.z -= z
+            _ => to.z += z
+        }
+        if !above { return false }
+        if g.solid(to.x, to.y, to.z) == 0 { return true }
+    }
+    false
+}
+
+/// Gives it a push: a box one way at a time, anything else as far as they went.
+priv fn Walker.pushes(w: Walker, mut g: Ground, i: u64, to: hqr.scene.Spot) {
+    let o = g.things[i].clone()
+    if o.flags & BOXY == 0 {
+        g.things[i].push = [to.x - w.was.x, to.z - w.was.z]
+        return
+    }
+    let way = quarter(g.compass.way(o.at.x - to.x, o.at.z - to.z))
+    if way != quarter(w.beta) { return }
+    let far = CELL / 8
+    if way % 2 == 1 { g.things[i].push[0] = if way == 1 { far } else { -far } } else { g.things[i].push[1] = if way == 0 { far } else { -far } }
+}
+
+priv fn quarter(angle: i64) -> i64 { (angle + 512 & 4095) / 1024 }
