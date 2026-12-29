@@ -202,7 +202,7 @@ priv fn Matrix.about(m: Matrix, angle: i64, i: u64, j: u64) -> Matrix {
     out
 }
 
-priv fn sine(angle: i64) -> i64 {
+fn sine(angle: i64) -> i64 {
     std.f64.round_ties_even(std.f64.sin((angle & 1023).to_f64() * std.f64.TAU / 1024.0) * UNIT.to_f64()).to_i64()
 }
 

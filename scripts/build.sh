@@ -143,13 +143,25 @@ people() {
     awk '/^(void[ \t]+(InitBodyZV|DrawRecover3|RefreshGrille|PtrAffGraph|ClearScreenMinMax|AdjustScreenMinMax)|S32 DrawRecover|U8 \*GetPtrSprite)\(/ { on = 1 }
         on; /^}\r?$/ { on = 0 }' "$room/FICHE.CPP" "$room/INTEXT.CPP" "$room/EXTRA.CPP" > build/people/parts.inc
     [ "$(grep -c '^}' build/people/parts.inc)" = 8 ]
-    clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -Ibuild/people -I"$lib/H" -I"$room" -I"$ext" \
-        -Ibuild/empty -DLZ_CPP="\"$lz\"" -DGRILLE_CPP="\"$PWD/build/people/GRILLE.CPP\"" -DSCENES_INC="\"$PWD/build/lba2cc-scenes.inc\"" \
-        -DPEOPLE_INC="\"$PWD/build/people/parts.inc\"" cpp/people.cpp "$room"/DISKFUNC.CPP "$room"/OBJECT.CPP "$room"/GLOBAL.CPP \
-        "$room"/GRILLE_A.CPP "$room"/SORT.CPP "$ext"/LBA_EXT.CPP "$lib"/3D/*.CPP "$lib"/ANIM/*.CPP "$lib"/OBJECT/AFF_OBJ.CPP \
-        build/POLYTEXT.CPP $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) "$lib"/SVGA/GRAPH.CPP "$lib"/SVGA/SCALESPI.CPP \
-        "$lib"/SVGA/CLIP.CPP "$lib"/SVGA/CALCMASK.CPP "$lib"/SVGA/COPYMASK.CPP "$lib"/SVGA/CPYBLOCK.CPP "$lib"/SYSTEM/UTILS.CPP "$lib"/SYSTEM/FASTCPYF.CPP \
-        -Wl,-dead_strip,-undefined,dynamic_lookup,-no_fixup_chains -o build/hqr-cpp-people
+    # And the same people walking, which takes the same files and the tracks' own.
+    here=$PWD
+    mkdir -p build/people/parts
+    # An animation of more groups than the last one takes the new ones from its first frame. ANIM.ASM counts their eight
+    # bytes; ANIM.CPP counts them as eight numbers of four and reads elsewhere.
+    sed 's/(increasedToNbGroups + 1) \* 8;/(increasedToNbGroups + 1) * 2;/' "$lib/ANIM/ANIM.CPP" > build/people/ANIM.CPP
+    grep -q 'NbGroups + 1) \* 2;' build/people/ANIM.CPP
+    (cd build/people/parts && clang++ -c -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$here/build/people" -I"$lib/H" \
+        -I"$room" -I"$ext" -I"$here/build/empty" -DLZ_CPP="\"$lz\"" -DGRILLE_CPP="\"$here/build/people/GRILLE.CPP\"" \
+        -DSCENES_INC="\"$here/build/lba2cc-scenes.inc\"" -DPEOPLE_INC="\"$here/build/people/parts.inc\"" "$here"/cpp/people.cpp "$here"/cpp/walks.cpp \
+        "$room"/GERETRAK.CPP "$room"/DISKFUNC.CPP "$room"/OBJECT.CPP "$room"/GLOBAL.CPP \
+        "$room"/GRILLE_A.CPP "$room"/SORT.CPP "$ext"/LBA_EXT.CPP "$lib"/3D/*.CPP $(ls "$lib"/ANIM/*.CPP | grep -v /ANIM.CPP) "$here"/build/people/ANIM.CPP "$lib"/OBJECT/AFF_OBJ.CPP \
+        "$here"/build/POLYTEXT.CPP $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) "$lib"/SVGA/GRAPH.CPP "$lib"/SVGA/SCALESPI.CPP \
+        "$lib"/SVGA/CLIP.CPP "$lib"/SVGA/CALCMASK.CPP "$lib"/SVGA/COPYMASK.CPP "$lib"/SVGA/CPYBLOCK.CPP "$lib"/SYSTEM/UTILS.CPP "$lib"/SYSTEM/FASTCPYF.CPP)
+    parts=$(ls build/people/parts/*.o | grep -v -e '/people.o$' -e '/walks.o$' -e '/stand_ins.o$')
+    clang++ build/people/parts/people.o $parts -Wl,-dead_strip,-undefined,dynamic_lookup,-no_fixup_chains -o build/hqr-cpp-people
+    python3 cpp/stand_ins.py build/people/parts/stand_ins.c build/people/parts/walks.o $parts
+    clang -w -c build/people/parts/stand_ins.c -o build/people/parts/stand_ins.o
+    clang++ build/people/parts/walks.o build/people/parts/stand_ins.o $parts -o build/hqr-cpp-walks
 }
 also people
 # The scripts of both games, by their own DoTrack and DoLife. Those call most of a game, so whatever isn't there gets a

@@ -90,7 +90,7 @@ test "reads a scene of LBA1 to its last byte" {
     assert person.at == Spot { x: 512, y: 256, z: 1024 } && person.hit == 4 && person.options == 129
     assert person.beta == 256 && person.speed == 30 && person.mode == 3 && person.info == [1, 2, 3, 4]
     assert person.bonus == 5 && person.colour == 6 && person.armour == 7 && person.points == 8
-    assert person.life.len == 1 && !person.is_sprite() && !person.is_hidden() && !person.is_bare()
+    assert person.life.len == 1 && !person.is_sprite() && !person.is_hidden()
     assert door.is_sprite() && door.is_hidden() && door.is_clipped() && door.sprite == 15 && door.info[1] == -20
     assert s.zones[0].kind == 6 && s.zones[0].number == 2 && s.zones[0].high.x == 511 && s.zones[0].info == [11, 12, 13, 14, 0, 0, 0, 0]
     assert s.points == [Spot { x: 1, y: 2, z: 3 }, Spot { x: 4, y: 5, z: -6 }]

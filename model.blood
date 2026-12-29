@@ -267,11 +267,13 @@ pub struct Moves {
 pub enum Units { Lba1, Lba2 }
 
 /// `wait` is in milliseconds, from the frame before.
-struct Frame { wait: u64, joints: Vec<Joint> }
+/// How far it goes meanwhile, in the direction it faces, and how it turns, matter to who walks; `rules` is LBA2's 1 if
+/// that turn counts and 2 if it doesn't fall, and LBA1's anything but 0 if it doesn't.
+struct Frame { wait: u64, joints: Vec<Joint>, far: Point, swing: Point, rules: u64 }
 
 /// After a header of 8 bytes, a frame is 8 bytes, the first two its wait, then 8 for each group: the way
 /// it changes and three numbers. The first group's are about the whole model, which stays where it is
-/// here.
+/// unless `hqr.walk` moves it.
 pub fn parse_moves(data: [u8], units: Units) -> Moves fails { Fault } {
     let (count, groups, back_to) = (word(data, 0)?, word(data, 2)?, word(data, 4)?)
     let size = (groups + 1) * RECORD_BYTES
@@ -288,7 +290,10 @@ pub fn parse_moves(data: [u8], units: Units) -> Moves fails { Fault } {
             let to = signed(data, r + 2)?
             joints.push(Joint { moves: word(data, r)? & 1 == 1, x: to.x, y: to.y, z: to.z })
         }
-        m.frames.push(Frame { wait: word(data, at)? * tick(units), joints: move joints })
+        m.frames.push(Frame {
+            wait: word(data, at)? * tick(units), joints: move joints, far: signed(data, at + 2)?, swing: signed(data, at + RECORD_BYTES + 2)?,
+            rules: word(data, at + RECORD_BYTES)?,
+        })
     }
     m
 }
@@ -301,6 +306,38 @@ pub fn Moves.frames_len(m: Moves) -> u64 { m.frames.len() }
 pub fn Moves.wait(m: Moves, i: u64) -> u64 { m.frames[i].wait }
 
 pub fn Moves.back_to(m: Moves) -> u64 { m.back_to }
+
+pub fn Moves.joints(m: Moves, i: u64) -> [Joint] { m.frames[i].joints[..] }
+
+/// What frame `i` has for the whole model.
+@derive(Copy)
+pub struct Stride { pub wait: i64, pub far: Point, pub swing: Point, pub rules: u64 }
+
+pub fn Moves.stride(m: Moves, i: u64) -> Stride {
+    let f = m.frames[i]
+    Stride { wait: f.wait.to_i64(), far: f.far, swing: f.swing, rules: f.rules }
+}
+
+pub fn Moves.rules(m: Moves, i: u64) -> u64 { m.frames[i].rules }
+
+/// Gives a pose of another animation the groups that this one has: as many, and those it lacks as in the first frame.
+pub fn Moves.fill(m: Moves, mut pose: Vec<Joint>) {
+    let first = m.frames[0].joints[..]
+    pose.truncate(first.len())
+    for i in pose.len()..first.len() { pose.push(first[i]) }
+}
+
+/// The pose between `from` and frame `next`, so far on the way: of 65536 in LBA2, in LBA1 ticks of its wait. Before 0 it is
+/// `from` itself; LBA1 has whole turns taken off its angles from there on.
+pub fn Moves.between(m: Moves, from: [Joint], next: u64, gone: i64) -> Vec<Joint> {
+    let old = m.units == .Lba1
+    if gone < 0 || gone == 0 && !old { return from.to_vec() }
+    let out: Vec<Joint> = []
+    let to = m.frames[next].joints[..]
+    let all = (m.frames[next].wait / 20).to_i64()
+    for i in 0..to.len() { out.push(if old { if gone >= all { to[i] } else { old_between(from[i], to[i], gone, all) } } else { between(from[i], to[i], gone) }) }
+    out
+}
 
 /// How long it takes to its last frame, and then once around, in milliseconds. One that stays at its end has no round.
 pub fn Moves.lasts(m: Moves) -> (u64, u64) {

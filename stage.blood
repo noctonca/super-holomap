@@ -235,13 +235,16 @@ pub fn window(units: hqr.model.Units, a: hqr.scene.Actor) -> (i64, i64, i64, i64
 
 /// What actor `index` of `scene.actors` shows when the scene starts. That it is hidden, `Actor.is_hidden`
 /// says; what the hero has done so far only the scripts look at.
-pub fn Stage.look(s: Stage, scene: hqr.scene.Scene, index: u64) -> Look {
+pub fn Stage.look(s: Stage, scene: hqr.scene.Scene, index: u64) -> Look { s.look_as(scene, index, scene.actors[index].look, scene.actors[index].sprite) }
+
+/// The same once a script has given it another look, or another sprite.
+pub fn Stage.look_as(s: Stage, scene: hqr.scene.Scene, index: u64, look: u64, sprite: i64) -> Look {
     let a = scene.actors[index]
-    if a.is_sprite() { return s.sprite(a) }
-    if a.is_bare() || a.who < 0 || (s.units == .Lba2 && index + 1 == PENGUIN) { return .Nothing }
+    if a.is_sprite() { return s.sprite(a, sprite) }
+    if look == hqr.scene.NO_LOOK || a.who < 0 || (s.units == .Lba2 && index + 1 == PENGUIN) { return .Nothing }
     if a.who.to_u64() >= s.people.len() { return .Missing }
     let person = s.people[a.who.to_u64()][..]
-    let found = record(person, LOOK, a.look, s.units)
+    let found = record(person, LOOK, look, s.units)
     // LBA2 falls back on the first look; in LBA1 there is nothing then.
     if found is .None && s.units == .Lba2 { found = record(person, LOOK, 0, s.units) }
     let .Some(slot) = found else { return .Nothing }
@@ -251,9 +254,19 @@ pub fn Stage.look(s: Stage, scene: hqr.scene.Scene, index: u64) -> Look {
     .Model { slot, moves }
 }
 
-priv fn Stage.sprite(s: Stage, a: hqr.scene.Actor) -> Look {
-    if a.sprite < 0 { return .Nothing }
-    let index = a.sprite.to_u64()
+/// The slot of a character's animation for `use`.
+pub fn Stage.motion(s: Stage, who: i64, use: u64) -> Option<u64> {
+    if who < 0 || who.to_u64() >= s.people.len() { .None } else { record(s.people[who.to_u64()], MOTION, use, s.units) }
+}
+
+/// The first and last frame of an animated sprite.
+pub fn Stage.frames(s: Stage, a: hqr.scene.Actor) -> Option<(u64, u64)> {
+    if a.playing is .Some(p) && p.0 < s.animated.len() { .Some(s.animated[p.0]) } else { .None }
+}
+
+priv fn Stage.sprite(s: Stage, a: hqr.scene.Actor, sprite: i64) -> Look {
+    if sprite < 0 { return .Nothing }
+    let index = sprite.to_u64()
     if a.playing is .Some(p) {
         if p.0 >= s.animated.len() || !has(s.filled[3], index) { return .Missing }
         return .Frames { animation: p.0, first: index, last: s.animated[p.0].1, rate: a.info[3] }
@@ -301,11 +314,16 @@ priv fn entry(person: [u8], kind: u8, use: u64, units: hqr.model.Units) -> Optio
 /// The box that what an actor shows fills about its spot: from and to along x, y and z. `frame` is that of an animated
 /// sprite. A character's records can give a box for a look; a model's own is `body`, which `InitBody` makes square.
 pub fn Stage.box(s: Stage, scene: hqr.scene.Scene, index: u64, look: Look, frame: u64, body: [i64; 6]) -> [i64; 6] {
+    s.box_as(scene, index, scene.actors[index].look, look, frame, body)
+}
+
+/// The same with the character's number of the look, `use`.
+pub fn Stage.box_as(s: Stage, scene: hqr.scene.Scene, index: u64, use: u64, look: Look, frame: u64, body: [i64; 6]) -> [i64; 6] {
     let a = scene.actors[index]
     let out: [i64; 6] = [0, 0, 0, 0, 0, 0]
     if look is .Model { .. } {
         let person = s.people[a.who.to_u64()][..]
-        let found = entry(person, LOOK, a.look, s.units) ?? entry(person, LOOK, 0, s.units) ?? 0
+        let found = entry(person, LOOK, use, s.units) ?? entry(person, LOOK, 0, s.units) ?? 0
         if found + 17 <= person.len() && person[found + 3] != 0 && person[found + 4] == BOX {
             for i in 0..3 {
                 out[i * 2] = signed(person, found + 5 + i * 2)

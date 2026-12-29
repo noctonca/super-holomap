@@ -1,0 +1,110 @@
+/// Angles and distances on the ground, as the games work them out: LBA2 in `GETANG2D.CPP`, `DISTANCE.CPP` and
+/// `LROT2DF.CPP` of lba2cc's `LIB386/3D`, LBA1 in `P_FUNC.ASM` and `P_TRIGO.ASM` of its `LIB386/LIB_3D`. A turn is 4096
+/// steps in LBA2 and 1024 in LBA1. 0 is along z, and a quarter further is along x.
+namespace hqr.compass
+
+/// The tables that the games look angles up in.
+pub struct Compass {
+    units: hqr.model.Units
+    /// LBA2: the tangents up to an eighth of a turn, where 1 is `ONE`.
+    tangents: Vec<i64>
+    /// LBA1: the sines of a turn, where 1 is 16384.
+    sines: Vec<i64>
+}
+
+const ONE: i64 = 1 << 30
+const EIGHTH: u64 = 512
+
+pub fn new(units: hqr.model.Units) -> Compass {
+    let c = Compass { units, tangents: [], sines: [] }
+    if units == .Lba1 {
+        for i in 0..1024 { c.sines.push(hqr.old.sine(i.to_i64())) }
+    } else {
+        for i in 0..=EIGHTH { c.tangents.push(std.f64.round_ties_even(std.f64.tan(i.to_f64() * std.f64.TAU / 4096.0) * ONE.to_f64()).to_i64()) }
+    }
+    c
+}
+
+/// How far it is, rounded down.
+pub fn distance(x: i64, z: i64) -> i64 {
+    let all = x * x + z * z
+    let out = std.f64.floor(std.f64.sqrt(all.to_f64())).to_i64()
+    if out * out > all { out - 1 } else { out }
+}
+
+/// Which way a point is that lies `x` and `z` from here.
+pub fn Compass.way(c: Compass, x: i64, z: i64) -> i64 { if c.units == .Lba1 { c.old_way(x, z) } else { c.new_way(x, z) } }
+
+priv fn Compass.new_way(c: Compass, x: i64, z: i64) -> i64 {
+    if x == 0 { return if z < 0 { 2048 } else { 0 } }
+    if z == 0 { return if x < 0 { 3072 } else { 1024 } }
+    let (a, b) = (std.i64.abs(x), std.i64.abs(z))
+    let (low, high) = (std.num.min(a, b), std.num.max(a, b))
+    let tangent = (low * ONE + high / 2) / high
+    let (from, to): (u64, u64) = (0, EIGHTH)
+    while to - from > 1 {
+        let middle = (from + to) / 2
+        if tangent >= c.tangents[middle] { from = middle } else { to = middle }
+    }
+    let out = (if tangent - c.tangents[from] > c.tangents[from + 1] - tangent { from + 1 } else { from }).to_i64()
+    if a > b { out = 1024 - out }
+    if z < 0 { out = 2048 - out }
+    if x < 0 { out = -out }
+    out & 4095
+}
+
+/// `GetAngle` halves its way through the sines until it is between two bytes, so the last thing it compares with is made
+/// of half of one sine and half of the next.
+priv fn Compass.old_way(c: Compass, x: i64, z: i64) -> i64 {
+    let far = distance(x, z)
+    if far == 0 { return 0 }
+    let across = x * x >= z * z
+    let part = (if across { z } else { x }) * 16384 / far
+    let (from, to): (u64, u64) = (768, 1280)
+    loop {
+        let middle = (from + to) / 2
+        let there = c.torn(middle)
+        if part > there { to = middle } else {
+            from = middle
+            if part == there { break }
+        }
+        if to - from <= 1 {
+            if (c.torn(from) + c.torn(to)) >> 1 <= part { from = to }
+            break
+        }
+    }
+    let out = (from / 2).to_i64() - 256
+    if (if across { x } else { z }) < 0 { out = -out }
+    if !across { out = 256 - out }
+    out & 1023
+}
+
+/// The two bytes from byte `at` of the sines on.
+priv fn Compass.torn(c: Compass, at: u64) -> i64 {
+    let whole = c.sines[at / 2 % 1024]
+    if at % 2 == 0 { return whole }
+    hqr.model.short(whole >> 8 & 255 | (c.sines[(at / 2 + 1) % 1024] & 255) << 8)
+}
+
+/// `Rotate`: where a point that is `x` and `z` from here goes when all is turned by `angle`.
+pub fn Compass.turned(c: Compass, x: i64, z: i64, angle: i64) -> (i64, i64) {
+    if c.units == .Lba1 {
+        if angle == 0 { return (x, z) }
+        let (s, k) = (c.sines[(angle & 1023).to_u64()], c.sines[(angle + 256 & 1023).to_u64()])
+        return ((x * k + z * s) >> 14, (z * k - x * s) >> 14)
+    }
+    if angle & 4095 == 0 { return (x, z) }
+    let (s, k) = (hqr.model.sine(angle).to_f64(), hqr.model.sine(angle + 1024).to_f64())
+    (hqr.model.nearest(x.to_f64() * k + z.to_f64() * s), hqr.model.nearest(z.to_f64() * k - x.to_f64() * s))
+}
+
+test "ways and distances" {
+    let c = new(.Lba2)
+    assert c.way(0, 5) == 0 && c.way(5, 0) == 1024 && c.way(0, -5) == 2048 && c.way(-5, 0) == 3072
+    assert c.way(700, 700) == 512 && c.way(-700, 700) == 3584
+    assert c.turned(0, 1000, 1024) == (1000, 0)
+    let o = new(.Lba1)
+    assert o.way(0, 500) == 0 && o.way(500, 0) == 256 && o.way(0, -500) == 512 && o.way(-500, 0) == 768
+    assert o.turned(0, 1000, 256) == (1000, 0) && o.way(0, 0) == 0
+    assert distance(3, 4) == 5 && distance(3, 5) == 5
+}

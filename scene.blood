@@ -14,7 +14,7 @@ const CLIPPED: u64 = 8
 const INVISIBLE: u64 = 512
 const SPRITE: u64 = 1024
 const ANIMATED: u64 = 1 << 18
-/// In place of a number of a look.
+/// In place of a number of a look: a script gives them one later, or they are only heard or felt.
 const NO_LOOK: u64 = 255
 
 @derive(Copy, Eq, Show)
@@ -69,9 +69,6 @@ pub fn Actor.is_sprite(a: Actor) -> bool { a.flags & SPRITE != 0 }
 
 /// It is there but the game doesn't draw it, until its script says otherwise.
 pub fn Actor.is_hidden(a: Actor) -> bool { a.flags & INVISIBLE != 0 }
-
-/// A character without a look: a script gives it one later, or it is only heard or felt.
-pub fn Actor.is_bare(a: Actor) -> bool { !a.is_sprite() && a.look == NO_LOOK }
 
 /// It is seen only through a window of the room's picture, as a door that slides into a wall is.
 pub fn Actor.is_clipped(a: Actor) -> bool { a.flags & CLIPPED != 0 }

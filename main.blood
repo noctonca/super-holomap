@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | hurt-scripts CASES DIR | people DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | hurt-scripts CASES DIR | people DIR | walks DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -42,6 +42,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 2 && args[0] == "scenes" { return scenes(args[1])? }
     if n == 2 && args[0] == "people" { return people(args[1])? }
     if n == 2 && args[0] == "scripts" { return scripts(args[1])? }
+    if n == 2 && args[0] == "walks" { return walks(args[1])? }
     if n == 3 && args[0] == "tell" { return tell(args[1], number(args[2])?)? }
     if n == 3 && args[0] == "hurt-scripts" { return hurt_scripts(args[2], number(args[1])?)? }
     if n == 3 && args[0] == "hurt-scenes" { return hurt_scenes(args[2], number(args[1])?)? }
@@ -1236,4 +1237,70 @@ priv fn in_order(events: [hqr.film.Event]) -> str {
         }
     }
     std.text.join(parts[..].to_vec(), "")
+}
+
+/// Everybody in a room walks each track by itself from its start and from each label, for a minute, as cpp/walks.cpp
+/// has it. That file says what is written.
+fn walks(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let stage = stage_in(dir)?
+    let sets = hqr.gallery.open(dir) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        f => fail Refused { text: f.text() },
+    }
+    let old = stage.units == .Lba1
+    let game = if old { "LBA1" } else { "LBA2" }
+    let count: u64 = 0
+    for n in 0..stage.len() {
+        let .Some(place) = stage.room_of(n) else { continue }
+        let data = stage.bytes(n) catch { f => fail Refused { text: f.text() } }
+        let scene = stage.scene(n) catch { f => fail Refused { text: f.text() } }
+        let all = hqr.script.read(data, scene) catch { f => fail Refused { text: "scene $n: $f" } }
+        let solids: Vec<u8> = []
+        let cast: Option<hqr.gallery.Cast> = .None
+        for s in sets {
+            if s.name == "$game rooms" { solids = s.solids(place) catch { f => fail Refused { text: f.text() } } }
+            if s.name == "$game models" { cast = s.cast.clone() }
+        }
+        let .Some(cast) = cast else { fail Refused { text: "no models" } }
+        for i in 1..all.len() {
+            if i == 1 && !old { continue }
+            let kit = hqr.walk.kit(stage, scene, i - 1, all[i].track, cast)
+            for from in 0..std.num.max(all[i].track.len(), 1) {
+                if from > 0 && all[i].track[from].code != hqr.walk.LABEL { continue }
+                let g = hqr.walk.ground(stage.units, scene, solids)
+                let w = g.somebody(scene.actors[i - 1], all[i].track, kit.clone())
+                w.start(from)
+                // Nobody else walks, so whoever they follow stands where the scene has them; the hero is where he comes in.
+                let leader = scene.actors[i - 1].info[3]
+                let other: (hqr.scene.Spot, i64) = if leader <= 0 || leader.to_u64() >= all.len() { (scene.start, 0) } else { (scene.actors[leader.to_u64() - 1].at, scene.actors[leader.to_u64() - 1].beta) }
+                let out = std.bytes.Bytes.new()
+                out.push_u32_le(n.to_u32())
+                out.push_u32_le(i.to_u32())
+                out.push_u32_le((if from < all[i].track.len() { all[i].track[from].at } else { 0 }).to_u32())
+                for step in 0..1500 {
+                    g.tick()
+                    w.goes(mut g, .Some(other))
+                    let part: i64 = (if w.falling { 1 } else { 0 }) + (if w.part_of_room { 2 } else { 0 })
+                    let track = if w.step is .Some(s) && s < all[i].track.len() { all[i].track[s].at.to_i64() } else { -1 }
+                    for v in [w.at.x, w.at.y, w.at.z, w.beta, w.alpha, track, if old { w.wearing() } else { w.shown() }, w.playing(), part, posed(w)] {
+                        out.push_u16_le((v & 65535).to_u16())
+                    }
+                }
+                std.sys.Stdio.write_out(out)?
+                count += 1
+            }
+        }
+    }
+    std.sys.Stdio.eprintln("$game: $count walks of a minute")
+}
+
+/// A number for how somebody stands.
+fn posed(w: hqr.walk.Walker) -> i64 {
+    if w.playing() < 0 || w.shown() < 0 { return 0 }
+    let out: i64 = 0
+    let pose = w.pose()
+    // LBA1's looks can have fewer groups than an animation moves.
+    if w.groups_worn() > 0 { pose.truncate(w.groups_worn() - 1) }
+    for j in pose { for v in [j.x, j.y, j.z] { out = out * 31 + (v & 65535) & 0xFFFFFFFF } }
+    out ^ out >> 16
 }

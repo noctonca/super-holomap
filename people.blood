@@ -5,7 +5,7 @@
 namespace hqr.people
 
 /// An actor's flags: it becomes part of the room, and, in LBA2's last room only, it counts as in front of its cell.
-const BAKED: u64 = 1 << 13
+pub const BAKED: u64 = 1 << 13
 const CAGED: u64 = 3 << 20
 /// A cell of a room is this far along x and z, and this high.
 const CELL: i64 = 512

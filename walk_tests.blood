@@ -1,0 +1,111 @@
+namespace hqr.walk
+
+priv fn put(mut d: Vec<u8>, some: Vec<i64>) {
+    for v in some {
+        d.push((v & 255).to_u8())
+        d.push((v >> 8 & 255).to_u8())
+    }
+}
+
+/// An animation of two groups that goes `far` ahead every `wait` in each of its two frames, over and over.
+priv fn act(use: u64, slot: u64, units: hqr.model.Units, wait: i64, far: i64) -> Act fails { hqr.model.Fault } {
+    let d: Vec<u8> = []
+    put(mut d, [2, 2, 0, 0])
+    for lean in [0i64, 100] { put(mut d, [wait, 0, 0, far, 0, 0, 0, 0, 0, lean, 0, 0]) }
+    Act { use, slot, moves: hqr.model.parse_moves(d, units)? }
+}
+
+priv fn scene(units: hqr.model.Units, flags: u64, points: Vec<hqr.scene.Spot>) -> hqr.scene.Scene {
+    let none = hqr.scene.Script { at: 0, len: 0 }
+    let a = hqr.scene.Actor {
+        flags, who: 0, look: 0, doing: 0, sprite: 7, at: hqr.scene.Spot { x: 1000, y: 512, z: 1000 }, hit: 0, options: 0, beta: 0, speed: 40, mode: 0,
+        info: [0, 0, 0, 0], bonus: 0, colour: 0, playing: .None, armour: 0, points: 0, track: none, life: none,
+    }
+    hqr.scene.Scene { units, island: 0, square: (0, 0), light: (0, 0), every: (0, 0), actors: [a], points: points.clone() }
+}
+
+/// Somebody on that track, and the ground, for so many steps.
+priv fn after(s: hqr.scene.Scene, solids: Vec<u8>, move kit: Kit, track: Vec<u8>, steps: u64) -> Walker fails { hqr.script.Fault } {
+    let g = ground(s.units, s, solids)
+    let orders = hqr.script.steps(track, hqr.scene.Script { at: 0, len: track.len() }, s.units, .Track(1))?
+    for i in 0..orders.len() { if orders[i].jump is .Some(j) { orders[i].jump = .Some(hqr.script.Jump { to: j.to, offset: j.offset, step: .Some(0) }) } }
+    let w = g.somebody(s.actors[0], orders, move kit)
+    w.start(0)
+    for _ in 0..steps {
+        g.tick()
+        w.goes(mut g, .None)
+    }
+    w
+}
+
+priv fn person(units: hqr.model.Units, wait: i64) -> Kit fails { hqr.model.Fault } {
+    Kit {
+        acts: [act(REST, 1, units, wait, 0)?, act(GOING, 2, units, wait, 100)?, act(FALLING, 3, units, wait, 0)?],
+        guises: [Guise { use: 0, shown: 5, box: [-100, 100, 0, 1000, -100, 100] }],
+    }
+}
+
+test "they walk to a point as fast as the animation goes, and stop within 500" {
+    let s = scene(.Lba2, 0, [hqr.scene.Spot { x: 1000, y: 512, z: 3000 }])
+    // Walk, to point 0, stand, stop. 100 ahead in 200 ms.
+    let track: Vec<u8> = [3, 1, 0, 4, 0, 3, 0, 0, 11, 0]
+    let w = after(s, [], person(.Lba2, 200)?, track, 26)?
+    assert w.at == hqr.scene.Spot { x: 1000, y: 512, z: 1500 } && w.step == .Some(1) && w.playing() == 2
+    let there = after(s, [], person(.Lba2, 200)?, track, 200)?
+    assert there.at.z >= 2500 && there.at.z < 2600 && there.step is .None && there.playing() == 1
+    // In LBA1 an animation has one byte and a tick is 20 ms.
+    let o = after(scene(.Lba1, 0, [hqr.scene.Spot { x: 1000, y: 512, z: 3000 }]), [], person(.Lba1, 10)?, [3, 1, 4, 0, 3, 0, 11, 0], 200)?
+    assert o.step is .None && o.at.x == 1000 && o.at.z >= 2500 && o.at.z < 2600
+}
+
+test "whoever has no such animation stands" {
+    let w = after(scene(.Lba2, 0, []), [], person(.Lba2, 200)?, [3, 99, 0, 11, 0], 20)?
+    assert w.playing() == 1 && w.step is .None && w.at.z == 1000
+}
+
+test "they wait, and go around" {
+    // Wait 1 second and go back.
+    let w = after(scene(.Lba2, 0, []), [], person(.Lba2, 200)?, [18, 1, 0, 0, 0, 0, 1, 11, 0], 25)?
+    assert w.step == .Some(0)
+    let past = after(scene(.Lba2, 0, []), [], person(.Lba2, 200)?, [18, 1, 0, 0, 0, 0, 1, 11, 0], 27)?
+    assert past.step is .None
+    // A label and back to it, for ever: that can't take for ever.
+    let round = after(scene(.Lba2, 0, []), [], person(.Lba2, 200)?, [9, 1, 10, 0, 0], 2)?
+    assert round.step is .Some(_)
+}
+
+test "a door slides as wide as it is told, and shut again" {
+    let door = Kit { guises: [Guise { use: 7, shown: 7, box: [0, 0, 0, 0, 0, 0] }] }
+    let s = scene(.Lba2, hqr.scene.SPRITE | CLIPPED, [])
+    // To the right by 300, wait for it, shut, wait, stop.
+    let track: Vec<u8> = [22, 44, 1, 26, 25, 26, 11, 0]
+    let half = after(s, [], door.clone(), track, 6)?
+    assert half.at.x > 1100 && half.at.x < 1300 && half.beta == 1024 && half.step == .Some(1)
+    let open = after(s, [], door.clone(), track, 9)?
+    assert open.at.x == 1300
+    let shut = after(s, [], door.clone(), track, 40)?
+    assert shut.at.x == 1000 && shut.step is .None
+}
+
+test "they fall to the ground, and don't walk through a wall" {
+    // A floor in the lowest layer everywhere, and a wall across from z 2048.
+    let solids = Vec.filled<u8>(hqr.room.SIDE * hqr.room.SIDE * hqr.room.LAYERS, 0)
+    for z in 0..hqr.room.SIDE {
+        for x in 0..hqr.room.SIDE { for y in 0..(if z == 4 { hqr.room.LAYERS } else { 1 }) { solids[(z * hqr.room.SIDE + x) * hqr.room.LAYERS + y] = 1 } }
+    }
+    let s = scene(.Lba2, WALLS | FALLS, [hqr.scene.Spot { x: 1000, y: 512, z: 9000 }])
+    let track: Vec<u8> = [3, 1, 0, 4, 0, 11, 0]
+    let first = after(s, solids, person(.Lba2, 200)?, track, 2)?
+    assert first.falling && first.at.y < 512 && first.at.y > 256
+    let last = after(s, solids, person(.Lba2, 200)?, track, 300)?
+    assert !last.falling && last.at.y == 256 && last.at.z == 2048 - 100 - 1
+}
+
+test "a new animation begins from how they stood" {
+    // After a tenth of a second they walk. By then they are 120 of 200 ms on the way to a lean of 100.
+    let track: Vec<u8> = [36, 1, 0, 0, 0, 0, 3, 1, 0, 11, 0]
+    let w = after(scene(.Lba2, 0, []), [], person(.Lba2, 200)?, track, 4)?
+    assert w.playing() == 2 && w.pose()[0].x == 60
+    // 40 ms on the way back to none.
+    assert after(scene(.Lba2, 0, []), [], person(.Lba2, 200)?, track, 5)?.pose()[0].x == 48
+}

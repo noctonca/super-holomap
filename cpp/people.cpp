@@ -7,6 +7,9 @@
 #define main scenes_main
 #include "scenes.cpp"
 #undef main
+#ifdef PEOPLE_MAIN
+#define main PEOPLE_MAIN
+#endif
 
 const int W = 3088, H = 2048;
 static U8 canvas[W * H], work[W * H], room_space[24 << 20], cube[64 * 64 * 25 * 2], masks[16 << 20], anims[1 << 20], fill;
@@ -96,9 +99,9 @@ static void room(int n) {
     }
 }
 
-int main(int argc, char **argv) {
-    if (argc != 2) { fprintf(stderr, "usage: hqr-cpp-people LBA2DIR\n"); return 2; }
-    dir = argv[1];
+// Everything that is the same for all rooms.
+static void begin(const char *game) {
+    dir = game;
     static U8 scene_space[1 << 20], map[1 << 20], blocks[1 << 20], sky[1 << 20];
     PtrScene = scene_space, BufMap = map, TabBlock = blocks, SkySeaTexture = sky, BufferBrick = room_space, BufCube = cube, BufferMaskBrick = masks;
     auto &shared = file("RESS.HQR");
@@ -123,5 +126,10 @@ int main(int argc, char **argv) {
     Shadow = 0, DebugFps = 0;
     for (int i = 0; i < MAX_EXTRAS; i++) ListExtra[i].Sprite = -1;
     for (int i = 0; i < MAX_INCRUST_DISP; i++) ListIncrustDisp[i].Num = -1;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 2) { fprintf(stderr, "usage: hqr-cpp-people LBA2DIR\n"); return 2; }
+    begin(argv[1]);
     for (auto &e : file("SCENE.HQR")) if (e.first > 0) room(e.first - 1);
 }
