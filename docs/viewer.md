@@ -113,6 +113,10 @@ and Escape closes it. The files have no names for anybody but Twinsen, only numb
 marked in the room; click the line to read theirs. "Its model" opens the model, and Escape comes back.
 Where people and ways out overlap, the smaller one is meant, but a sliding door never hides its way out.
 S also goes to those that can't be seen, and to Twinsen last.
+
+If your copy has voices, what somebody says can be heard: click the words, or "Play" over them, and again to stop. The line that plays is lit.
+V goes to the next line with a voice and plays it, and Shift with V to the one before, round at the ends. Another script, another room or
+Escape stops it. The people in the room go on meanwhile. A few lines have no voice: in LBA1 a sign that is only "¥", in LBA2 five texts that are empty.
 What the words mean was read in the games' source ([more](checks.md)).
 
 In an open room, model, screen or island, . goes to the next one and , to the one before. A model keeps the angle and
@@ -157,6 +161,10 @@ same time, and the words can be ahead or behind. They come from the games' texts
 of the same place in `TEXT.HQR`. The voices are those of the first language there is, English before
 French, German, Spanish, Italian and Portuguese. LBA2's older GOG release has its voices inside a disc
 image, which the viewer doesn't open; its newer one has them in `VOX`.
+
+R, "Room" in the band, goes from a voice to where it is said: the room opens with the script of whoever says it, at that line, and V plays it there. Again it
+goes to the next place, and Escape comes back to the voice. In LBA1 757 of 898 voices are said in a room, in LBA2 749 of 1,229. The others have
+no such way: 357 of LBA2's are only said outdoors, where there are no scripts to open here, and the rest are signs, the program's own or in no script.
 
 Press / to find a voice by its words, and type some of them: "funfrock" or "book of bu". Capitals, accents
 and punctuation don't matter. Enter or an arrow goes to the next that has them, and Escape ends it and stays

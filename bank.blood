@@ -7,6 +7,9 @@ pub struct File {
     /// Without its ending: "EN_003".
     pub name: str
     archive: hqr.archive.Archive
+    /// Which of a language's texts its voices say, counted as in `TEXT.HQR`, and the number that the game asks for each by.
+    place: u64 = 0
+    numbers: Vec<u64> = []
     /// What each slot says. Empty for sounds, and when the texts aren't there.
     texts: Vec<str>
 }
@@ -57,15 +60,15 @@ pub fn voices(dir: str, game: u64) -> Option<Bank> needs { std.sys.Fs } fails { 
             let name = "${LANGUAGES[language]}_${place.0}"
             let path = "$dir/VOX/$name.VOX"
             if !std.sys.Fs.exists(path)? { continue }
-            b.add(File { name, archive: hqr.archive.open(path)?, texts: [] })
+            b.add(File { name, archive: hqr.archive.open(path)?, place: place.1, texts: [] })
         }
         if b.files.is_empty() { continue }
         if std.sys.Fs.exists("$dir/TEXT.HQR")? {
             let all = hqr.archive.open("$dir/TEXT.HQR")?
             for i in 0..b.files.len() {
-                for place in PLACES {
-                    if b.files[i].name.ends_with(place.0) { b.files[i].texts = texts(all, (language * stride(game) + place.1) * 2 + 1, game) }
-                }
+                let slot = (language * stride(game) + b.files[i].place) * 2
+                b.files[i].texts = texts(all, slot + 1, game)
+                b.files[i].numbers = numbers(all, slot)
             }
         }
         return .Some(move b)
@@ -109,9 +112,16 @@ priv fn texts(all: hqr.archive.Archive, slot: u64, game: u64) -> Vec<str> {
 fn raw_numbered(all: hqr.archive.Archive, language: u64, file: u64, game: u64) -> Vec<(u64, Vec<u8>)> {
     let out: Vec<(u64, Vec<u8>)> = []
     let slot = (language * stride(game) + file) * 2
-    let numbers = all.get(slot) ?? []
+    let asked = numbers(all, slot)
     let said = raw(all, slot + 1, game)
-    for i in 0..std.num.min(said.len(), numbers.len() / 2) { out.push((std.bytes.load_u16_le(numbers, i * 2).to_u64(), said[i].clone())) }
+    for i in 0..std.num.min(said.len(), asked.len()) { out.push((asked[i], said[i].clone())) }
+    out
+}
+
+priv fn numbers(all: hqr.archive.Archive, slot: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let data = all.get(slot) ?? []
+    for i in 0..data.len() / 2 { out.push(std.bytes.load_u16_le(data, i * 2).to_u64()) }
     out
 }
 
@@ -166,4 +176,19 @@ pub fn Bank.says(b: Bank, index: u64) -> str {
     if b.spoken && slot < b.files[file].texts.len() { return b.files[file].texts[slot].clone() }
     for n in b.names { if n.0 == slot { return n.1.clone() } }
     ""
+}
+
+/// What a script asks for a voice by: the place of its texts and the number there. The games look for the number among the
+/// numbers of the texts and say the voice in that slot (`Speak` in the `MESSAGE` file of both), so of two the first is said.
+pub fn Bank.asked(b: Bank, index: u64) -> Option<(u64, u64)> {
+    let (file, slot) = b.items[index]
+    let f = b.files[file]
+    if !b.spoken || slot >= f.numbers.len() || f.numbers.find_index({ n => n == f.numbers[slot] }) != .Some(slot) { return .None }
+    .Some((f.place, f.numbers[slot]))
+}
+
+/// Where in its file a sound starts.
+pub fn Bank.offset(b: Bank, index: u64) -> u64 {
+    let (file, slot) = b.items[index]
+    if b.files[file].archive.slots[slot] is .Entry(e) { e.offset } else { 0 }
 }

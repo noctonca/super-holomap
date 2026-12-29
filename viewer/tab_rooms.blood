@@ -5,7 +5,7 @@ namespace viewer
 /// none, for want of room.
 const EXPLORE_KEYS: [(str, str); 10] = [("Esc", "Back"), ("PgDn", "Layer"), ("PgUp", ""), ("-", "Zoom"), ("+", ""), (".", "Next"), (",", ""), ("T", "People"), ("S", "Script"), ("D", "Door")]
 /// The same with somebody's script open.
-const PANEL_KEYS: [(str, str); 7] = [("Esc", "Close"), ("PgDn", "Read"), ("PgUp", ""), ("L", "Other"), ("S", "Next"), ("P", "Walk"), ("D", "Door")]
+const PANEL_KEYS: [(str, str); 8] = [("Esc", "Close"), ("PgDn", "Read"), ("PgUp", ""), ("L", "Other"), ("S", "Next"), ("V", "Voice"), ("P", "Walk"), ("D", "Door")]
 
 /// Whether anybody in the open room has a track to walk.
 fn State.can_walk(s: State) -> bool {
@@ -14,10 +14,10 @@ fn State.can_walk(s: State) -> bool {
     false
 }
 
-/// The keys with a script open. P does what the button in the corner says without one.
+/// The keys with a script open. P does what the button in the corner says without one, and V is for who can be heard.
 fn State.panel_keys(s: State) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
-    for k in PANEL_KEYS { if k.0 != "P" { out.push(k.clone()) } else if s.can_walk() { out.push(("P", if s.walks { "Still" } else { "Walk" })) } }
+    for k in PANEL_KEYS { if k.0 == "V" { if s.speaks() { out.push(k.clone()) } } else if k.0 != "P" { out.push(k.clone()) } else if s.can_walk() { out.push(("P", if s.walks { "Still" } else { "Walk" })) } }
     out
 }
 
@@ -76,6 +76,11 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
         areas = .None
     }
     if !g.folk.is_empty() { s.people = s.stand(g.folk[0], part) }
+    if s.saying is .Some(a) {
+        s.saying = .None
+        s.open_line(a)
+        changed = true
+    }
     let marks = s.marks()
     // Around somebody who walks, only the old and the new mark are drawn again, unless one is over the picture's edge.
     if g.marked != marks {
@@ -154,5 +159,7 @@ priv fn room_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 's' }, none, .About(.Next(1)))
     v.key(.Char { ch: 's' }, shift, .About(.Next(-1)))
     v.key(.Char { ch: 'l' }, none, .About(.Other))
+    v.key(.Char { ch: 'v' }, none, .About(.Line(1)))
+    v.key(.Char { ch: 'v' }, shift, .About(.Line(-1)))
     v.key(.Char { ch: 'm' }, none, .Tune(.Own))
 }

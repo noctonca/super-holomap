@@ -162,7 +162,7 @@ pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Spe
     p.s.layout = fitted(p.sh, p.s.layout)
     p.s.split()
     let now = std.sys.Clock.now() - p.start
-    viewer.wave.follow(mut p.s, p.sets[p.s.tab], mut p.stage.heard)
+    viewer.wave.follow(mut p.s, p.sets[p.s.heard_set()], mut p.stage.heard)
     hear_film(mut p.s, mut p.stage)
     let _ = read_films(mut p.s, p.sets, mut p.stage)
     hear_music(mut p.s, mut p.stage)

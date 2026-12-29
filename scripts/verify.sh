@@ -172,6 +172,22 @@ scripts() {
     echo "same: where every order of every script ends and goes on, as the games' own code goes through them"
     for g in 1 2; do ./build/hqr-blood hurt-scripts 100 "$ASSETS/lba$g-gog-dosbox"; done
 }
+lines() {
+    # Which voice each text of an island has: by both games' own code, and by what the panel of a room and the sheet of voices go by.
+    for of in "1 lba1-gog-dosbox 871" "2 lba2-gog-classic/Common 1182"; do
+        set -- $of
+        [ -d "$ASSETS/$2/VOX" ] || { echo "SKIPPED: the voices of LBA$1's texts, no $ASSETS/$2/VOX"; continue; }
+        ./build/hqr-cpp-lines "$ASSETS/$2" "$1" > "$tmp/lines.c"
+        ./build/hqr-blood lines "$ASSETS/$2" > "$tmp/lines.b" 2> "$tmp/lines.$1"
+        cmp "$tmp/lines.c" "$tmp/lines.b"
+        [ "$(wc -l < "$tmp/lines.b")" -eq "$3" ]
+        cat "$tmp/lines.$1"
+        if [ -f build/page/viewer.wasm ]; then node scripts/page_test.mjs --lines "$ASSETS/$2"; else echo "SKIPPED: the lines on the web page, not built"; fi
+        echo "same: where the voice of each of LBA$1's $3 texts starts in its file, as the game's own code finds it"
+    done
+    [ ! -f "$tmp/lines.1" ] || grep -q "1697 times something is said, 758 different texts; 1695 times with a voice" "$tmp/lines.1"
+    [ ! -f "$tmp/lines.2" ] || grep -q "2535 times something is said, 1111 different texts; 2530 times with a voice" "$tmp/lines.2"
+}
 people() {
     ./build/hqr-blood people "$ASSETS/lba2-gog-dosbox" 2> "$tmp/people.2" | shasum -a 256 > "$tmp/people.b" & ./build/hqr-cpp-people "$ASSETS/lba2-gog-dosbox" | shasum -a 256 > "$tmp/people.c"
     wait $!
@@ -321,7 +337,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts people walks old_films films player music page page_music damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people walks old_films films player music page page_music damage"
 start seeds tests $short
 finish $short
 start models

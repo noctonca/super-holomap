@@ -254,6 +254,8 @@ fn State.pressed(s: State, keys: str) -> Option<Msg> {
         "H" => .Some(.Reveal),
         "B" => .Some(.Backing),
         "R" if s.in_music() => .Some(.Tune(.Place)),
+        "R" if s.in_voices() => .Some(.Said),
+        "V" => .Some(.About(.Line(1))),
         _ => .None,
     }
 }

@@ -43,6 +43,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.PageUp, ui.Mods { shift: true }, .Move(page, -LEAP))
     v.key(.PageDown, ui.Mods { shift: true }, .Move(page, LEAP))
     if s.in_pictures() { v.key(.Char { ch: 'b' }, none, .Backing) }
+    if s.in_voices() { v.key(.Char { ch: 'r' }, none, .Said) }
     v.key(.Home, none, .Pick(0))
     v.key(.End, none, .Pick(std.u64.MAX))
     v.key(.Char { ch: 'p' }, none, .Play)
@@ -187,6 +188,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Skip(by) => skip(mut s, by),
         .Seek(part) => seek(mut s, part),
         .Tune(how) => tune(mut s, how),
+        .Said => go_said(mut s),
         .Play if s.in_sounds() => listen(mut s),
         .Play if s.film is .Some(_) => play_film(mut s),
         // Where nobody walks nothing would show that it did something, and the next room would have it.

@@ -19,11 +19,13 @@ pub struct Line {
     pub words: str
     /// What is said, shown under it.
     pub says: str = ""
+    /// The number of that among the texts of its island.
+    pub text: Option<u64> = .None
     pub heading: bool = false
 }
 
 /// The place of the first island's texts in `TEXT.HQR`: `START_FILE_ISLAND` of both games.
-const ISLAND_TEXTS: u64 = 3
+pub const ISLAND_TEXTS: u64 = 3
 const ISLANDS: u64 = 12
 /// `MAX_INVENTORY` of each game: the first flags of the story say what Twinsen carries.
 const CARRIED1: u64 = 28
@@ -67,7 +69,7 @@ pub fn Teller.tell(t: Teller, all: Vec<hqr.script.Pair>, whose: hqr.script.Whose
         if s.code == 0 && i + 1 == steps.len() && i > 0 { continue }
         let words = if life { t.life(all, tale, steps, i, starts) } else { t.track(tale, steps, i) }
         if words.is_empty() { continue }
-        out.push(Line { step: .Some(i), depth: depths[i], words: first_upper(words), says: t.says(tale, s) })
+        out.push(Line { step: .Some(i), depth: depths[i], words: first_upper(words), says: t.says(tale, s), text: if life { said(t.units, s) } else { .None } })
     }
     out
 }
@@ -333,18 +335,27 @@ priv fn Teller.text(t: Teller, island: u64, wanted: i64) -> str {
 /// What an order says, if it says something.
 priv fn Teller.says(t: Teller, tale: Tale, s: hqr.script.Step) -> str {
     if !tale.life { return "" }
-    let index: u64 = match s.code {
-        25 | 68 | 69 | 70 | 77 | 78 | 88 => 0
-        44 | 91 | 104 => 1
-        154 => 3
-        _ => return "",
-    }
-    // The same number can be something else in the other game.
-    if tale.units == .Lba2 && (s.code == 70 || s.code == 77) || tale.units == .Lba1 && s.code == 88 { return "" }
-    // In LBA1 78 is somebody else's.
-    if tale.units == .Lba1 && s.code == 78 { index = 1 }
-    if index < s.args.len() { t.text(tale.island, s.args[index]) } else { "" }
+    if said(tale.units, s) is .Some(n) { t.text(tale.island, n.to_i64()) } else { "" }
 }
+
+/// The number of the text that an order of a life says, among those of the scene's island.
+pub fn said(units: hqr.model.Units, s: hqr.script.Step) -> Option<u64> {
+    // Sendell's message in LBA1 is always the same.
+    if units == .Lba1 && s.code == 94 { return .Some(SENDELL) }
+    let index: u64 = match s.code {
+        25 | 68 | 69 => 0
+        70 | 77 if units == .Lba1 => 0
+        78 => if units == .Lba1 { 1 } else { 0 }
+        88 if units == .Lba2 => 0
+        44 | 91 => 1
+        104 if units == .Lba2 => 1
+        154 => 3
+        _ => return .None,
+    }
+    if index < s.args.len() && s.args[index] >= 0 { .Some(s.args[index].to_u64()) } else { .None }
+}
+
+const SENDELL: u64 = 6
 
 priv fn Teller.track(t: Teller, tale: Tale, steps: Vec<hqr.script.Step>, i: u64) -> str {
     let s = steps[i]

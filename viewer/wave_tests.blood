@@ -67,10 +67,24 @@ test "a sound that is over stops by itself" {
         assert heard is .None && !s.playing
         // Nor does one that went back to its start go on.
         say(mut s, .Play)
-        s.moved_ns = 600_000_000
-        heard = .Some(Heard { playing: speaker.Playing { handle: 7 }, run: s.run, since: 0, ns: 1_000_000_000 })
+        heard = .Some(Heard { playing: speaker.Playing { handle: 7 }, run: s.run, since: 0, ns: 1_000_000_000, at: 600_000_000 })
         follow(mut s, set, mut heard)
         assert heard is .None && !s.playing
+    }
+}
+
+test "a line of a script plays in a room, whose people keep their time, and ends with its button back" {
+    provide { Speaker.Silent, std.sys.Clock.Fixed } {
+        let s = viewer.State { tabs: [viewer.Tab { name: "LBA1 rooms", kind: .Rooms, count: 1 }], exploring: true, moved_ns: 77 }
+        s.panel = .Some(viewer.Panel { who: 1, life: true, title: "No. 1", about: [], line: .Some(3), voice: .Some(1) })
+        let set = sounds()?
+        let heard: Option<Heard> = .None
+        follow(mut s, set, mut heard)
+        follow(mut s, set, mut heard)
+        assert heard is .Some(h) && h.at == 500_000_000 && s.moved_ns == 77
+        heard = .Some(Heard { playing: speaker.Playing { handle: 9 }, run: s.run, since: 0, ns: 1 })
+        follow(mut s, set, mut heard)
+        assert heard is .None && s.panel is .Some(p) && p.voice is .None && p.line == .Some(3)
     }
 }
 

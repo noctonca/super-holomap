@@ -1,7 +1,7 @@
 namespace viewer.look
 
 test "there is a letter for every key that is named" {
-    for text in ["1-23456789", "<>", "+", "Tab", "Enter", "Esc", "PgUp", "PgDn", "P", "B"] {
+    for text in ["1-23456789", "<>", "+", "Tab", "Enter", "Esc", "PgUp", "PgDn", "P", "B", "R", "S", "L", "D", "V"] {
         for i in 0..text.len() {
             let drawn = false
             for row in letter(text.byte(i)) { drawn = drawn || row != 0 }

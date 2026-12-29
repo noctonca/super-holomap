@@ -44,7 +44,7 @@ things in it, who walk where their tracks lead, and its ways out lead on to the 
 | **P** | Play or stop; over an island, circle; in a room, let people walk or put them back |
 | **Left**, **Right**, **Space** | In a film or a piece of music, 5 seconds back or on, and pause |
 | **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another of LBA2's planets or islands |
-| **R** | Turn an open model; from a piece of music, go to a room where it is heard |
+| **R** | Turn an open model; from a piece of music or a voice, go to a room where it is heard |
 | **H**, **M** | Over an island, show what the story hides, and hide the map |
 | **M** | In a room, go to its music |
 | **B** | Light or dark behind sprites and bricks |
@@ -53,7 +53,7 @@ things in it, who walk where their tracks lead, and its ways out lead on to the 
 In something open, drag or use the arrow keys to move, turn or fly, and **+** and **-** to zoom. Page Up and Page
 Down take a room apart by its layers, go through a model's animations, or rise and sink over an island. **[** and
 **]** cut a room open from the front. In a room, **D** marks a way out and
-Enter goes through it, or click it. Click somebody, or press **S**, to read their scripts in words and start their tracks. **T** takes the people out, and **H** adds those the game hides.
+Enter goes through it, or click it. Click somebody, or press **S**, to read their scripts in words and start their tracks. What they say there can be clicked to hear it, and **V** plays the next line. **T** takes the people out, and **H** adds those the game hides.
 The keys named in the band below can be clicked too, so the mouse does most things. Only by key are, among others, finding by name with `/`, cutting a room open and **H**.
 [More about each](docs/viewer.md).
 

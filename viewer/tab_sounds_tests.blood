@@ -1,0 +1,94 @@
+namespace viewer
+
+/// A game with four voices, of which three are said by no. 1 of the open room, two of them on the first page.
+priv fn talking() -> State {
+    let s = State { tabs: [Tab { name: "LBA1 rooms", kind: .Rooms, group: .Rooms, count: 3 }, Tab { name: "LBA1 voices", title: "Voices", kind: .Sounds, group: .Sounds, count: 4 }], exploring: true }
+    s.tabs[1].asked = [(0, 5), (4, 7), (4, 9), (4, 12)]
+    s.view = .Some(viewer.explore.View.of(400, 300, 10, s.layout.view()))
+    let scene = hqr.scene.Scene { units: .Lba1, island: 1, square: (0, 0), over: 0, light: (0, 0), every: (0, 0) }
+    let life: Vec<hqr.script.Step> = []
+    for i in 0..50u64 { life.push(if i == 2 { said_step(i, 7) } else if i == 4 { said_step(i, 12) } else if i == 6 { said_step(i, 5) } else if i == 40 { said_step(i, 9) } else { hqr.script.Step { at: i, code: 1 } }) }
+    s.cast = .Some(Cast { scene: move scene, scripts: [hqr.script.Pair { track: [], life: [] }, hqr.script.Pair { track: [], life: move life }] })
+    s
+}
+
+priv fn said_step(at: u64, text: i64) -> hqr.script.Step { hqr.script.Step { at, code: 25, args: [text] } }
+
+priv fn speak_up(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
+
+/// Opens the panel, whose lines are made up as the texts aren't here.
+priv fn open_life(mut s: State) {
+    speak_up(mut s, .About(.Pick(1)))
+    let .Some(p) = s.panel.take() else { return }
+    let lines: Vec<hqr.telling.Line> = []
+    let voices: Vec<Option<u64>> = []
+    if s.cast is .Some(c) {
+        for i in 0..c.scripts[1].life.len() {
+            let text = hqr.telling.said(.Lba1, c.scripts[1].life[i])
+            lines.push(hqr.telling.Line { step: .Some(i), words: "Say", says: if text is .Some(_) { "Hello." } else { "" }, text })
+            voices.push(s.voice_of(1, text))
+        }
+    }
+    p.life = true
+    p.rows = laid_out(lines, 300, voices)
+    s.panel = .Some(move p)
+}
+
+priv fn now(s: State) -> (Option<u64>, Option<u64>) { if s.panel is .Some(p) { (p.line, s.heard_now()) } else { (.None, s.heard_now()) } }
+
+test "a text has the voice of its own island, and one without a voice has none" {
+    let s = talking()
+    assert s.voice_of(1, .Some(7)) == .Some(1) && s.voice_of(1, .Some(5)) is .None && s.voice_of(2, .Some(7)) is .None && s.voice_of(1, .None) is .None
+    s.tabs[1].title = "Sounds"
+    assert s.voice_of(1, .Some(7)) is .None
+}
+
+test "V goes through what can be heard, round and back, and brings it into view" {
+    let s = talking()
+    assert !s.speaks()
+    open_life(mut s)
+    assert s.speaks() && now(s) == (.None, .None)
+    let runs = s.run
+    for step in [(2u64, 1u64), (4, 3), (40, 2), (2, 1)] {
+        speak_up(mut s, .About(.Line(1)))
+        assert now(s) == (.Some(step.0), .Some(step.1))
+        let .Some(p) = s.panel else { fail Refused { text: "no panel" } }
+        let .Some(row) = p.rows.find_index({ r => r.step == .Some(step.0) }) else { fail Refused { text: "no row" } }
+        assert row >= p.top && row < p.top + s.lines_shown()
+    }
+    assert s.run == runs + 4
+    speak_up(mut s, .About(.Line(-1)))
+    assert now(s) == (.Some(40), .Some(2))
+}
+
+test "again it stops, and so does whatever closes or changes the script" {
+    let s = talking()
+    let stops: Vec<Msg> = [.About(.Hear(4)), .About(.Other), .About(.Next(1)), .Leave]
+    for stop in stops {
+        open_life(mut s)
+        speak_up(mut s, .About(.Hear(4)))
+        assert now(s) == (.Some(4), .Some(3))
+        speak_up(mut s, stop)
+        assert s.heard_now() is .None
+    }
+    // Words without a voice do nothing.
+    open_life(mut s)
+    speak_up(mut s, .About(.Hear(6)))
+    assert now(s) == (.None, .None)
+}
+
+test "a click on the words plays them, and one on the button over them stops them" {
+    let s = talking()
+    open_life(mut s)
+    let w = ui.Scene.open<Msg>(1024, 1024.0, 710.0)
+    let sh = ui.FakeShell {}
+    // The words are the row after the order's.
+    for step in [("hear3", Option.Some(1u64)), ("hear2", .None)] {
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let .Some(r) = w.rect_of(ui.key("root").child(step.0).child("box")) else { fail Refused { text: "nothing to click" } }
+        let (x, y) = (r.x + 5.0, r.y + 5.0)
+        w.input_with(mut s, .Down { x, y }, draw, on)
+        w.input_with(mut s, .Up { x, y }, draw, on)
+        assert now(s) == (.Some(2), step.1)
+    }
+}

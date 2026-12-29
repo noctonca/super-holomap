@@ -80,6 +80,16 @@ test "a text is found by its number, in its language" {
         provide { std.sys.MemFs } {
             std.sys.Fs.make_dir_all("/g")?
             std.sys.Fs.write("/g/TEXT.HQR", archive_of(all))?
+            // The voices of a place have its texts' numbers, and one after the last text has none.
+            std.sys.Fs.make_dir_all("/v/VOX")?
+            let short: Vec<Vec<u8>> = all[(stride(game) + PLACE_NAMES) * 2..].to_vec()
+            let own: Vec<Vec<u8>> = [[1]]
+            for _ in 0..5 { own.push(none.clone()) }
+            own.append_cloned(short)
+            std.sys.Fs.write("/v/TEXT.HQR", archive_of(own))?
+            std.sys.Fs.write("/v/VOX/EN_000.VOX", archive_of([[0], [0], [0]]))?
+            let .Some(b) = voices("/v", game)? else { fail std.Malformed { at: 0 } }
+            assert b.says(1) == "No" && b.asked(0) == .Some((3, 40)) && b.asked(1) == .Some((3, 7)) && b.asked(2) is .None
             let found = numbered("/g", PLACE_NAMES, game, 1)
             assert found.len() == 2 && found[0].0 == 40 && found[0].1 == "Hi" && found[1].0 == 7 && found[1].1 == "No"
             assert numbered("/g", PLACE_NAMES, game, 0).is_empty() && numbered("/g", 99, game, 5).is_empty() && numbered("/none", PLACE_NAMES, game, 1).is_empty()

@@ -91,27 +91,6 @@ struct Tunes {
 
 fn State.in_music(s: State) -> bool { s.tabs[s.tab].kind == .Music }
 
-/// Which scenes play each piece, as they begin or in what their people do. By the piece's number.
-fn heard_in(p: Scenes) -> Vec<Vec<u64>> {
-    let out: Vec<Vec<u64>> = []
-    for _ in 0..256 { out.push([]) }
-    let old = p.stage.units == .Lba1
-    for n in 0..p.stage.len() {
-        let .Some(scene) = (try p.stage.scene(n)).ok() else { continue }
-        let numbers: Vec<u64> = [scene.music]
-        if (try p.stage.bytes(n)).ok() is .Some(data) && (try hqr.script.read(data, scene)).ok() is .Some(all) {
-            for who in all {
-                for step in who.life {
-                    // `LM_PLAY_MIDI` and `LM_PLAY_CD_TRACK`, and in LBA2 `LM_PLAY_MUSIC`.
-                    if (step.code == 100 || old && step.code == 65) && !step.args.is_empty() && step.args[0] >= 0 { numbers.push(step.args[0].to_u64()) }
-                }
-            }
-        }
-        for m in numbers { if m < 255 && !out[m].contains(n) { out[m].push(n) } }
-    }
-    out
-}
-
 fn music_kept(p: hqr.pieces.Piece) -> str {
     match p.way { .Vorbis => "Ogg Vorbis", .Wave => "WAV", .Track => "CD track" }
 }

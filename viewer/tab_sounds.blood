@@ -1,9 +1,186 @@
-/// What is special about sounds and voices: playing one.
+/// What is special about sounds and voices: playing one, and the way between a voice and the script that has it said.
+///
+/// There is one speaker for both: `heard_now` says what it is to play, a line of an open script or the chosen sound.
 namespace viewer
+
+/// Somebody of a scene says something at this step of their life. They are counted as the scripts count, Twinsen as 0.
+@derive(Copy, Eq)
+pub struct Saying { pub scene: u64, pub who: u64, pub step: u64 }
+
+/// What the scripts of a game's scenes play and say.
+struct Noted {
+    /// The scenes that play each piece of music, as they begin or in what their people do. By the piece's number.
+    heard: Vec<Vec<u64>>
+    /// What is said in the rooms that can be opened: the place of the texts, the number there, and by whom.
+    said: Map<(u64, u64), Vec<Saying>>
+}
 
 /// Plays the chosen sound from its start, or stops it.
 priv fn listen(mut s: State) {
     s.playing = !s.playing && !s.alert
     s.moved_ns = 0
     if s.playing { s.run += 1 }
+}
+
+fn noted_in(p: Scenes) -> Noted {
+    let out = Noted { heard: [], said: Map.new() }
+    for _ in 0..256 { out.heard.push([]) }
+    let old = p.stage.units == .Lba1
+    for n in 0..p.stage.len() {
+        let .Some(scene) = (try p.stage.scene(n)).ok() else { continue }
+        // Of several scenes in one room, the first is opened.
+        let opens = if p.stage.room_of(n) is .Some(room) { p.stage.scenes_in(room)[0] == n } else { false }
+        let numbers: Vec<u64> = [scene.music]
+        if (try p.stage.bytes(n)).ok() is .Some(data) && (try hqr.script.read(data, scene)).ok() is .Some(all) {
+            for who in 0..all.len() {
+                for i in 0..all[who].life.len() {
+                    let step = all[who].life[i]
+                    // `LM_PLAY_MIDI` and `LM_PLAY_CD_TRACK`, and in LBA2 `LM_PLAY_MUSIC`.
+                    if (step.code == 100 || old && step.code == 65) && !step.args.is_empty() && step.args[0] >= 0 { numbers.push(step.args[0].to_u64()) }
+                    if opens && hqr.telling.said(p.stage.units, step) is .Some(text) { out.note((hqr.telling.ISLAND_TEXTS + scene.island, text), Saying { scene: n, who, step: i }) }
+                }
+            }
+        }
+        for m in numbers { if m < 255 && !out.heard[m].contains(n) { out.heard[m].push(n) } }
+    }
+    out
+}
+
+/// Of the same words by the same person, only the first count.
+priv fn Noted.note(mut t: Noted, text: (u64, u64), a: Saying) {
+    let all = t.said.lookup(text) ?? []
+    if all.any({ b => b.scene == a.scene && b.who == a.who }) { return }
+    all.push(a)
+    t.said.insert(text, move all)
+}
+
+/// Where each voice is said.
+fn said_by(b: hqr.bank.Bank, noted: Noted) -> Vec<Vec<Saying>> {
+    let out: Vec<Vec<Saying>> = []
+    for i in 0..b.count() { out.push(if b.asked(i) is .Some(text) { noted.said.lookup(text) ?? [] } else { [] }) }
+    out
+}
+
+/// The voices of the game being looked at, if it has any.
+priv fn State.voices(s: State) -> Option<u64> {
+    for i in s.shown() { if s.tabs[i].kind == .Sounds && s.tabs[i].title == "Voices" { return .Some(i) } }
+    .None
+}
+
+/// Which voice says a text of an island.
+fn State.voice_of(s: State, island: u64, text: Option<u64>) -> Option<u64> {
+    let .Some(number) = text else { return .None }
+    let .Some(set) = s.voices() else { return .None }
+    let wanted = (hqr.telling.ISLAND_TEXTS + island, number)
+    s.tabs[set].asked.find_index({ a => a == wanted })
+}
+
+/// What is to be heard now: a sound of the set `heard_set`.
+pub fn State.heard_now(s: State) -> Option<u64> {
+    if s.panel is .Some(p) { return p.voice }
+    if s.in_sounds() && s.playing { .Some(s.picked) } else { .None }
+}
+
+fn State.heard_set(s: State) -> u64 { if s.panel is .Some(_) { s.voices() ?? s.tab } else { s.tab } }
+
+/// It is over.
+pub fn State.falls_silent(mut s: State) {
+    s.playing = s.playing && !s.in_sounds()
+    let .Some(p) = s.panel.take() else { return }
+    p.voice = .None
+    s.panel = .Some(move p)
+}
+
+/// Whether anything that the one on the panel says can be heard.
+fn State.speaks(s: State) -> bool {
+    let .Some(p) = s.panel else { return false }
+    let .Some(c) = s.cast else { return false }
+    if p.who >= c.scripts.len() { return false }
+    c.scripts[p.who].life.any({ step => s.voice_of(c.scene.island, hqr.telling.said(c.scene.units, step)) is .Some(_) })
+}
+
+fn hear(mut s: State, step: u64) {
+    let .Some(p) = s.panel.take() else { return }
+    let here = p.rows.find_index({ r => r.step == .Some(step) && r.voice is .Some(_) })
+    if p.line == .Some(step) && p.voice is .Some(_) { p.voice = .None } else if here is .Some(row) {
+        p.line = .Some(step)
+        p.voice = p.rows[row].voice
+        p.fresh = false
+        s.run += 1
+    }
+    s.panel = .Some(move p)
+}
+
+/// From the last one heard, or else from what is in view.
+fn next_line(mut s: State, by: i64) {
+    let .Some(p) = s.panel.take() else { return }
+    if !p.life {
+        p.life = true
+        p.top = 0
+        p.rows = s.rows_of(p.who, true)
+    }
+    let steps: Vec<(u64, u64)> = []
+    for i in 0..p.rows.len() {
+        let r = p.rows[i]
+        if r.voice is .Some(_) && r.kind == .Order && r.step is .Some(step) { steps.push((step, i)) }
+    }
+    if steps.is_empty() {
+        s.panel = .Some(move p)
+        return
+    }
+    let count = steps.len().to_i64()
+    let (line, top) = (p.line, p.top)
+    let last: Option<u64> = if line is .Some(step) { steps.find_index({ a => a.0 == step }) } else { .None }
+    let from = if last is .Some(i) { i.to_i64() + if p.fresh { 0 } else { by } } else { (steps.find_index({ a => a.1 >= top }) ?? 0).to_i64() + if by < 0 { by } else { 0 } }
+    let to = steps[((from + count) % count).to_u64()].0
+    p.bring(to, s.lines_shown())
+    s.panel = .Some(move p)
+    hear(mut s, to)
+}
+
+/// Moves the script so that all of a step is in view, with a little of what is before it.
+priv fn Panel.bring(mut p: Panel, step: u64, shown: u64) {
+    let .Some(first) = p.rows.find_index({ r => r.step == .Some(step) }) else { return }
+    let last = first
+    while last + 1 < p.rows.len() && p.rows[last + 1].step == .Some(step) { last += 1 }
+    if first >= p.top && last < p.top + shown { return }
+    p.top = std.num.min(first.saturating_sub(BEFORE), p.rows.len().saturating_sub(shown))
+}
+
+const BEFORE: u64 = 3
+
+/// Opens the script of who says it, there.
+fn State.open_line(mut s: State, a: Saying) {
+    s.open_panel(a.who)
+    let .Some(p) = s.panel.take() else { return }
+    p.life = true
+    p.rows = s.rows_of(a.who, true)
+    p.line = .Some(a.step)
+    p.fresh = true
+    p.bring(a.step, s.lines_shown())
+    s.panel = .Some(move p)
+}
+
+/// Where the chosen voice is said that `R` goes to: the next of them each time.
+fn State.said_next(s: State) -> Option<(Saying, str)> {
+    let t = s.tabs[s.tab]
+    if !s.in_voices() || s.picked >= t.said.len() { return .None }
+    let all = t.said[s.picked]
+    for i in 0..all.len() {
+        let a = all[(t.visited + i) % all.len()]
+        if s.scene_name(a.scene) is .Some(name) { return .Some((a, name)) }
+    }
+    .None
+}
+
+/// Escape comes back, as `visit` has it.
+fn go_said(mut s: State) {
+    if s.exploring { return }
+    let .Some((a, _)) = s.said_next() else { return }
+    let set = s.tab
+    let next = (s.tabs[set].said[s.picked].find_index({ b => b == a }) ?? 0) + 1
+    if visit_scene(mut s, a.scene) {
+        s.tabs[set].visited = next
+        s.saying = .Some(a)
+    }
 }

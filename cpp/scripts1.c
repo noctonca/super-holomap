@@ -14,6 +14,9 @@ static int done() { return 1; }
 #define DesIncrustGrm done
 #define HitObj done
 #define AffScene done
+#define Dial says
+#define Speak says
+#define GameAskChoice says
 #include GERETRAK_C
 #include GERELIFE_C
 #undef switch
@@ -47,6 +50,7 @@ int main(int argc, char **argv) {
     dir = argv[1];
     PtrZvExtra = (WORD *)load("ress.hqr", RESS_GOODIES_GPC, &size);
     HQR_Anims = calloc(65536, 1);
+    CDEnable = 1;
     for (n = 0; n < 120; n++) {
         NbBodys = 0;
         LoadScene(n);

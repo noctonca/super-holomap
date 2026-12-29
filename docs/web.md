@@ -55,6 +55,8 @@ screen of each game with the desktop viewer, to the pixel, and goes to places fr
 reads films in Node from the real files, in pieces, and compares the sheet's stills and an open film with the desktop viewer, and every fifth change on the screen of
 all of LBA1's films and two of LBA2's, with all of their sound, with what the desktop's `reel play` gives. `verify.sh` includes it.
 
+With `--lines` it goes from voices to the scripts that have them said, plays them there and comes back, with a made-up speaker.
+
 With `--music`, a part of its own there, it reads five pieces from start to end and after jumps, one of each way they are kept, and compares each sample with
 the desktop's, and all the waves, to the pixel. Then it plays one of each game through the page with a made-up `AudioContext`: what that is told to play is the
 desktop's samples without a gap, from the start, after a jump, and back from a room. The bars of the pitches aren't compared. `scripts/browser_music.mjs`, by

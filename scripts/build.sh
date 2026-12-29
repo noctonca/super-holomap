@@ -196,6 +196,14 @@ scripts() {
     clang++ build/scripts2/*.o -o build/hqr-cpp-scripts
 }
 also scripts
+# Which voice a text has: what both games open its island's files with, look for it with and say it with.
+LC_ALL=C awk '/^(const char \*List(Language|FileText)\[|(void|S32) (InitFileNar|InitSpeak|InitDial|FindText|Speak)\()/ && !done[$0]++ { on = 1 } on; /^}/ || /};$/ { on = 0 }' \
+    "$room/MESSAGE.CPP" > build/lba2cc-speak.inc
+LC_ALL=C awk '/^(char +\*List(Language|FileText)\[|(void|LONG)[ \t]+(InitFileNar|InitSpeak|InitDial|FindText|Speak)\()/ { on = 1 } on; /^}/ || /} ;/ { on = 0 }' \
+    "$one/MESSAGE.C" > build/lba1-speak.inc
+for f in build/lba2cc-speak.inc build/lba1-speak.inc; do [ "$(grep -cE '^(void|LONG|S32)[ 	]' "$f")" = 5 ]; done
+also clang++ -std=c++17 -O2 -w -Wno-c++11-narrowing -Wno-writable-strings -I"$lib/H" -DCDROM -DLZ_CPP="\"$lz\"" -DLBA1_INC="\"$PWD/build/lba1-speak.inc\"" \
+    -DLBA2_INC="\"$PWD/build/lba2cc-speak.inc\"" cpp/lines.cpp -o build/hqr-cpp-lines
 # The loop that plays a film in LBA1, with what it calls, up to its last fade. The shipped program stops all sounds
 # where this source, whose number has no sign, would stop none.
 LC_ALL=C awk '/^\/\/ Define pour les fichiers format FLA/ { on = 1 } /^\/\/ \*\*\*/ { on = 0 }

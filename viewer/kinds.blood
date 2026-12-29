@@ -132,6 +132,7 @@ fn State.legend(s: State) -> Vec<(str, str)> {
     if s.has_inside() { out.push(("Enter", "Open")) }
     if s.rooms_of() is .Some(_) { out.push(("Enter", "Room")) }
     if s.tabs[s.tab].animated || s.in_sounds() { out.push(("P", "Play")) }
+    if s.said_next() is .Some(_) { out.push(("R", "Room")) }
     if s.in_pictures() { out.push(("B", if s.light { "Dark" } else { "Light" })) }
     out.push(("PgDn", "Page"))
     out.push(("PgUp", ""))

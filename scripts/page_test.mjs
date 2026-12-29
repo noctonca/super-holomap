@@ -1,5 +1,5 @@
 // Runs the web page's program without a browser and compares it with the desktop viewer: the open island,
-// model, object, room, film and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR... With --music in front it does only the music.
+// model, object, room, film and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR... With --music in front it does only the music, and with --lines what people say.
 import { readFileSync, readdirSync, statSync, mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { inflateSync } from 'node:zlib'
@@ -243,6 +243,43 @@ function walk({ key, said, wait, view }, group, outdoors) {
   console.log(`same: every one of ${through} ways out leads somewhere and back, ${flown} of them outdoors, and ${deep} of them two deep; ${moved} of 20 rooms with people moving, ${walked} with tracks to walk, and ${told} times the scripts of one`)
 }
 
+/** From voices to where they are said, that line of the script, and back. It has to have the same sound there. Says what is wrong. */
+function speak({ key, said, wait, view, sounds }, group) {
+  const R = 114, V = 118, P = 112, S = 115
+  const line = () => said().find(t => /^LBA\d voices, voice|^Room \d+ of|^To /.test(t)), press = code => { key(code); wait(16) }
+  press(49 + group)
+  press(49 + group)
+  if (!line()) return `no voices: ${said().join('|')}`
+  let heard = 0, silent = 0
+  for (let i = 0; i < 300 && heard < 12; i++, press(RIGHT)) {
+    const here = line()
+    if (!said().includes('Room')) {
+      silent++
+      press(R)
+      if (line() !== here) return `R from a voice that nobody says gave: ${line()}`
+      continue
+    }
+    press(P)
+    const wav = sounds.given()
+    if (!wav) return `P plays nothing at: ${here}`
+    press(R)
+    if (!line()?.startsWith('Room') || !said().includes('What to do') || sounds.given()) return `R from ${here} gave: ${said().join('|')}`
+    if (!said().includes('Play') || said().includes('Stop')) return `nothing to play in the script from: ${here}`
+    press(V)
+    if (!sounds.given() || Buffer.compare(Buffer.from(sounds.given()), Buffer.from(wav))) return `another sound in the room than at: ${here}`
+    if (said().filter(t => t === 'Stop').length !== 1) return `the line that plays isn't shown from: ${here}`
+    // Every way out of the script ends it.
+    if (heard % 2) { press(S); if (sounds.given()) return `it goes on beside another script, from: ${here}` }
+    press(ESCAPE)
+    if (sounds.given() || said().includes('What to do')) return `Escape left the voice or the script on, from: ${here}`
+    press(ESCAPE)
+    if (line() !== here || sounds.given()) return `Escape from the room gave: ${line()}, not: ${here}`
+    heard++
+  }
+  if (heard < 12 || !silent) return `only ${heard} voices are said somewhere, and ${silent} not`
+  console.log(`same: ${heard} voices from the sheet and from the script that has them said, there and back, and ${silent} that no room has`)
+}
+
 let failed = 0
 const temporary = mkdtempSync(join(tmpdir(), 'page-'))
 /** A speaker whose sound is where the clock is. It gives nothing but the last thing it was given. */
@@ -271,7 +308,7 @@ function begin(files, large = [], music = []) {
     present(things) { shown = things },
     fullscreen() {},
   }
-  const sounds = films ? tape(() => clock) : { play: () => 0, heard: () => -1, hold() {}, go() {}, hush() {} }
+  const sounds = tape(() => clock)
   const heard = speaker(() => clock)
   const viewer = open(module, all, screen, sounds, () => clock, films?.films, songs?.side, makeFlows(heard.make, () => clock))
   // What is asked of the films is there by the next frame.
@@ -459,8 +496,13 @@ function concert(page, dir, game, theirs) {
   console.log(`same: the waves of the ${names.length} pieces of ${dir.split('/').at(-1)} and of an open one, and what the speaker is given as it plays, without a gap: from its start, after a jump, and back from a room${aside ? ', and from its music to that' : ''}; "${before}"`)
 }
 
-const only = process.argv[2] === '--music'
-for (const dir of only ? process.argv.slice(3) : []) {
+const only = ['--music', '--lines'].includes(process.argv[2])
+for (const dir of process.argv[2] === '--lines' ? process.argv.slice(3) : []) {
+  const page = begin(await read(pick(under(dir)), () => {})), groups = [...new Set(page.said())].filter(t => SETS[t])
+  const bad = speak(page, groups.indexOf('Sounds'))
+  if (bad) { failed++; console.log(`DIFFERENT: lines that are heard: ${bad}`) }
+}
+for (const dir of process.argv[2] === '--music' ? process.argv.slice(3) : []) {
   const picked = pick(under(dir)), files = await read(picked, () => {}), game = picked.music[0]?.[0][1] === '1' ? 1 : 2
   const theirs = samples(game, dir, READ[game])
   const bad = !picked.music.length ? 'no files with it' : readWhole(game, dir, picked.music, theirs) ?? concert(begin(files, [], picked.music), dir, game, theirs)

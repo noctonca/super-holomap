@@ -32,6 +32,14 @@ test "what is under a condition is further in, and what it says is there" {
     assert written(l) == "If Twinsen is nearer than 2 000;  Say: \"Hello.\";Otherwise;  Use up one key;Leave the scene;"
 }
 
+priv fn step(code: u64, move args: Vec<i64>) -> hqr.script.Step { hqr.script.Step { at: 0, code, args } }
+
+test "what an order says is a text of the island, whoever says it" {
+    assert said(.Lba2, step(25, move [12])) == .Some(12) && said(.Lba2, step(44, move [3, 12])) == .Some(12) && said(.Lba2, step(1, move [])) is .None
+    // LBA1's 94 always has Sendell say the same.
+    assert said(.Lba1, step(94, move [])) == .Some(6) && said(.Lba2, step(94, move [])) is .None
+}
+
 test "a switch and its cases" {
     let l = told(.Lba2, [0], [113, 15, 9, 114, 15, 0, 0, 1, 0, 115, 19, 0, 0, 2, 0, 39, 117, 21, 0, 116, 38, 118, 0], true)?
     assert written(l) == "Depending on the story's note 9;  If the story's note 9 is 1, or;  If the story's note 9 is 2;    Use up one key;  Otherwise;    Leave the scene;"

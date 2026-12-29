@@ -19,8 +19,8 @@ struct Stage {
     sheet: viewer.render.Image
     cells: u64 = 0
     /// The set whose keys the band has, and that for whose open things it has them.
-    leaf: Option<u64> = .None
-    open_leaf: Option<(u64, bool)> = .None
+    leaf: Option<(u64, bool)> = .None
+    open_leaf: Option<(u64, bool, bool)> = .None
     picked: Option<(u64, u64)> = .None
     room: Option<hqr.gallery.Room> = .None
     /// The room drawn with this many layers, and this many rows cut off.
@@ -112,7 +112,7 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         dress(mut s, mut sh, g.picture_behind)
     }
     if s.beside is .Some(to) { go_beside(mut s, sets, mut g, to) }
-    let leaf = (s.tab, s.page_here() is .Some(p) && p.planet is .None || s.panel is .Some(_))
+    let leaf = (s.tab, s.page_here() is .Some(p) && p.planet is .None || s.panel is .Some(_), s.speaks())
     if s.exploring && g.open_leaf != .Some(leaf) {
         g.open_leaf = .Some(leaf)
         s.open_chips = send(mut sh, s.open_chips, chips(s.layout.band(), s.legend()))
@@ -132,8 +132,10 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         g.picked = .None
     }
     let changed = false
-    if g.leaf != .Some(s.tab) {
-        g.leaf = .Some(s.tab)
+    // One voice is said somewhere, and the next may not be.
+    let keys = (s.tab, s.said_next() is .Some(_))
+    if g.leaf != .Some(keys) {
+        g.leaf = .Some(keys)
         s.leaf_chips = send(mut sh, s.leaf_chips, chips(s.layout.band(), s.legend()))
         changed = true
     }

@@ -85,7 +85,8 @@ Every sound and voice is decoded as by others, sample for sample (`cpp/sounds.cp
 voices, LBA2's in three languages, 8 hours in all. LBA1's are Creative Voice files, checked against flade's
 decoder; LBA2's are WAV files, plain or IMA ADPCM, checked against lba2cc's. ffmpeg agreed on the 171 sounds
 tried by hand, all 17 ADPCM ones among them. A long voice is in up to five pieces, joined here. The words
-beside the voices follow the games' source and were only read through in places.
+beside the voices follow the games' source. Which voice an island's text has is compared with both games' own `InitDial`, `FindText` and
+`Speak` (`cpp/lines.cpp`): for all 871 texts of LBA1's islands and 1,182 of LBA2's the voice starts at the same place in the same file, in English.
 
 LBA1's 23 films are read out of the disc image and compared frame by frame (`cpp/films.cpp`): all 4,708 pictures
 and their colours are those of flade's decoder, and of the drawing routines in LBA1's own C, which are compiled in.
@@ -184,7 +185,10 @@ own `DoTrack` and `DoLife`, compiled from lba2cc and lba1-classic (`cpp/scripts.
 the game reads the next one is the same as in `script.blood`, whichever way a question is answered, and so is which script it starts
 elsewhere and where. What an order waits for is made to happen, and what it does to models and pictures is left out. So the lengths of all orders,
 the jumps and the last byte of every script are the game's; that a value means what the words say (`telling.blood`) was read in
-the source, not run. `hurt-scripts` damages every scene's scripts 100 times.
+the source, not run. Which text an order says is compared too, for all 1,697 in LBA1 and 2,535 in LBA2. `hqr-blood lines` then looks up the voice of
+each: its words are those the script shows, for all but one text of LBA1, "¥", and five orders of LBA2 whose text is empty, which have no voice.
+`page_test.mjs --lines` goes from 12 voices of each game to the script that has them said, plays them there, and looks that the sound is the same and that
+Escape leads back; by hand it was done for all that are said in a room. `hurt-scripts` damages every scene's scripts 100 times.
 
 Three things came up. LBA2 keeps one place for what a switch asked, and in scenes 197 and 200 a switch stands inside the
 first case of another. All six cases of the outer one after it are then compared with two bytes where one was written, so

@@ -68,6 +68,8 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
     if sets.is_empty() { fail Refused { text: if told.notices.is_empty() { "$NOTHING ${dirs[0]}" } else { std.text.join(told.notices, " ") } } }
     sets.sort_by { a, b => rank(a).cmp(rank(b)) }
     let tabs: Vec<Tab> = []
+    let noted: Vec<Noted> = []
+    for p in stages { noted.push(noted_in(p)) }
     for set in sets {
         let kind = if set.atlas is .Some(_) || set.planet is .Some(_) { Kind.Holomap } else if set.films is .Some(_) { Kind.Films } else if !set.music.is_empty() { Kind.Music } else if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else if !set.screens.is_empty() { Kind.Screens } else { Kind.Pictures }
         let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
@@ -82,9 +84,9 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
         tab.words = tab.names.clone()
         for p in set.music { tab.numbers.push(p.number) }
         for k in 0..stages.len() {
-            if kind != .Music || stages[k].game != game { continue }
-            let heard = heard_in(stages[k])
-            for p in set.music { tab.heard.push(heard[p.number].clone()) }
+            if stages[k].game != game { continue }
+            for p in set.music { tab.heard.push(noted[k].heard[p.number].clone()) }
+            if set.sounds is .Some(b) && b.spoken { tab.said = said_by(b, noted[k]) }
         }
         if set.atlas is .Some(a) {
             let called: Vec<str> = []
@@ -92,7 +94,12 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
             for i in 0..set.count { tab.pages.push(viewer.globe.page_of(a, i, called)) }
         }
         if set.planet is .Some(g) { tab.pages.push(viewer.globe.page_of_old(g)) }
-        if set.sounds is .Some(b) { for i in 0..set.count { tab.words.push(b.says(i)) } }
+        if set.sounds is .Some(b) {
+            for i in 0..set.count {
+                tab.words.push(b.says(i))
+                if b.spoken { tab.asked.push(b.asked(i) ?? (0, 0)) }
+            }
+        }
         tabs.push(move tab)
     }
     let s = State { tabs: move tabs, stages: move stages, notices: told.notices.clone(), whys: told.whys.clone() }

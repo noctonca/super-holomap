@@ -25,6 +25,9 @@ static S32 done(...) { return TRUE; }
 #define InitGrille done
 #define IncrustGrm done
 #define HitObj done
+#define Dial(text, scene) says(text)
+#define GameAskChoice says
+#define EffectPcxMess(picture, screen, effect, text) says(text)
 #include GERETRAK_CPP
 #include GERELIFE_CPP
 #undef switch

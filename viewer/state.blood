@@ -63,6 +63,8 @@ pub enum Msg {
     Seek(f64)
     /// Between a piece of music and where it is heard.
     Tune(Tune)
+    /// To whoever says the chosen voice, in their room.
+    Said
 }
 
 @derive(Copy, Eq)
@@ -97,6 +99,9 @@ pub struct Tab {
     pub numbers: Vec<u64> = []
     pub heard: Vec<Vec<u64>> = []
     pub visited: u64 = 0
+    /// Of voices: the place of each one's texts and its number there, and where it is said.
+    pub asked: Vec<(u64, u64)> = []
+    pub said: Vec<Vec<Saying>> = []
 }
 
 /// A set, the thing of it that was open, and for a room where to look at first once one is back.
@@ -146,6 +151,8 @@ pub struct State {
     pub press: Option<(f32, f32)> = .None
     pub trail: Vec<Step> = []
     pub arrive: Option<hqr.scene.Spot> = .None
+    /// What is said that the script of the room which is opening is to show.
+    pub saying: Option<Saying> = .None
     /// The model being turned, in the same way.
     pub turn: Option<viewer.turn.View> = .None
     /// The island being flown over, in the same way.
@@ -309,7 +316,7 @@ priv fn open(mut s: State, set: u64) {
 /// Opens a thing of any set, from whatever is open now.
 fn visit(mut s: State, set: u64, pick: u64) {
     let from = s.came ?? (s.tab, s.picked)
-    let back = (s.exploring || s.in_pictures() || s.came is .Some(_)) && from.0 != set
+    let back = (s.exploring || s.in_pictures() || s.in_sounds() || s.came is .Some(_)) && from.0 != set
     open(mut s, set)
     s.picked = std.num.min(pick, s.tabs[set].count - 1)
     s.exploring = s.opens()
@@ -334,6 +341,7 @@ priv fn leave(mut s: State) {
     s.empty_room()
     s.trail = []
     s.arrive = .None
+    s.saying = .None
     s.turn = .None
     s.fly = .None
     s.globe = .None

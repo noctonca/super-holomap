@@ -3,4 +3,7 @@
    order is done, and the answer is one that ends the function. */
 static int begun, after, wanted, off;
 static int stepped(const char *function, const char *what, int value);
+/* The number of the text that the order says, or -1. */
+static int spoken;
+static void says(int text) { spoken = text; }
 #define switch(x) switch (stepped(__func__, #x, (int)(x)))

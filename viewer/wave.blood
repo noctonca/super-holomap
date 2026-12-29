@@ -41,9 +41,9 @@ pub struct Shown {
     ns: u64
 }
 
-/// What is being played: which run of the state's, and since when.
+/// What is being played: which run of the state's, since when, how long it is, and how far it was.
 @derive(Copy)
-pub struct Heard { playing: speaker.Playing, run: u64, since: u64, ns: u64 }
+pub struct Heard { playing: speaker.Playing, run: u64, since: u64, ns: u64, at: u64 = 0 }
 
 /// The lowest and highest sample in each of `columns` equal parts.
 fn peaks(s: hqr.sound.Sound, columns: u64) -> Vec<(i64, i64)> {
@@ -290,32 +290,36 @@ pub fn Shown.filled(w: Shown, s: viewer.State) -> viewer.render.Image {
 }
 
 /// Starts and stops the speaker as the state asks, and moves the state on as it plays. It stops when
-/// something else is chosen.
+/// something else is chosen. `set` has what is asked for: the open one, or the voices for a line of a script.
 pub fn follow(mut s: viewer.State, set: hqr.gallery.Set, mut heard: Option<Heard>) needs { speaker.Speaker, std.sys.Clock } {
-    let wanted = s.in_sounds() && s.playing
+    let wanted = s.heard_now()
     if heard is .Some(h) {
-        if !wanted || h.run != s.run {
+        if wanted is .None || h.run != s.run {
             hush(mut heard)
         } else {
             let at = speaker.Speaker.at(h.playing) ?? -1.0
             let ns = (std.num.max(at, 0.0) * 1e9).to_u64()
             // At its end a sound says it is over, or goes back to its start.
-            if at < 0.0 || ns < s.moved_ns || std.sys.Clock.now() > h.since + h.ns + LATE_NS {
+            if at < 0.0 || ns < h.at || std.sys.Clock.now() > h.since + h.ns + LATE_NS {
                 hush(mut heard)
-                s.playing = false
-            } else { s.moved_ns = ns }
+                s.falls_silent()
+            } else {
+                heard = .Some(Heard { at: ns, ..h })
+                // In a room this is the time of the people.
+                if s.in_sounds() { s.moved_ns = ns }
+            }
             return
         }
     }
-    if !wanted { return }
-    s.moved_ns = 0
-    if (try set.sound(s.picked)).ok() is .Some(sound) {
+    let .Some(index) = wanted else { return }
+    if s.in_sounds() { s.moved_ns = 0 }
+    if (try set.sound(index)).ok() is .Some(sound) {
         if speaker.Speaker.start(wav(sound).view_of()) is .Some(playing) {
             heard = .Some(Heard { playing, run: s.run, since: std.sys.Clock.now(), ns: sound.ms() * 1_000_000 })
             return
         }
     }
-    s.playing = false
+    s.falls_silent()
     s.alert = true
     s.voice = "The sound couldn't be played."
 }

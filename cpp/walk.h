@@ -45,7 +45,7 @@ static int order(int i, int life, int at) {
     int found[3], count = 0, next = 1 << 30, n, k;
     for (n = -1; n <= 1; n++) {
         int to;
-        wanted = 1, off = n;
+        wanted = 1, off = n, spoken = -1, GameNbChoices = 0;
         PREPARE(life, now->PtrTrack + at);
         to = one(i, life, at);
         for (k = 0; k < count && found[k] != to; k++) {}
@@ -54,6 +54,9 @@ static int order(int i, int life, int at) {
             printf("%d %d to", at, code_now);
             if (count == 2 && found[0] > found[1]) k = found[0], found[0] = found[1], found[1] = k;
             for (k = 0; k < count; k++) printf(" %d", found[k]);
+            /* An answer to choose from is said once it is chosen. */
+            if (GameNbChoices) says(GameListChoice[0]);
+            if (life && spoken >= 0) printf(" says %d", spoken);
             /* Its own place moves anyway. */
             for (k = life && FROM_BEFORE(code_now) ? NbObjets : 0; k < NbObjets; k++) {
                 if (ListObjet[k].OffsetTrack != people_kept[k].OffsetTrack && !(k == i && !life)) printf(" track %d %d", k, ListObjet[k].OffsetTrack);

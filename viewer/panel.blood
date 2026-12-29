@@ -11,6 +11,8 @@ const DEEPER: u64 = 13
 const DEEPEST: u64 = 7
 /// The rest of a line that didn't fit is this much further in.
 const REST: u64 = 9
+/// The button at the end of a line, to hear what is said under it.
+const PLAY_W: u64 = 44
 /// The words about them, over the scripts.
 const ABOUT_TOP: u64 = 42
 const ABOUT_H: u64 = 18
@@ -39,7 +41,15 @@ pub struct Somebody {
 
 /// One line on the panel, `x` points in. `names` is whom it names by number.
 @derive(Eq)
-pub struct Row { pub text: str, pub x: u64, pub kind: RowKind, pub step: Option<u64> = .None, pub names: Option<u64> = .None }
+pub struct Row {
+    pub text: str
+    pub x: u64
+    pub kind: RowKind
+    pub step: Option<u64> = .None
+    pub names: Option<u64> = .None
+    /// The voice that says it: on the words themselves, and on the row over them, which has a button for it.
+    pub voice: Option<u64> = .None
+}
 
 @derive(Copy, Eq)
 pub enum RowKind { Order, Said, Heading }
@@ -54,6 +64,12 @@ pub struct Panel {
     /// The first line that is in view.
     pub top: u64 = 0
     pub left: bool = false
+    /// The step whose words were heard last, or are to be, and the voice while it says them. With another script open, or
+    /// none, nobody speaks.
+    pub line: Option<u64> = .None
+    pub voice: Option<u64> = .None
+    /// Brought here from the voice, so V begins with that line itself.
+    pub fresh: bool = false
     /// The size it was laid out for.
     wide: u64 = 0
     /// How far a trackpad has gone since the last line.
@@ -79,6 +95,10 @@ pub enum About {
     See
     /// They walk their track from this step on.
     Walk(u64)
+    /// Says the words of this step, or stops.
+    Hear(u64)
+    /// Goes to the next words that can be heard, or with -1 those before, and says them.
+    Line(i64)
 }
 
 /// Nobody and no way out, as before a room is open.
@@ -98,6 +118,8 @@ fn about(mut s: State, how: About) {
     if count == 0 { return }
     match how {
         .Pick(who) => s.open_panel(who),
+        .Hear(step) => hear(mut s, step),
+        .Line(by) => next_line(mut s, by),
         .Next(by) => {
             // Twinsen, whom the picture doesn't have, comes last.
             let from = if s.panel is .Some(p) { p.who.to_i64() } else if by > 0 { 0 } else { 1 }
@@ -125,6 +147,8 @@ fn about(mut s: State, how: About) {
             match how {
                 .Other => {
                     p.life = !p.life
+                    p.line = .None
+                    p.voice = .None
                     p.top = 0
                     p.rows = s.rows_of(p.who, p.life)
                 }
@@ -144,7 +168,7 @@ fn about(mut s: State, how: About) {
 }
 
 /// Opens the panel about `who`, at where they go if they go anywhere.
-priv fn State.open_panel(mut s: State, who: u64) {
+fn State.open_panel(mut s: State, who: u64) {
     let .Some(c) = s.cast else { return }
     if who >= c.scripts.len() { return }
     let life = !walks(c.scripts[who])
@@ -218,18 +242,23 @@ priv fn list_top() -> u64 { ABOUT_TOP + ABOUT * ABOUT_H + 6 + CHOICE_H + 10 }
 fn State.lines_shown(s: State) -> u64 { (s.layout.panel(false).h - list_top() - PANEL_EDGE) / LINE_H }
 
 /// A script of theirs in lines that fit.
-priv fn State.rows_of(s: State, who: u64, life: bool) -> Vec<Row> {
+fn State.rows_of(s: State, who: u64, life: bool) -> Vec<Row> {
     let .Some(c) = s.cast else { return [] }
     let .Some(p) = s.scenes() else { return [] }
     let whose = if life { hqr.script.Whose.Life(who) } else { hqr.script.Whose.Track(who) }
     let sprite = who > 0 && c.scene.actors[who - 1].is_sprite()
-    laid_out(p.teller.tell(c.scripts, whose, c.scene.island, sprite), s.panel_w())
+    let lines = p.teller.tell(c.scripts, whose, c.scene.island, sprite)
+    let voices: Vec<Option<u64>> = []
+    for l in lines { voices.push(if l.says.is_empty() { .None } else { s.voice_of(c.scene.island, l.text) }) }
+    laid_out(lines, s.panel_w(), voices)
 }
 
-/// Lines of a script as rows of a panel this wide.
-fn laid_out(lines: Vec<hqr.telling.Line>, wide: u64) -> Vec<Row> {
+/// Lines of a script as rows of a panel this wide. `voices` has the voice of each line, if there are any.
+fn laid_out(lines: Vec<hqr.telling.Line>, wide: u64, voices: Vec<Option<u64>> = []) -> Vec<Row> {
     let out: Vec<Row> = []
-    for l in lines {
+    for k in 0..lines.len() {
+        let l = lines[k]
+        let voice: Option<u64> = if k < voices.len() { voices[k] } else { .None }
         if l.heading {
             // Air over it, but not at the top.
             if !out.is_empty() { out.push(Row { text: "", x: 0, kind: .Heading }) }
@@ -238,9 +267,11 @@ fn laid_out(lines: Vec<hqr.telling.Line>, wide: u64) -> Vec<Row> {
         }
         let x = std.num.min(l.depth, DEEPEST) * DEEPER
         let from = out.len()
-        push_rows(mut out, l.words, x, wide, .Order, l.step)
+        push_rows(mut out, l.words, x, if voice is .Some(_) { wide - PLAY_W } else { wide }, .Order, l.step)
         for i in from..out.len() { out[i].names = named(l.words) }
+        let last = out.len() - 1
         if !l.says.is_empty() { push_rows(mut out, l.says, x + REST, wide, .Said, l.step) }
+        for i in last..out.len() { out[i].voice = voice }
     }
     if out.is_empty() { out.push(Row { text: "Nothing.", x: 0, kind: .Order }) }
     out
@@ -423,7 +454,19 @@ priv fn panel(s: State, mut v: ui.View<Msg>) {
         centred(mut v, "choice_name$i", name, 16.0, b, if here { viewer.look.INK } else { viewer.look.VOICE })
     }
     let (top, shown) = (a.y + list_top(), s.lines_shown())
-    for i in 0..std.num.min(shown, p.rows.len() - p.top) {
+    let seen = std.num.min(shown, p.rows.len() - p.top)
+    // What was heard last is lit, all of it in one.
+    if p.life && p.line is .Some(line) {
+        let first: Option<u64> = .None
+        let count: u64 = 0
+        for i in 0..seen {
+            if p.rows[p.top + i].step != .Some(line) { continue }
+            if first is .None { first = .Some(i) }
+            count += 1
+        }
+        if first is .Some(i) { at(mut v, "said", x - 4, top + i * LINE_H) { mut v => v.rect("fill", ui.Box { w: .Fixed((right - BAR - x).to_f32()), h: .Fixed((count * LINE_H).to_f32()), style: fill }) } }
+    }
+    for i in 0..seen {
         let r = p.rows[p.top + i]
         if r.text.is_empty() { continue }
         // Where they are on their track.
@@ -435,12 +478,21 @@ priv fn panel(s: State, mut v: ui.View<Msg>) {
             target(mut v, "walk$i", b, "Start ${r.text}", false, .About(.Walk(step)))
             at(mut v, "walk_word$i", b.x + b.w - 40, b.y) { mut v => words(mut v, "words", "Start", LINE_FONT, viewer.look.VOICE, 0.0) }
         }
-        let colour = match r.kind { .Order => viewer.look.INK, .Said => viewer.look.VOICE, .Heading => viewer.look.MENU }
+        let speaks = p.life && p.voice is .Some(_) && r.step is .Some(_) && r.step == p.line
+        let colour = if speaks { viewer.look.INK } else { match r.kind { .Order => viewer.look.INK, .Said => viewer.look.VOICE, .Heading => viewer.look.MENU } }
+        let button = if r.voice is .Some(_) { PLAY_W } else { 0 }
         // Whom it names is shown in the room under the mouse, and opened by a click.
         if r.names is .Some(who) {
-            let b = viewer.look.Area { x: x - 4, y: top + i * LINE_H, w: right - BAR - x, h: LINE_H }
+            let b = viewer.look.Area { x: x - 4, y: top + i * LINE_H, w: right - BAR - x - button, h: LINE_H }
             target(mut v, "names$i", b, r.text, false, .About(.Pick(who)))
             v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> { if ev.kind is .Move { .Send(.About(.Point(.Some(who)))) } else if ev.kind is .Leave { .Send(.About(.Point(.None))) } else { .Pass } })
+        }
+        // What is said is heard by a click on it, or on the button over it.
+        if r.voice is .Some(_) && r.step is .Some(step) {
+            let whole = viewer.look.Area { x: x - 4, y: top + i * LINE_H, w: right - BAR - x, h: LINE_H }
+            let (b, word) = (viewer.look.Area { x: whole.x + whole.w - button, w: button, ..whole }, if speaks { "Stop" } else { "Play" })
+            target(mut v, "hear$i", if r.kind == .Said { whole } else { b }, if r.kind == .Said { r.text } else { "$word what is said" }, false, .About(.Hear(step)))
+            if r.kind == .Order { at(mut v, "hear_word$i", b.x + 8, b.y) { mut v => words(mut v, "words", word, LINE_FONT, if speaks { viewer.look.MENU } else { viewer.look.VOICE }, 0.0) } }
         }
         at(mut v, "line$i", x + r.x, top + i * LINE_H) { mut v => words(mut v, "words", r.text, LINE_FONT, colour, 0.0) }
     }
