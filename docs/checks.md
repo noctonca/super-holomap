@@ -1,6 +1,8 @@
 # How it was checked, and how fast it is
 
-Measured on 2026-12-28.
+Measured on 2026-12-28. `scripts/verify.sh` does these checks, but for what is said to be done by hand. What it has no files or tools for it
+skips, and lists at its end. It compares all that it finds, but how many entries, sprites, bricks, sounds and voices that is, and how
+many views and poses of LBA1's models, it doesn't demand.
 
 MacBook Pro, M1 Pro, macOS 26.7. rustc 1.98.1, Apple clang version 21.0.0.
 C++ is lba2cc's `ExpandLZ` at a51a79d8, which doesn't check its input.

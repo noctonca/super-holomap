@@ -47,6 +47,7 @@ rooms() {
     wait $!
     cmp "$tmp/rc" "$tmp/rb"
     cat "$tmp/rnames"
+    grep -q "LBA1 rooms: 120 rooms" "$tmp/rnames"
     grep -q "LBA2 rooms: 148 rooms" "$tmp/rnames"
     echo "same: every room, pixel for pixel, as lba2cc draws it"
 }
@@ -325,4 +326,6 @@ start seeds tests $short
 finish $short
 start models
 finish tests seeds models
+# What wasn't checked is easy to miss among the rest.
+grep -h "^SKIPPED" "$tmp"/*.log | sort -u | sed 's/^SKIPPED/not checked/' || true
 [ -z "$failed" ] || { echo "failed:$failed" >&2; exit 1; }
