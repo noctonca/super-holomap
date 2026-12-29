@@ -286,7 +286,8 @@ damage() {
 
 began=$(date +%s)
 start() {
-    for p in "$@"; do (set -e; "$p" $archives; echo "[$p: done at $(($(date +%s) - began)) s]") > "$tmp/$p.log" 2>&1 & echo $! > "$tmp/$p.pid"; done
+    # Each has a folder of its own, so that none writes over what another is comparing.
+    for p in "$@"; do (set -e; tmp=$tmp/$p; mkdir "$tmp"; "$p" $archives; echo "[$p: done at $(($(date +%s) - began)) s]") > "$tmp/$p.log" 2>&1 & echo $! > "$tmp/$p.pid"; done
 }
 failed=
 finish() {
