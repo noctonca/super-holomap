@@ -178,27 +178,34 @@ pub fn game_in(dir: str) -> Option<(u64, u64)> needs { std.sys.Fs } fails { std.
 /// How many folders deep to look for a game.
 const DEEP: u64 = 2
 
-/// The folder of each game in `dirs` or their folders. Of several copies of a game, the one with the
-/// most of its files is taken, so a demo loses to the whole game.
-pub fn find(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let best: Vec<(u64, u64, str)> = []
+/// Every copy of a game in `dirs` or their folders: which game, how many of its files, and its folder. Unless `all` is
+/// wanted, those further down don't count once there is one.
+pub fn copies(dirs: Vec<str>, all: bool) -> Vec<(u64, u64, str)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<(u64, u64, str)> = []
     let level = dirs.clone()
     for _ in 0..=DEEP {
         let below: Vec<str> = []
         for dir in level {
             if game_in(dir)? is .Some(found) {
-                keep(mut best, found.0, found.1, dir)
+                out.push((found.0, found.1, dir.clone()))
                 continue
             }
             for e in std.sys.Fs.list(dir) ?? [] {
                 if e.kind != .File && !e.hidden { below.push("$dir/${e.name}") }
             }
         }
-        // Copies further down don't count once there is one.
-        if !best.is_empty() { break }
+        if !out.is_empty() && !all { break }
         below.sort()
         level = move below
     }
+    out
+}
+
+/// The folder of each game in `dirs` or their folders. Of several copies of a game, the one with the
+/// most of its files is taken, so a demo loses to the whole game.
+pub fn find(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let best: Vec<(u64, u64, str)> = []
+    for c in copies(dirs, false)? { keep(mut best, c.0, c.1, c.2) }
     let out: Vec<str> = []
     for b in best { out.push(b.2.clone()) }
     out

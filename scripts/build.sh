@@ -16,6 +16,7 @@ blood() {
     "${BLOOD:-$HOME/.blood/bin/blood}" build app.main -o build/viewer
     "${BLOOD:-$HOME/.blood/bin/blood}" build reel.main -o build/reel
     "${BLOOD:-$HOME/.blood/bin/blood}" build listen.main -o build/music
+    "${BLOOD:-$HOME/.blood/bin/blood}" build agent.main -o build/super-holomap-mcp
     scripts/page.sh
 }
 rust() {

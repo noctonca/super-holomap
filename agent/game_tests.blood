@@ -1,0 +1,27 @@
+namespace agent.game
+
+priv fn step(code: u64, args: Vec<i64>) -> hqr.script.Step { hqr.script.Step { at: 0, code, args: args.clone() } }
+
+test "a step has the engine's names, with those of the story's flags" {
+    let asks = hqr.script.Step { at: 0, code: 12, asked: .Some(hqr.script.Test { ask: 15, of: .Some(13), how: .Some(0), than: 0 }), jump: .Some(hqr.script.Jump { to: .Life(2), offset: 202 }) }
+    assert raw(false, asks, .Life(2)) == "LM_IF LF_VAR_GAME(13 FLAG_TICKET_FERRY) == 0, -> byte 202"
+    assert raw(false, asks, .Life(3)) == "LM_IF LF_VAR_GAME(13 FLAG_TICKET_FERRY) == 0, -> life of no. 2, byte 202"
+    assert raw(false, step(36, [94, 1]), .Life(0)) == "LM_SET_VAR_GAME 94 FLAG_DINO_VOYAGE, 1"
+    assert raw(false, step(3, [1]), .Track(0)) == "TM_ANIM 1"
+}
+
+test "a variable is found where it is asked for and where it is set" {
+    let set = step(36, [94, 1])
+    assert has(false, set, .Life(0), "var-game", 94, "") && !has(false, set, .Life(0), "var-game", 1, "") && !has(false, set, .Life(0), "var-cube", 94, "")
+    assert has(false, set, .Life(0), "life-order", 36, "") && !has(false, set, .Track(0), "life-order", 36, "")
+}
+
+test "only the game's own archives are opened" {
+    for name in ["../SCENE.HQR", "/etc/x.hqr", "a\\b.hqr", "LBA.CFG"] { assert !own(name) }
+    assert own("SCENE.HQR") && own("scene.hqr")
+}
+
+test "a folder is called by its last part, and by more where that isn't enough" {
+    assert names(["/g/a/Common", "/g/b/Common/", "E:\\Games\\one"]) == ["a/Common", "b/Common", "one"]
+    assert names(["/a", "/a"]) == ["a", "a"]
+}

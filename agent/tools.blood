@@ -6,111 +6,141 @@ const LINES: u64 = 200
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct Nothing { why: Option<str> = .None }
+struct OfCopy { copy: Option<str> = .None }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct OfScene { game: u64, scene: u64 }
+struct OfFilms { game: u64, copy: Option<str> = .None }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct OfScript { game: u64, scene: u64, who: u64, script: str = "life" }
+struct OfScene { game: u64, copy: Option<str> = .None, scene: u64 }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct Words { game: u64, words: str, from: u64 = 0 }
+struct OfScript { game: u64, copy: Option<str> = .None, scene: u64, who: u64, script: str = "life" }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct Use { game: u64, kind: str, number: i64, from: u64 = 0 }
+struct Words { game: u64, copy: Option<str> = .None, words: str, from: u64 = 0 }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct OfPicture { game: u64, set: str, number: u64 }
+struct Use { game: u64, copy: Option<str> = .None, kind: str, number: i64, from: u64 = 0 }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct OfArchive { game: u64, file: str, entry: Option<u64> = .None, from: u64 = 0 }
+struct OfPicture { game: u64, copy: Option<str> = .None, set: str, number: u64 }
 
-const GAME: str = r#""game":{"type":"integer","enum":[1,2],"description":"1 for LBA1, 2 for LBA2"}"#
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct OfArchive { game: u64, copy: Option<str> = .None, file: str, entry: Option<u64> = .None, from: u64 = 0 }
+
+const GAME: str = r#""game":{"type":"integer","enum":[1,2],"description":"1 for LBA1, 2 for LBA2"},"copy":{"type":"string","description":"Which copy of the game, by its name in games"}"#
 const FROM: str = r#""from":{"type":"integer","minimum":0,"description":"Which line to begin with, to read on after a cut answer"}"#
 
-priv fn tool(name: str, title: str, about: str, properties: str, required: str) -> mcp.Tool fails { mcp.Error } {
-    let schema = mcp.Schema.parse("{\"type\":\"object\",\"properties\":{$properties},\"required\":[$required],\"additionalProperties\":false}")?
-    mcp.Tool.new(name.clone(), about.clone(), move schema)
-        .with_title(title.clone())
+const USES: str = "Every place in a game that has something, by its number, with where in the scene it is. character, model (entry of BODY.HQR), animation (entry of ANIM.HQR; as people start with, or models can do), sprite, armour and move (how somebody goes about, MOVE_): who has it. music (255 is none), noise, room: which scenes. scene: the ways out that lead there. zone: zones of a kind (0 ways out, 1 cameras, 2 for scripts, 4 givers, 5 texts, 6 ladders). life-order, track-order, condition: by the engine's number for LM_, TM_ or LF_. film: by its entry, as films lists it. text: by its number among its island's texts. var-game, var-cube: what reads or changes that variable (FLAG_GAME and FLAG_CUBE in LBA1)."
+
+priv struct Made { name: str, title: str, about: str, properties: str, required: str }
+
+priv fn tool(m: Made) -> mcp.Tool fails { mcp.Error } {
+    let schema = mcp.Schema.parse("{\"type\":\"object\",\"properties\":{${m.properties}},\"required\":[${m.required}],\"additionalProperties\":false}")?
+    mcp.Tool.new(m.name.clone(), m.about.clone(), move schema)
+        .with_title(m.title.clone())
         .with_annotations(mcp.Tool.Annotations { read_only_hint: .Some(true), destructive_hint: .Some(false), idempotent_hint: .Some(true), open_world_hint: .Some(false) })
 }
 
 pub fn list() -> Vec<mcp.Tool> fails { mcp.Error } {
     let scene = r#""scene":{"type":"integer","minimum":0}"#
+    let kinds = "\"${std.text.join(agent.game.kinds(), "\",\"")}\""
     [
-        tool("games", "Games", "Which games are here, their sets of pictures, models, sounds and so on with how many each has, and which files can't be read.", "", "")?,
-        tool("scene", "A scene", "Everything in one scene: its room or island, music and noises, where Twinsen starts, everybody and everything in it with what they look like and where they stand, the zones with where ways out lead, and the points people walk to.", "$GAME,$scene", "\"game\",\"scene\"")?,
-        tool("script", "A script", "What somebody in a scene does, one order a line in plain words, with the byte it starts at and the order's number in the engine (LM_ for a life script, TM_ for a track).", "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"0 is Twinsen\"},\"script\":{\"type\":\"string\",\"enum\":[\"life\",\"track\"],\"description\":\"life by default\"}", "\"game\",\"scene\",\"who\"")?,
-        tool("search", "Search the scripts", "Finds words in every script of the game as `script` tells them, with what is said: a sentence, an object, 'story's note 40', 'Play the film'. Capitals don't matter.", "$GAME,\"words\":{\"type\":\"string\",\"minLength\":1},$FROM", "\"game\",\"words\"")?,
-        tool("uses", "Where something is used", "Every scene that has something, by its number: a character, a model (entry of BODY.HQR), an animation (entry of ANIM.HQR, as people start with or models can do), a sprite, a piece of music, a noise, a scene that ways out lead to, a room, or an order of life or track scripts by its number in the engine.", "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[\"character\",\"model\",\"animation\",\"sprite\",\"music\",\"noise\",\"scene\",\"room\",\"life-order\",\"track-order\",\"condition\"]},\"number\":{\"type\":\"integer\"},$FROM", "\"game\",\"kind\",\"number\"")?,
-        tool("picture", "A picture", "Draws one thing of a set that `games` lists, counted from 0, or with the set 'scene' a scene's room with everybody in it as it starts.", "$GAME,\"set\":{\"type\":\"string\",\"description\":\"As games lists it, like models or rooms, or scene\"},\"number\":{\"type\":\"integer\",\"minimum\":0}", "\"game\",\"set\",\"number\"")?,
-        tool("archive", "An HQR archive", "The entries of one of the game's HQR files with their sizes, or the unpacked bytes of one entry in hexadecimal, 16 a line.", "$GAME,\"file\":{\"type\":\"string\",\"description\":\"Like SCENE.HQR\"},\"entry\":{\"type\":\"integer\",\"minimum\":0},$FROM", "\"game\",\"file\"")?,
+        tool(Made { name: "games", title: "Games", about: "Which copies of the games are here, and of the one each game is read from by default (or of `copy`) its sets of pictures, models, sounds and so on with how many each has, and which files can't be read.", properties: "\"copy\":{\"type\":\"string\"}", required: "" })?,
+        tool(Made { name: "scene", title: "A scene", about: "Everything in one scene: its room or island, music and noises, where Twinsen starts, everybody and everything in it with what they look like and where they stand, the zones with where ways out lead, and the points people walk to.", properties: "$GAME,$scene", required: "\"game\",\"scene\"" })?,
+        tool(Made { name: "script", title: "A script", about: "What somebody in a scene does, one order a line: the byte it starts at, the engine's names and numbers (LM_, TM_, LF_), and what it means in plain words.", properties: "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"0 is Twinsen\"},\"script\":{\"type\":\"string\",\"enum\":[\"life\",\"track\"],\"description\":\"life by default\"}", required: "\"game\",\"scene\",\"who\"" })?,
+        tool(Made { name: "search", title: "Search the scripts", about: "Finds words in every script of the game as `script` has them, the engine's names and the plain ones, with what is said: a sentence, an object, LM_PLAY_ACF, a film. Capitals don't matter.", properties: "$GAME,\"words\":{\"type\":\"string\",\"minLength\":1},$FROM", required: "\"game\",\"words\"" })?,
+        tool(Made { name: "uses", title: "Where something is used", about: USES, properties: "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[$kinds]},\"number\":{\"type\":\"integer\"},$FROM", required: "\"game\",\"kind\",\"number\"" })?,
+        tool(Made { name: "picture", title: "A picture", about: "Draws one thing of a set that `games` lists, counted from 0, or with the set 'scene' a scene's room with everybody in it as it starts.", properties: "$GAME,\"set\":{\"type\":\"string\",\"description\":\"As games lists it, like models or rooms, or scene\"},\"number\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\",\"set\",\"number\"" })?,
+        tool(Made { name: "films", title: "The films", about: "Every film with its name, its place in VIDEO.HQR or on the CD, its size in bytes, and from its header the format, width, height, frames and frame time.", properties: "$GAME", required: "\"game\"" })?,
+        tool(Made { name: "archive", title: "An HQR archive", about: "The entries of one of the game's HQR files with their sizes, or the unpacked bytes of one entry in hexadecimal, 16 a line.", properties: "$GAME,\"file\":{\"type\":\"string\",\"description\":\"Like SCENE.HQR\"},\"entry\":{\"type\":\"integer\",\"minimum\":0},$FROM", required: "\"game\",\"file\"" })?,
     ]
 }
 
-/// The games that are open, for as long as the server runs.
-pub struct Desk { dirs: Vec<str>, games: Vec<agent.game.Game> }
+/// The copies there are: which game, how many of its files, and its folder. And those that are open, for as long as the
+/// server runs.
+pub struct Desk { copies: Vec<(u64, u64, str)>, names: Vec<str>, games: Vec<agent.game.Game> }
 
-pub fn Desk.new(dirs: Vec<str>) -> Desk { Desk { dirs: dirs.clone(), games: [] } }
+pub fn Desk.new(copies: Vec<(u64, u64, str)>) -> Desk {
+    let dirs: Vec<str> = []
+    for c in copies { dirs.push(c.2.clone()) }
+    Desk { copies: copies.clone(), names: agent.game.names(dirs), games: [] }
+}
 
-/// Where game `number` is in `games`, opened if it wasn't.
-priv fn Desk.game(mut d: Desk, number: u64) -> u64 needs { std.sys.Fs } fails { agent.game.Refused } {
-    for i in 0..d.games.len() { if d.games[i].number == number { return i } }
-    for dir in d.dirs {
-        let found = hqr.gallery.game_in(dir) catch { std.sys.IoError { path, .. } => fail agent.game.unread(path) }
-        if found is .Some(f) && f.0 == number {
-            d.games.push(agent.game.open(dir)?)
-            return d.games.len() - 1
-        }
+/// Which of the copies is meant, or else the one with the most files.
+fn Desk.which(d: Desk, number: u64, copy: Option<str>) -> u64 fails { agent.game.Refused } {
+    let best: Option<u64> = .None
+    for i in 0..d.copies.len() {
+        if d.copies[i].0 != number { continue }
+        if copy is .Some(name) {
+            if name == d.names[i] || name == d.copies[i].2 { return i }
+        } else if best is .None || d.copies[i].1 > d.copies[best ?? i].1 { best = .Some(i) }
     }
-    fail agent.game.Refused { text: "There is no LBA$number here" }
+    if best is .Some(i) { return i }
+    fail agent.game.Refused { text: if copy is .Some(name) { "There is no copy $name of LBA$number; `games` has them" } else { "There is no LBA$number here" } }
+}
+
+/// Where that copy is in `games`, opened if it wasn't.
+priv fn Desk.game(mut d: Desk, number: u64, copy: Option<str>) -> u64 needs { std.sys.Fs } fails { agent.game.Refused } {
+    let c = d.which(number, copy)?
+    for i in 0..d.games.len() { if d.games[i].dir == d.copies[c].2 { return i } }
+    d.games.push(agent.game.open(d.copies[c].2, d.names[c])?)
+    d.games.len() - 1
 }
 
 pub fn Desk.answer(mut d: Desk, call: mcp.Tool.Call) -> mcp.Tool.Result needs { std.sys.Fs } {
     try {
         match call.name {
             "games" => {
-                let _ = call.decode<Nothing>()?
-                mcp.Tool.Result.text(d.about()?)
+                let a = call.decode<OfCopy>()?
+                mcp.Tool.Result.text(d.about(a.copy)?)
             }
             "scene" => {
                 let a = call.decode<OfScene>()?
-                let i = d.game(a.game)?
-                mcp.Tool.Result.text(d.games[i].tell_scene(a.scene)?)
+                let i = d.game(a.game, a.copy)?
+                mcp.Tool.Result.text(d.games[i].signed(d.games[i].tell_scene(a.scene)?))
             }
             "script" => {
                 let a = call.decode<OfScript>()?
                 if a.script != "life" && a.script != "track" { fail agent.game.Refused { text: "script is life or track" } }
-                let i = d.game(a.game)?
-                mcp.Tool.Result.text(d.games[i].tell_script(a.scene, a.who, a.script == "life")?)
+                let i = d.game(a.game, a.copy)?
+                mcp.Tool.Result.text(d.games[i].signed(d.games[i].tell_script(a.scene, a.who, a.script == "life")?))
             }
             "search" => {
                 let a = call.decode<Words>()?
-                let i = d.game(a.game)?
-                mcp.Tool.Result.text(some(d.games[i].search(a.words)?, a.from))
+                let i = d.game(a.game, a.copy)?
+                let found = d.games[i].search(a.words)?
+                mcp.Tool.Result.text(d.games[i].signed(some(found, a.from)))
             }
             "uses" => {
                 let a = call.decode<Use>()?
-                let i = d.game(a.game)?
-                mcp.Tool.Result.text(some(d.games[i].uses(a.kind, a.number)?, a.from))
+                let i = d.game(a.game, a.copy)?
+                let found = d.games[i].uses(a.kind, a.number)?
+                mcp.Tool.Result.text(d.games[i].signed(some(found, a.from)))
             }
             "picture" => {
                 let a = call.decode<OfPicture>()?
-                let i = d.game(a.game)?
+                let i = d.game(a.game, a.copy)?
                 let (png, words) = d.games[i].draw(a.set, a.number)?
-                mcp.Tool.Result { content: [.Text { text: words }, .Image { data_base64: base64(png), mime_type: "image/png" }] }
+                mcp.Tool.Result { content: [.Text { text: d.games[i].signed(words) }, .Image { data_base64: base64(png), mime_type: "image/png" }] }
+            }
+            "films" => {
+                let a = call.decode<OfFilms>()?
+                let i = d.game(a.game, a.copy)?
+                mcp.Tool.Result.text(d.games[i].signed(d.games[i].films()))
             }
             "archive" => {
                 let a = call.decode<OfArchive>()?
-                let i = d.game(a.game)?
-                mcp.Tool.Result.text(some(d.games[i].entries(a.file, a.entry)?, a.from))
+                let i = d.game(a.game, a.copy)?
+                mcp.Tool.Result.text(d.games[i].signed(some(d.games[i].entries(a.file, a.entry)?, a.from)))
             }
             other => mcp.Tool.Result.error("There is no tool $other")
         }
@@ -120,14 +150,25 @@ pub fn Desk.answer(mut d: Desk, call: mcp.Tool.Call) -> mcp.Tool.Result needs { 
     }
 }
 
-/// What each game has.
-priv fn Desk.about(mut d: Desk) -> str needs { std.sys.Fs } fails { agent.game.Refused } {
-    let out: Vec<str> = []
-    for number in 1..=2u64 {
-        let i = d.game(number) catch { agent.game.Refused { .. } => continue }
-        out.push(d.games[i].about())
+/// The copies, and what the best of each game has, or the asked one.
+priv fn Desk.about(mut d: Desk, copy: Option<str>) -> str needs { std.sys.Fs } fails { agent.game.Refused } {
+    let out: Vec<str> = ["Copies:"]
+    let has: [bool; 3] = [false, false, false]
+    let wanted = false
+    for i in 0..d.copies.len() {
+        let c = d.copies[i]
+        out.push("  LBA${c.0} ${d.names[i]}: ${c.1} of the files used here, in ${c.2}")
+        if copy is .Some(name) && name != d.names[i] && name != c.2 { continue }
+        has[c.0] = true
+        wanted = true
     }
-    std.text.join(out, "\n\n")
+    if !wanted { fail agent.game.Refused { text: "There is no copy ${copy ?? ""}" } }
+    for number in 1..=2u64 {
+        if !has[number] { continue }
+        let i = d.game(number, copy)?
+        out.push("\n${d.games[i].about()}")
+    }
+    std.text.join(out, "\n")
 }
 
 /// Lines from `from` on, and how to read on if there are more than one answer holds.

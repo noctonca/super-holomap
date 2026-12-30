@@ -8,11 +8,16 @@ It only reads, opens no network connection, and opens no file but the games' own
 |---|---|
 | `games` | which games there are, and how many sprites, rooms, models, sounds and so on each has |
 | `scene` | one scene: its room or island, music, everybody in it with their model, animation or sprite, the zones and where ways out lead, the points |
-| `script` | what somebody's life or track script does, a line for each order, with its byte and its number in the engine |
-| `search` | words in all scripts of a game, with what is said in them |
-| `uses` | every scene with a character, model, animation, sprite, piece of music, noise or room, the ways to a scene, or the uses of an order or condition |
+| `script` | somebody's life or track script, a line for each order: its byte, the engine's names (`LM_IF LF_VAR_GAME(13 FLAG_TICKET_FERRY) == 0`), and plain words |
+| `search` | words in all scripts of a game: the engine's names, the plain words, and what is said |
+| `uses` | every scene with a character, model, animation, sprite, armour, kind of movement, piece of music, noise, room or kind of zone, the ways to a scene, or the uses of an order, a condition, a film, a text or a variable |
+| `films` | every film with its entry, size, frames and frame time |
 | `picture` | a PNG of anything in a set, or of a scene's room with everybody in it |
 | `archive` | the entries of an HQR file, or the bytes of one |
+
+Releases of a game differ, so each answer starts with the copy that it was read from. `games` lists the copies, and `copy` chooses one; without it that is
+the one with the most files. Names in capitals, numbers and bytes are the engine's and the files'. The plain words are this project's reading of them.
+An answer of more than 200 lines is cut, and says how to get the rest.
 
 A scene's number is the engine's: `cube N` in the console of [lba2cc](https://github.com/LBALab/lba2-classic-community). Everything is as
 the files have it before a script has run; this isn't a running game.
@@ -23,4 +28,5 @@ the files have it before a script has run; this isn't a running game.
 scripts/try_mcp.py build/super-holomap-mcp PATH/TO/YOUR/GAMES scene '{"game":2,"scene":0}' search '{"game":1,"words":"horn"}'
 ```
 
-Where every order of both games' scripts is (200,494 of them) has been compared with lba2cc's `scene_disasm.py`: all the same.
+Where every order of both games' scripts is (200,494 of them) has been compared with lba2cc's `scene_disasm.py`: all the same. The engine's
+names are in `agent/names.blood`, which `scripts/engine_names.py` writes from the sources of both games.

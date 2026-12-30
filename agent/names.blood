@@ -1,0 +1,184 @@
+/// What the engines call the numbers in scripts, for whoever looks for them in their sources. Written by
+/// `scripts/engine_names.py` from `SOURCES/COMMON.H` of both games.
+namespace agent.names
+
+/// LBA1: orders of life scripts.
+const LM1: [str; 106] = [
+    "LM_END", "LM_NOP", "LM_SNIF", "LM_OFFSET", "LM_NEVERIF", "",
+    "", "", "", "", "LM_LABEL", "LM_RETURN",
+    "LM_IF", "LM_SWIF", "LM_ONEIF", "LM_ELSE", "LM_ENDIF", "LM_BODY",
+    "LM_BODY_OBJ", "LM_ANIM", "LM_ANIM_OBJ", "LM_SET_LIFE", "LM_SET_LIFE_OBJ", "LM_SET_TRACK",
+    "LM_SET_TRACK_OBJ", "LM_MESSAGE", "LM_FALLABLE", "LM_SET_DIR", "LM_SET_DIR_OBJ", "LM_CAM_FOLLOW",
+    "LM_COMPORTEMENT_HERO", "LM_SET_FLAG_CUBE", "LM_COMPORTEMENT", "LM_SET_COMPORTEMENT", "LM_SET_COMPORTEMENT_OBJ", "LM_END_COMPORTEMENT",
+    "LM_SET_FLAG_GAME", "LM_KILL_OBJ", "LM_SUICIDE", "LM_USE_ONE_LITTLE_KEY", "LM_GIVE_GOLD_PIECES", "LM_END_LIFE",
+    "LM_STOP_L_TRACK", "LM_RESTORE_L_TRACK", "LM_MESSAGE_OBJ", "LM_INC_CHAPTER", "LM_FOUND_OBJECT", "LM_SET_DOOR_LEFT",
+    "LM_SET_DOOR_RIGHT", "LM_SET_DOOR_UP", "LM_SET_DOOR_DOWN", "LM_GIVE_BONUS", "LM_CHANGE_CUBE", "LM_OBJ_COL",
+    "LM_BRICK_COL", "LM_OR_IF", "LM_INVISIBLE", "LM_ZOOM", "LM_POS_POINT", "LM_SET_MAGIC_LEVEL",
+    "LM_SUB_MAGIC_POINT", "LM_SET_LIFE_POINT_OBJ", "LM_SUB_LIFE_POINT_OBJ", "LM_HIT_OBJ", "LM_PLAY_FLA", "LM_PLAY_MIDI",
+    "LM_INC_CLOVER_BOX", "LM_SET_USED_INVENTORY", "LM_ADD_CHOICE", "LM_ASK_CHOICE", "LM_BIG_MESSAGE", "LM_INIT_PINGOUIN",
+    "LM_SET_HOLO_POS", "LM_CLR_HOLO_POS", "LM_ADD_FUEL", "LM_SUB_FUEL", "LM_SET_GRM", "LM_SAY_MESSAGE",
+    "LM_SAY_MESSAGE_OBJ", "LM_FULL_POINT", "LM_BETA", "LM_GRM_OFF", "LM_FADE_PAL_RED", "LM_FADE_ALARM_RED",
+    "LM_FADE_ALARM_PAL", "LM_FADE_RED_PAL", "LM_FADE_RED_ALARM", "LM_FADE_PAL_ALARM", "LM_EXPLODE_OBJ", "LM_BULLE_ON",
+    "LM_BULLE_OFF", "LM_ASK_CHOICE_OBJ", "LM_SET_DARK_PAL", "LM_SET_NORMAL_PAL", "LM_MESSAGE_SENDELL", "LM_ANIM_SET",
+    "LM_HOLOMAP_TRAJ", "LM_GAME_OVER", "LM_THE_END", "LM_MIDI_OFF", "LM_PLAY_CD_TRACK", "LM_PROJ_ISO",
+    "LM_PROJ_3D", "LM_TEXT", "LM_CLEAR_TEXT", "LM_BRUTAL_EXIT",
+]
+
+/// LBA1: orders of tracks.
+const TM1: [str; 35] = [
+    "TM_END", "TM_NOP", "TM_BODY", "TM_ANIM", "TM_GOTO_POINT", "TM_WAIT_ANIM",
+    "TM_LOOP", "TM_ANGLE", "TM_POS_POINT", "TM_LABEL", "TM_GOTO", "TM_STOP",
+    "TM_GOTO_SYM_POINT", "TM_WAIT_NB_ANIM", "TM_SAMPLE", "TM_GOTO_POINT_3D", "TM_SPEED", "TM_BACKGROUND",
+    "TM_WAIT_NB_SECOND", "TM_NO_BODY", "TM_BETA", "TM_OPEN_LEFT", "TM_OPEN_RIGHT", "TM_OPEN_UP",
+    "TM_OPEN_DOWN", "TM_CLOSE", "TM_WAIT_DOOR", "TM_SAMPLE_RND", "TM_SAMPLE_ALWAYS", "TM_SAMPLE_STOP",
+    "TM_PLAY_FLA", "TM_REPEAT_SAMPLE", "TM_SIMPLE_SAMPLE", "TM_FACE_TWINKEL", "TM_ANGLE_RND",
+]
+
+/// LBA1: what conditions ask.
+const LF1: [str; 30] = [
+    "LF_COL", "LF_COL_OBJ", "LF_DISTANCE", "LF_ZONE", "LF_ZONE_OBJ", "LF_BODY",
+    "LF_BODY_OBJ", "LF_ANIM", "LF_ANIM_OBJ", "LF_L_TRACK", "LF_L_TRACK_OBJ", "LF_FLAG_CUBE",
+    "LF_CONE_VIEW", "LF_HIT_BY", "LF_ACTION", "LF_FLAG_GAME", "LF_LIFE_POINT", "LF_LIFE_POINT_OBJ",
+    "LF_NB_LITTLE_KEYS", "LF_NB_GOLD_PIECES", "LF_COMPORTEMENT_HERO", "LF_CHAPTER", "LF_DISTANCE_3D", "LF_MAGIC_LEVEL",
+    "LF_MAGIC_POINT", "LF_USE_INVENTORY", "LF_CHOICE", "LF_FUEL", "LF_CARRY_BY", "LF_CDROM",
+]
+
+/// LBA1: how somebody goes about.
+const MOVE1: [str; 8] = [
+    "", "MOVE_MANUAL", "MOVE_FOLLOW", "MOVE_TRACK", "MOVE_FOLLOW_2", "MOVE_TRACK_ATTACK",
+    "MOVE_SAME_XZ", "MOVE_RANDOM",
+]
+
+/// LBA1: the story's notes that have a name.
+const FLAG1: [str; 71] = [
+    "FLAG_HOLOMAP", "FLAG_BALLE_MAGIQUE", "FLAG_SABRE_MAGIQUE", "FLAG_TROMPE", "FLAG_TUNIQUE", "FLAG_LIVRE_BU",
+    "FLAG_MEDAILLON", "FLAG_FLACON_EAU_CLAIRE", "", "", "", "",
+    "FLAG_PROTOPACK", "", "FLAG_MECA_PINGOUIN", "FLAG_CARBURANT", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "FLAG_CLOVER", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "FLAG_CONSIGNE",
+]
+
+/// LBA2: orders of life scripts.
+const LM2: [str; 155] = [
+    "LM_END", "LM_NOP", "LM_SNIF", "LM_OFFSET", "LM_NEVERIF", "",
+    "", "", "", "", "LM_PALETTE", "LM_RETURN",
+    "LM_IF", "LM_SWIF", "LM_ONEIF", "LM_ELSE", "LM_ENDIF", "LM_BODY",
+    "LM_BODY_OBJ", "LM_ANIM", "LM_ANIM_OBJ", "LM_SET_CAMERA", "LM_CAMERA_CENTER", "LM_SET_TRACK",
+    "LM_SET_TRACK_OBJ", "LM_MESSAGE", "LM_FALLABLE", "LM_SET_DIR", "LM_SET_DIR_OBJ", "LM_CAM_FOLLOW",
+    "LM_COMPORTEMENT_HERO", "LM_SET_VAR_CUBE", "LM_COMPORTEMENT", "LM_SET_COMPORTEMENT", "LM_SET_COMPORTEMENT_OBJ", "LM_END_COMPORTEMENT",
+    "LM_SET_VAR_GAME", "LM_KILL_OBJ", "LM_SUICIDE", "LM_USE_ONE_LITTLE_KEY", "LM_GIVE_GOLD_PIECES", "LM_END_LIFE",
+    "LM_STOP_L_TRACK", "LM_RESTORE_L_TRACK", "LM_MESSAGE_OBJ", "LM_INC_CHAPTER", "LM_FOUND_OBJECT", "LM_SET_DOOR_LEFT",
+    "LM_SET_DOOR_RIGHT", "LM_SET_DOOR_UP", "LM_SET_DOOR_DOWN", "LM_GIVE_BONUS", "LM_CHANGE_CUBE", "LM_OBJ_COL",
+    "LM_BRICK_COL", "LM_OR_IF", "LM_INVISIBLE", "LM_SHADOW_OBJ", "LM_POS_POINT", "LM_SET_MAGIC_LEVEL",
+    "LM_SUB_MAGIC_POINT", "LM_SET_LIFE_POINT_OBJ", "LM_SUB_LIFE_POINT_OBJ", "LM_HIT_OBJ", "LM_PLAY_ACF", "LM_ECLAIR",
+    "LM_INC_CLOVER_BOX", "LM_SET_USED_INVENTORY", "LM_ADD_CHOICE", "LM_ASK_CHOICE", "LM_INIT_BUGGY", "LM_MEMO_ARDOISE",
+    "LM_SET_HOLO_POS", "LM_CLR_HOLO_POS", "LM_ADD_FUEL", "LM_SUB_FUEL", "LM_SET_GRM", "LM_SET_CHANGE_CUBE",
+    "LM_MESSAGE_ZOE", "LM_FULL_POINT", "LM_BETA", "LM_FADE_TO_PAL", "LM_ACTION", "LM_SET_FRAME",
+    "LM_SET_SPRITE", "LM_SET_FRAME_3DS", "LM_IMPACT_OBJ", "LM_IMPACT_POINT", "LM_ADD_MESSAGE", "LM_BULLE",
+    "LM_NO_CHOC", "LM_ASK_CHOICE_OBJ", "LM_CINEMA_MODE", "LM_SAVE_HERO", "LM_RESTORE_HERO", "LM_ANIM_SET",
+    "LM_PLUIE", "LM_GAME_OVER", "LM_THE_END", "LM_ESCALATOR", "LM_PLAY_MUSIC", "LM_TRACK_TO_VAR_GAME",
+    "LM_VAR_GAME_TO_TRACK", "LM_ANIM_TEXTURE", "LM_ADD_MESSAGE_OBJ", "LM_BRUTAL_EXIT", "LM_REM", "LM_ECHELLE",
+    "LM_SET_ARMURE", "LM_SET_ARMURE_OBJ", "LM_ADD_LIFE_POINT_OBJ", "LM_STATE_INVENTORY", "LM_AND_IF", "LM_SWITCH",
+    "LM_OR_CASE", "LM_CASE", "LM_DEFAULT", "LM_BREAK", "LM_END_SWITCH", "LM_SET_HIT_ZONE",
+    "LM_SAVE_COMPORTEMENT", "LM_RESTORE_COMPORTEMENT", "LM_SAMPLE", "LM_SAMPLE_RND", "LM_SAMPLE_ALWAYS", "LM_SAMPLE_STOP",
+    "LM_REPEAT_SAMPLE", "LM_BACKGROUND", "LM_ADD_VAR_GAME", "LM_SUB_VAR_GAME", "LM_ADD_VAR_CUBE", "LM_SUB_VAR_CUBE",
+    "", "LM_SET_RAIL", "LM_INVERSE_BETA", "LM_NO_BODY", "LM_ADD_GOLD_PIECES", "LM_STOP_L_TRACK_OBJ",
+    "LM_RESTORE_L_TRACK_OBJ", "LM_SAVE_COMPORTEMENT_OBJ", "LM_RESTORE_COMPORTEMENT_OBJ", "LM_SPY", "LM_DEBUG", "LM_DEBUG_OBJ",
+    "LM_POPCORN", "LM_FLOW_POINT", "LM_FLOW_OBJ", "LM_SET_ANIM_DIAL", "LM_PCX", "LM_END_MESSAGE",
+    "LM_END_MESSAGE_OBJ", "LM_PARM_SAMPLE", "LM_NEW_SAMPLE", "LM_POS_OBJ_AROUND", "LM_PCX_MESS_OBJ",
+]
+
+/// LBA2: orders of tracks.
+const TM2: [str; 53] = [
+    "TM_END", "TM_NOP", "TM_BODY", "TM_ANIM", "TM_GOTO_POINT", "TM_WAIT_ANIM",
+    "TM_LOOP", "TM_ANGLE", "TM_POS_POINT", "TM_LABEL", "TM_GOTO", "TM_STOP",
+    "TM_GOTO_SYM_POINT", "TM_WAIT_NB_ANIM", "TM_SAMPLE", "TM_GOTO_POINT_3D", "TM_SPEED", "TM_BACKGROUND",
+    "TM_WAIT_NB_SECOND", "TM_NO_BODY", "TM_BETA", "TM_OPEN_LEFT", "TM_OPEN_RIGHT", "TM_OPEN_UP",
+    "TM_OPEN_DOWN", "TM_CLOSE", "TM_WAIT_DOOR", "TM_SAMPLE_RND", "TM_SAMPLE_ALWAYS", "TM_SAMPLE_STOP",
+    "TM_PLAY_ACF", "TM_REPEAT_SAMPLE", "TM_SIMPLE_SAMPLE", "TM_FACE_TWINSEN", "TM_ANGLE_RND", "TM_REM",
+    "TM_WAIT_NB_DIZIEME", "TM_DO", "TM_SPRITE", "TM_WAIT_NB_SECOND_RND", "TM_AFF_TIMER", "TM_SET_FRAME",
+    "TM_SET_FRAME_3DS", "TM_SET_START_3DS", "TM_SET_END_3DS", "TM_START_ANIM_3DS", "TM_STOP_ANIM_3DS", "TM_WAIT_ANIM_3DS",
+    "TM_WAIT_FRAME_3DS", "TM_WAIT_NB_DIZIEME_RND", "TM_DECALAGE", "TM_FREQUENCE", "TM_VOLUME",
+]
+
+/// LBA2: what conditions ask.
+const LF2: [str; 46] = [
+    "LF_COL", "LF_COL_OBJ", "LF_DISTANCE", "LF_ZONE", "LF_ZONE_OBJ", "LF_BODY",
+    "LF_BODY_OBJ", "LF_ANIM", "LF_ANIM_OBJ", "LF_L_TRACK", "LF_L_TRACK_OBJ", "LF_VAR_CUBE",
+    "LF_CONE_VIEW", "LF_HIT_BY", "LF_ACTION", "LF_VAR_GAME", "LF_LIFE_POINT", "LF_LIFE_POINT_OBJ",
+    "LF_NB_LITTLE_KEYS", "LF_NB_GOLD_PIECES", "LF_COMPORTEMENT_HERO", "LF_CHAPTER", "LF_DISTANCE_3D", "LF_MAGIC_LEVEL",
+    "LF_MAGIC_POINT", "LF_USE_INVENTORY", "LF_CHOICE", "LF_FUEL", "LF_CARRY_BY", "LF_CDROM",
+    "LF_ECHELLE", "LF_RND", "LF_RAIL", "LF_BETA", "LF_BETA_OBJ", "LF_CARRY_OBJ_BY",
+    "LF_ANGLE", "LF_DISTANCE_MESSAGE", "LF_HIT_OBJ_BY", "LF_REAL_ANGLE", "LF_DEMO", "LF_COL_DECORS",
+    "LF_COL_DECORS_OBJ", "LF_PROCESSOR", "LF_OBJECT_DISPLAYED", "LF_ANGLE_OBJ",
+]
+
+/// LBA2: how somebody goes about.
+const MOVE2: [str; 14] = [
+    "", "MOVE_MANUAL", "MOVE_FOLLOW", "MOVE_TRACK", "MOVE_FOLLOW_2", "MOVE_TRACK_ATTACK",
+    "MOVE_SAME_XZ", "MOVE_PINGOUIN", "MOVE_WAGON", "MOVE_CIRCLE", "MOVE_CIRCLE2", "MOVE_SAME_XZ_BETA",
+    "MOVE_BUGGY", "MOVE_BUGGY_MANUAL",
+]
+
+/// LBA2: the story's notes that have a name.
+const FLAG2: [str; 256] = [
+    "FLAG_HOLOMAP", "FLAG_BALLE_MAGIQUE", "FLAG_DART", "FLAG_BOULE_SENDELL", "FLAG_TUNIQUE", "FLAG_PERLE",
+    "FLAG_CLEF_PYRAMID", "FLAG_VOLANT", "FLAG_MONEY", "FLAG_PISTOLASER", "FLAG_SABRE", "FLAG_GANT",
+    "FLAG_PROTOPACK", "FLAG_TICKET_FERRY", "FLAG_MECA_PINGOUIN", "FLAG_GAZOGEM", "FLAG_DEMI_MEDAILLON", "FLAG_ACIDE_GALLIQUE",
+    "FLAG_CHANSON", "FLAG_ANNEAU_FOUDRE", "FLAG_PARAPLUIE", "FLAG_GEMME", "FLAG_CONQUE", "FLAG_SARBACANE",
+    "FLAG_DISQUE_ROUTE/FLAG_VISIONNEUSE", "FLAG_TART_LUCI", "FLAG_RADIO", "FLAG_FLEUR", "FLAG_ARDOISE", "FLAG_TRADUCTEUR",
+    "FLAG_DIPLOME", "FLAG_DMKEY_KNARTA", "FLAG_DMKEY_SUP", "FLAG_DMKEY_MOSQUI", "FLAG_DMKEY_BLAFARD", "FLAG_CLE_REINE",
+    "FLAG_PIOCHE", "FLAG_CLEF_BOURGMESTRE", "FLAG_NOTE_BOURGMESTRE", "FLAG_PROTECTION", "FLAG_SCAPHANDRE", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "FLAG_CELEBRATION", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "FLAG_DINO_VOYAGE", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "", "", "",
+    "", "FLAG_ACF", "FLAG_ACF2", "FLAG_ACF3", "", "",
+    "", "", "", "", "", "",
+    "", "", "", "FLAG_ESC", "", "FLAG_CLOVER",
+    "FLAG_VEHICULE_PRIS", "FLAG_CHAPTER", "FLAG_PLANETE_ESMER", "FLAG_DONT_USE",
+]
+
+/// The name of `number`, or `kind` and the number if it has none.
+priv fn name(kind: str, list: [str], number: u64) -> str { if number < list.len && !list[number].is_empty() { list[number].clone() } else { "$kind $number" } }
+
+fn life(old: bool, number: u64) -> str { if old { name("LM", LM1[..], number) } else { name("LM", LM2[..], number) } }
+fn track(old: bool, number: u64) -> str { if old { name("TM", TM1[..], number) } else { name("TM", TM2[..], number) } }
+fn asks(old: bool, number: u64) -> str { if old { name("LF", LF1[..], number) } else { name("LF", LF2[..], number) } }
+fn mode(old: bool, number: u64) -> str { if old { name("MOVE", MOVE1[..], number) } else { name("MOVE", MOVE2[..], number) } }
+fn flag(old: bool, number: u64) -> str { if old { name("FLAG", FLAG1[..], number) } else { name("FLAG", FLAG2[..], number) } }

@@ -16,6 +16,16 @@ test "pictures are sent as base64" {
 
 test "every tool only reads, and says so" {
     let all = list()?
-    assert all.len() == 7
+    assert all.len() == 8
     for t in all { assert t.annotations is .Some(a) && a.read_only_hint == .Some(true) }
+}
+
+test "without a name the copy with the most files is read, and a name chooses" {
+    let d = Desk.new([(2, 9, "/g/demo"), (2, 11, "/g/gog/Common"), (1, 10, "/g/one/"), (2, 11, "/g/steam/Common")])
+    assert d.which(2, .None)? == 1 && d.which(2, .Some("steam/Common"))? == 3 && d.which(1, .Some("one"))? == 2
+    let said: str = try {
+        let _ = d.which(1, .Some("demo"))?
+        ""
+    } catch { agent.game.Refused { text } => text }
+    assert said == "There is no copy demo of LBA1; `games` has them"
 }
