@@ -7,9 +7,9 @@ It only reads, opens no network connection, and opens no file but the games' own
 | Tool | Answers |
 |---|---|
 | `games` | which games there are, and how many sprites, rooms, models, sounds and so on each has |
-| `scene` | one scene: its room or island, music, everybody in it with their model, animation or sprite, life points and flags, the zones with where ways out lead and what cameras show, the points |
+| `scene` | one scene: its room, or its island and square with the other scenes there, music, everybody in it with their model, animation or sprite, life points and flags, the zones with where ways out lead and what cameras show, the points |
 | `script` | somebody's life or track script, a line for each order: its byte, the engine's names (`LM_IF LF_VAR_GAME(13 FLAG_TICKET_FERRY) == 0`), and plain words; or one order of it, with every condition it is under and what starts its part |
-| `search` | words in all scripts of a game: the engine's names, the plain words, and what is said, or that there is no such text; in one scene if asked |
+| `search` | words in all scripts of a game: the engine's names, the plain words, and what is said and in which kind of box, or that there is no such text; in one scene if asked |
 | `uses` | every scene with a character, model, animation, sprite, armour, kind of movement, piece of music, noise, room or kind of zone, the ways to a scene, or the uses of an order, a condition, a film, a text or a variable; in one scene if asked |
 | `films` | every film with its entry, size, frames and frame time |
 | `picture` | a PNG of anything in a set, or of a scene's room with everybody in it |

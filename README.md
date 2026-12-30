@@ -1,7 +1,8 @@
 # Super Holomap
 
 Look through everything in **Little Big Adventure 1 and 2**, from your own copy of the games: fly over the
-islands, open up the rooms, watch the characters move, and play the sounds, voices and music.
+islands, open up the rooms, watch the characters move, and play the sounds, voices and music. Coding agents can
+[ask it about the games' files](#for-ai-agents) too.
 
 ![The holomap and an island's plan, Citadel Island from the air, Twinsen's house and out by a door, people walking in Esmer Base, what a clerk is told to say, the films, and LBA1's holomap and somebody on their way](docs/super-holomap.gif)
 
@@ -9,7 +10,8 @@ islands, open up the rooms, watch the characters move, and play the sounds, voic
 `RESS.HQR` in it or one above it. Your files stay on your computer: the page reads them there and sends nothing. It
 has been run in Firefox so far. There are also programs [to download](#downloading-it) for macOS and Windows, or you can [build it](#building-it).
 
-No game files are included. You need either game, or both; the GOG releases and LBA2's demo work.
+No game files are included. You need either game, or both; the GOG releases and LBA2's demo work. The programs also read
+a CD's image (`.bin`, `.iso` or `.img`) as it is.
 
 ## What is in it
 
@@ -58,6 +60,18 @@ Enter goes through it, or click it. Click somebody, or press **S**, to read thei
 The keys named in the band below can be clicked too, so the mouse does most things. Only by key are, among others, finding by name with `/`, cutting a room open and **H**.
 [More about each](docs/viewer.md).
 
+## For AI agents
+
+Super Holomap is also a server for the [Model Context Protocol](https://modelcontextprotocol.io), so an agent working on the games or their
+engines can look things up instead of writing a script for each question. For example:
+
+- Which scenes show a text over a full-screen picture, and what does it say?
+- What must have happened before this order in somebody's script runs, and who starts that part?
+- Where does this way out lead, and what does this camera look at?
+
+It answers with the engine's own names and the numbers in the files, for both games and for each copy that you have. On a Mac with Apple silicon it keeps
+itself up to date from the releases. [How to set it up, and what it can tell](docs/mcp.md).
+
 ## Downloading it
 
 The [releases](https://github.com/noctonca/super-holomap/releases) have:
@@ -91,7 +105,7 @@ scripts/page.sh                   # the web page, in build/page; needs LLVM's wa
 
 On Windows, do this in Git's shell and build `build/viewer.exe`. The other scripts here are for a Mac.
 
-For AI agents there is a server that answers questions about the games' files ([docs/mcp.md](docs/mcp.md)):
+The [server for AI agents](docs/mcp.md):
 
 ```sh
 blood build agent.main -o build/super-holomap-mcp
@@ -117,7 +131,9 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 - [Using the viewer](docs/viewer.md)
 - [How it was checked, and how fast it is](docs/checks.md)
 - [How the web page works](docs/web.md)
-- [What GitHub builds, and how to make a release](docs/ci.md)
+- [The server for AI agents](docs/mcp.md)
+- [Who it is for, and what they said](docs/people.md)
+- [What GitHub builds, and how releases are made](docs/ci.md)
 
 ## Licence and thanks
 
