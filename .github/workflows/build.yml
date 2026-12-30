@@ -47,8 +47,6 @@ jobs:
     timeout-minutes: 40
     env:
       PYTHON: python
-      # The one switch: without this line the viewer is packed too, and its sound must pass its test.
-      WITHOUT_APP: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,11 +55,7 @@ jobs:
       - run: |
           "$BLOOD" check
       - run: |
-          # All but the test of `speaker` itself, until it runs here.
-          parts=
-          if [ -n "${WITHOUT_APP:-}" ]; then parts='hqr.* viewer.* smacker.* player.* music.* speaker.stream.*'; fi
-          set -f
-          "$BLOOD" test $parts
+          "$BLOOD" test
       - run: |
           scripts/package.sh
           $PYTHON scripts/made_game.py build/game
