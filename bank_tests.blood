@@ -113,6 +113,7 @@ test "a text is found by its number, in its language" {
             assert b.says(1) == "No" && b.asked(0) == .Some((3, 40)) && b.asked(1) == .Some((3, 7)) && b.asked(2) is .None
             let found = numbered("/g", PLACE_NAMES, game, 1)
             assert found.len() == 2 && found[0].0 == 40 && found[0].1 == "Hi" && found[1].0 == 7 && found[1].1 == "No"
+            if game == 2 { assert styles("/v", 3) == [(40, 1), (7, 1)] && styles("/none", 3).is_empty() }
             assert numbered("/g", PLACE_NAMES, game, 0).is_empty() && numbered("/g", 99, game, 5).is_empty() && numbered("/none", PLACE_NAMES, game, 1).is_empty()
         }
     }

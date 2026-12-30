@@ -19,6 +19,8 @@ pub struct Game {
     known: Vec<Known>
     /// For each language that has texts, the numbers of those of each island.
     spoken: Vec<(str, Vec<Vec<u64>>)>
+    /// How each English text of each island is shown. LBA1 has no such thing.
+    styles: Vec<Vec<(u64, u8)>>
 }
 
 /// A scene with its scripts.
@@ -46,7 +48,7 @@ pub fn open(dir: str, name: str) -> Game needs { std.sys.Fs } fails { Refused } 
         }
     }
     let teller = hqr.telling.open(dir, if number == 1 { .Lba1 } else { .Lba2 })
-    Game { number, dir: dir.clone(), name: name.clone(), stage: move stage, why: move why, sets: move sets, lost: move lost, teller: move teller, known: [], spoken: spoken(dir, number) }
+    Game { number, dir: dir.clone(), name: name.clone(), stage: move stage, why: move why, sets: move sets, lost: move lost, teller: move teller, known: [], spoken: spoken(dir, number), styles: styles(dir, number) }
 }
 
 priv fn spoken(dir: str, number: u64) -> Vec<(str, Vec<Vec<u64>>)> needs { std.sys.Fs } {
@@ -61,6 +63,29 @@ priv fn spoken(dir: str, number: u64) -> Vec<(str, Vec<Vec<u64>>)> needs { std.s
         if all.any({ i => !i.is_empty() }) { out.push((hqr.bank.LANGUAGES[language].clone(), move all)) }
     }
     out
+}
+
+priv fn styles(dir: str, number: u64) -> Vec<Vec<(u64, u8)>> needs { std.sys.Fs } {
+    let out: Vec<Vec<(u64, u8)>> = []
+    if number == 2 { for i in 0..hqr.telling.ISLANDS { out.push(hqr.bank.styles(dir, hqr.telling.ISLAND_TEXTS + i)) } }
+    out
+}
+
+/// `DIAL_` in the engine's `COMMON.H`, from the lowest bit on.
+const DIALS: [str; 7] = ["DEF", "BIG", "FUL", "SAY", "INT", "EXT", "CAV"]
+
+/// A text's style with the engine's names: "FlagDial 5 DIAL_DEF DIAL_FUL".
+fn dial(style: u8) -> str {
+    let out = "FlagDial $style"
+    for i in 0..DIALS.len() { if style.to_u64() >> i & 1 != 0 { out = "$out DIAL_${DIALS[i]}" } }
+    out
+}
+
+/// What a text says and how it is shown, or why it says nothing.
+priv fn Game.text(g: Game, island: u64, number: u64, says: str) -> str {
+    let shown = ""
+    if island < g.styles.len() { for t in g.styles[island] { if t.0 == number { shown = " [${dial(t.1)}]" } } }
+    if says.is_empty() { "[${silent(g.spoken, island, number)}]$shown" } else { "${hqr.telling.quoted(says)}$shown" }
 }
 
 /// Why a text of an island has no words here: "no such text in any language (EN, FR)".
@@ -225,7 +250,7 @@ pub fn Game.tell_script(g: Game, number: u64, who: u64, life: bool) -> str fails
 }
 
 priv fn Game.said(g: Game, island: u64, l: hqr.telling.Line) -> str {
-    if l.says.is_empty() && l.text is .Some(n) { return "${l.words} [${silent(g.spoken, island, n)}]" }
+    if l.text is .Some(n) { return "${l.words} ${g.text(island, n, l.says)}" }
     if l.says.is_empty() { l.words.clone() } else { "${l.words} ${hqr.telling.quoted(l.says)}" }
 }
 
@@ -350,7 +375,7 @@ pub fn Game.uses(mut g: Game, kind: str, number: i64, only: Option<u64>) -> Vec<
                     for l in g.lines(k, who, life) {
                         if l.text != .Some(whole(number)) { continue }
                         let at = if l.step is .Some(i) && life { ", byte ${k.scripts[who].life[i].at}" } else { "" }
-                        out.push("${place(n, who, life)}$at, island ${s.island}: ${if l.says.is_empty() { silent(g.spoken, s.island, whole(number)) } else { hqr.telling.quoted(l.says) }}")
+                        out.push("${place(n, who, life)}$at, island ${s.island}: ${g.text(s.island, whole(number), l.says)}")
                     }
                     continue
                 }
