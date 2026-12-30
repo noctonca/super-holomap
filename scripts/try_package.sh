@@ -1,6 +1,7 @@
 #!/bin/sh
 # Unpacks what scripts/package.sh made, or the archive at $1, as somebody who downloaded it would, and starts what is in it.
-# It has no game to show, so the viewer only gets as far as looking for one. GAMES is a folder with one: then it draws too.
+# Without a game the viewer only gets as far as looking for one. GAMES is a folder with one, or with what
+# scripts/made_game.py makes: then it draws too, and the picture goes to the file KEEP.
 set -eu
 cd "$(dirname "$0")/.."
 zip=${1:-$(ls build/package/*.zip)}

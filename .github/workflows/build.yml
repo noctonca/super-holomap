@@ -17,6 +17,8 @@ jobs:
   macos:
     runs-on: macos-15
     timeout-minutes: 40
+    env:
+      PYTHON: python3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,7 +34,8 @@ jobs:
           scripts/try_hqr.sh build/hqr
       - run: |
           scripts/package.sh
-          scripts/try_package.sh
+          $PYTHON scripts/made_game.py build/game
+          GAMES=build/game scripts/try_package.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos
@@ -43,6 +46,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 40
     env:
+      PYTHON: python
       # The one switch: without this line the viewer is packed too, and its sound must pass its test.
       WITHOUT_APP: 1
     steps:
@@ -53,13 +57,15 @@ jobs:
       - run: |
           "$BLOOD" check
       - run: |
-          "$BLOOD" test > tests.txt && failed= || failed=1
-          cat tests.txt
-          # Until there is a speaker for Windows its one test stops there, and no other may.
-          [ -z "$failed" ] || { [ -n "${WITHOUT_APP:-}" ] && grep -q ' failed=1 ' tests.txt && grep -A1 '^speaker\.' tests.txt | grep -q '^  fail'; }
+          # All but the test of `speaker` itself, until it runs here.
+          parts=
+          if [ -n "${WITHOUT_APP:-}" ]; then parts='hqr.* viewer.* smacker.* player.* music.* speaker.stream.*'; fi
+          set -f
+          "$BLOOD" test $parts
       - run: |
           scripts/package.sh
-          scripts/try_package.sh
+          $PYTHON scripts/made_game.py build/game
+          GAMES=build/game scripts/try_package.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows

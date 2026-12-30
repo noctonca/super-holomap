@@ -11,9 +11,10 @@ it can't compare anything with the games: `scripts/verify.sh` does that, on a co
 | `downloads` | Ubuntu 24.04 | both packages and `SHA256SUMS`, as one artifact that is kept with the run |
 | `release` | Ubuntu 24.04 | only on a tag: a draft of a release with those files |
 
-A job has no game to open, so it starts the viewer only as far as "No archives of Little Big Adventure". To see a package
-draw, on a Mac: `GAMES=../assets KEEP=shot.png scripts/try_package.sh Super-Holomap-macos-arm64.zip`. That also takes its font
-away, to see that it was the one in use. Nothing here opens a window or plays a sound.
+A job has no game to open. `scripts/made_game.py` makes something that the viewer takes for one, with nothing of the games in it,
+and `scripts/try_package.sh` has the viewer from the package draw a picture of that. It draws a second one with the font
+taken away, to see that the package's font was in use. Nothing here opens a window or plays a sound. To see a package draw your own copy of a game:
+`GAMES=../assets KEEP=shot.png scripts/try_package.sh Super-Holomap-macos-arm64.zip`.
 
 ## The packages
 
