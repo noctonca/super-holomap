@@ -9,7 +9,8 @@ permissions:
   contents: read
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # On main a build may be waiting for a Mac, and would lose its place.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 defaults:
   run:
     shell: bash
