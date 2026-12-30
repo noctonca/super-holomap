@@ -9,7 +9,10 @@ version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' app/package.blood)
 [ -n "$version" ]
 out=$PWD/build/package
 rm -rf "$out"
-top="$out/Super Holomap"
+mkdir -p "$out"
+# Put together outside of this folder: with the app's links in it, Blood would no longer check the project.
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+top="$tmp/Super Holomap"
 mkdir -p "$top/licences"
 cp LICENSE "$top/licences/LICENSE.txt"
 cp viewer/fonts/OFL.txt "$top/licences/OFL.txt"
@@ -89,7 +92,7 @@ $what"
     # What Blood makes for this system unless told otherwise.
     about "$what
 It needs 64-bit Windows 10 or 11 and a processor with AVX2, as most have had since about 2013 to 2015." | sed 's/$/\r/' > "$top/READ ME.txt"
-    (cd "$out" && 7z a -tzip -bso0 "$file" "Super Holomap")
+    (cd "$tmp" && 7z a -tzip -bso0 "$file" "Super Holomap" && mv "$file" "$out/")
     ;;
 *) echo "There is no package for $(uname -s)." >&2; exit 1 ;;
 esac
