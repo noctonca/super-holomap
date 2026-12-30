@@ -1,0 +1,38 @@
+# Who it is for
+
+Two readers of the same files. A change should help one of them and not get in the other's way. What is written here came from
+using it, and gets corrected the same way.
+
+## The fan
+
+Played the games, perhaps long ago, and has a copy of one or both. Uses the viewer or the web page.
+
+- **Comes for** a room, a tune, a voice or a character they remember, and stays for what they never saw.
+- **Knows** names and places, not numbers: "the Citadel", never "scene 49".
+- **Wants** something moving and making sound at once, the look of the games, and no manual.
+- **Is let down by** an empty tab, a word from the file format without a plain one beside it, or being asked twice where the games are.
+- **It works when** they show somebody else what they found.
+
+## The agent
+
+An AI working on an engine such as [lba2cc](https://github.com/LBALab/lba2-classic-community), usually in the middle of another task.
+Uses [the server](mcp.md).
+
+- **Comes with** one question: who uses this, which room is a good test for it, are the data wrong or is the code?
+- **Knows** the engine's names and numbers, and will act on the answer without seeing the room.
+- **Wants** the copy, scene and byte, so the answer can be checked; the engine's own names; and one call where a script was needed.
+- **Is let down by** a list cut short without saying so, a guess that looks like a fact, or an answer so long that it crowds out the task.
+- **It works when** the answer goes straight into a test, a fix or a bug report.
+
+## Where they meet
+
+An agent finds something odd in a room, and a fan can go and look at it. So both should call a thing by the same name, and an answer to
+the agent should be enough to find the same thing in the viewer.
+
+## Notes from use
+
+What somebody was trying to do, what they asked, what came back and what was missing. The newest is first.
+
+- **Agent, December 2026.** A session working on lba2cc said, before using it, that it would mostly ask who uses something, and pick rooms to test in.
+  It asked for the engine's names, for the copy to be named in every answer, for films, and that nothing is cut silently. All four were built.
+  Not built: scripts with malformed `SWITCH` and `CASE` (scenes 197 and 200), whether an actor reacts to hits, which enemies fly, LBA2 on disc images.

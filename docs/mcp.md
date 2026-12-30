@@ -44,3 +44,5 @@ holomap-mcp --update    # look now
 ```
 
 The releases are in `~/.local/share/super-holomap`, and what the last look found is in `update.log` there.
+
+What agents want from it, and what those who tried it said, is in [people.md](people.md).
