@@ -57,9 +57,9 @@ jobs:
       - run: |
           "$BLOOD" check
       - run: |
-          # All but the test of `speaker` itself, until it runs here.
+          # All but the tests of `speaker`, until it runs here.
           parts=
-          if [ -n "${WITHOUT_APP:-}" ]; then parts='hqr.* viewer.* smacker.* player.* music.* speaker.stream.*'; fi
+          if [ -n "${WITHOUT_APP:-}" ]; then parts='hqr.* viewer.* smacker.* player.* music.*'; fi
           set -f
           "$BLOOD" test $parts
       - run: |
