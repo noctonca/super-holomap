@@ -18,7 +18,6 @@ case "$zip" in
     if LC_ALL=C grep -ail VCRUNTIME140 "$tmp/Super Holomap"/*.exe; then echo "needs a library that Windows doesn't have" >&2; exit 1; fi
     scripts/try_hqr.sh "$tmp/Super Holomap/hqr.exe"
     program="$tmp/Super Holomap/super-holomap.exe"
-    if [ ! -f "$program" ]; then echo "ok: $zip, which has no viewer"; exit 0; fi
     ;;
 esac
 beside=$(dirname "$program")

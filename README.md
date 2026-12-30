@@ -7,7 +7,7 @@ islands, open up the rooms, watch the characters move, and play the sounds, voic
 
 **[Open it in your browser](https://noctonca.github.io/super-holomap/)** and choose your game's folder, the one with
 `RESS.HQR` in it or one above it. Your files stay on your computer: the page reads them there and sends nothing. It
-has been run in Firefox so far. There is also a program [to download](#downloading-it) for macOS, or you can [build it](#building-it).
+has been run in Firefox so far. There are also programs [to download](#downloading-it) for macOS and Windows, or you can [build it](#building-it).
 
 No game files are included. You need either game, or both; the GOG releases and LBA2's demo work.
 
@@ -63,7 +63,8 @@ The keys named in the band below can be clicked too, so the mouse does most thin
 The [releases](https://github.com/noctonca/super-holomap/releases) have, once there is one:
 
 - `Super-Holomap-macos-arm64.zip`: the viewer, for Macs with Apple silicon and macOS 15 or newer.
-- `Super-Holomap-windows-x86_64.zip`: for now only the unpacker for the games' archives, for 64-bit Windows 10 or 11.
+- `Super-Holomap-windows-x86_64.zip`: the viewer, and the unpacker for the games' archives, for 64-bit Windows 10 or 11. The processor
+  must have AVX2, as most have since 2013 to 2015. So far it has only been run on GitHub's own Windows, with a made-up game.
 - `SHA256SUMS`: their checksums. `shasum -a 256 FILE` on a Mac, or `Get-FileHash FILE` in PowerShell, must give the same.
 
 GitHub builds them from this repository. Neither is signed by Apple or Microsoft, which costs money, so neither company has looked at
