@@ -19,8 +19,8 @@ pub struct Game {
     known: Vec<Known>
     /// For each language that has texts, the numbers of those of each island.
     spoken: Vec<(str, Vec<Vec<u64>>)>
-    /// How each English text of each island is shown. LBA1 has no such thing.
-    styles: Vec<Vec<(u64, u8)>>
+    /// How each text of each island is shown, for each language. LBA1 has no such thing.
+    styles: Vec<Vec<Vec<(u64, u8)>>>
 }
 
 /// A scene with its scripts.
@@ -65,10 +65,33 @@ priv fn spoken(dir: str, number: u64) -> Vec<(str, Vec<Vec<u64>>)> needs { std.s
     out
 }
 
-priv fn styles(dir: str, number: u64) -> Vec<Vec<(u64, u8)>> needs { std.sys.Fs } {
-    let out: Vec<Vec<(u64, u8)>> = []
-    if number == 2 { for i in 0..hqr.telling.ISLANDS { out.push(hqr.bank.styles(dir, hqr.telling.ISLAND_TEXTS + i)) } }
+priv fn styles(dir: str, number: u64) -> Vec<Vec<Vec<(u64, u8)>>> needs { std.sys.Fs } {
+    let out: Vec<Vec<Vec<(u64, u8)>>> = []
+    if number != 2 { return out }
+    for language in 0..hqr.bank.LANGUAGES.len() {
+        let all: Vec<Vec<(u64, u8)>> = []
+        for i in 0..hqr.telling.ISLANDS { all.push(hqr.bank.styles(dir, hqr.telling.ISLAND_TEXTS + i, language)) }
+        out.push(move all)
+    }
     out
+}
+
+/// How a text is shown, with each language that has it otherwise than the first one: " [FlagDial 5 DIAL_DEF DIAL_FUL; 1 in FR]".
+fn shown(styles: Vec<Vec<Vec<(u64, u8)>>>, island: u64, number: u64) -> str {
+    let first: Option<u8> = .None
+    let out = ""
+    for language in 0..styles.len() {
+        if island >= styles[language].len() { continue }
+        let .Some(i) = styles[language][island].find_index({ t => t.0 == number }) else { continue }
+        let style = styles[language][island][i].1
+        if first is .Some(f) {
+            if style != f { out = "$out; $style in ${hqr.bank.LANGUAGES[language]}" }
+        } else {
+            first = .Some(style)
+            out = dial(style)
+        }
+    }
+    if out.is_empty() { "" } else { " [$out]" }
 }
 
 /// `DIAL_` in the engine's `COMMON.H`, from the lowest bit on.
@@ -83,9 +106,8 @@ fn dial(style: u8) -> str {
 
 /// What a text says and how it is shown, or why it says nothing.
 priv fn Game.text(g: Game, island: u64, number: u64, says: str) -> str {
-    let shown = ""
-    if island < g.styles.len() { for t in g.styles[island] { if t.0 == number { shown = " [${dial(t.1)}]" } } }
-    if says.is_empty() { "[${silent(g.spoken, island, number)}]$shown" } else { "${hqr.telling.quoted(says)}$shown" }
+    let box = shown(g.styles, island, number)
+    if says.is_empty() { "[${silent(g.spoken, island, number)}]$box" } else { "${hqr.telling.quoted(says)}$box" }
 }
 
 /// Why a text of an island has no words here: "no such text in any language (EN, FR)".
@@ -184,17 +206,34 @@ priv fn look(l: hqr.stage.Look) -> str {
     }
 }
 
-pub fn Game.tell_scene(g: Game, number: u64) -> str fails { Refused } {
-    let stage = g.scenes()?
+/// The other scenes on the same square of an island.
+priv fn Game.beside(g: Game, number: u64) -> str {
+    let s = g.known[number].scene
+    let others: Vec<str> = []
+    for n in 0..g.known.len() {
+        let o = g.known[n].scene
+        if n != number && o.outdoors && o.square == s.square && hqr.stage.isles_of(o) == hqr.stage.isles_of(s) { others.push("$n") }
+    }
+    if others.is_empty() { "" } else { ", as scenes ${std.text.join(others, ", ")}" }
+}
+
+/// Everything in a scene, or with `top` only where it is and what applies to all of it.
+pub fn Game.tell_scene(mut g: Game, number: u64, top: bool) -> str fails { Refused } {
     let s = g.known(number)?.scene
+    g.learn()?
+    let stage = g.scenes()?
     let out: Vec<str> = []
     if stage.room_of(number) is .Some(room) {
         let others: Vec<str> = []
         for n in stage.scenes_in(room) { if n != number { others.push("$n") } }
         out.push("Scene $number of LBA${g.number}: indoors, room $room${if others.is_empty() { "" } else { ", as scenes ${std.text.join(others, ", ")}" }}, texts of island ${s.island}")
-    } else { out.push("Scene $number of LBA${g.number}: outdoors, square ${s.square.0}, ${s.square.1} of ${std.text.join(hqr.stage.isles_of(s), " or ")}, texts of island ${s.island}") }
+    } else { out.push("Scene $number of LBA${g.number}: outdoors, square ${s.square.0}, ${s.square.1} of ${std.text.join(hqr.stage.isles_of(s), " or ")}${g.beside(number)}, texts of island ${s.island}") }
     out.push("Music ${if s.music == 255 { "none" } else { "${s.music}" }}, light ${s.light.0} and ${s.light.1}, Twinsen starts at ${spot(s.start)}")
     for n in s.noises { if n.sample >= 0 { out.push("Noise ${n.sample} now and then") } }
+    if top {
+        out.push("${s.actors.len()} people and things, ${s.zones.len()} zones, ${s.points.len()} points")
+        return std.text.join(out, "\n")
+    }
     out.push("${s.actors.len()} people and things:")
     for i in 0..s.actors.len() {
         let a = s.actors[i]
@@ -245,6 +284,40 @@ pub fn Game.tell_script(g: Game, number: u64, who: u64, life: bool) -> str fails
         let pad = " ".repeat(l.depth * 2)
         let before = if l.step is .Some(i) { "${steps[i].at}\t${raw(g.old(), steps[i], script(who, life))}" } else { "\t" }
         out.push("$before\t$pad${g.said(k.scene.island, l)}${if l.heading { ":" } else { "" }}")
+    }
+    std.text.join(out, "\n")
+}
+
+/// One order of a script with what it depends on, and what starts the part that it is in.
+pub fn Game.tell_order(g: Game, number: u64, who: u64, life: bool, byte: u64) -> str fails { Refused } {
+    let k = g.known(number)?
+    if who >= k.scripts.len() { fail Refused { text: "Scene $number has nobody with that number; the last is ${k.scripts.len() - 1}" } }
+    let steps = if life { k.scripts[who].life.clone() } else { k.scripts[who].track.clone() }
+    let .Some(step) = steps.find_index({ s => s.at == byte }) else { fail Refused { text: "No order starts at byte $byte there" } }
+    let whose = script(who, life)
+    let lines = g.lines(k, who, life)
+    let starts: Vec<u64> = [0]
+    if life { starts = hqr.telling.parts(k.scripts, who) } else { for i in 1..steps.len() { if order(g.old(), steps[i].code, false) == "TM_LABEL" { starts.push(i) } } }
+    let part: u64 = 0
+    for i in 0..starts.len() { if starts[i] <= step { part = i } }
+    let start = steps[starts[part]].at
+    let out: Vec<str> = ["${place(number, who, life)}, byte $byte, ${if life { "in part ${part + 1} of ${starts.len()}, from byte" } else { "after the label at byte" }} $start"]
+    if part == 0 { out.push("It is where the script begins.") }
+    let from = hqr.telling.starters(k.scripts, whose, start)
+    if !from.is_empty() { out.push("Started by:") } else if part > 0 { out.push("Nothing in this scene's scripts starts it.") }
+    for f in from {
+        let (n, alive) = match f.0 { .Life(n) => (n, true), .Track(n) => (n, false) }
+        let s = if alive { k.scripts[n].life[f.1].clone() } else { k.scripts[n].track[f.1].clone() }
+        out.push("  ${who_is(n)}, ${if alive { "life" } else { "track" }}, byte ${s.at}: ${raw(g.old(), s, f.0)}")
+    }
+    let .Some(at) = lines.find_index({ l => l.step == .Some(step) }) else {
+        out.push("${raw(g.old(), steps[step], whose)}: it does nothing that has plain words")
+        return std.text.join(out, "\n")
+    }
+    out.push("The order, under every condition it depends on:")
+    for i in hqr.telling.above(lines, steps, at) {
+        let l = lines[i]
+        if l.step is .Some(n) { out.push("  ${steps[n].at}\t${raw(g.old(), steps[n], whose)}\t${"  ".repeat(l.depth)}${g.said(k.scene.island, l)}") }
     }
     std.text.join(out, "\n")
 }

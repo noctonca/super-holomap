@@ -133,6 +133,58 @@ pub fn parts(all: Vec<hqr.script.Pair>, who: u64) -> Vec<u64> {
     out
 }
 
+/// The lines that line `at` depends on, from the outermost in, and itself last: the conditions it is under, and of one that
+/// is there for when a condition isn't met, that condition.
+pub fn above(lines: Vec<Line>, steps: Vec<hqr.script.Step>, at: u64) -> Vec<u64> {
+    let out: Vec<u64> = [at]
+    let want = lines[at].depth
+    // Whether the next line at `want` belongs to what was just taken.
+    let same = joined(steps, lines, at)
+    for back in 1..=at {
+        let l = lines[at - back]
+        if l.heading { break }
+        if !(l.depth < want || same && l.depth == want) { continue }
+        // Two conditions beside each other are one only if the first goes on in the second.
+        if l.depth == want && !continues(steps, l) && !otherwise(steps, lines[out[out.len() - 1]]) {
+            same = false
+            continue
+        }
+        out.push(at - back)
+        want = l.depth
+        same = joined(steps, lines, at - back)
+    }
+    out.reverse()
+    out
+}
+
+priv fn code_of(steps: Vec<hqr.script.Step>, l: Line) -> u64 { if l.step is .Some(i) { steps[i].code } else { 0 } }
+priv fn otherwise(steps: Vec<hqr.script.Step>, l: Line) -> bool { code_of(steps, l) == ELSE }
+priv fn continues(steps: Vec<hqr.script.Step>, l: Line) -> bool {
+    let code = code_of(steps, l)
+    code == OR_IF || code == AND_IF || code == OR_CASE
+}
+priv fn joined(steps: Vec<hqr.script.Step>, lines: Vec<Line>, i: u64) -> bool {
+    let l = lines[i]
+    otherwise(steps, l) || l.step is .Some(n) && steps[n].asked is .Some(_)
+}
+
+/// Who has somebody go on at a byte of `whose`: the script, and which of its steps.
+pub fn starters(all: Vec<hqr.script.Pair>, whose: hqr.script.Whose, byte: u64) -> Vec<(hqr.script.Whose, u64)> {
+    let out: Vec<(hqr.script.Whose, u64)> = []
+    for who in 0..all.len() {
+        for from in [hqr.script.Whose.Life(who), hqr.script.Whose.Track(who)] {
+            let .Some(steps) = hqr.script.script_of(all, from) else { continue }
+            for i in 0..steps.len() {
+                let s = steps[i]
+                let .Some(j) = s.jump else { continue }
+                if j.to != whose || j.offset != byte.to_i64() || s.asked is .Some(_) || from is .Life(_) && within(s.code) { continue }
+                out.push((from, i))
+            }
+        }
+    }
+    out
+}
+
 /// A jump of a life to elsewhere in it, that starts nothing.
 priv fn within(code: u64) -> bool { code == 3 || code == ELSE || code == 117 }
 

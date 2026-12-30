@@ -156,13 +156,14 @@ pub fn numbered(dir: str, file: u64, game: u64, language: u64) -> Vec<(u64, str)
     out
 }
 
-/// How LBA2 shows each English text of place `file`: its number, and the byte before it, which is `FlagDial` in lba2cc.
-pub fn styles(dir: str, file: u64) -> Vec<(u64, u8)> needs { std.sys.Fs } {
+/// How LBA2 shows each text of place `file` in a language: its number, and the byte before it, which is `FlagDial` in lba2cc.
+pub fn styles(dir: str, file: u64, language: u64) -> Vec<(u64, u8)> needs { std.sys.Fs } {
     let out: Vec<(u64, u8)> = []
     let read: Option<hqr.archive.Archive> = try hqr.archive.open("$dir/TEXT.HQR")
     let .Some(all) = read else { return out }
-    let asked = numbers(all, file * 2)
-    let data = all.get(file * 2 + 1) ?? []
+    let slot = (language * stride(2) + file) * 2
+    let asked = numbers(all, slot)
+    let data = all.get(slot + 1) ?? []
     for i in 0..asked.len() {
         if i * 2 + 2 > data.len() { break }
         let at = std.bytes.load_u16_le(data, i * 2).to_u64()

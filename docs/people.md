@@ -33,6 +33,10 @@ the agent should be enough to find the same thing in the viewer.
 
 What somebody was trying to do, what they asked, what came back and what was missing. The newest is first.
 
+- **Agent, December 2026.** A second session, three more questions. All answers were right, and one showed that scenes have wrong names in lba2cc's docs.
+  Finding out what an order waits for took a dozen calls, so `script` now tells one order with every condition it is under and what starts its part.
+  It also asked for the box a text opens in, which scenes share a square of an island, and a short form of `scene`. For whether something ever happens
+  in the game, running the engine was the better tool, and this one explained why.
 - **Agent, December 2026.** The first real use: three questions from lba2cc's open issues, each checked with lba2cc's own scripts. Every answer was right.
   Two weren't enough and sent it back to writing a script: which camera zones hold the view, and whether somebody can die. A missing text looked like a
   fault of the server. All of that is in now, and so are discs, as a camera zone that worked in one release was switched off in another.

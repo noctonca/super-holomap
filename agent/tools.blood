@@ -14,11 +14,11 @@ struct OfFilms { game: u64, copy: Option<str> = .None }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct OfScene { game: u64, copy: Option<str> = .None, scene: u64 }
+struct OfScene { game: u64, copy: Option<str> = .None, scene: u64, top: bool = false }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct OfScript { game: u64, copy: Option<str> = .None, scene: u64, who: u64, script: str = "life" }
+struct OfScript { game: u64, copy: Option<str> = .None, scene: u64, who: u64, script: str = "life", byte: Option<u64> = .None }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
@@ -57,8 +57,8 @@ pub fn list() -> Vec<mcp.Tool> fails { mcp.Error } {
     let kinds = "\"${std.text.join(agent.game.kinds(), "\",\"")}\""
     [
         tool(Made { name: "games", title: "Games", about: "Which copies of the games are here, and of the one each game is read from by default (or of `copy`) its sets of pictures, models, sounds and so on with how many each has, and which files can't be read.", properties: "\"copy\":{\"type\":\"string\"}", required: "" })?,
-        tool(Made { name: "scene", title: "A scene", about: "Everything in one scene: its room or island, music and noises, where Twinsen starts, everybody and everything in it with what they look like, where they stand, their armour, life points and flags (Flags in the engine, in hexadecimal), the zones with where ways out lead, and the points people walk to.", properties: "$GAME,$scene", required: "\"game\",\"scene\"" })?,
-        tool(Made { name: "script", title: "A script", about: "What somebody in a scene does, one order a line: the byte it starts at, the engine's names and numbers (LM_, TM_, LF_), and what it means in plain words. After what is said in LBA2 is how it is shown: FlagDial, the first byte of the text, with the DIAL_ names of COMMON.H; MESSAGE.CPP reads bits 5 and 6 differently at times.", properties: "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"0 is Twinsen\"},\"script\":{\"type\":\"string\",\"enum\":[\"life\",\"track\"],\"description\":\"life by default\"}", required: "\"game\",\"scene\",\"who\"" })?,
+        tool(Made { name: "scene", title: "A scene", about: "Everything in one scene: its room, or its island and square, with the other scenes there, music and noises, where Twinsen starts, everybody and everything in it with what they look like, where they stand, their armour, life points and flags (Flags in the engine, in hexadecimal), the zones with where ways out lead, and the points people walk to.", properties: "$GAME,$scene,\"top\":{\"type\":\"boolean\",\"description\":\"Only the first lines: where it is, music, start and how many of everything\"}", required: "\"game\",\"scene\"" })?,
+        tool(Made { name: "script", title: "A script", about: "What somebody in a scene does, one order a line: the byte it starts at, the engine's names and numbers (LM_, TM_, LF_), and what it means in plain words. After what is said in LBA2 is how it is shown: FlagDial, the first byte of the text, with the DIAL_ names of COMMON.H; MESSAGE.CPP reads bits 5 and 6 differently at times.", properties: "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"0 is Twinsen\"},\"script\":{\"type\":\"string\",\"enum\":[\"life\",\"track\"],\"description\":\"life by default\"},\"byte\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"Only the order at this byte, as search and uses give it: every condition it is under, its part, and which orders start that part. An earlier order that ends or leaves the part isn't told.\"}", required: "\"game\",\"scene\",\"who\"" })?,
         tool(Made { name: "search", title: "Search the scripts", about: "Finds words in every script of the game as `script` has them, the engine's names and the plain ones, with what is said: a sentence, an object, LM_PLAY_ACF, a film. Capitals don't matter.", properties: "$GAME,\"words\":{\"type\":\"string\",\"minLength\":1},$ONLY,$FROM", required: "\"game\",\"words\"" })?,
         tool(Made { name: "uses", title: "Where something is used", about: USES, properties: "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[$kinds]},\"number\":{\"type\":\"integer\"},$ONLY,$FROM", required: "\"game\",\"kind\",\"number\"" })?,
         tool(Made { name: "picture", title: "A picture", about: "Draws one thing of a set that `games` lists, counted from 0, or with the set 'scene' a scene's room with everybody in it as it starts.", properties: "$GAME,\"set\":{\"type\":\"string\",\"description\":\"As games lists it, like models or rooms, or scene\"},\"number\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\",\"set\",\"number\"" })?,
@@ -108,13 +108,16 @@ pub fn Desk.answer(mut d: Desk, call: mcp.Tool.Call) -> mcp.Tool.Result needs { 
             "scene" => {
                 let a = call.decode<OfScene>()?
                 let i = d.game(a.game, a.copy)?
-                mcp.Tool.Result.text(d.games[i].signed(d.games[i].tell_scene(a.scene)?))
+                let told = d.games[i].tell_scene(a.scene, a.top)?
+                mcp.Tool.Result.text(d.games[i].signed(told))
             }
             "script" => {
                 let a = call.decode<OfScript>()?
                 if a.script != "life" && a.script != "track" { fail agent.game.Refused { text: "script is life or track" } }
                 let i = d.game(a.game, a.copy)?
-                mcp.Tool.Result.text(d.games[i].signed(d.games[i].tell_script(a.scene, a.who, a.script == "life")?))
+                let g = d.games[i]
+                let life = a.script == "life"
+                mcp.Tool.Result.text(g.signed(if a.byte is .Some(b) { g.tell_order(a.scene, a.who, life, b)? } else { g.tell_script(a.scene, a.who, life)? }))
             }
             "search" => {
                 let a = call.decode<Words>()?
