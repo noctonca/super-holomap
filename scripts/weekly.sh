@@ -1,7 +1,7 @@
 #!/bin/bash
 # Keeps up with what this project follows: compares it with the newest lba2cc, and moves to the newest Blood if everything
 # passes. docs/weekly.md. It runs in a clone of its own, HOME_DIR/repo, which HOME_DIR/run brings up to date first.
-# DRY=1 does everything but push. AGAINST=COMMIT takes that lba2cc, BLOOD_TO=X.Y.Z that Blood.
+# DRY=1 does everything but push. AGAINST=COMMIT takes that lba2cc, BLOOD_TO=X.Y.Z that Blood. QUIET=1 shows no message on the screen.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=$PWD
@@ -25,7 +25,7 @@ finish() {
     say "logs: $logs"
     cp "$report" "$home/status.txt"
     if [ "$wrong" = 1 ]; then text="Something needs a look: ask Claude about the weekly check"; else text=$(sed -n 2p "$report"); fi
-    osascript -e 'on run a' -e 'display notification (item 1 of a) with title "Super Holomap, weekly check"' -e 'end run' "$text" > /dev/null 2>&1 || :
+    [ -n "${QUIET:-}" ] || osascript -e 'on run a' -e 'display notification (item 1 of a) with title "Super Holomap, weekly check"' -e 'end run' "$text" > /dev/null 2>&1 || :
     rmdir "$home/running"
 }
 mkdir "$home/running" 2>/dev/null || { echo "it is running already, or was cut off: $home/running" >&2; exit 1; }
