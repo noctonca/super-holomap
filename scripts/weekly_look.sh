@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 here=$PWD
 home=$(cd .. && pwd)
 . "$home/weekly.env"
+task=$(realpath "${PROMPT:-$here/scripts/weekly_look.md}")
 tell() {
     echo "$1"
     [ -n "${QUIET:-}" ] || osascript -e 'on run a' -e 'display notification (item 1 of a) with title "Super Holomap, weekly check"' -e 'end run' "$1" > /dev/null 2>&1 || :
@@ -75,7 +76,7 @@ cd "$look"
 code=0
 TMPDIR=$look/tmp timeout "${LOOK_TIME:-3h}" claude -p --model opus --setting-sources "" --settings "$look/settings.json" --strict-mcp-config \
     --tools Bash,Read,Edit,Write --permission-mode dontAsk --permission-prompts none --no-session-persistence \
-    --max-turns 250 --max-budget-usd "${LOOK_BUDGET:-20}" --output-format json < "${PROMPT:-$here/scripts/weekly_look.md}" > "$look/run.json" 2> "$look/run.err" || code=$?
+    --max-turns 250 --max-budget-usd "${LOOK_BUDGET:-20}" --output-format json < "$task" > "$look/run.json" 2> "$look/run.err" || code=$?
 python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d.get("subtype"), d.get("num_turns"), "turns"); print("refused:", [x.get("tool_name") for x in d.get("permission_denials", [])])' "$look/run.json" || :
 echo "$look (ended with $code)"
 [ ! -f "$look/REPORT.md" ] || tell "$(head -1 "$look/REPORT.md" | tr -d '`#*' | cut -c1-140)"
