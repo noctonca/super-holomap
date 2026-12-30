@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the program for the system this runs on, a Mac or Windows with Git's shell, and packs it for downloading into
-# build/package, with its checksum. WITHOUT_APP=1 leaves the viewer out and packs only the unpacker, on Windows.
+# build/package, with its checksum. On Windows the unpacker for HQR is with it.
 set -eu
 cd "$(dirname "$0")/.."
 BLOOD=${BLOOD:-$HOME/.blood/bin/blood}
@@ -84,16 +84,12 @@ MINGW* | MSYS*)
     # only see that it is missing. The linker takes what is named here first, and this library puts the same into the program.
     export LINK=libvcruntime.lib
     "$BLOOD" build hqr.main -o "$top/hqr.exe"
-    what="hqr.exe unpacks HQR, the games' archives: open a terminal here and type  .\\hqr.exe list FILE"
-    if [ -z "${WITHOUT_APP:-}" ]; then
-        "$BLOOD" build app.main -o "$top/super-holomap.exe"
-        mkdir "$top/fonts"
-        cp viewer/fonts/ZillaSlab-Bold.ttf "$top/fonts/"
-        what="Open super-holomap.exe, and leave the folder \"fonts\" beside it.
-$what"
-    fi
-    # What Blood makes for this system unless told otherwise.
-    about "$what
+    "$BLOOD" build app.main -o "$top/super-holomap.exe"
+    mkdir "$top/fonts"
+    cp viewer/fonts/ZillaSlab-Bold.ttf "$top/fonts/"
+    # AVX2 is what Blood takes for granted on this system unless told otherwise.
+    about "Open super-holomap.exe, and leave the folder \"fonts\" beside it.
+hqr.exe unpacks HQR, the games' archives: open a terminal here and type  .\\hqr.exe list FILE
 It needs 64-bit Windows 10 or 11 and a processor with AVX2, as most have had since about 2013 to 2015." | sed 's/$/\r/' > "$top/READ ME.txt"
     (cd "$tmp" && 7z a -tzip -bso0 "$file" "Super Holomap" && mv "$file" "$out/")
     ;;

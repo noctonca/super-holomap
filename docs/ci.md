@@ -6,7 +6,7 @@ it can't compare anything with the games: `scripts/verify.sh` does that, on a co
 | Job | On | What it does |
 |---|---|---|
 | `macos` | macOS 15, Apple silicon | `blood check`, `lint` and `test`; builds the viewer, packs it and starts it from the package |
-| `windows` | Windows Server 2025, x86-64 | `blood check` and `test`; builds, packs and starts what there is for Windows |
+| `windows` | Windows Server 2025, x86-64 | `blood check` and `test`; the same with the viewer and the unpacker for Windows |
 | `page` | Ubuntu 24.04 | builds the web page with LLVM 18's `wasm-ld`, as a proof; `scripts/publish.sh` puts it online, by hand |
 | `downloads` | Ubuntu 24.04 | both packages and `SHA256SUMS`, as one artifact that is kept with the run |
 | `release` | Ubuntu 24.04 | only on a tag: a draft of a release with those files |
@@ -24,8 +24,8 @@ beside itself too, in `Super Holomap.app/Contents/MacOS`, where there are links 
 `Contents/Resources/names`, as signing wants nothing but programs there. The signature is one that anybody can make ("ad hoc").
 It seals the app, so after putting names for LBA2's rooms in, sign it again: `codesign --force --sign - "Super Holomap.app"`.
 
-Without the line `WITHOUT_APP: 1` in the `windows` job, the viewer goes into the Windows package. With it, there is only the
-unpacker, and the tests of `speaker` are left out there.
+Blood 0.0.28 links a program for Windows to `VCRUNTIME140.dll`, which comes with Visual Studio's files and not with Windows.
+`scripts/package.sh` has the linker put that library into the programs instead, and `scripts/try_package.sh` looks that none asks for it.
 
 The icon is drawn by `scripts/icon.py`, from nothing of the games. What it writes into `app/` is committed.
 
