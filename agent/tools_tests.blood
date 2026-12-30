@@ -1,0 +1,21 @@
+namespace agent.tools
+
+test "a long answer is cut, and says how to read on" {
+    let lines: Vec<str> = []
+    for i in 0..450u64 { lines.push("$i") }
+    assert some([], 0) == "Nothing."
+    assert some(["a", "b"], 0) == "a\nb"
+    assert some(lines, 0).ends_with("\n199\n(Lines 0 to 199 of 450; go on with from=200.)")
+    assert some(lines, 400).starts_with("400\n") && some(lines, 400).ends_with("\n449\n(Lines 400 to 449 of 450.)")
+    assert some(lines, 450) == "There are only 450 lines."
+}
+
+test "pictures are sent as base64" {
+    assert base64([]) == "" && base64([77]) == "TQ==" && base64([77, 97, 110]) == "TWFu"
+}
+
+test "every tool only reads, and says so" {
+    let all = list()?
+    assert all.len() == 7
+    for t in all { assert t.annotations is .Some(a) && a.read_only_hint == .Some(true) }
+}

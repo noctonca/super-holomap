@@ -91,6 +91,13 @@ scripts/page.sh                   # the web page, in build/page; needs LLVM's wa
 
 On Windows, do this in Git's shell and build `build/viewer.exe`. The other scripts here are for a Mac.
 
+For AI agents there is a server that answers questions about the games' files ([docs/mcp.md](docs/mcp.md)):
+
+```sh
+blood build agent.main -o build/super-holomap-mcp
+claude mcp add super-holomap -- "$PWD/build/super-holomap-mcp" PATH/TO/YOUR/GAMES
+```
+
 There is also an unpacker for HQR, the games' archive format:
 
 ```sh

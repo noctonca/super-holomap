@@ -1,44 +1,11 @@
 /// Finding the games and opening their sets.
 namespace viewer
 
-/// How many folders deep to look for a game.
-const DEEP: u64 = 2
-
-/// The folder of each game in `dirs` or their folders. Of several copies of a game, the one with the
-/// most of its files is taken, so a demo loses to the whole game.
+/// The folder of each game in `dirs` or their folders, as `hqr.gallery.find` has them.
 pub fn find_games(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
-    let best: Vec<(u64, u64, str)> = []
-    let level = dirs.clone()
-    for _ in 0..=DEEP {
-        let below: Vec<str> = []
-        for dir in level {
-            if hqr.gallery.game_in(dir)? is .Some(found) {
-                keep(mut best, found.0, found.1, dir)
-                continue
-            }
-            for e in std.sys.Fs.list(dir) ?? [] {
-                if e.kind != .File && !e.hidden { below.push("$dir/${e.name}") }
-            }
-        }
-        // Copies further down don't count once there is one.
-        if !best.is_empty() { break }
-        below.sort()
-        level = move below
-    }
-    if best.is_empty() { fail Refused { text: "$NOTHING ${dirs[0]}" } }
-    let out: Vec<str> = []
-    for b in best { out.push(b.2.clone()) }
-    out
-}
-
-priv fn keep(mut best: Vec<(u64, u64, str)>, game: u64, count: u64, dir: str) {
-    for i in 0..best.len() {
-        if best[i].0 == game {
-            if count > best[i].1 { best[i] = (game, count, dir.clone()) }
-            return
-        }
-    }
-    best.push((game, count, dir.clone()))
+    let found = hqr.gallery.find(dirs)?
+    if found.is_empty() { fail Refused { text: "$NOTHING ${dirs[0]}" } }
+    found
 }
 
 /// The sets of the games in these folders. `scenes` has names for LBA2's rooms.

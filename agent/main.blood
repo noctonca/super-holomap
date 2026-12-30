@@ -1,0 +1,45 @@
+/// Serves the games in the given folders: `super-holomap-mcp DIR...`. It reads them and writes nothing.
+namespace agent
+
+const USAGE: str = "usage: super-holomap-mcp DIR..., where each folder holds LBA1 or LBA2 or folders with them"
+const HELP: str = "The files of Little Big Adventure 1 and 2, read only. A scene's number is the engine's: `cube N` in lba2cc's console. In a scene Twinsen is number 0 and the others count from 1. Start with `games`; `search` and `uses` go through all scenes at once. What is told is how the files stand before any script has run, not a running game."
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.is_empty() || args[0].starts_with("-") {
+        std.sys.Stdio.eprintln(USAGE)
+        return 1
+    }
+    let why: str = try {
+        let dirs = hqr.gallery.find(args)?
+        if dirs.is_empty() { "No archives of Little Big Adventure 1 or 2 in ${args[0]}" } else {
+            serve(dirs)?
+            ""
+        }
+    } catch {
+        std.sys.IoError { path, .. } => "$path: could not be read"
+        mcp.Error { message, .. } => message
+        mcp.stdio.Error { message, .. } => message
+    }
+    if why.is_empty() { return 0 }
+    std.sys.Stdio.eprintln("super-holomap-mcp: $why")
+    1
+}
+
+/// Answers until the client closes the input.
+priv fn serve(dirs: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { mcp.Error, mcp.stdio.Error } {
+    let config = mcp.Session.Config.new("super-holomap", "0.1.0")
+    config.instructions = .Some(HELP)
+    let session = mcp.Session.new(move config, mcp.Catalog.new(mcp.Catalog.Spec { tools: agent.tools.list()? })?)?
+    let runner = mcp.stdio.Runner.new()
+    let desk = agent.tools.Desk.new(dirs)
+    while runner.next(mut session)? is .Some(event) {
+        match move event {
+            .CallTool(call) => {
+                let result = desk.answer(call)
+                let _ = session.reply_tool(call.id, move result)
+            }
+            _ => ()
+        }
+    }
+}

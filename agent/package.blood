@@ -1,0 +1,13 @@
+/// A server for AI agents: answers questions about the games' files over the Model Context Protocol, on its input and output.
+Package {
+    name: "agent"
+    version: "0.1.0"
+    entry: "agent.main"
+    caps: [.Fs, .Env, .Stdio]
+    deps: [
+        Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
+        Dep { name: "mcp", source: .Blood }
+        Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
+        Dep { name: "image", source: .Blood }
+    ]
+}

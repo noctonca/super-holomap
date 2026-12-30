@@ -1,0 +1,146 @@
+/// The questions an agent can ask, and who answers them.
+namespace agent.tools
+
+/// So many lines are given at once.
+const LINES: u64 = 200
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Nothing { why: Option<str> = .None }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct OfScene { game: u64, scene: u64 }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct OfScript { game: u64, scene: u64, who: u64, script: str = "life" }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Words { game: u64, words: str, from: u64 = 0 }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Use { game: u64, kind: str, number: i64, from: u64 = 0 }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct OfPicture { game: u64, set: str, number: u64 }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct OfArchive { game: u64, file: str, entry: Option<u64> = .None, from: u64 = 0 }
+
+const GAME: str = r#""game":{"type":"integer","enum":[1,2],"description":"1 for LBA1, 2 for LBA2"}"#
+const FROM: str = r#""from":{"type":"integer","minimum":0,"description":"Which line to begin with, to read on after a cut answer"}"#
+
+priv fn tool(name: str, title: str, about: str, properties: str, required: str) -> mcp.Tool fails { mcp.Error } {
+    let schema = mcp.Schema.parse("{\"type\":\"object\",\"properties\":{$properties},\"required\":[$required],\"additionalProperties\":false}")?
+    mcp.Tool.new(name.clone(), about.clone(), move schema)
+        .with_title(title.clone())
+        .with_annotations(mcp.Tool.Annotations { read_only_hint: .Some(true), destructive_hint: .Some(false), idempotent_hint: .Some(true), open_world_hint: .Some(false) })
+}
+
+pub fn list() -> Vec<mcp.Tool> fails { mcp.Error } {
+    let scene = r#""scene":{"type":"integer","minimum":0}"#
+    [
+        tool("games", "Games", "Which games are here, their sets of pictures, models, sounds and so on with how many each has, and which files can't be read.", "", "")?,
+        tool("scene", "A scene", "Everything in one scene: its room or island, music and noises, where Twinsen starts, everybody and everything in it with what they look like and where they stand, the zones with where ways out lead, and the points people walk to.", "$GAME,$scene", "\"game\",\"scene\"")?,
+        tool("script", "A script", "What somebody in a scene does, one order a line in plain words, with the byte it starts at and the order's number in the engine (LM_ for a life script, TM_ for a track).", "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"0 is Twinsen\"},\"script\":{\"type\":\"string\",\"enum\":[\"life\",\"track\"],\"description\":\"life by default\"}", "\"game\",\"scene\",\"who\"")?,
+        tool("search", "Search the scripts", "Finds words in every script of the game as `script` tells them, with what is said: a sentence, an object, 'story's note 40', 'Play the film'. Capitals don't matter.", "$GAME,\"words\":{\"type\":\"string\",\"minLength\":1},$FROM", "\"game\",\"words\"")?,
+        tool("uses", "Where something is used", "Every scene that has something, by its number: a character, a model (entry of BODY.HQR), an animation (entry of ANIM.HQR, as people start with or models can do), a sprite, a piece of music, a noise, a scene that ways out lead to, a room, or an order of life or track scripts by its number in the engine.", "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[\"character\",\"model\",\"animation\",\"sprite\",\"music\",\"noise\",\"scene\",\"room\",\"life-order\",\"track-order\",\"condition\"]},\"number\":{\"type\":\"integer\"},$FROM", "\"game\",\"kind\",\"number\"")?,
+        tool("picture", "A picture", "Draws one thing of a set that `games` lists, counted from 0, or with the set 'scene' a scene's room with everybody in it as it starts.", "$GAME,\"set\":{\"type\":\"string\",\"description\":\"As games lists it, like models or rooms, or scene\"},\"number\":{\"type\":\"integer\",\"minimum\":0}", "\"game\",\"set\",\"number\"")?,
+        tool("archive", "An HQR archive", "The entries of one of the game's HQR files with their sizes, or the unpacked bytes of one entry in hexadecimal, 16 a line.", "$GAME,\"file\":{\"type\":\"string\",\"description\":\"Like SCENE.HQR\"},\"entry\":{\"type\":\"integer\",\"minimum\":0},$FROM", "\"game\",\"file\"")?,
+    ]
+}
+
+/// The games that are open, for as long as the server runs.
+pub struct Desk { dirs: Vec<str>, games: Vec<agent.game.Game> }
+
+pub fn Desk.new(dirs: Vec<str>) -> Desk { Desk { dirs: dirs.clone(), games: [] } }
+
+/// Where game `number` is in `games`, opened if it wasn't.
+priv fn Desk.game(mut d: Desk, number: u64) -> u64 needs { std.sys.Fs } fails { agent.game.Refused } {
+    for i in 0..d.games.len() { if d.games[i].number == number { return i } }
+    for dir in d.dirs {
+        let found = hqr.gallery.game_in(dir) catch { std.sys.IoError { path, .. } => fail agent.game.unread(path) }
+        if found is .Some(f) && f.0 == number {
+            d.games.push(agent.game.open(dir)?)
+            return d.games.len() - 1
+        }
+    }
+    fail agent.game.Refused { text: "There is no LBA$number here" }
+}
+
+pub fn Desk.answer(mut d: Desk, call: mcp.Tool.Call) -> mcp.Tool.Result needs { std.sys.Fs } {
+    try {
+        match call.name {
+            "games" => {
+                let _ = call.decode<Nothing>()?
+                mcp.Tool.Result.text(d.about()?)
+            }
+            "scene" => {
+                let a = call.decode<OfScene>()?
+                let i = d.game(a.game)?
+                mcp.Tool.Result.text(d.games[i].tell_scene(a.scene)?)
+            }
+            "script" => {
+                let a = call.decode<OfScript>()?
+                if a.script != "life" && a.script != "track" { fail agent.game.Refused { text: "script is life or track" } }
+                let i = d.game(a.game)?
+                mcp.Tool.Result.text(d.games[i].tell_script(a.scene, a.who, a.script == "life")?)
+            }
+            "search" => {
+                let a = call.decode<Words>()?
+                let i = d.game(a.game)?
+                mcp.Tool.Result.text(some(d.games[i].search(a.words)?, a.from))
+            }
+            "uses" => {
+                let a = call.decode<Use>()?
+                let i = d.game(a.game)?
+                mcp.Tool.Result.text(some(d.games[i].uses(a.kind, a.number)?, a.from))
+            }
+            "picture" => {
+                let a = call.decode<OfPicture>()?
+                let i = d.game(a.game)?
+                let (png, words) = d.games[i].draw(a.set, a.number)?
+                mcp.Tool.Result { content: [.Text { text: words }, .Image { data_base64: base64(png), mime_type: "image/png" }] }
+            }
+            "archive" => {
+                let a = call.decode<OfArchive>()?
+                let i = d.game(a.game)?
+                mcp.Tool.Result.text(some(d.games[i].entries(a.file, a.entry)?, a.from))
+            }
+            other => mcp.Tool.Result.error("There is no tool $other")
+        }
+    } catch {
+        agent.game.Refused { text } => mcp.Tool.Result.error(text)
+        bad => mcp.Tool.Result.error(bad.format())
+    }
+}
+
+/// What each game has.
+priv fn Desk.about(mut d: Desk) -> str needs { std.sys.Fs } fails { agent.game.Refused } {
+    let out: Vec<str> = []
+    for number in 1..=2u64 {
+        let i = d.game(number) catch { agent.game.Refused { .. } => continue }
+        out.push(d.games[i].about())
+    }
+    std.text.join(out, "\n\n")
+}
+
+/// Lines from `from` on, and how to read on if there are more than one answer holds.
+fn some(lines: Vec<str>, from: u64) -> str {
+    if lines.is_empty() { return "Nothing." }
+    if from >= lines.len() { return "There are only ${lines.len()} lines." }
+    let to = std.num.min(from + LINES, lines.len())
+    let text = std.text.join(lines[from..to].to_vec(), "\n")
+    if from == 0 && to == lines.len() { text } else { "$text\n(Lines $from to ${to - 1} of ${lines.len()}${if to < lines.len() { "; go on with from=$to" } else { "" }}.)" }
+}
+
+fn base64(bytes: [u8]) -> str {
+    let out = Vec.filled<u8>(std.enc.base64_encoded_len(bytes.len, .Standard), 0)
+    let n = std.enc.base64_encode_into(bytes, .Standard, mut out)
+    std.text.from_utf8_lossy(out[..n])
+}

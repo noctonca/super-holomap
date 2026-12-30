@@ -1,0 +1,277 @@
+/// One game's files, opened when they are first asked for, and what is said about them.
+namespace agent.game
+
+/// A question that has no answer, and why.
+pub struct Refused { pub text: str }
+
+pub struct Game {
+    pub number: u64
+    pub dir: str
+    pub stage: hqr.stage.Stage
+    pub sets: Vec<hqr.gallery.Set>
+    /// What couldn't be read.
+    pub lost: Vec<hqr.gallery.Lost>
+    teller: hqr.telling.Teller
+    /// Every scene, once somebody asks about all of them.
+    known: Vec<Known>
+}
+
+/// A scene with its scripts.
+pub struct Known {
+    pub scene: hqr.scene.Scene
+    pub scripts: Vec<hqr.script.Pair>
+}
+
+pub fn open(dir: str) -> Game needs { std.sys.Fs } fails { Refused } {
+    let (sets, lost) = hqr.gallery.open_most(dir) catch {
+        std.sys.IoError { path, .. } => fail unread(path)
+        f => fail Refused { text: f.text() }
+    }
+    let stage = hqr.stage.open(dir) catch {
+        std.sys.IoError { path, .. } => fail unread(path)
+        f => fail Refused { text: f.text() }
+    }
+    let number: u64 = if stage.units == .Lba1 { 1 } else { 2 }
+    let teller = hqr.telling.open(dir, stage.units)
+    Game { number, dir: dir.clone(), stage: move stage, sets: move sets, lost: move lost, teller: move teller, known: [] }
+}
+
+pub fn unread(path: str) -> Refused { Refused { text: "$path: could not be read" } }
+
+pub fn Game.known(g: Game, number: u64) -> Known fails { Refused } {
+    if number >= g.stage.len() { fail Refused { text: "LBA${g.number} has scenes 0 to ${g.stage.len() - 1}" } }
+    let data = g.stage.bytes(number) catch { f => fail Refused { text: f.text() } }
+    let scene = g.stage.scene(number) catch { f => fail Refused { text: f.text() } }
+    let scripts = hqr.script.read(data, scene) catch { f => fail Refused { text: "scene $number: $f" } }
+    Known { scene: move scene, scripts: move scripts }
+}
+
+/// Reads all scenes, which later questions then have.
+pub fn Game.learn(mut g: Game) fails { Refused } {
+    if !g.known.is_empty() { return }
+    let all: Vec<Known> = []
+    for n in 0..g.stage.len() { all.push(g.known(n)?) }
+    g.known = move all
+}
+
+pub fn Game.about(g: Game) -> str {
+    let out: Vec<str> = ["LBA${g.number} in ${g.dir}: ${g.stage.len()} scenes, 0 to ${g.stage.len() - 1}"]
+    for s in g.sets { out.push("  ${title(s)}: ${s.count}") }
+    for l in g.lost { out.push("  no ${l.what}: ${l.file}, ${l.why}") }
+    std.text.join(out, "\n")
+}
+
+/// "LBA2 models" is "models" to whoever asks about LBA2.
+priv fn title(s: hqr.gallery.Set) -> str { if s.name.starts_with("LBA") { s.name[5..].clone() } else { s.name.clone() } }
+
+priv fn who_is(i: u64) -> str { if i == 0 { "Twinsen" } else { "no. $i" } }
+
+priv fn spot(at: hqr.scene.Spot) -> str { "(${at.x}, ${at.y}, ${at.z})" }
+
+/// What an actor shows at the start, with the entries of the files that it comes from.
+priv fn look(l: hqr.stage.Look) -> str {
+    match l {
+        .Model { slot, moves } => "model $slot${if moves is .Some(m) { ", animation $m" } else { "" }}"
+        .Sprite { shelf, index } => "${if shelf == .World { "world sprite" } else { "sprite" }} $index"
+        .Frames { animation, first, last, rate } => "animated sprite $animation (frames $first to $last, $rate a second)"
+        .Nothing => "nothing to see"
+        .Missing => "a look that isn't in the files"
+    }
+}
+
+pub fn Game.tell_scene(g: Game, number: u64) -> str fails { Refused } {
+    let s = g.known(number)?.scene
+    let out: Vec<str> = []
+    if g.stage.room_of(number) is .Some(room) {
+        let others: Vec<str> = []
+        for n in g.stage.scenes_in(room) { if n != number { others.push("$n") } }
+        out.push("Scene $number of LBA${g.number}: indoors, room $room${if others.is_empty() { "" } else { ", as scenes ${std.text.join(others, ", ")}" }}, texts of island ${s.island}")
+    } else { out.push("Scene $number of LBA${g.number}: outdoors, square ${s.square.0}, ${s.square.1} of ${std.text.join(hqr.stage.isles_of(s), " or ")}, texts of island ${s.island}") }
+    out.push("Music ${if s.music == 255 { "none" } else { "${s.music}" }}, light ${s.light.0} and ${s.light.1}, Twinsen starts at ${spot(s.start)}")
+    for n in s.noises { if n.sample >= 0 { out.push("Noise ${n.sample} now and then") } }
+    out.push("${s.actors.len()} people and things:")
+    for i in 0..s.actors.len() {
+        let a = s.actors[i]
+        out.push("  ${i + 1}: ${if a.is_sprite() { "" } else { "character ${a.who}, " }}${look(g.stage.look(s, i))}, at ${spot(a.at)}, ${hqr.telling.manner(s.units, i + 1, a)}${if a.is_hidden() { ", not drawn" } else { "" }}, track of ${a.track.len} bytes, life of ${a.life.len}")
+    }
+    out.push("${s.zones.len()} zones, from their lowest corner to their highest:")
+    for i in 0..s.zones.len() {
+        let z = s.zones[i]
+        out.push("  $i: ${zone(z)}, ${spot(z.low)} to ${spot(z.high)}")
+    }
+    out.push("${s.points.len()} points:")
+    for i in 0..s.points.len() { out.push("  $i: ${spot(s.points[i])}") }
+    std.text.join(out, "\n")
+}
+
+priv fn zone(z: hqr.scene.Zone) -> str {
+    if z.kind == 0 { "way out to scene ${z.number}" } else { "kind ${z.kind}, ${hqr.scene.zone_name(z.kind)}, number ${z.number}" }
+}
+
+/// The lines of a script, each with the step it tells of.
+priv fn Game.lines(g: Game, k: Known, who: u64, life: bool) -> Vec<hqr.telling.Line> {
+    let sprite = who > 0 && k.scene.actors[who - 1].is_sprite()
+    g.teller.tell(k.scripts, if life { .Life(who) } else { .Track(who) }, k.scene.island, sprite)
+}
+
+pub fn Game.tell_script(g: Game, number: u64, who: u64, life: bool) -> str fails { Refused } {
+    let k = g.known(number)?
+    if who >= k.scripts.len() { fail Refused { text: "Scene $number has nobody with that number; the last is ${k.scripts.len() - 1}" } }
+    let steps = if life { k.scripts[who].life.clone() } else { k.scripts[who].track.clone() }
+    let out: Vec<str> = ["${if life { "Life" } else { "Track" }} of ${who_is(who)} in scene $number of LBA${g.number}: byte, order, words"]
+    for l in g.lines(k, who, life) {
+        let pad = " ".repeat(l.depth * 2)
+        let before = if l.step is .Some(i) { "${steps[i].at} ${steps[i].code}" } else { "" }
+        out.push("$before\t$pad${said(l)}${if l.heading { ":" } else { "" }}")
+    }
+    std.text.join(out, "\n")
+}
+
+priv fn said(l: hqr.telling.Line) -> str { if l.says.is_empty() { l.words.clone() } else { "${l.words} ${hqr.telling.quoted(l.says)}" } }
+
+/// Where a line is, as every list has it.
+priv fn place(scene: u64, who: u64, life: bool) -> str { "scene $scene, ${who_is(who)}, ${if life { "life" } else { "track" }}" }
+
+pub fn Game.search(mut g: Game, words: str) -> Vec<str> fails { Refused } {
+    let wanted = std.text.lower(words.trim())
+    if wanted.is_empty() { fail Refused { text: "Which words?" } }
+    g.learn()?
+    let out: Vec<str> = []
+    for n in 0..g.known.len() {
+        let k = g.known[n]
+        for who in 0..k.scripts.len() {
+            for life in [true, false] {
+                for l in g.lines(k, who, life) {
+                    if !std.text.lower(said(l)).contains(wanted) { continue }
+                    let at = if l.step is .Some(i) { ", byte ${if life { k.scripts[who].life[i].at } else { k.scripts[who].track[i].at }}" } else { "" }
+                    out.push("${place(n, who, life)}$at: ${said(l)}")
+                }
+            }
+        }
+    }
+    out
+}
+
+const KINDS: [str; 11] = ["character", "model", "animation", "sprite", "music", "noise", "scene", "room", "life-order", "track-order", "condition"]
+
+pub fn Game.uses(mut g: Game, kind: str, number: i64) -> Vec<str> fails { Refused } {
+    if !KINDS[..].any({ k => k == kind }) { fail Refused { text: "There is no kind $kind" } }
+    g.learn()?
+    let out: Vec<str> = []
+    for n in 0..g.known.len() {
+        let k = g.known[n]
+        let s = k.scene
+        if kind == "music" && s.music.to_i64() == number && number != 255 { out.push("scene $n") }
+        if kind == "noise" { for x in s.noises { if x.sample == number { out.push("scene $n") } } }
+        if kind == "room" && number >= 0 && g.stage.room_of(n) == .Some(number.to_u64()) { out.push("scene $n") }
+        if kind == "scene" { for i in 0..s.zones.len() { if s.zones[i].kind == 0 && s.zones[i].number == number { out.push("scene $n, zone $i leads there") } } }
+        for i in 0..s.actors.len() {
+            let a = s.actors[i]
+            let shows = g.stage.look(s, i)
+            let is = match kind {
+                "character" => !a.is_sprite() && a.who == number
+                "model" => shows is .Model { slot, .. } && slot.to_i64() == number
+                "animation" => shows is .Model { moves: .Some(m), .. } && m.to_i64() == number
+                "sprite" => a.is_sprite() && a.sprite == number
+                _ => false
+            }
+            if is { out.push("scene $n, ${who_is(i + 1)}: ${look(shows)}, at ${spot(a.at)}") }
+        }
+        if !kind.contains("order") && kind != "condition" { continue }
+        for who in 0..k.scripts.len() {
+            let (steps, life) = if kind == "track-order" { (k.scripts[who].track.clone(), false) } else { (k.scripts[who].life.clone(), true) }
+            for step in steps {
+                let code = if kind == "condition" { if step.asked is .Some(q) { q.ask.to_i64() } else { -1 } } else { step.code.to_i64() }
+                if code == number { out.push("${place(n, who, life)}, byte ${step.at}") }
+            }
+        }
+    }
+    if kind == "animation" {
+        for s in g.sets {
+            let .Some(c) = s.cast else { continue }
+            if title(s) != "models" { continue }
+            for i in 0..s.count { for m in c.motions(c.slots[i]) { if m.slot.to_i64() == number { out.push("model ${c.slots[i]} can do it: ${m.name()}") } } }
+        }
+    }
+    out
+}
+
+/// Pictures smaller than this are drawn larger, by whole steps.
+const SIDE: u64 = 400
+
+/// A PNG, and what it is.
+pub fn Game.draw(g: Game, set: str, number: u64) -> (Vec<u8>, str) fails { Refused } {
+    if set == "scene" {
+        let _ = g.known(number)?
+        let .Some(people) = hqr.people.gather(g.stage, number, g.sets) else { fail Refused { text: "Scene $number is outdoors or has no room; the set islands has the land" } }
+        let scenery = people.scenery(hqr.people.Part {})
+        let _ = people.show(mut scenery, 0) catch { f => fail Refused { text: f.text() } }
+        for s in g.sets { if s.rooms is .Some(_) { return (png(scenery.picture, s.colours(0))?, "Scene $number of LBA${g.number} as it starts") } }
+        fail Refused { text: "There are no rooms" }
+    }
+    for s in g.sets {
+        if title(s) != set { continue }
+        if number >= s.count { fail Refused { text: "LBA${g.number} has $set 0 to ${s.count - 1}" } }
+        if s.sounds is .Some(_) { fail Refused { text: "Sounds have no picture" } }
+        let picture = s.picture(number) catch { f => fail Refused { text: f.text() } }
+        let name = if number < s.names.len() { ", ${s.names[number]}" } else { "" }
+        return (png(picture, s.colours(number))?, "LBA${g.number} $set $number$name, entry ${s.slot(number)} of its file")
+    }
+    fail Refused { text: "There is no set $set; `games` has them" }
+}
+
+priv fn png(s: hqr.sprite.Sprite, palette: [u8]) -> Vec<u8> fails { Refused } {
+    if s.width == 0 || s.height == 0 { fail Refused { text: "It is empty" } }
+    let by = std.num.max(1, SIDE / std.num.max(s.width, s.height))
+    let (w, h) = (s.width * by, s.height * by)
+    let pixels = Vec.filled<u8>(w * h * 4, 0)
+    for y in 0..h {
+        for x in 0..w {
+            let from = y / by * s.width + x / by
+            if s.solid[from] == 0 { continue }
+            let (to, ink) = ((y * w + x) * 4, s.pixels[from].to_u64() * 3)
+            for c in 0..3u64 { pixels[to + c] = palette[ink + c] }
+            pixels[to + 3] = 255
+        }
+    }
+    image.png_encode(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move pixels }) catch { _ => fail Refused { text: "It is too large" } }
+}
+
+const ROW: u64 = 16
+
+/// The entries of a file, or the bytes of one.
+pub fn Game.entries(g: Game, file: str, entry: Option<u64>) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
+    // Only the game's own archives, and nothing elsewhere.
+    if file.contains("/") || file.contains("\\") || !std.text.lower(file).ends_with(".hqr") { fail Refused { text: "Name one of the game's HQR files, without a folder" } }
+    let a = hqr.archive.open("${g.dir}/$file") catch {
+        std.sys.IoError { .. } => fail Refused { text: "LBA${g.number} has no $file that can be read here" }
+        f => fail Refused { text: "$file: $f" }
+    }
+    let out: Vec<str> = []
+    if entry is .Some(slot) {
+        let data = a.get(slot) catch { f => fail Refused { text: "$file: $f" } }
+        let at: u64 = 0
+        while at < data.len() {
+            let row = data[at..std.num.min(at + ROW, data.len())].to_vec()
+            let bytes: Vec<str> = []
+            for b in row { bytes.push(hex(b)) }
+            out.push("$at: ${std.text.join(bytes, " ")}")
+            at += ROW
+        }
+        return out
+    }
+    for i in 0..a.slots.len() {
+        out.push(match a.slots[i] {
+            .Entry { entry: e } => "$i: ${e.unpacked_size} bytes, stored in ${e.stored_size}, method ${e.method}"
+            .Empty => "$i: empty"
+            .End => "$i: end"
+        })
+    }
+    out
+}
+
+priv fn hex(b: u8) -> str {
+    let digits = "0123456789abcdef"
+    let (high, low) = (b.to_u64() / 16, b.to_u64() % 16)
+    "${digits[high..high + 1]}${digits[low..low + 1]}"
+}
