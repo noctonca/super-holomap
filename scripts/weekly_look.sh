@@ -63,7 +63,7 @@ json.dump({
     },
     "sandbox": {
         "enabled": True, "failIfUnavailable": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False, "excludedCommands": [],
-        "filesystem": {"allowWrite": [look], "denyWrite": [look + "/settings.json"], "denyRead": [home], "allowRead": [look] + read},
+        "filesystem": {"allowWrite": [look], "denyWrite": [look + "/settings.json"], "denyRead": [home, "/usr/bin/security", "/usr/bin/osascript", "/usr/bin/open", "/bin/launchctl"], "allowRead": [look] + read},
         "network": {"allowedDomains": [], "strictAllowlist": True},
     },
 }, open(look + "/settings.json", "w"), indent=1)

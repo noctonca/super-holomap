@@ -24,10 +24,12 @@ finish() {
     [ -n "$ended" ] || bad "the job stopped in the middle; the last log is $(ls -t "$logs" | grep -v report | head -1)"
     say "logs: $logs"
     cp "$report" "$home/status.txt"
-    if [ "$wrong" = 1 ]; then text="Something needs a look: ask Claude about the weekly check"; else text=$(sed -n 2p "$report"); fi
+    if [ "$wrong" = 1 ]; then text="Something differs. Claude is looking at it and will report"; else text=$(sed -n 2p "$report"); fi
     [ -n "${QUIET:-}" ] || osascript -e 'on run a' -e 'display notification (item 1 of a) with title "Super Holomap, weekly check"' -e 'end run' "$text" > /dev/null 2>&1 || :
     rmdir "$home/running"
 }
+# What a run left that was cut off goes after half a day.
+find "$home/running" -maxdepth 0 -mmin +720 -exec rmdir {} \; 2>/dev/null || :
 mkdir "$home/running" 2>/dev/null || { echo "it is running already, or was cut off: $home/running" >&2; exit 1; }
 trap finish EXIT
 echo "Super Holomap, weekly check of $day" > "$report"

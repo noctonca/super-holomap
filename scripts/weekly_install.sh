@@ -33,7 +33,7 @@ set -e
 cd "$home/repo"
 git fetch -q --tags origin
 git checkout -q -f -B main origin/main
-exec caffeinate -i nice scripts/weekly.sh
+caffeinate -i nice scripts/weekly.sh || caffeinate -i nice scripts/weekly_look.sh
 RUN
 chmod +x "$home/run"
 mkdir -p "$(dirname "$plist")"
