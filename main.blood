@@ -1063,15 +1063,15 @@ fn roam(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.I
             let n = k.to_i64()
             // Away from the place and slowly back.
             let view = hqr.holomap.View { tilt: (tilt + std.i64.abs(n - 60) * 6 - 200) & 4095, turn: (turn + std.i64.abs(n - 75) * 9 - 100) & 4095 }
-            let found = hqr.roam.middle(h, places, view, 320, 480)
+            let found = hqr.roam.middle(h, places, view, 640, 480)
             if found != chosen || k == 0 { since = now }
             chosen = found
             arrows.step(chosen, now)
             let marks: Vec<hqr.holomap.Mark> = []
             for p in places { marks.push(hqr.holomap.Mark { place: p, swing: arrows.at(p, now) }) }
             let ring: Option<(i64, i64, i64)> = .None
-            if chosen is .Some(c) && hqr.roam.ring_shown(now - since, now) && h.spot(c, view, 320, 480) is .Some(at) { ring = .Some((at.0, at.1, hqr.roam.ring(now - since))) }
-            let picture = h.globe(planet, view, marks, 320, 480, ring) catch { f => fail Refused { text: "planet $planet: $f" } }
+            if chosen is .Some(c) && hqr.roam.ring_shown(now - since, now) && h.spot(c, view, 640, 480) is .Some(at) { ring = .Some((at.0, at.1, hqr.roam.ring(now - since))) }
+            let picture = h.globe(planet, view, marks, 640, 480, ring) catch { f => fail Refused { text: "planet $planet: $f" } }
             push_all(mut out, [or(chosen, -1)])
             out.push_bytes(picture.pixels)
             frames += 1

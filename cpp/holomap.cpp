@@ -6,6 +6,7 @@
 // Twinsen is left out: he isn't part of the holomap's file.
 #define ObjectDisplay(object) 0
 #include HOLOGLOB_CPP
+#include "UI_CANVAS.H"
 #include HOLOPLAN_CPP
 #include HOLOBODY_CPP
 #include LZ_CPP
@@ -90,6 +91,17 @@ U32 Load_HQR(const char *, void *to, S32 slot) {
     return holo[slot].size();
 }
 // At 640x480 centred is as it is.
+// lba2cc can draw the holomap larger, to suit the screen. Here it has the game's own size.
+bool Canvas_ScalesUi() { return false; }
+S32 Canvas_X(S32 x) { return x; }
+S32 Canvas_Y(S32 y) { return y; }
+void Canvas_Fit(float *s, float *x, float *y) { *s = 1, *x = *y = 0; }
+void Canvas_BeginFrame() {}
+S32 UiRoom_W() { return ModeDesiredX; }
+S32 UiRoom_H() { return ModeDesiredY; }
+UiScaleHold::UiScaleHold() {}
+UiScaleHold::~UiScaleHold() {}
+U32 Image_LoadInBox(const char *, void *to, S32 slot, S32, S32, S32, S32) { return Load_HQR("", to, slot); }
 U32 Image_LoadCentered(const char *, void *to, S32 slot) { return Load_HQR("", to, slot); }
 
 static void put(S32 n) { fwrite(&n, 4, 1, stdout); }
@@ -144,7 +156,7 @@ static void holomap() {
     for (int k = 0; k < 4 * 60; k++) {
         size(sizes[k % 3][0], sizes[k % 3][1]);
         InitHoloGlobe(k / 60);
-        SetProjection((S32)ModeDesiredX / 2, PLANET_CENTREY, 128, k % 4 == 3 ? 1600 : 1024, k % 4 == 3 ? 1600 : 1024);
+        SetProjection((S32)ModeDesiredX / 2, CENTERY + UI_VCENTER_OFS, 128, k % 4 == 3 ? 1600 : 1024, k % 4 == 3 ? 1600 : 1024);
         HoloAlpha = k * 577 % 4096, HoloBeta = k * 1319 % 4096, HoloGamma = 0, ZoomPlanet = distances[k % 5];
         unmark();
         for (int j = 0; j < 8; j++) mark(j, j < 4 ? (k + j * 3) % 12 : (k * 37 + j * 61) % 305, (k * 411 + j * 700) % 4096, j == 5, Planet, 0);
@@ -194,7 +206,7 @@ static void holomap() {
 static void roam() {
     InitHoloMap();
     memcpy(all, TabArrow, sizeof all);
-    size(320, 480);
+    size(640, 480);
     static std::vector<U8> nobody(4096);
     PtCurrentBody = PtCurrentAnim = nobody.data(), SizeCurrentBody = SizeCurrentAnim = 4096;
     PtrZBuffer = depths;
