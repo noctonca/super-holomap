@@ -252,3 +252,18 @@ test "a WAV file says how its sound lies, or isn't played" {
     assert read_wav(wav_of(sound, 2)) is .None
     assert std.mem.size_of<Head>() == HEAD_BYTES && std.mem.size_of<Reached>() == REACHED_BYTES.to_u64()
 }
+
+/// Whether Windows itself takes a little silence and says how far it is, or has nothing to play it on.
+priv fn asked() -> bool needs { Speaker, Stream } {
+    let .Some(f) = Stream.open(22_050, 2) else { return Speaker.start(wav_of([0, 0, 0, 0])) is .None }
+    defer Stream.close(f)
+    Stream.give(f, Vec.filled<i16>(2205, 0))
+    if !Stream.run(f) { return false }
+    Stream.give(f, Vec.filled<i16>(2205, 0))
+    Stream.at(f) is .Some(at) && at <= 2204
+}
+
+test "waveOut itself is there where there is Windows" {
+    let ok = if std.os.target() is .Windows { provide { Room, Winmm, Wave.Live, Stream.Waves, Speaker.Waves } { asked() } } else { true }
+    assert ok
+}
