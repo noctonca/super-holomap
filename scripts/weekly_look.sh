@@ -42,19 +42,18 @@ logs=$(sed -n 's/^logs: //p' "$home/status.txt" | tail -1)
 cp -R "$logs" "$look/logs"
 cp "$home/status.txt" "$look/status.txt"
 [ ! -f "$home/lba2cc.good" ] || cp "$home/lba2cc.good" "$look/"
-# What the build and the checks would fetch from the internet: Blood's packages, which the weekly check has just used, and two of
-# Python's for LBA1.
+# What the build and the checks would fetch from the internet: Blood's packages. The weekly check
+# has just used them.
 mkdir -m 700 "$look/cache" "$look/cache/v1"
 [ ! -d "$HOME/.cache/blood/v1/pkgs" ] || cp -Rcp "$HOME/.cache/blood/v1/pkgs" "$look/cache/v1/"
 (cd "$look/repo" && BLOOD_CACHE_DIR=$look/cache "$HOME/.blood/bin/blood" pkg fetch > /dev/null)
-UV_CACHE_DIR=$look/uv uv run -q --with unicorn==2.1.4 --with capstone python -c ''
 
-python3 -I - "$look" "$HOME" "$ASSETS" "$FLADE" "$LBA1SRC" "$LBA1RE" <<'P'
+python3 -I - "$look" "$HOME" "$ASSETS" "$FLADE" "$LBA1SRC" <<'P'
 import json, os, sys
 look, home, *read = sys.argv[1:]
-read += [home + "/" + d for d in (".blood", ".cargo", ".rustup", ".local/share/uv", ".local/bin", ".config/git", ".gitconfig")]
-env = {"UV_CACHE_DIR": look + "/uv", "UV_OFFLINE": "1", "BLOOD_CACHE_DIR": look + "/cache", "CARGO_NET_OFFLINE": "true", "BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-env.update(zip(("ASSETS", "FLADE", "LBA1SRC", "LBA1RE"), read))
+read += [home + "/" + d for d in (".blood", ".cargo", ".rustup", ".local/bin", ".config/git", ".gitconfig")]
+env = {"CLOSED": "1", "BLOOD_CACHE_DIR": look + "/cache", "CARGO_NET_OFFLINE": "true", "BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+env.update(zip(("ASSETS", "FLADE", "LBA1SRC"), read))
 env["LBA2CC"] = look + "/lba2cc"
 # The way to the model that this Mac's other sessions take.
 try: env["ANTHROPIC_BASE_URL"] = json.load(open(home + "/.claude/settings.json"))["env"]["ANTHROPIC_BASE_URL"]
@@ -79,6 +78,9 @@ code=0
 TMPDIR=$look/tmp timeout "${LOOK_TIME:-3h}" claude -p --model opus --setting-sources "" --settings "$look/settings.json" --strict-mcp-config \
     --tools Bash,Read,Edit,Write --permission-mode dontAsk --permission-prompts none --no-session-persistence \
     --max-turns 250 --max-budget-usd "${LOOK_BUDGET:-20}" --output-format json < "$task" > "$look/run.json" 2> "$look/run.err" || code=$?
+# Nothing of it goes on afterwards: what still works in that folder is stopped.
+left=$(cd / && lsof -a -u "$(id -u)" -d cwd -Fpn 2> /dev/null | awk -v in_="n$look/" '/^p/ { p = substr($0, 2) } /^n/ && index($0 "/", in_) == 1 { print p }' | grep -vx $$ || :)
+[ -z "$left" ] || { echo "stopped what it left running: $(echo $left)"; kill $left 2> /dev/null || :; }
 python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d.get("subtype"), d.get("num_turns"), "turns"); print("refused:", [x.get("tool_name") for x in d.get("permission_denials", [])])' "$look/run.json" || :
 echo "$look (ended with $code)"
 [ ! -f "$look/REPORT.md" ] || tell "$(head -1 "$look/REPORT.md" | tr -d '`#*' | cut -c1-140)"

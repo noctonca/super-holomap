@@ -1,6 +1,7 @@
 namespace speaker
 
 @target(os: "macos")
+@tag("speaker")
 test "a stream plays what it is given, holds, and begins again" {
     provide { Engine, Stream.Memory, Tape.Live } {
         let .Some(f) = Stream.open(22_050, 2) else {

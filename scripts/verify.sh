@@ -3,17 +3,19 @@
 # LBA2 model against its drawing code, every LBA2 animation against its moving code, every sound against flade and lba2cc, every film
 # against flade, and damaged archives against the Rust version. Run scripts/build.sh
 # first. CASES is the damaged copies per archive. ONLY="isles walks" checks just those parts.
+# CLOSED=1 leaves out what crashes or hangs in a sandbox: LBA1's own program in Unicorn, the graphics card and the speaker.
 set -eu
 # A program that stops with an error fails its part, also in front of a pipe.
 set -o pipefail
 . "$(dirname "$0")/common.sh"
 CASES=${CASES:-2000}
 LBA1RE=${LBA1RE:-../lba1-re/tools}
+[ -z "${CLOSED:-}" ] || LBA1RE=/nowhere
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/holomap.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
 games="$ASSETS/lba1-gog-dosbox $ASSETS/lba2-gog-dosbox"
 
 tests() {
-    "$BLOOD" test > "$tmp/t" || { cat "$tmp/t"; return 1; }
+    "$BLOOD" test ${CLOSED:+--skip-tag speaker} > "$tmp/t" || { cat "$tmp/t"; return 1; }
     tail -1 "$tmp/t"
     "$BLOOD" check
     "$BLOOD" lint
@@ -420,6 +422,10 @@ finish() {
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
 short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks lives lives1 old_films films player music midi page page_music damage"
+if [ -n "${CLOSED:-}" ]; then
+    for p in midi page page_music; do short=$(echo " $short " | sed "s/ $p / /"); done
+    echo "not checked in a sandbox: LBA1's own program, MIDI music, the web page's pictures and music, and playing a stream"
+fi
 if [ -n "${ONLY:-}" ]; then
     start $ONLY
     finish $ONLY

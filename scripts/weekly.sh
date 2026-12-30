@@ -8,6 +8,7 @@ repo=$PWD
 home=$(cd .. && pwd)
 [ -f "$home/weekly.env" ] || { echo "this isn't the weekly job's own clone: no $home/weekly.env" >&2; exit 1; }
 . "$home/weekly.env"
+unset ONLY CLOSED
 export ASSETS FLADE LBA1SRC LBA1RE LBA2CC="$home/lba2cc"
 blood=$HOME/.blood/bin/blood
 day=$(date +%Y-%m-%d)

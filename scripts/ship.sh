@@ -3,6 +3,7 @@
 # release, then the web page. Stops at whatever isn't right. `git config ship.check COMMAND` is a check of your own that has to
 # pass too, for what must never be published; without one it refuses. ship.sh --no-page leaves the page as it is.
 set -eu
+unset ONLY CLOSED
 cd "$(dirname "$0")/.."
 own=$(git config ship.check) || { echo "set ship.check first: git config ship.check COMMAND" >&2; exit 1; }
 clean() { [ "$(git branch --show-current)" = main ] && [ -z "$(git status --porcelain)" ]; }
