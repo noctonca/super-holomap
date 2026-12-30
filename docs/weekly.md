@@ -29,7 +29,8 @@ git merge --ff-only FETCH_HEAD && scripts/build.sh && scripts/ship.sh
 ```
 
 It reads what others wrote, with nobody watching, so it can't publish anything. Its commands run in Claude Code's sandbox: they write only in
-that folder, read nothing else at home but the games and the sources to compare with, and have no internet, keychain or GitHub. It stops after
+that folder, read nothing else at home but the games and the sources to compare with, and have no internet, keychain or GitHub. If this
+Mac's sessions reach the model through a proxy (`ANTHROPIC_BASE_URL` in Claude Code's settings), so does this one, and without the proxy it doesn't run. It stops after
 three hours or at a set cost. A problem that it has reported on isn't looked at again the next week: the message is repeated.
 `settings.json` in the folder has the limits. Delete a folder when it is dealt with.
 
