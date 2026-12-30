@@ -105,7 +105,7 @@ fn plasma(mut s: State, mut sh: ui.Window, time: f64) needs { ui.WindowHost } {
 
 /// Draws and uploads what the state asks for and `g` doesn't have. True if anything changed. A page
 /// that takes long comes a few pictures at a time.
-fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock, std.tasks.Tasks } {
     if g.game != s.game() || g.layout != s.layout || g.sets != s.sets_shown() {
         // All that has been drawn has another size now.
         let was = move g

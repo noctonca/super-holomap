@@ -232,7 +232,7 @@ layer Stream.Page: speaker.Stream needs { Page } {
 /// Opens the games that the page has files of and shows them, for as long as the page is there.
 @export("web_start")
 pub fn start() {
-    provide { Page, ui.WindowHost, std.sys.MemFs, Files.Page, std.sys.Clock.Fixed, Clock.Page, Speaker.Page, Player.Page, Stream.Page, Music.Page } {
+    provide { Page, ui.WindowHost, std.sys.MemFs, Files.Page, std.sys.Clock.Fixed, Clock.Page, Speaker.Page, Player.Page, Stream.Page, Music.Page, std.tasks.PoolTasks } {
         try { show()? } catch {
             viewer.Refused { text } => Page.failed(text[..]),
             std.sys.IoError { path, .. } => Page.failed(("$path could not be read")[..]),
@@ -240,7 +240,7 @@ pub fn start() {
     }
 }
 
-priv fn show() needs { Page, ui.WindowHost, std.sys.Fs, std.sys.Clock, speaker.Speaker, player.Player, speaker.Stream, music.Music } fails { viewer.Refused, std.sys.IoError } {
+priv fn show() needs { Page, ui.WindowHost, std.sys.Fs, std.sys.Clock, speaker.Speaker, player.Player, speaker.Stream, music.Music, std.tasks.Tasks } fails { viewer.Refused, std.sys.IoError } {
     let dirs: Vec<str> = []
     // The file that tells each game.
     if std.sys.Fs.exists("/1/LBA_GRI.HQR")? { dirs.push("/1") }

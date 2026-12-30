@@ -290,7 +290,10 @@ pub fn View.camera(v: View, isle: hqr.isle.Isle, box: viewer.look.Area) -> hqr.i
 }
 
 /// The island in a box of this size.
-pub fn render(isle: hqr.isle.Isle, view: hqr.isle.View, palette: [u8], box: viewer.look.Area) -> viewer.render.Image { peopled(bare(isle, view, box), isle, view, palette, box, [], 0).0 }
+pub fn render(isle: hqr.isle.Isle, view: hqr.isle.View, palette: [u8], box: viewer.look.Area) -> viewer.render.Image {
+    let (_, seen, wide, high) = sized(view, box)
+    peopled(hqr.isle.draw(isle, seen, wide, high), isle, view, palette, box, [], 0).0
+}
 
 /// How wide a pixel of an island is, in the image's, and the view for a picture of so many of them.
 priv fn sized(view: hqr.isle.View, box: viewer.look.Area) -> (u64, hqr.isle.View, u64, u64) {
@@ -302,10 +305,10 @@ priv fn sized(view: hqr.isle.View, box: viewer.look.Area) -> (u64, hqr.isle.View
     (side, seen, wide, high)
 }
 
-/// The land alone, for `peopled`.
-pub fn bare(isle: hqr.isle.Isle, view: hqr.isle.View, box: viewer.look.Area) -> hqr.depth.Screen {
+/// The land alone, for `peopled`. Several threads draw it where there are any; a web page has one.
+pub fn bare(isle: hqr.isle.Isle, view: hqr.isle.View, box: viewer.look.Area) -> hqr.depth.Screen needs { std.tasks.Tasks } {
     let (_, seen, wide, high) = sized(view, box)
-    hqr.isle.draw(isle, seen, wide, high)
+    hqr.isle.draw_shared(isle, seen, wide, high)
 }
 
 /// The land with everybody there, `ms` after they began to move: whom it has, and how many points a pixel of theirs is.

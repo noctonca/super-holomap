@@ -15,7 +15,7 @@ struct Bare { camera: hqr.isle.View, step: u64, screen: hqr.depth.Screen }
 fn State.gliding(s: State) -> bool { if s.fly is .Some(fly) { fly.glides() } else if s.globe is .Some(globe) { globe.hurries() } else { false } }
 
 /// The same for the island that is open, or is opening. Its water and the flight go by the clock.
-priv fn fly(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+priv fn fly(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock, std.tasks.Tasks } {
     let set = sets[s.tab]
     if s.fly is .None {
         let isle = set.isle(s.picked) catch {

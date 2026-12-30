@@ -362,9 +362,21 @@ priv fn Isle.main(isle: Isle, view: View) -> u64 {
     if own > 0 { own - 1 } else { 0 }
 }
 
+/// Into at most so many bands is a picture cut. Each goes over all of the island, so with more there is little left to win.
+const BANDS_MAX: u64 = 6
+
 /// Draws the island from a point of view, in a picture of this size.
-pub fn draw(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen {
-    let screen = hqr.depth.Screen.new(width, height, isle.haze)
+pub fn draw(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen { band(isle, view, width, height, hqr.depth.Band { from: 0, to: height }) }
+
+/// The same by as many threads as there are, each a band of rows of its own.
+pub fn draw_shared(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen needs { std.tasks.Tasks } {
+    let count = std.num.min(std.tasks.Tasks.width(), BANDS_MAX)
+    if count <= 1 { return draw(isle, view, width, height) }
+    hqr.depth.joined(std.tasks.par_map(hqr.depth.bands(height, count)) { b => band(isle, view, width, height, b) })
+}
+
+fn band(isle: Isle, view: View, width: u64, height: u64, rows_of: hqr.depth.Band) -> hqr.depth.Screen {
+    let screen = hqr.depth.Screen.part(width, height, isle.haze, rows_of)
     let (mid_x, mid_z) = (view.x >> 15, view.z >> 15)
     let rows = turning(view.tilt, view.turn)
     // Back from what it looks at, along the line of sight.

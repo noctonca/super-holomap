@@ -85,7 +85,7 @@ fn open_keys(s: State, mut v: ui.View<Msg>) {
 }
 
 /// Keeps the picture of the one that is open, or is opening, up with the state. True if it changed.
-fn show_open(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+fn show_open(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock, std.tasks.Tasks } {
     let set = sets[s.tab]
     match s.tabs[s.tab].kind {
         .Rooms => explore(mut s, sets, mut sh, mut g),

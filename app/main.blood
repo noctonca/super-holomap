@@ -87,7 +87,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
 }
 
 /// Shows it in a window until that is closed.
-priv fn look(move s: viewer.State, move sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>) needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, music.Music, player.Player, speaker.Speaker, speaker.Stream } fails { viewer.Refused } {
+priv fn look(move s: viewer.State, move sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>) needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, music.Music, player.Player, speaker.Speaker, speaker.Stream, std.tasks.Tasks } fails { viewer.Refused } {
     let show = viewer.Show.open(move s, move sets, move picture, "${beside()}/$FONT_FILE")?
     show.frame()
     explain(mut show.s)

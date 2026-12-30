@@ -41,7 +41,7 @@ pub fn Show.open(move s: State, move sets: Vec<hqr.gallery.Set>, move picture: O
 }
 
 /// Draws what has changed.
-pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Speaker, player.Player, speaker.Stream, music.Music } {
+pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Speaker, player.Player, speaker.Stream, music.Music, std.tasks.Tasks } {
     p.s.layout = fitted(p.sh, p.s.layout)
     p.s.split()
     let now = std.sys.Clock.now() - p.start
@@ -82,7 +82,7 @@ pub fn Show.close(mut p: Show) needs { ui.WindowHost, speaker.Speaker, player.Pl
 }
 
 /// Draws one frame to the file `path`, without a window.
-pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str, font: str, who: Option<u64>, ns: u64, at: Option<(u64, u64)>, life: bool) needs { ui.WindowHost, std.sys.Clock, player.Player, music.Music } fails { Refused } {
+pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str, font: str, who: Option<u64>, ns: u64, at: Option<(u64, u64)>, life: bool) needs { ui.WindowHost, std.sys.Clock, player.Player, music.Music, std.tasks.Tasks } fails { Refused } {
     let sh = ui.Window.open(s.layout.width.to_f32(), s.layout.height.to_f32(), "Super Holomap", .Dark, .Headless {})
     if !sh.is_open() { fail Refused { text: "no GPU surface could be opened" } }
     let _ = sh.font(FONT, font, 3)

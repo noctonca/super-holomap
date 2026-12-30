@@ -189,6 +189,14 @@ test "any square is drawn from anywhere" {
         let screen = hqr.depth.Screen.new(16, 12, 0)
         ground(mut screen, isle, isle.squares[0], e, 12)
         assert screen.pixels.len() == 16 * 12
+        // The same in bands, as several threads draw it.
+        let parts: Vec<hqr.depth.Screen> = []
+        for b in hqr.depth.bands(12, 3) {
+            let part = hqr.depth.Screen.part(16, 12, 0, b)
+            ground(mut part, isle, isle.squares[0], e, 12)
+            parts.push(move part)
+        }
+        assert hqr.depth.joined(parts).pixels == screen.pixels
         drawn += 1
     }
     assert drawn > 500

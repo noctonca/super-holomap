@@ -43,12 +43,41 @@ priv fn Paint.dithers(p: Paint) -> bool { p is .Table { dither: true, .. } || p 
 @derive(Copy)
 struct Fog { near: i64, far: i64, scale: i64, first: i64, thick: i64 }
 
-/// While it is `frozen`, what is drawn is hidden by the depths there but leaves none.
-pub struct Screen { pub width: u64, pub height: u64, pub pixels: Vec<u8>, depth: Vec<u16>, hatch: u64 = 0, frozen: bool = false }
+/// While it is `frozen`, what is drawn is hidden by the depths there but leaves none. It can be a `Band`: then it has only
+/// those rows of the picture, and what is drawn elsewhere is left out.
+pub struct Screen { pub width: u64, pub height: u64, pub pixels: Vec<u8>, depth: Vec<u16>, band: Band, hatch: u64 = 0, frozen: bool = false }
 
-fn Screen.new(width: u64, height: u64, colour: u8) -> Screen {
-    Screen { width, height, pixels: Vec.filled<u8>(width * height, colour), depth: Vec.filled<u16>(width * height, 65535) }
+/// The rows from and up to these. The first is even, as every second pixel of some shapes goes by where it is in memory.
+@derive(Copy, Eq, Show)
+struct Band { from: u64, to: u64 }
+
+fn Screen.new(width: u64, height: u64, colour: u8) -> Screen { Screen.part(width, height, colour, Band { from: 0, to: height }) }
+
+fn Screen.part(width: u64, height: u64, colour: u8, band: Band) -> Screen requires band.from % 2 == 0 && band.from <= band.to && band.to <= height {
+    let count = width * (band.to - band.from)
+    Screen { width, height, pixels: Vec.filled<u8>(count, colour), depth: Vec.filled<u16>(count, 65535), band }
 }
+
+/// `count` bands that make up a picture `height` rows high, from the top.
+fn bands(height: u64, count: u64) -> Vec<Band> {
+    let ends = [if i == count { height } else { height * i / count / 2 * 2 } for i in 0..=count]
+    [Band { from: ends[i], to: ends[i + 1] } for i in 0..count]
+}
+
+/// All of a picture, from its bands.
+fn joined(parts: Vec<Screen>) -> Screen {
+    let out = Screen { width: parts[0].width, height: parts[0].height, pixels: Vec.with_capacity<u8>(parts[0].width * parts[0].height), depth: Vec.with_capacity<u16>(parts[0].width * parts[0].height), band: Band { from: 0, to: parts[0].height } }
+    for p in parts {
+        out.pixels.append_copy(p.pixels)
+        out.depth.append_copy(p.depth)
+    }
+    out
+}
+
+/// Whether it has this row of the picture, and where a pixel is in it.
+priv fn Screen.has(s: Screen, y: i64) -> bool { y >= s.band.from.to_i64() && y < s.band.to.to_i64() }
+
+priv fn Screen.place(s: Screen, x: i64, y: i64) -> u64 { (y.to_u64() - s.band.from) * s.width + x.to_u64() }
 
 fn Fog.new(near: i64, far: i64) -> Fog {
     let end = std.num.max(far, 1)
@@ -81,6 +110,12 @@ fn polygon(mut s: Screen, corners: Vec<Corner>, paint: Paint, skin: hqr.fill.Ski
     s.hatch = 0
     let (c, cut) = clipped(corners, s.width, s.height, paint.follows())
     if c.is_empty() { return cut }
+    let (top, bottom) = (c[0].y, c[0].y)
+    for p in c {
+        top = std.num.min(top, p.y)
+        bottom = std.num.max(bottom, p.y)
+    }
+    if bottom < s.band.from.to_i64() || top >= s.band.to.to_i64() { return cut }
     for i in 1..c.len() - 1 { triangle(mut s, [c[0], c[i], c[i + 1]], paint, skin, fog) }
     cut
 }
@@ -222,8 +257,10 @@ priv fn triangle(mut s: Screen, given: [Corner; 3], paint: Paint, skin: hqr.fill
             first = false
             let (x, stop) = (at.x >> 16, right_x >> 16)
             // Always inside, but for damaged corners.
-            if stop > x && x >= 0 && stop <= s.width.to_i64() && row >= 0 && row < s.height.to_i64() {
-                span(mut s, row.to_u64() * s.width + x.to_u64(), (stop - x).to_u64(), at, across, paint, skin, fog)
+            if stop > x && x >= 0 && stop <= s.width.to_i64() {
+                if s.has(row) { span(mut s, s.place(x, row), (stop - x).to_u64(), at, across, paint, skin, fog) }
+                // It goes by the rows before, those in another band too.
+                else if paint is .Hatch(_) && stop - x > 1 && row >= 0 && row < s.height.to_i64() { s.hatch ^= 1 }
             }
         }
         s.hatch ^= 1
@@ -590,7 +627,7 @@ fn line(mut s: Screen, from: Corner, to: Corner, colour: u8) {
         let (wide, high, deep) = (b.x - a.x, b.y - a.y, signed(b.z - a.z))
         if wide == 0 && (a.x < 0 || a.x > right) || high == 0 && (a.y < 0 || a.y > bottom) { return }
         if wide == 0 && high == 0 {
-            s.pixels[a.y.to_u64() * s.width + a.x.to_u64()] = colour
+            if s.has(a.y) { s.pixels[s.place(a.x, a.y)] = colour }
             return
         }
         if wide != 0 && outside(a.x, right) {
@@ -612,7 +649,7 @@ fn line(mut s: Screen, from: Corner, to: Corner, colour: u8) {
     let (by_x, by_y): (i64, i64) = (if b.x < a.x { -1 } else { 1 }, if b.y < a.y { -1 } else { 1 })
     let (x, y, z, sum) = (a.x, a.y, a.z, long / 2)
     for _ in 0..=long {
-        s.put(y.to_u64() * s.width + x.to_u64(), z >> 16, colour)
+        if s.has(y) { s.put(s.place(x, y), z >> 16, colour) }
         sum += short
         let aside = sum >= long
         if aside { sum -= long }
@@ -659,9 +696,9 @@ fn disc(mut s: Screen, at: Corner, radius: i64, colour: u8, glass: bool) {
 }
 
 priv fn Screen.disc_row(mut s: Screen, at: Corner, y: i64, half: i64, colour: u8, glass: bool) {
-    if outside(y, s.height.to_i64() - 1) { return }
+    if !s.has(y) { return }
     for x in std.num.max(at.x - half, 0)..std.num.min(at.x + half, s.width.to_i64() - 1) {
-        let i = y.to_u64() * s.width + x.to_u64()
+        let i = s.place(x, y)
         if glass { s.pixels[i] = s.pixels[i] & 15 | colour & 0xF0 } else { s.put(i, at.z, colour) }
     }
 }
