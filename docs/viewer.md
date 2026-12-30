@@ -231,5 +231,10 @@ colours from LBA2's menu palette, one bevelled frame, plasma on the chosen row a
 slider. The sea behind is LBA2's menu picture, read from your `SCREEN.HQR`; with LBA1 alone it is
 dark blue. The plasma and the letters on the keys were made for this, not taken from lba2cc.
 
-It uses `ui`, Blood's own GPU toolkit, and needs Xcode to build. Sounds play from memory through macOS's
-`NSSound`, called from Blood in `speaker/`: Blood's `audio` package makes and reads sound files but has no way to play them. It has only been run on macOS.
+It uses `ui`, Blood's own GPU toolkit. Blood's `audio` package makes and reads sound files but has no way to play them, so
+`speaker/` calls the system's own from Blood: `NSSound` and `AVAudioEngine` on macOS, and `waveOut` on Windows. Where there is nothing to
+play sound on, the viewer says so and films and music go on without it.
+
+On Windows, opening the program without a folder shows the system's window for choosing one, and what goes wrong before the viewer
+opens is said in a message. Started from a terminal with `--shot` or `--explore`, it writes that there instead. The letters are drawn by Windows, so
+their edges differ a little from a Mac's, and a line can break in another place; the rest of a picture is the same but for faint shades.
