@@ -56,7 +56,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             windowed = true
             let dirs = args[..].to_vec()
             if dirs.is_empty() {
-                let chosen = if std.os.target() is .Windows { provide { ui.desktop.DesktopSys, ui.desktop.Host.Live } { app.windows.ask(ASK)? } } else { ask()? }
+                let chosen = if std.os.target() is .Windows { provide { std.Unsafe, app.windows.System, app.windows.Calls } { app.windows.ask(ASK)? } } else { ask()? }
                 let .Some(dir) = chosen else {
                     std.sys.Stdio.eprintln("viewer: no folder was chosen")
                     return 1

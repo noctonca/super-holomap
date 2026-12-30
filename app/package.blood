@@ -5,9 +5,9 @@ Package {
     entry: "app.main"
     caps: [.Fs, .Env, .Stdio, .Clock, .Process]
     ffi: Ffi {
-        symbols: ["AttachConsole", "MessageBoxW"]
+        symbols: ["AttachConsole", "MessageBoxW", "CoInitializeEx", "CoUninitialize", "CoCreateInstance", "CoTaskMemFree", "wcslen", "memcpy", "@indirect"]
         // A window, and no terminal that opens with it.
-        windows: Link { libs: ["user32"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+        windows: Link { libs: ["user32", "ole32"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
     }
     deps: [
         Dep { name: "viewer", caps: [.Fs, .Env, .Stdio, .Clock], allow_ffi: true }
@@ -16,7 +16,6 @@ Package {
         Dep { name: "player", caps: [.Fs, .Env, .Stdio, .Clock], allow_ffi: true }
         Dep { name: "smacker", allow_ffi: true }
         Dep { name: "music", caps: [.Fs, .Env, .Stdio, .Clock] }
-        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
     ]
 }
