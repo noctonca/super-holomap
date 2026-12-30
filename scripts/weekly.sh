@@ -127,9 +127,12 @@ follow_blood() {
 }
 upgrade() {
     local sums file
-    "$blood" toolchain install "$2"
-    BLOOD_TOOLCHAIN=$2 "$blood" rewrite --to "$2" --apply
-    grep -q "toolchain: \"$2\"" workspace.blood || return 1
+    "$blood" toolchain install "$2" || return 1
+    # The lock first: rewrite wants it to be the new version's.
+    sed -i '' "s/toolchain: \"${1//./\\.}\"/toolchain: \"$2\"/" workspace.blood
+    [ "$("$blood" --version | cut -d' ' -f2)" = "$2" ] || return 1
+    "$blood" pkg lock || return 1
+    "$blood" rewrite --from "$1" --to "$2" --apply --allow-dirty || return 1
     "$blood" pkg lock || return 1
     sed -i '' "s|(https://github.com/anomalyco/blood) ${1//./\\.},|(https://github.com/anomalyco/blood) $2,|; s|/blood/blob/v${1//./\\.}/|/blood/blob/v$2/|" README.md
     sums=$(gh release download "v$2" -R anomalyco/blood -p SHA256SUMS.txt -O -) || return 1
