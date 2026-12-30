@@ -7,6 +7,6 @@ tag=$1; dir=$2
 version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' app/package.blood)
 [ "$tag" = "v$version" ] || { echo "The tag is $tag, but app/package.blood says $version." >&2; exit 1; }
 (cd "$dir" && $(command -v sha256sum || echo shasum -a 256) -c SHA256SUMS)
-gh release create "$tag" --draft --verify-tag --title "Super Holomap $version" --generate-notes \
+gh release create "$tag" --draft --verify-tag --title "Super Holomap $version" \
     --notes "How to open them, as they aren't signed by Apple or Microsoft: https://github.com/noctonca/super-holomap#downloading-it" \
     "$dir"/*.zip "$dir/SHA256SUMS"

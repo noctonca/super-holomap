@@ -7,7 +7,7 @@ islands, open up the rooms, watch the characters move, and play the sounds, voic
 
 **[Open it in your browser](https://noctonca.github.io/super-holomap/)** and choose your game's folder, the one with
 `RESS.HQR` in it or one above it. Your files stay on your computer: the page reads them there and sends nothing. It
-has been run in Firefox so far. You can also [build it](#building-it) as a program for macOS.
+has been run in Firefox so far. There is also a program [to download](#downloading-it) for macOS, or you can [build it](#building-it).
 
 No game files are included. You need either game, or both; the GOG releases and LBA2's demo work.
 
@@ -58,6 +58,23 @@ Enter goes through it, or click it. Click somebody, or press **S**, to read thei
 The keys named in the band below can be clicked too, so the mouse does most things. Only by key are, among others, finding by name with `/`, cutting a room open and **H**.
 [More about each](docs/viewer.md).
 
+## Downloading it
+
+The [releases](https://github.com/noctonca/super-holomap/releases) have, once there is one:
+
+- `Super-Holomap-macos-arm64.zip`: the viewer, for Macs with Apple silicon and macOS 15 or newer.
+- `Super-Holomap-windows-x86_64.zip`: for now only the unpacker for the games' archives, for 64-bit Windows 10 or 11.
+- `SHA256SUMS`: their checksums. `shasum -a 256 FILE` on a Mac, or `Get-FileHash FILE` in PowerShell, must give the same.
+
+GitHub builds them from this repository. Neither is signed by Apple or Microsoft, which costs money, so neither company has looked at
+them and your system says so the first time:
+
+- **macOS** says that it can't check "Super Holomap" for malware. Choose **Done**, open **System Settings**, **Privacy & Security**,
+  and near the end of that page choose **Open Anyway**. Once is enough.
+- **Windows** may say "Windows protected your PC". Choose **More info** and **Run anyway**.
+
+If you would rather not, the [web page](https://noctonca.github.io/super-holomap/) needs no such step.
+
 ## Building it
 
 It is written in [Blood](https://github.com/anomalyco/blood) 0.0.28, a young language, and began as a test of
@@ -89,6 +106,7 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 - [Using the viewer](docs/viewer.md)
 - [How it was checked, and how fast it is](docs/checks.md)
 - [How the web page works](docs/web.md)
+- [What GitHub builds, and how to make a release](docs/ci.md)
 
 ## Licence and thanks
 
