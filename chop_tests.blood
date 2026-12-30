@@ -20,3 +20,18 @@ test "a quotient times its divisor never passes the dividend" (seed: u64, a: u32
     // The next number up does.
     assert std.f64.fma(std.f64.from_bits(q.to_bits() + 1), under, -over) > 0.0
 }
+
+/// Any sign and any bits, from 2 to the power of -200 up to 200.
+priv fn any(bits: u64) -> f64 { std.f64.from_bits((bits & 0x800FFFFFFFFFFFFF) | (823 + (bits >> 52) % 401) << 52) }
+
+test "what rounding takes from a product is exact" (a: u64, b: u64) {
+    let (x, y) = (any(a), any(b))
+    assert lost(x, y, x * y) == std.f64.fma(x, y, -(x * y))
+    // Those with few bits, whose products are often exact.
+    let (short, small) = ((a >> 40).to_f64(), (b >> 45).to_f64())
+    assert lost(short, small, short * small) == 0.0
+    let p = x * small
+    assert lost(x, small, p) == std.f64.fma(x, small, -p)
+    let q = div(x, y)
+    assert std.f64.abs(q) <= std.f64.abs(x / y)
+}

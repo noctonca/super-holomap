@@ -5,12 +5,13 @@ namespace hqr.chop
 
 pub fn mul(a: f64, b: f64) -> f64 {
     let p = a * b
-    toward_zero(p, std.f64.fma(a, b, -p))
+    toward_zero(p, rest(a, b, p))
 }
 
 pub fn div(a: f64, b: f64) -> f64 {
     let q = a / b
-    let left = std.f64.fma(-q, b, a)
+    let p = q * b
+    let left = (a - p) - rest(q, b, p)
     toward_zero(q, if b < 0.0 { -left } else { left })
 }
 
@@ -24,4 +25,20 @@ pub fn add(a: f64, b: f64) -> f64 {
 priv fn toward_zero(rounded: f64, rest: f64) -> f64 {
     let too_far = (rounded > 0.0 && rest < 0.0) || (rounded < 0.0 && rest > 0.0)
     if too_far { std.f64.from_bits(rounded.to_bits() - 1) } else { rounded }
+}
+
+/// What rounding took from `a * b`, which gave `p`. WebAssembly has no instruction for it and `fma` is slow there.
+priv fn rest(a: f64, b: f64, p: f64) -> f64 { if std.os.target() == .Wasm { lost(a, b, p) } else { std.f64.fma(a, b, -p) } }
+
+/// The same in Dekker's way, from the products of their halves.
+priv fn lost(a: f64, b: f64, p: f64) -> f64 {
+    let (a1, b1) = (upper(a), upper(b))
+    let (a2, b2) = (a - a1, b - b1)
+    a2 * b2 - (((p - a1 * b1) - a2 * b1) - a1 * b2)
+}
+
+/// The upper 26 bits of a number's 53.
+priv fn upper(a: f64) -> f64 {
+    let c = a * 134217729.0
+    c - (c - a)
 }
