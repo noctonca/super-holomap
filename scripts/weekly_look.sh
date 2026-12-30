@@ -58,7 +58,7 @@ json.dump({
     "env": env,
     "attribution": {"commit": "", "pr": ""},
     "permissions": {
-        "allow": [f"Edit(/{look}/**)", f"Read(/{look}/**)"] + [f"Read(/{d}/**)" for d in read],
+        "allow": ["Bash", f"Edit(/{look}/**)", f"Read(/{look}/**)"] + [f"Read(/{d}/**)" for d in read],
         "deny": ["WebFetch", "WebSearch", f"Read(/{home}/.ssh/**)", f"Read(/{home}/.claude/**)", f"Read(/{home}/.config/homelab/**)", f"Edit(/{look}/settings.json)"],
     },
     "sandbox": {
