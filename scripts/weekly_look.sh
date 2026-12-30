@@ -27,7 +27,8 @@ trap '[ -f "$look/REPORT.md" ] || tell "Claude could not finish looking at the w
 # Its copies. A Blood that failed is already moved to, as far as the job got.
 git clone -q "$here" "$look/repo"
 git -C "$look/repo" remote set-url origin "$(git remote get-url origin)"
-git -C "$look/repo" checkout -q -B new/look origin/main
+git -C "$look/repo" fetch -q --tags "$here" '+refs/remotes/origin/main:refs/remotes/origin/main'
+git -C "$look/repo" checkout -q -B new/look --no-track origin/main
 branch=$(git branch --show-current)
 case "$branch" in new/blood-*)
     git diff --binary origin/main > "$look/tmp/blood.patch"
