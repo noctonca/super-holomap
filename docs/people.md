@@ -37,6 +37,8 @@ What somebody was trying to do, what they asked, what came back and what was mis
   Finding out what an order waits for took a dozen calls, so `script` now tells one order with every condition it is under and what starts its part.
   It also asked for the box a text opens in, which scenes share a square of an island, and a short form of `scene`. For whether something ever happens
   in the game, running the engine was the better tool, and this one explained why.
+  Would it have come here by itself? For a named order, yes. For what an order waits for and which scenes are at the same place, only if the tools'
+  descriptions say those words, so now they do.
 - **Agent, December 2026.** The first real use: three questions from lba2cc's open issues, each checked with lba2cc's own scripts. Every answer was right.
   Two weren't enough and sent it back to writing a script: which camera zones hold the view, and whether somebody can die. A missing text looked like a
   fault of the server. All of that is in now, and so are discs, as a camera zone that worked in one release was switched off in another.
