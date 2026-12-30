@@ -74,16 +74,10 @@ also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-stric
 also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$lib/H" -DLZ_CPP="\"$lz\"" \
     cpp/moves.cpp "$lib"/ANIM/*.CPP "$lib"/3D/*.CPP -Wl,-dead_strip -o build/hqr-cpp-moves
 ext=$room/3DEXT
-# lba2cc's textured fill loses a carry that the game's assembly (POLYTEXT.ASM, adc) keeps, which shows
-# in a few pixels. A corrected copy is compiled.
-sed 's/(decU_intZ > (0xFFFFFFFF - POLYTEXT_DecMapUIntZBuf - carry))/((U64)decU_intZ + POLYTEXT_DecMapUIntZBuf + carry > 0xFFFFFFFF)/' \
-    "$lib/pol_work/POLYTEXT.CPP" > build/POLYTEXT.CPP
-grep -q '(U64)decU_intZ + POLYTEXT' build/POLYTEXT.CPP
 also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$lib/H" -I"$ext" -I"$room" -Ibuild/empty \
     -DLBA_GAME -DLZ_CPP="\"$lz\"" -DTERRAIN_CPP="\"$ext/TERRAIN.CPP\"" -DVAR_EXT_CPP="\"$ext/VAR_EXT.CPP\"" \
     -DLOADISLE_CPP="\"$ext/LOADISLE.CPP\"" -DDECORS_CPP="\"$ext/DECORS.CPP\"" \
-    cpp/isles.cpp "$lib"/OBJECT/AFF_OBJ.CPP "$lib"/3D/*.CPP build/POLYTEXT.CPP \
-    $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) "$lib"/SVGA/CLIP.CPP \
+    cpp/isles.cpp "$lib"/OBJECT/AFF_OBJ.CPP "$lib"/3D/*.CPP "$lib"/pol_work/*.CPP "$lib"/SVGA/CLIP.CPP \
     "$lib"/SVGA/SCREENXY.CPP "$lib"/SYSTEM/UTILS.CPP "$lib"/SYSTEM/QSORT.CPP -Wl,-dead_strip -o build/hqr-cpp-isles
 # The globe and the plans in one program: their files' shared header can be read only once. And the functions
 # that find a text or a journey, cut out of both games' sources.
@@ -96,8 +90,7 @@ grep -q GetText build/lba2cc-text.inc && grep -q GetText build/lba1-holomap.inc 
 also clang++ -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -I"$lib/H" -I"$room" -I"$ext" -Ibuild/empty \
     -DLBA_GAME -DLZ_CPP="\"$lz\"" -DHOLOGLOB_CPP="\"$room/HOLOGLOB.CPP\"" -DHOLOPLAN_CPP="\"$PWD/build/HOLOPLAN.CPP\"" \
     -DHOLOBODY_CPP="\"$PWD/build/HOLOBODY.CPP\"" -DLBA1_INC="\"$PWD/build/lba1-holomap.inc\"" \
-    -DLBA2_INC="\"$PWD/build/lba2cc-text.inc\"" cpp/holomap.cpp "$lib"/OBJECT/AFF_OBJ.CPP "$lib"/3D/*.CPP build/POLYTEXT.CPP \
-    $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) "$lib"/SVGA/CLIP.CPP "$lib"/SVGA/SCALEBOX.CPP \
+    -DLBA2_INC="\"$PWD/build/lba2cc-text.inc\"" cpp/holomap.cpp "$lib"/OBJECT/AFF_OBJ.CPP "$lib"/3D/*.CPP "$lib"/pol_work/*.CPP "$lib"/SVGA/CLIP.CPP "$lib"/SVGA/SCALEBOX.CPP \
     "$lib"/SVGA/SCREENXY.CPP "$lib"/SYSTEM/UTILS.CPP -Wl,-dead_strip -o build/hqr-cpp-holomap
 # lba2cc's WAV reader and ADPCM decoder are part of its mixer, which needs SDL. The two parts are cut
 # out by their headings.
@@ -158,7 +151,7 @@ people() {
         -DSCENES_INC="\"$here/build/lba2cc-scenes.inc\"" -DPEOPLE_INC="\"$here/build/people/parts.inc\"" "$here"/cpp/people.cpp "$here"/cpp/walks.cpp \
         "$room"/GERETRAK.CPP "$room"/DISKFUNC.CPP "$room"/OBJECT.CPP "$room"/GLOBAL.CPP \
         "$room"/GRILLE_A.CPP "$room"/SORT.CPP "$ext"/LBA_EXT.CPP "$lib"/3D/*.CPP $(ls "$lib"/ANIM/*.CPP | grep -v /ANIM.CPP) "$here"/build/people/ANIM.CPP "$lib"/OBJECT/AFF_OBJ.CPP \
-        "$here"/build/POLYTEXT.CPP $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) "$lib"/SVGA/GRAPH.CPP "$lib"/SVGA/SCALESPI.CPP \
+        "$lib"/pol_work/*.CPP "$lib"/SVGA/GRAPH.CPP "$lib"/SVGA/SCALESPI.CPP \
         "$lib"/SVGA/CLIP.CPP "$lib"/SVGA/CALCMASK.CPP "$lib"/SVGA/COPYMASK.CPP "$lib"/SVGA/CPYBLOCK.CPP "$lib"/SYSTEM/UTILS.CPP "$lib"/SYSTEM/FASTCPYF.CPP)
     parts=$(ls build/people/parts/*.o | grep -v -e '/people.o$' -e '/walks.o$' -e '/stand_ins.o$')
     clang++ build/people/parts/people.o $parts -Wl,-dead_strip,-undefined,dynamic_lookup,-no_fixup_chains -o build/hqr-cpp-people
@@ -190,7 +183,7 @@ outdoors() {
         $(for f in EXTFUNC BEZIER INTEXT FICHE EXTRA GERETRAK DISKFUNC OBJECT GLOBAL GRILLE_A SORT ZV FLOW_A; do echo "$room/$f.CPP"; done) \
         $(for f in LBA_EXT TERRAIN LOADISLE GLOBEXT DECORS MAPTOOLS BOXZBUF; do echo "$ext/$f.CPP"; done) \
         "$lib"/3D/*.CPP $(ls "$lib"/ANIM/*.CPP | grep -v /ANIM.CPP) "$here"/build/people/ANIM.CPP "$lib"/OBJECT/AFF_OBJ.CPP \
-        "$here"/build/POLYTEXT.CPP $(ls "$lib"/pol_work/*.CPP | grep -v POLYTEXT.CPP) \
+        "$lib"/pol_work/*.CPP \
         $(for f in GRAPH SCALESPI CLIP CALCMASK COPYMASK CPYBLOCK SCREENXY; do echo "$lib/SVGA/$f.CPP"; done) \
         $(for f in UTILS SYSTEM FASTCPYF QSORT; do echo "$lib/SYSTEM/$f.CPP"; done))
     parts=$(ls build/outdoors/*.o | grep -v '/stand_ins.o$')

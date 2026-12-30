@@ -57,7 +57,8 @@ follow_lba2cc() {
     if [ -z "$good" ]; then stop "lba2cc ${new:0:8} doesn't match (${parts:-its build}), and there is no earlier one to compare with."; fi
     git -C "$LBA2CC" checkout -q --detach "$good"
     if ! step lba2cc-last-good checks; then
-        stop "the checks fail with the lba2cc that passed before too (${good:0:8}): $(failed_parts lba2cc-last-good). So it is this computer or this project, not lba2cc."
+        parts=$(failed_parts lba2cc-last-good)
+        stop "the checks fail with the lba2cc that passed before too (${good:0:8}): ${parts:-the build}. So it is this computer or this project, not lba2cc."
     fi
     culprit=$(find_commit "$good" "$new" "$parts") || culprit="not found, see find-commit.log"
     bad "lba2cc ${new:0:8} differs in: ${parts:-its build}. Since: $culprit. If that was meant, the check needs the old way; if not, one of the two has a bug."

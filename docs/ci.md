@@ -36,6 +36,8 @@ The icon is drawn by `scripts/icon.py`, from nothing of the games. What it write
 
 ## A new version of Blood
 
+The weekly check does all of this by itself: [weekly.md](weekly.md). By hand:
+
 Its version is only in `workspace.blood`. `.github/blood.sha256` has the checksums of what CI downloads, and a version that
 isn't in it stops there. Take the lines for macOS arm64, Linux x86-64 and Windows from the release's `SHA256SUMS.txt`, and make the
 last one, for the program that installs it on Windows:
