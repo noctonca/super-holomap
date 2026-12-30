@@ -42,8 +42,10 @@ logs=$(sed -n 's/^logs: //p' "$home/status.txt" | tail -1)
 cp -R "$logs" "$look/logs"
 cp "$home/status.txt" "$look/status.txt"
 [ ! -f "$home/lba2cc.good" ] || cp "$home/lba2cc.good" "$look/"
-# What the build and the checks would fetch from the internet: Blood's packages, and two of Python's for LBA1.
-mkdir -m 700 "$look/cache"
+# What the build and the checks would fetch from the internet: Blood's packages, which the weekly check has just used, and two of
+# Python's for LBA1.
+mkdir -m 700 "$look/cache" "$look/cache/v1"
+[ ! -d "$HOME/.cache/blood/v1/pkgs" ] || cp -Rcp "$HOME/.cache/blood/v1/pkgs" "$look/cache/v1/"
 (cd "$look/repo" && BLOOD_CACHE_DIR=$look/cache "$HOME/.blood/bin/blood" pkg fetch > /dev/null)
 UV_CACHE_DIR=$look/uv uv run -q --with unicorn==2.1.4 --with capstone python -c ''
 
