@@ -22,11 +22,11 @@ struct OfScript { game: u64, copy: Option<str> = .None, scene: u64, who: u64, sc
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct Words { game: u64, copy: Option<str> = .None, words: str, from: u64 = 0 }
+struct Words { game: u64, copy: Option<str> = .None, words: str, scene: Option<u64> = .None, from: u64 = 0 }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct Use { game: u64, copy: Option<str> = .None, kind: str, number: i64, from: u64 = 0 }
+struct Use { game: u64, copy: Option<str> = .None, kind: str, number: i64, scene: Option<u64> = .None, from: u64 = 0 }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
@@ -39,7 +39,9 @@ struct OfArchive { game: u64, copy: Option<str> = .None, file: str, entry: Optio
 const GAME: str = r#""game":{"type":"integer","enum":[1,2],"description":"1 for LBA1, 2 for LBA2"},"copy":{"type":"string","description":"Which copy of the game, by its name in games"}"#
 const FROM: str = r#""from":{"type":"integer","minimum":0,"description":"Which line to begin with, to read on after a cut answer"}"#
 
-const USES: str = "Every place in a game that has something, by its number, with where in the scene it is. character, model (entry of BODY.HQR), animation (entry of ANIM.HQR; as people start with, or models can do), sprite, armour and move (how somebody goes about, MOVE_): who has it. music (255 is none), noise, room: which scenes. scene: the ways out that lead there. zone: zones of a kind (0 ways out, 1 cameras, 2 for scripts, 4 givers, 5 texts, 6 ladders). life-order, track-order, condition: by the engine's number for LM_, TM_ or LF_. film: by its entry, as films lists it. text: by its number among its island's texts. var-game, var-cube: what reads or changes that variable (FLAG_GAME and FLAG_CUBE in LBA1)."
+const ONLY: str = r#""scene":{"type":"integer","minimum":0,"description":"Look only in this scene; all of them without it"}"#
+
+const USES: str = "Every place in a game that has something, by its number, with where in the scene it is. character, model (entry of BODY.HQR), animation (entry of ANIM.HQR; as people start with, or models can do), sprite, armour and move (how somebody goes about, MOVE_): who has it. music (255 is none), noise, room: which scenes. scene: the ways out that lead there. zone: zones of a kind (0 ways out, 1 cameras, 2 for scripts, 4 givers, 5 texts, 6 ladders). life-order, track-order, condition: by the engine's number for LM_, TM_ or LF_. film: by its entry, as films lists it. text: by its number among its island's texts. var-game, var-cube: what reads or changes that variable (FLAG_GAME and FLAG_CUBE in LBA1). A var-cube is a scene's own, so give its `scene`."
 
 priv struct Made { name: str, title: str, about: str, properties: str, required: str }
 
@@ -55,10 +57,10 @@ pub fn list() -> Vec<mcp.Tool> fails { mcp.Error } {
     let kinds = "\"${std.text.join(agent.game.kinds(), "\",\"")}\""
     [
         tool(Made { name: "games", title: "Games", about: "Which copies of the games are here, and of the one each game is read from by default (or of `copy`) its sets of pictures, models, sounds and so on with how many each has, and which files can't be read.", properties: "\"copy\":{\"type\":\"string\"}", required: "" })?,
-        tool(Made { name: "scene", title: "A scene", about: "Everything in one scene: its room or island, music and noises, where Twinsen starts, everybody and everything in it with what they look like and where they stand, the zones with where ways out lead, and the points people walk to.", properties: "$GAME,$scene", required: "\"game\",\"scene\"" })?,
+        tool(Made { name: "scene", title: "A scene", about: "Everything in one scene: its room or island, music and noises, where Twinsen starts, everybody and everything in it with what they look like, where they stand, their armour, life points and flags (Flags in the engine, in hexadecimal), the zones with where ways out lead, and the points people walk to.", properties: "$GAME,$scene", required: "\"game\",\"scene\"" })?,
         tool(Made { name: "script", title: "A script", about: "What somebody in a scene does, one order a line: the byte it starts at, the engine's names and numbers (LM_, TM_, LF_), and what it means in plain words.", properties: "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"0 is Twinsen\"},\"script\":{\"type\":\"string\",\"enum\":[\"life\",\"track\"],\"description\":\"life by default\"}", required: "\"game\",\"scene\",\"who\"" })?,
-        tool(Made { name: "search", title: "Search the scripts", about: "Finds words in every script of the game as `script` has them, the engine's names and the plain ones, with what is said: a sentence, an object, LM_PLAY_ACF, a film. Capitals don't matter.", properties: "$GAME,\"words\":{\"type\":\"string\",\"minLength\":1},$FROM", required: "\"game\",\"words\"" })?,
-        tool(Made { name: "uses", title: "Where something is used", about: USES, properties: "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[$kinds]},\"number\":{\"type\":\"integer\"},$FROM", required: "\"game\",\"kind\",\"number\"" })?,
+        tool(Made { name: "search", title: "Search the scripts", about: "Finds words in every script of the game as `script` has them, the engine's names and the plain ones, with what is said: a sentence, an object, LM_PLAY_ACF, a film. Capitals don't matter.", properties: "$GAME,\"words\":{\"type\":\"string\",\"minLength\":1},$ONLY,$FROM", required: "\"game\",\"words\"" })?,
+        tool(Made { name: "uses", title: "Where something is used", about: USES, properties: "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[$kinds]},\"number\":{\"type\":\"integer\"},$ONLY,$FROM", required: "\"game\",\"kind\",\"number\"" })?,
         tool(Made { name: "picture", title: "A picture", about: "Draws one thing of a set that `games` lists, counted from 0, or with the set 'scene' a scene's room with everybody in it as it starts.", properties: "$GAME,\"set\":{\"type\":\"string\",\"description\":\"As games lists it, like models or rooms, or scene\"},\"number\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\",\"set\",\"number\"" })?,
         tool(Made { name: "films", title: "The films", about: "Every film with its name, its place in VIDEO.HQR or on the CD, its size in bytes, and from its header the format, width, height, frames and frame time.", properties: "$GAME", required: "\"game\"" })?,
         tool(Made { name: "archive", title: "An HQR archive", about: "The entries of one of the game's HQR files with their sizes, or the unpacked bytes of one entry in hexadecimal, 16 a line.", properties: "$GAME,\"file\":{\"type\":\"string\",\"description\":\"Like SCENE.HQR\"},\"entry\":{\"type\":\"integer\",\"minimum\":0},$FROM", required: "\"game\",\"file\"" })?,
@@ -117,13 +119,13 @@ pub fn Desk.answer(mut d: Desk, call: mcp.Tool.Call) -> mcp.Tool.Result needs { 
             "search" => {
                 let a = call.decode<Words>()?
                 let i = d.game(a.game, a.copy)?
-                let found = d.games[i].search(a.words)?
+                let found = d.games[i].search(a.words, a.scene)?
                 mcp.Tool.Result.text(d.games[i].signed(some(found, a.from)))
             }
             "uses" => {
                 let a = call.decode<Use>()?
                 let i = d.game(a.game, a.copy)?
-                let found = d.games[i].uses(a.kind, a.number)?
+                let found = d.games[i].uses(a.kind, a.number, a.scene)?
                 mcp.Tool.Result.text(d.games[i].signed(some(found, a.from)))
             }
             "picture" => {

@@ -18,8 +18,6 @@ pub struct Reels {
     pub bank: Option<hqr.disc.Span>
 }
 
-/// How a CD's image can end.
-pub const IMAGES: [str; 5] = [".DOT", ".GOG", ".BIN", ".ISO", ".IMG"]
 const OLD: str = ".FLA"
 const BANK: str = "FLASAMP.HQR"
 const VIDEO: str = "VIDEO.HQR"
@@ -36,9 +34,8 @@ pub fn find(dir: str, game: u64, names: [str]) -> Reels needs { std.sys.Fs } {
             if (try hqr.disc.plain(path)).ok() is .Some(span) { return (try in_video(span, names)).ok() ?? move none }
         }
     }
-    for e in std.sys.Fs.list(dir) ?? [] {
-        let end = std.text.ascii_upper_str(e.name)
-        if e.kind == .Dir || !IMAGES[..].any({ i => end.ends_with(i) }) { continue }
+    for e in hqr.disc.list(dir) ?? [] {
+        if e.kind == .Dir || !hqr.disc.is_image(e.name) { continue }
         let .Some(disc) = (try hqr.disc.open("$dir/${e.name}")).ok() else { continue }
         let found = if game == 1 { on_disc(disc) } else if disc.find(VIDEO) is .Some(i) { (try in_video(disc.span(i), names)).ok() ?? none.clone() } else { none.clone() }
         if !found.list.is_empty() { return move found }
@@ -50,7 +47,7 @@ pub fn find(dir: str, game: u64, names: [str]) -> Reels needs { std.sys.Fs } {
 priv fn loose(dir: str) -> Option<Reels> needs { std.sys.Fs } {
     let out = Reels { list: [], bank: .None }
     let names: Vec<str> = []
-    for e in std.sys.Fs.list(dir) ?? [] { if e.kind != .Dir { names.push(e.name.clone()) } }
+    for e in hqr.disc.list(dir) ?? [] { if e.kind != .Dir { names.push(e.name.clone()) } }
     names.sort()
     for name in names {
         let upper = std.text.ascii_upper_str(name)

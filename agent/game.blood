@@ -17,6 +17,8 @@ pub struct Game {
     teller: hqr.telling.Teller
     /// Every scene, once somebody asks about all of them.
     known: Vec<Known>
+    /// For each language that has texts, the numbers of those of each island.
+    spoken: Vec<(str, Vec<Vec<u64>>)>
 }
 
 /// A scene with its scripts.
@@ -44,7 +46,33 @@ pub fn open(dir: str, name: str) -> Game needs { std.sys.Fs } fails { Refused } 
         }
     }
     let teller = hqr.telling.open(dir, if number == 1 { .Lba1 } else { .Lba2 })
-    Game { number, dir: dir.clone(), name: name.clone(), stage: move stage, why: move why, sets: move sets, lost: move lost, teller: move teller, known: [] }
+    Game { number, dir: dir.clone(), name: name.clone(), stage: move stage, why: move why, sets: move sets, lost: move lost, teller: move teller, known: [], spoken: spoken(dir, number) }
+}
+
+priv fn spoken(dir: str, number: u64) -> Vec<(str, Vec<Vec<u64>>)> needs { std.sys.Fs } {
+    let out: Vec<(str, Vec<Vec<u64>>)> = []
+    for language in 0..hqr.bank.LANGUAGES.len() {
+        let all: Vec<Vec<u64>> = []
+        for i in 0..hqr.telling.ISLANDS {
+            let has: Vec<u64> = []
+            for t in hqr.bank.numbered(dir, hqr.telling.ISLAND_TEXTS + i, number, language) { has.push(t.0) }
+            all.push(move has)
+        }
+        if all.any({ i => !i.is_empty() }) { out.push((hqr.bank.LANGUAGES[language].clone(), move all)) }
+    }
+    out
+}
+
+/// Why a text of an island has no words here: "no such text in any language (EN, FR)".
+fn silent(spoken: Vec<(str, Vec<Vec<u64>>)>, island: u64, text: u64) -> str {
+    let (having, all): (Vec<str>, Vec<str>) = ([], [])
+    for l in spoken {
+        all.push(l.0.clone())
+        if island < l.1.len() && l.1[island].any({ n => n == text }) { having.push(l.0.clone()) }
+    }
+    if all.is_empty() { return "text $text: this copy's texts can't be read" }
+    if having.is_empty() { return "text $text: no such text in any language (${std.text.join(all, ", ")})" }
+    if having.contains("EN") { "text $text: empty in English" } else { "text $text: no such text in English, only in ${std.text.join(having, ", ")}" }
 }
 
 /// The scenes, for what can't be answered without.
@@ -72,12 +100,13 @@ pub fn Game.learn(mut g: Game) fails { Refused } {
     g.known = move all
 }
 
-/// What each folder is called: its last part, with as much before it as tells it from the others.
+/// What each folder is called: its last part, or two for the image of a CD, with as much before it as tells it from the others.
 pub fn names(dirs: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
     for dir in dirs {
         let most = parts(dir).len()
         let n: u64 = 1
+        if hqr.disc.is_image(dir) { n = std.num.min(2, most) }
         while n < most && alike(dirs, dir, n) > 1 { n += 1 }
         out.push(tail(dir, n))
     }
@@ -144,20 +173,36 @@ pub fn Game.tell_scene(g: Game, number: u64) -> str fails { Refused } {
     out.push("${s.actors.len()} people and things:")
     for i in 0..s.actors.len() {
         let a = s.actors[i]
-        out.push("  ${i + 1}: ${if a.is_sprite() { "" } else { "character ${a.who}, " }}${look(stage.look(s, i))}, at ${spot(a.at)}, ${agent.names.mode(g.old(), whole(a.mode))}: ${hqr.telling.manner(s.units, i + 1, a)}, armour ${a.armour}${if a.is_hidden() { ", not drawn" } else { "" }}, track of ${a.track.len} bytes, life of ${a.life.len}")
+        out.push("  ${i + 1}: ${if a.is_sprite() { "" } else { "character ${a.who}, " }}${look(stage.look(s, i))}, at ${spot(a.at)}, ${agent.names.mode(g.old(), whole(a.mode))}: ${hqr.telling.manner(s.units, i + 1, a)}, armour ${a.armour}, life points ${a.points}, flags ${bits(a.flags)}${if a.is_hidden() { ", not drawn" } else { "" }}, track of ${a.track.len} bytes, life of ${a.life.len}")
     }
     out.push("${s.zones.len()} zones, from their lowest corner to their highest:")
     for i in 0..s.zones.len() {
         let z = s.zones[i]
-        out.push("  $i: ${zone(z)}, ${spot(z.low)} to ${spot(z.high)}")
+        out.push("  $i: ${zone(g.old(), z)}, ${spot(z.low)} to ${spot(z.high)}")
     }
     out.push("${s.points.len()} points:")
     for i in 0..s.points.len() { out.push("  $i: ${spot(s.points[i])}") }
     std.text.join(out, "\n")
 }
 
-priv fn zone(z: hqr.scene.Zone) -> str {
-    if z.kind == 0 { "way out to scene ${z.number}" } else { "kind ${z.kind}, ${hqr.scene.zone_name(z.kind)}, number ${z.number}" }
+/// The flags in a camera zone's `Info7`, `ZONE_INIT_ON` and `ZONE_OBLIGATOIRE`. The engine has four; some zones have more bits
+/// set, which mean nothing.
+const ON_AT_START: i64 = 1
+const HOLDS: i64 = 8
+
+/// A zone with all its values. Those of cameras are told, and of others given as they are if there are any.
+fn zone(old: bool, z: hqr.scene.Zone) -> str {
+    let i = z.info
+    let start = if z.kind == 0 { "way out to scene ${z.number}" } else { "kind ${z.kind}, ${hqr.scene.zone_name(z.kind)}, number ${z.number}" }
+    if z.kind == 1 {
+        let aim = "$start, looks at brick (${i[0]}, ${i[1]}, ${i[2]})"
+        if old { return aim }
+        let word = (i[7] & 0xFFFF_FFFF).to_u64()
+        return "$aim, angles alpha ${i[3]}, beta ${i[4]}, gamma ${i[5]}, distance ${i[6]}, ${if i[7] & HOLDS != 0 { "holds the view" } else { "aims once" }}, ${if i[7] & ON_AT_START != 0 { "on" } else { "off" }} at the start, flags ${bits(word % 16)}${if word > 15 { " (raw ${bits(word)})" } else { "" }}"
+    }
+    let has: Vec<str> = []
+    for n in i[..if old { 4 } else { 8 }] { has.push("$n") }
+    if i[..].any({ n => n != 0 }) { "$start, Info0 to Info${has.len() - 1}: ${std.text.join(has, " ")}" } else { start }
 }
 
 /// The lines of a script, each with the step it tells of.
@@ -174,12 +219,15 @@ pub fn Game.tell_script(g: Game, number: u64, who: u64, life: bool) -> str fails
     for l in g.lines(k, who, life) {
         let pad = " ".repeat(l.depth * 2)
         let before = if l.step is .Some(i) { "${steps[i].at}\t${raw(g.old(), steps[i], script(who, life))}" } else { "\t" }
-        out.push("$before\t$pad${said(l)}${if l.heading { ":" } else { "" }}")
+        out.push("$before\t$pad${g.said(k.scene.island, l)}${if l.heading { ":" } else { "" }}")
     }
     std.text.join(out, "\n")
 }
 
-priv fn said(l: hqr.telling.Line) -> str { if l.says.is_empty() { l.words.clone() } else { "${l.words} ${hqr.telling.quoted(l.says)}" } }
+priv fn Game.said(g: Game, island: u64, l: hqr.telling.Line) -> str {
+    if l.says.is_empty() && l.text is .Some(n) { return "${l.words} [${silent(g.spoken, island, n)}]" }
+    if l.says.is_empty() { l.words.clone() } else { "${l.words} ${hqr.telling.quoted(l.says)}" }
+}
 
 /// Where a line is, as every list has it.
 priv fn place(scene: u64, who: u64, life: bool) -> str { "scene $scene, ${who_is(who)}, ${if life { "life" } else { "track" }}" }
@@ -227,12 +275,19 @@ priv fn flag(old: bool, n: i64) -> str {
     if name.starts_with("FLAG ") { "$n" } else { "$n $name" }
 }
 
-pub fn Game.search(mut g: Game, words: str) -> Vec<str> fails { Refused } {
+/// The scenes to look through: all of them, or only the one that was asked for.
+priv fn Game.among(g: Game, only: Option<u64>) -> std.Range fails { Refused } {
+    let .Some(n) = only else { return 0..g.known.len() }
+    if n >= g.known.len() { fail Refused { text: "LBA${g.number} has scenes 0 to ${g.known.len() - 1}" } }
+    n..n + 1
+}
+
+pub fn Game.search(mut g: Game, words: str, only: Option<u64>) -> Vec<str> fails { Refused } {
     let wanted = std.text.lower(words.trim())
     if wanted.is_empty() { fail Refused { text: "Which words?" } }
     g.learn()?
     let out: Vec<str> = []
-    for n in 0..g.known.len() {
+    for n in g.among(only)? {
         let k = g.known[n]
         for who in 0..k.scripts.len() {
             for life in [true, false] {
@@ -241,7 +296,7 @@ pub fn Game.search(mut g: Game, words: str) -> Vec<str> fails { Refused } {
                         let s = if life { k.scripts[who].life[i].clone() } else { k.scripts[who].track[i].clone() }
                         (", byte ${s.at}", raw(g.old(), s, script(who, life)))
                     } else { ("", "") }
-                    let line = "$engine | ${said(l)}"
+                    let line = "$engine | ${g.said(k.scene.island, l)}"
                     if std.text.lower(line).contains(wanted) { out.push("${place(n, who, life)}$at: $line") }
                 }
             }
@@ -254,7 +309,7 @@ const KINDS: [str; 18] = ["character", "model", "animation", "sprite", "armour",
 
 pub fn kinds() -> Vec<str> { KINDS[..].to_vec() }
 
-pub fn Game.uses(mut g: Game, kind: str, number: i64) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
+pub fn Game.uses(mut g: Game, kind: str, number: i64, only: Option<u64>) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
     if !KINDS[..].any({ k => k == kind }) { fail Refused { text: "There is no kind $kind" } }
     let film = ""
     if kind == "film" {
@@ -265,7 +320,7 @@ pub fn Game.uses(mut g: Game, kind: str, number: i64) -> Vec<str> needs { std.sy
     g.learn()?
     let stage = g.scenes()?
     let out: Vec<str> = []
-    for n in 0..g.known.len() {
+    for n in g.among(only)? {
         let k = g.known[n]
         let s = k.scene
         if kind == "music" && s.music.to_i64() == number { out.push("scene $n") }
@@ -273,7 +328,7 @@ pub fn Game.uses(mut g: Game, kind: str, number: i64) -> Vec<str> needs { std.sy
         if kind == "room" && stage.room_of(n) == .Some(whole(number)) { out.push("scene $n") }
         for i in 0..s.zones.len() {
             let z = s.zones[i]
-            if kind == "scene" && z.kind == 0 && z.number == number || kind == "zone" && z.kind == number { out.push("scene $n, zone $i: ${zone(z)}, ${spot(z.low)} to ${spot(z.high)}") }
+            if kind == "scene" && z.kind == 0 && z.number == number || kind == "zone" && z.kind == number { out.push("scene $n, zone $i: ${zone(g.old(), z)}, ${spot(z.low)} to ${spot(z.high)}") }
         }
         for i in 0..s.actors.len() {
             let a = s.actors[i]
@@ -295,7 +350,7 @@ pub fn Game.uses(mut g: Game, kind: str, number: i64) -> Vec<str> needs { std.sy
                     for l in g.lines(k, who, life) {
                         if l.text != .Some(whole(number)) { continue }
                         let at = if l.step is .Some(i) && life { ", byte ${k.scripts[who].life[i].at}" } else { "" }
-                        out.push("${place(n, who, life)}$at, island ${s.island}: ${if l.says.is_empty() { "there is no such text in English" } else { hqr.telling.quoted(l.says) }}")
+                        out.push("${place(n, who, life)}$at, island ${s.island}: ${if l.says.is_empty() { silent(g.spoken, s.island, whole(number)) } else { hqr.telling.quoted(l.says) }}")
                     }
                     continue
                 }
@@ -305,7 +360,7 @@ pub fn Game.uses(mut g: Game, kind: str, number: i64) -> Vec<str> needs { std.sy
             }
         }
     }
-    if kind == "animation" {
+    if kind == "animation" && only is .None {
         for s in g.sets {
             let .Some(c) = s.cast else { continue }
             if title(s) != "models" { continue }
@@ -441,6 +496,17 @@ pub fn Game.entries(g: Game, file: str, entry: Option<u64>) -> Vec<str> needs { 
         })
     }
     out
+}
+
+/// Flags as the engine's sources write them: `0x8a07`.
+fn bits(n: u64) -> str {
+    let out = ""
+    let left = n
+    while left > 255 {
+        out = "${hex((left % 256).to_u8())}$out"
+        left /= 256
+    }
+    "0x${hex(left.to_u8())}$out"
 }
 
 priv fn hex(b: u8) -> str {

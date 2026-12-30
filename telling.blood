@@ -26,7 +26,7 @@ pub struct Line {
 
 /// The place of the first island's texts in `TEXT.HQR`: `START_FILE_ISLAND` of both games.
 pub const ISLAND_TEXTS: u64 = 3
-const ISLANDS: u64 = 12
+pub const ISLANDS: u64 = 12
 /// `MAX_INVENTORY` of each game: the first flags of the story say what Twinsen carries.
 const CARRIED1: u64 = 28
 const CARRIED2: u64 = 40

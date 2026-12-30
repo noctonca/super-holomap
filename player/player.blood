@@ -108,7 +108,7 @@ pub layer Player.Live: Player needs { smacker.Smacker, std.sys.Fs, std.sys.Clock
 
 /// What the game calls LBA2's films. Without the list they have numbers.
 priv fn names(dir: str) -> Vec<str> needs { std.sys.Fs } {
-    let all = std.sys.Fs.read("$dir/RESS.HQR") ?? []
+    let all = hqr.disc.read("$dir/RESS.HQR") ?? []
     let .Some(ress) = (try hqr.archive.parse(move all)).ok() else { return [] }
     hqr.film.lba2_names(ress.get(hqr.film.LBA2_NAMES) ?? [])
 }

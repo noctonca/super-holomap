@@ -68,7 +68,7 @@ pub fn parse(move data: Vec<u8>) -> Archive fails { Fault } {
 
 /// Reads the archive at `path` and opens it.
 pub fn open(path: str) -> Archive needs { std.sys.Fs } fails { std.sys.IoError, Fault } {
-    parse(std.sys.Fs.read(path)?)?
+    parse(hqr.disc.read(path)?)?
 }
 
 priv fn read_slot(data: [u8], table_end: u64, slot: u64) -> Slot fails { Fault } {

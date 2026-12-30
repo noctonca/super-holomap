@@ -6,6 +6,10 @@ namespace hqr.disc
 const SECTOR: u64 = 2048
 /// The sector that says where the first folder is.
 const VOLUME: u64 = 16
+/// How an image's name can end.
+pub const IMAGES: [str; 5] = [".DOT", ".GOG", ".BIN", ".ISO", ".IMG"]
+/// What tells the folder of a game on a CD: the first file of each game's that is only its own.
+const TELLING: [str; 2] = ["LBA_GRI.HQR", "LBA_BKG.HQR"]
 /// The two ways a sector is stored: its whole size, and where the 2048 bytes start in it.
 const LAYOUTS: [(u64, u64); 2] = [(2352, 16), (2048, 0)]
 /// A file's entry in a folder up to its name.
@@ -153,8 +157,67 @@ pub fn Disc.read(d: Disc, path: str) -> Vec<u8> needs { std.sys.Fs } fails { std
 /// Where file `i` is.
 pub fn Disc.span(d: Disc, i: u64) -> Span { Span { path: d.path.clone(), size: d.files[i].size, layout: d.layout, start: d.files[i].sector * SECTOR } }
 
-/// All of a file that isn't on a disc.
+/// Whether this can be a CD's image, by its name.
+pub fn is_image(name: str) -> bool {
+    let end = std.text.ascii_upper_str(name)
+    IMAGES[..].any({ i => end.ends_with(i) })
+}
+
+/// A path can go on inside an image, as if that were the game's folder on it: `TWINSEN.bin/SCENE.HQR` is the disc's
+/// `/TWINSEN/SCENE.HQR`. The disc of such a path, and where on it that is.
+priv fn inside(path: str) -> Option<(Disc, str)> needs { std.sys.Fs } {
+    let parts = path.split("/")
+    for i in 1..parts.len() {
+        if !is_image(parts[i - 1]) { continue }
+        let .Some(disc) = (try open(std.text.join(parts[..i].to_vec(), "/"))).ok() else { continue }
+        let at = disc.home()
+        for p in parts[i..] { if !p.is_empty() { at = "$at/$p" } }
+        return .Some((move disc, move at))
+    }
+    .None
+}
+
+/// The game's folder, or the first one if there is no game.
+priv fn Disc.home(d: Disc) -> str {
+    for name in TELLING { if d.find(name) is .Some(i) { return d.files[i].path[..d.files[i].path.len() - name.len() - 1].clone() } }
+    ""
+}
+
+priv fn gone(path: str) -> std.sys.IoError { std.sys.IoError { kind: .NotFound, path: path.clone() } }
+
+/// As `std.sys.Fs.exists`, also for a file inside an image.
+pub fn exists(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if inside(path) is .Some(in) { return in.0.files.any({ f => f.path == in.1 }) }
+    std.sys.Fs.exists(path)?
+}
+
+/// As `std.sys.Fs.read`, also for a file inside an image.
+pub fn read(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if inside(path) is .Some(_) { return plain(path)?.read()? }
+    std.sys.Fs.read(path)?
+}
+
+/// As `std.sys.Fs.list`, also for an image and a folder inside it.
+pub fn list(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(in) = inside("$path/") else { return std.sys.Fs.list(path)? }
+    let out: Vec<std.sys.DirEntry> = []
+    let before = "${in.1}/"
+    for f in in.0.files {
+        if !f.path.starts_with(before) { continue }
+        let rest = f.path[before.len()..].clone()
+        let parts = rest.split("/")
+        let kind: std.sys.FileKind = if parts.len() == 1 { .File } else { .Dir }
+        if !out.any({ e => e.name == parts[0] }) { out.push(std.sys.DirEntry { name: parts[0].clone(), kind }) }
+    }
+    out
+}
+
+/// All of a file, which can be inside an image.
 pub fn plain(path: str) -> Span needs { std.sys.Fs } fails { std.sys.IoError } {
+    if inside(path) is .Some(in) {
+        let .Some(i) = in.0.files.find_index({ f => f.path == in.1 }) else { fail gone(path) }
+        return in.0.span(i)
+    }
     let fd = std.sys.Fs.open(path, .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     Span { path: path.clone(), size: std.sys.Fs.size(fd)?, layout: (SECTOR, 0), start: 0 }

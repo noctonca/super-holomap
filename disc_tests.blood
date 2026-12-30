@@ -115,3 +115,18 @@ test "a damaged image is read or refused" (seed: u64) {
         }
     }
 }
+
+test "a path goes on inside an image, from the game's folder" {
+    provide { std.sys.MemFs() } {
+        let on: [(str, Vec<u8>)] = [("LBA_BKG.HQR", b"rooms".to_vec()), ("SCENE.HQR", b"scenes".to_vec())]
+        std.sys.Fs.make_dir_all("/g")?
+        std.sys.Fs.write("/g/A.ISO", pressed("TWINSEN", on))?
+        std.sys.Fs.write("/g/B.ISO", b"no disc".to_vec())?
+        assert read("/g/A.ISO/SCENE.HQR")? == b"scenes" && plain("/g/A.ISO/SCENE.HQR")?.read()? == b"scenes"
+        assert exists("/g/A.ISO/SCENE.HQR")? && !exists("/g/A.ISO/TEXT.HQR")? && !exists("/g/B.ISO/SCENE.HQR")? && exists("/g/A.ISO")?
+        assert (try read("/g/A.ISO/TEXT.HQR")).ok() is .None
+        let names: Vec<str> = []
+        for e in list("/g/A.ISO")? { names.push(e.name.clone()) }
+        assert names == ["LBA_BKG.HQR", "SCENE.HQR"]
+    }
+}

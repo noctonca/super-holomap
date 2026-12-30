@@ -61,7 +61,7 @@ pub fn voices(dir: str, game: u64) -> Option<Bank> needs { std.sys.Fs } fails { 
         for place in PLACES {
             let name = "${LANGUAGES[language]}_${place.0}"
             let path = "$dir/VOX/$name.VOX"
-            let archive = if std.sys.Fs.exists(path)? {
+            let archive = if hqr.disc.exists(path)? {
                 hqr.archive.open(path)?
             } else if cd.find({ f => f.0 == name }) is .Some(f) {
                 hqr.archive.parse(f.1.read()?)?
@@ -69,7 +69,7 @@ pub fn voices(dir: str, game: u64) -> Option<Bank> needs { std.sys.Fs } fails { 
             b.add(File { name, archive: move archive, place: place.1, texts: [] })
         }
         if b.files.is_empty() { continue }
-        if std.sys.Fs.exists("$dir/TEXT.HQR")? {
+        if hqr.disc.exists("$dir/TEXT.HQR")? {
             let all = hqr.archive.open("$dir/TEXT.HQR")?
             for i in 0..b.files.len() {
                 let slot = (language * stride(game) + b.files[i].place) * 2
@@ -85,9 +85,8 @@ pub fn voices(dir: str, game: u64) -> Option<Bank> needs { std.sys.Fs } fails { 
 /// The voices on a CD's image in `dir`: their files' names, without the ending, and where they are.
 priv fn on_cd(dir: str) -> Vec<(str, hqr.disc.Span)> needs { std.sys.Fs } {
     let out: Vec<(str, hqr.disc.Span)> = []
-    for e in std.sys.Fs.list(dir) ?? [] {
-        let end = std.text.ascii_upper_str(e.name)
-        if e.kind == .Dir || !hqr.reels.IMAGES[..].any({ i => end.ends_with(i) }) { continue }
+    for e in hqr.disc.list(dir) ?? [] {
+        if e.kind == .Dir || !hqr.disc.is_image(e.name) { continue }
         let .Some(disc) = (try hqr.disc.open("$dir/${e.name}")).ok() else { continue }
         for i in 0..disc.files.len() {
             let parts = disc.files[i].path.split("/")

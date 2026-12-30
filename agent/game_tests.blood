@@ -25,3 +25,27 @@ test "a folder is called by its last part, and by more where that isn't enough" 
     assert names(["/g/a/Common", "/g/b/Common/", "E:\\Games\\one"]) == ["a/Common", "b/Common", "one"]
     assert names(["/a", "/a"]) == ["a", "a"]
 }
+
+test "flags are written as in the engine's sources" {
+    assert bits(0) == "0x00" && bits(0x207) == "0x0207" && bits(0x20001) == "0x020001"
+}
+
+priv fn camera(flags: i64) -> hqr.scene.Zone {
+    let corner = hqr.scene.Spot { x: 0, y: 0, z: 0 }
+    hqr.scene.Zone { kind: 1, number: 3, low: corner, high: corner, info: [26, 3, 40, 553, 271, 0, 10900, flags] }
+}
+
+test "a camera zone tells its shot, and whether it is on and holds the view" {
+    let shot = "kind 1, cameras, number 3, looks at brick (26, 3, 40)"
+    assert zone(false, camera(9)) == "$shot, angles alpha 553, beta 271, gamma 0, distance 10900, holds the view, on at the start, flags 0x09"
+    assert zone(false, camera(0x108)).ends_with("holds the view, off at the start, flags 0x08 (raw 0x0108)")
+    assert zone(false, camera(1)).ends_with("aims once, on at the start, flags 0x01")
+    assert zone(true, camera(0)) == shot
+}
+
+test "a text that isn't there says in which languages it is" {
+    let spoken: Vec<(str, Vec<Vec<u64>>)> = [("EN", [[1, 2]]), ("FR", [[1, 3]])]
+    assert silent(spoken, 0, 9) == "text 9: no such text in any language (EN, FR)"
+    assert silent(spoken, 0, 3) == "text 3: no such text in English, only in FR"
+    assert silent(spoken, 0, 2) == "text 2: empty in English"
+}

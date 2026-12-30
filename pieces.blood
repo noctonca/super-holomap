@@ -84,7 +84,7 @@ pub fn find(dir: str, game: u64) -> Vec<Piece> needs { std.sys.Fs } {
 /// The numbers that the CD doesn't have, as notes.
 priv fn add_notes(dir: str, mut out: Vec<Piece>) needs { std.sys.Fs } {
     let (archive, instruments): (Option<hqr.disc.Span>, Option<hqr.disc.Span>) = (.None, .None)
-    for e in std.sys.Fs.list(dir) ?? [] {
+    for e in hqr.disc.list(dir) ?? [] {
         if e.kind == .Dir { continue }
         match std.text.ascii_upper_str(e.name) {
             "MIDI_SB.HQR" => archive = (try hqr.disc.plain("$dir/${e.name}")).ok(),
@@ -105,8 +105,9 @@ priv fn add_notes(dir: str, mut out: Vec<Piece>) needs { std.sys.Fs } {
 }
 
 /// For a game without music: the file that a cue sheet in `dir` says its tracks are in, and whether that isn't there or can't be read.
-pub fn lost(dir: str) -> Option<(str, bool)> needs { std.sys.Fs } {
-    for sheet in sheets(dir) { for c in sheet { if c.audio { return .Some((c.file.clone(), !(std.sys.Fs.exists("$dir/${c.file}") ?? false))) } } }
+pub fn lost(folder: str) -> Option<(str, bool)> needs { std.sys.Fs } {
+    let dir = around(folder)
+    for sheet in sheets(dir) { for c in sheet { if c.audio { return .Some((c.file.clone(), !(hqr.disc.exists("$dir/${c.file}") ?? false))) } } }
     .None
 }
 
@@ -121,9 +122,9 @@ priv fn other(name: str) -> str { if name.starts_with("TADPCM") { "TRACK${name[6
 /// The files in the folder for music, with their names in capitals.
 priv fn files(dir: str) -> Vec<(str, hqr.disc.Span)> needs { std.sys.Fs } {
     let out: Vec<(str, hqr.disc.Span)> = []
-    for e in std.sys.Fs.list(dir) ?? [] {
+    for e in hqr.disc.list(dir) ?? [] {
         if e.kind == .File || std.text.ascii_upper_str(e.name) != "MUSIC" { continue }
-        for f in std.sys.Fs.list("$dir/${e.name}") ?? [] {
+        for f in hqr.disc.list("$dir/${e.name}") ?? [] {
             if f.kind == .Dir { continue }
             if (try hqr.disc.plain("$dir/${e.name}/${f.name}")).ok() is .Some(span) { out.push((std.text.ascii_upper_str(f.name), move span)) }
         }
@@ -133,9 +134,8 @@ priv fn files(dir: str) -> Vec<(str, hqr.disc.Span)> needs { std.sys.Fs } {
 
 /// The game's CD, if its image is in `dir`.
 priv fn image(dir: str) -> Option<hqr.disc.Disc> needs { std.sys.Fs } {
-    for e in std.sys.Fs.list(dir) ?? [] {
-        let end = std.text.ascii_upper_str(e.name)
-        if e.kind == .Dir || !hqr.reels.IMAGES[..].any({ i => end.ends_with(i) }) { continue }
+    for e in hqr.disc.list(dir) ?? [] {
+        if e.kind == .Dir || !hqr.disc.is_image(e.name) { continue }
         if (try hqr.disc.open("$dir/${e.name}")).ok() is .Some(d) && d.find("${NAMES[0]}.WAV") is .Some(_) { return .Some(move d) }
     }
     .None
@@ -147,10 +147,16 @@ struct Track { number: u64, way: Way, span: hqr.disc.Span }
 @derive(Eq, Show)
 pub struct Cue { pub number: u64, pub file: str, pub audio: bool, pub start: u64 }
 
+/// The folder a CD's image is in, where its cue sheet is; or the folder itself.
+priv fn around(dir: str) -> str {
+    let parts = dir.split("/")
+    if hqr.disc.is_image(dir) && parts.len() > 1 { std.text.join(parts[..parts.len() - 1].to_vec(), "/") } else { dir.clone() }
+}
+
 /// What the cue sheets in `dir` say, whichever name they have.
 priv fn sheets(dir: str) -> Vec<Vec<Cue>> needs { std.sys.Fs } {
     let names: Vec<str> = []
-    for e in std.sys.Fs.list(dir) ?? [] {
+    for e in hqr.disc.list(dir) ?? [] {
         let end = std.text.ascii_upper_str(e.name)
         if e.kind != .Dir && (end.ends_with(".CUE") || end.ends_with(".DAT")) { names.push(e.name.clone()) }
     }
@@ -165,7 +171,8 @@ priv fn sheets(dir: str) -> Vec<Vec<Cue>> needs { std.sys.Fs } {
 }
 
 /// The audio tracks that the first of them has.
-priv fn cd(dir: str) -> Vec<Track> needs { std.sys.Fs } {
+priv fn cd(folder: str) -> Vec<Track> needs { std.sys.Fs } {
+    let dir = around(folder)
     for list in sheets(dir) {
         let out: Vec<Track> = []
         for i in 0..list.len() { if list[i].audio && (try on_cd(dir, list, i)).ok() is .Some(t) { out.push(move t) } }
