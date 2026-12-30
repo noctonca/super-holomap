@@ -14,8 +14,8 @@ import { tunes, samples, readWhole, speaker, find, READ } from './page_tunes.mjs
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const module = new WebAssembly.Module(readFileSync(join(root, 'build/page/viewer.wasm')))
-/** What the desktop viewer takes as the time in its pictures: SHOT_NS in viewer/main.blood. */
-const SHOT_MS = Number(/SHOT_NS: u64 = ([\d_]+)/.exec(readFileSync(join(root, 'viewer/main.blood'), 'utf8'))[1].replaceAll('_', '')) / 1e6
+/** What the desktop viewer takes as the time in its pictures: SHOT_NS in app/main.blood. */
+const SHOT_MS = Number(/SHOT_NS: u64 = ([\d_]+)/.exec(readFileSync(join(root, 'app/main.blood'), 'utf8'))[1].replaceAll('_', '')) / 1e6
 /** The same for a globe or a plan. */
 const RESTED_MS = Number(/RESTED_MS: u64 = (\d+)/.exec(readFileSync(join(root, 'viewer/globe.blood'), 'utf8'))[1])
 
