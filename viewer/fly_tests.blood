@@ -63,6 +63,21 @@ test "the island fills the box but for its frame" {
     assert image.rgba[3] == 0 && image.rgba[image.rgba.len() - 1] == 0
 }
 
+test "threads draw an island as one alone does" {
+    let isle = hqr.isle.flat_isle()?
+    isle.cliff(30, 9000)
+    let v = middle()
+    let box = viewer.layout.Layout {}.view()
+    for i in 0..8 {
+        let camera = v.camera(isle, box)
+        let (_, seen, wide, high) = sized(camera, box)
+        let alone = hqr.isle.draw(isle, seen, wide, high)
+        let shared = provide { std.tasks.PoolTasks } { bare(isle, camera, box) }
+        assert shared.pixels == alone.pixels && shared.width == alone.width && shared.height == alone.height
+        v.turn += 512.0
+    }
+}
+
 test "it climbs before a cliff comes, and never looks into the ground" {
     let isle = hqr.isle.flat_isle()?
     isle.cliff(30, 9000)
