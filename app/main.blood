@@ -128,6 +128,8 @@ const ASK_NS: u64 = 3_600_000_000_000
 /// Asks for a folder in macOS's own window. `.None` if the user would rather not.
 priv fn ask() -> Option<str> needs { std.sys.Process } fails { std.sys.IoError } {
     let command = std.sys.argv_command(["osascript", "-e", "POSIX path of (choose folder with prompt \"$ASK\")"])
+    // What it writes is thrown away unless asked for.
+    command.stdout = std.sys.Stream.Capture
     // As long as it takes to find the folder, within reason.
     command.timeout_ns = ASK_NS
     let out = std.sys.Process.run(command) catch {
