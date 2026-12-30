@@ -1,19 +1,20 @@
 # What GitHub builds
 
-`.github/workflows/build.yml` runs on every push to `main` and `new/...`, by hand, and on a tag. It has no game files, so
+`.github/workflows/build.yml` runs on every push to `main` and `new/...`, and by hand. It has no game files, so
 it can't compare anything with the games: `scripts/verify.sh` does that, on a computer that has them.
 
 | Job | On | What it does |
 |---|---|---|
+| `version` | Ubuntu 24.04 | the number of the release that a push to `main` will make, or none |
 | `checks` | Ubuntu 24.04 | `blood check`, `lint` and `test` |
-| `macos` | macOS 15, Apple silicon | `blood test`; builds the viewer, packs it and starts it from the package |
-| `windows` | Windows Server 2025, x86-64 | `blood check` and `test`; the same with the viewer and the unpacker for Windows |
+| `macos` | macOS 15, Apple silicon | `blood test`; builds the viewer and the server for agents, packs them and starts them from the package |
+| `windows` | Windows Server 2025, x86-64 | `blood check` and `test`; the same for Windows, with the unpacker |
 | `page` | Ubuntu 24.04 | builds the web page with LLVM 18's `wasm-ld`, as a proof; `scripts/publish.sh` puts it online, by hand |
 | `downloads` | Ubuntu 24.04 | both packages and `SHA256SUMS`, as one artifact that is kept with the run |
-| `release` | Ubuntu 24.04 | only on a tag: a draft of a release with those files |
+| `release` | Ubuntu 24.04 | only on `main`: signs proof of where the files were built, and publishes them as a release |
 
-GitHub has few Macs, and a job has waited more than ten minutes for one. So `macos`, and `downloads` which needs it, run for `main`, for a
-tag, and by hand: `gh workflow run build --ref BRANCH`. Other branches are checked on the other systems.
+GitHub has few Macs, and a job has waited more than ten minutes for one. So `macos`, and `downloads` which needs it, run for `main` when
+there will be a release, and by hand: `gh workflow run build --ref BRANCH`. Other branches are checked on the other systems.
 
 A job has no game to open. `scripts/made_game.py` makes something that the viewer takes for one, with nothing of the games in it,
 and `scripts/try_package.sh` has the viewer from the package draw a picture of that. It draws a second one with the font
@@ -44,7 +45,16 @@ curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/vX.Y.Z/tools/instal
 shasum -a 256 install-X.Y.Z.ps1
 ```
 
-## A release
+## Releases
 
-Set `version` in `app/package.blood`, commit, and push the tag `v` with that version. The draft that CI makes is seen by
-nobody else until it is published on GitHub. `scripts/draft_release.sh` refuses a tag that isn't the version in that file.
+Every push to `main` that changes something in the programs, and passes every job, is published as a release. The file `VERSION` has the first
+two parts of its number, and `scripts/next_version.sh` counts the third: after 0.1.4 comes 0.1.5. For 0.2.0, write `0.2` into `VERSION`.
+Its notes are the first lines of the commits since the last one, so those are written for whoever reads them there. A change to the docs, the
+tests or the web page alone makes no release.
+
+`scripts/package.sh` writes the number into `version.blood` while it builds, so `super-holomap-mcp --version` says it. Built any other way it says `dev`.
+
+CI has no games, so before the push `scripts/ship.sh` runs all of `scripts/verify.sh` on a computer that has them, and puts the web page online after it.
+It also runs a check of your own, set once with `git config ship.check COMMAND`, for what must never be published.
+
+The proof is GitHub's, that a file was built by this workflow from a commit here: `gh attestation verify FILE --repo noctonca/super-holomap`.

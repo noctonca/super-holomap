@@ -2,15 +2,19 @@
 namespace agent
 
 const USAGE: str = "usage: super-holomap-mcp DIR..., where each folder holds LBA1 or LBA2 or folders with them"
-const HELP: str = "The files of Little Big Adventure 1 and 2, read only. A scene's number is the engine's: `cube N` in lba2cc's console. In a scene Twinsen is number 0 and the others count from 1. Start with `games`; `search` and `uses` go through all scenes at once. Releases of a game differ, so every answer names the copy that it was read from; without `copy` that is the one with the most files. Numbers, bytes and names in capitals are what the files and the engine have. The plain words beside them are this server's reading. All of it is how the files stand before any script has run, not a running game."
+const HELP: str = "The files of Little Big Adventure 1 and 2, read only. A scene's number is the engine's: `cube N` in lba2cc's console. In a scene Twinsen is number 0 and the others count from 1. Ask here before writing a script that reads the files. Start with `games`; `search` and `uses` go through all scenes at once. Releases of a game differ, so every answer names the copy that it was read from; without `copy` that is the one with the most files. Numbers, bytes and names in capitals are what the files and the engine have. The plain words beside them are this server's reading. All of it is how the files stand before any script has run, not a running game."
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
-    if args.is_empty() || args[0].starts_with("-") {
+    if args.is_empty() || args[0].starts_with("-") && args[0] != "--version" {
         std.sys.Stdio.eprintln(USAGE)
         return 1
     }
     let why: str = try {
+        if args[0] == "--version" {
+            std.sys.Stdio.write_out("${hqr.VERSION}\n")?
+            return 0
+        }
         let copies = hqr.gallery.copies(args, true)?
         if copies.is_empty() { "No archives of Little Big Adventure 1 or 2 in ${args[0]}" } else {
             serve(copies)?
@@ -28,7 +32,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
 
 /// Answers until the client closes the input.
 priv fn serve(copies: Vec<(u64, u64, str)>) needs { std.sys.Fs, std.sys.Stdio } fails { mcp.Error, mcp.stdio.Error } {
-    let config = mcp.Session.Config.new("super-holomap", "0.1.0")
+    let config = mcp.Session.Config.new("super-holomap", hqr.VERSION.clone())
     config.instructions = .Some(HELP)
     let session = mcp.Session.new(move config, mcp.Catalog.new(mcp.Catalog.Spec { tools: agent.tools.list()? })?)?
     let runner = mcp.stdio.Runner.new()

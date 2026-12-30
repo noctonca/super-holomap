@@ -1,0 +1,45 @@
+#!/bin/sh
+# Runs the newest release of super-holomap-mcp, on a Mac with Apple silicon: holomap-mcp DIR... Copy it to a folder of programs and
+# give it to an agent in place of the server. Once a day it looks for a newer release in the background, which the next start
+# then runs. A download is used only if GitHub's proof says that this project's own build on main made it.
+# `holomap-mcp --update` looks now. It needs GitHub's program, gh, signed in.
+set -eu
+repo=noctonca/super-holomap
+home=${HOLOMAP_HOME:-$HOME/.local/share/super-holomap}
+file=Super-Holomap-macos-arm64.zip
+server="$home/current/super-holomap-mcp"
+# An agent's program may start this with few folders to look in.
+PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
+
+update() (
+    mkdir -p "$home"
+    # One at a time. What a stopped one left is taken away after an hour.
+    find "$home/updating" -maxdepth 0 -mmin +60 -exec rmdir {} \; 2>/dev/null || :
+    mkdir "$home/updating" 2>/dev/null || { echo "another update is running"; exit 0; }
+    tmp=
+    trap 'rm -rf "$tmp"; rmdir "$home/updating"' EXIT
+    tmp=$(mktemp -d "$home/new.XXXXXX")
+    touch "$home/looked"
+    tag=$(gh release view --repo "$repo" --json tagName --jq .tagName)
+    case "$tag" in v[0-9]*) ;; *) echo "no release: $tag"; exit 1 ;; esac
+    case "$tag" in */* | *..*) echo "odd release: $tag"; exit 1 ;; esac
+    if [ "$(readlink "$home/current" 2>/dev/null)" = "$tag" ]; then echo "$tag is the newest"; exit 0; fi
+    gh release download "$tag" --repo "$repo" --pattern "$file" --dir "$tmp"
+    gh attestation verify "$tmp/$file" --repo "$repo" --signer-workflow "$repo/.github/workflows/build.yml" --source-ref refs/heads/main > /dev/null
+    ditto -x -k "$tmp/$file" "$tmp/out"
+    said=$("$tmp/out/Super Holomap/super-holomap-mcp" --version)
+    [ "v$said" = "$tag" ] || { echo "$tag says it is $said"; exit 1; }
+    rm -rf "${home:?}/$tag"
+    mv "$tmp/out/Super Holomap" "$home/$tag"
+    ln -s "$tag" "$tmp/current"
+    mv -fh "$tmp/current" "$home/current"
+    echo "now $tag"
+)
+
+if [ "${1:-}" = --update ]; then update; exit; fi
+if [ ! -x "$server" ]; then update >&2; else
+    if [ -z "$(find "$home/looked" -mtime -1 2>/dev/null)" ]; then
+        { date; update; } > "$home/update.log" 2>&1 < /dev/null &
+    fi
+fi
+exec "$server" "$@"

@@ -1,0 +1,4 @@
+namespace hqr
+
+/// Which release this is. `scripts/package.sh` writes its number here while it builds one.
+pub const VERSION: str = "dev"

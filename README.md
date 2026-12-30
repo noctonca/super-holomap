@@ -60,10 +60,10 @@ The keys named in the band below can be clicked too, so the mouse does most thin
 
 ## Downloading it
 
-The [releases](https://github.com/noctonca/super-holomap/releases) have, once there is one:
+The [releases](https://github.com/noctonca/super-holomap/releases) have:
 
-- `Super-Holomap-macos-arm64.zip`: the viewer, for Macs with Apple silicon and macOS 15 or newer.
-- `Super-Holomap-windows-x86_64.zip`: the viewer, and the unpacker for the games' archives, for 64-bit Windows 10 or 11. The processor
+- `Super-Holomap-macos-arm64.zip`: the viewer, and the [server for AI agents](docs/mcp.md), for Macs with Apple silicon and macOS 15 or newer.
+- `Super-Holomap-windows-x86_64.zip`: the viewer, the same server, and the unpacker for the games' archives, for 64-bit Windows 10 or 11. The processor
   must have AVX2, as most have since 2013 to 2015. It has been run on one PC, with Windows 11, both games and an NVIDIA card.
 - `SHA256SUMS`: their checksums. `shasum -a 256 FILE` on a Mac, or `Get-FileHash FILE` in PowerShell, must give the same.
 

@@ -30,3 +30,17 @@ scripts/try_mcp.py build/super-holomap-mcp PATH/TO/YOUR/GAMES scene '{"game":2,"
 
 Where every order of both games' scripts is (200,494 of them) has been compared with lba2cc's `scene_disasm.py`: all the same. The engine's
 names are in `agent/names.blood`, which `scripts/engine_names.py` writes from the sources of both games.
+
+## Staying up to date
+
+The server is in the [releases](https://github.com/noctonca/super-holomap/releases) too. On a Mac with Apple silicon `scripts/holomap-mcp` runs the newest
+one: it downloads it the first time, then looks for a newer one once a day, which the next start runs. It takes only files that GitHub's proof says were
+built from this repository's `main`. It needs GitHub's program `gh`, signed in.
+
+```sh
+cp scripts/holomap-mcp ~/.local/bin/
+claude mcp add --scope user holomap -- ~/.local/bin/holomap-mcp PATH/TO/YOUR/GAMES
+holomap-mcp --update    # look now
+```
+
+The releases are in `~/.local/share/super-holomap`, and what the last look found is in `update.log` there.
