@@ -1,7 +1,9 @@
+# Checks the project and builds what people can download: docs/ci.md. No job has the games.
 name: build
 on:
   push:
     branches: [main, "new/**"]
+    tags: ["v*"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,8 +14,58 @@ defaults:
   run:
     shell: bash
 jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: |
+          "$BLOOD" check
+          "$BLOOD" lint
+      - run: |
+          "$BLOOD" test
+      - run: |
+          "$BLOOD" build hqr.main -o build/hqr
+          scripts/try_hqr.sh build/hqr
+      - run: |
+          scripts/package.sh
+          scripts/try_package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: build/package/*.zip
+          if-no-files-found: error
+
   windows:
     runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      # The one switch: take this line away when the viewer links on Windows.
+      WITHOUT_APP: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: |
+          "$BLOOD" check
+      - run: |
+          "$BLOOD" test
+      - run: |
+          scripts/package.sh
+          scripts/try_package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: build/package/*.zip
+          if-no-files-found: error
+
+  # Only a proof that it builds. scripts/publish.sh puts it online, by hand.
+  page:
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,9 +73,46 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/blood
       - run: |
-          clang --version
-          "$BLOOD" check
+          WASM_LD=$(command -v wasm-ld-18) scripts/page.sh
+          node -e 'for (const f of ["viewer", "films", "tunes"]) new WebAssembly.Module(fs.readFileSync(`build/page/${f}.wasm`))'
+          ls -l build/page
+
+  # Everything to download, in one artifact with one list of checksums.
+  downloads:
+    needs: [macos, windows, page]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: got
       - run: |
-          mkdir -p build
-          "$BLOOD" build hqr.main -o build/hqr.exe
-          scripts/try_hqr.sh build/hqr.exe
+          mkdir downloads
+          mv got/*/*.zip downloads/
+          cd downloads
+          sha256sum *.zip | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: downloads
+          path: downloads
+          if-no-files-found: error
+
+  # On a tag like v0.1.0: a draft, which somebody looks at and publishes.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: downloads
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: downloads
+          path: downloads
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/draft_release.sh "$GITHUB_REF_NAME" downloads

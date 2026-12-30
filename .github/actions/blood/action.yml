@@ -10,6 +10,7 @@ runs:
         case "$RUNNER_OS-$RUNNER_ARCH" in
             macOS-ARM64) archive=blood-$version-macos-arm64.tar.gz ;;
             Windows-X64) archive=blood-$version-windows-x86_64.zip ;;
+            Linux-X64) archive=blood-$version-linux-x86_64.tar.gz ;;
             *) echo "::error::no Blood for $RUNNER_OS-$RUNNER_ARCH here"; exit 1 ;;
         esac
         { echo "version=$version"; echo "archive=$archive"; } >> "$GITHUB_OUTPUT"
