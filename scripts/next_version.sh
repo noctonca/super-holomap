@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 line=$(cat VERSION)
 echo "$line" | grep -qE '^[0-9]+\.[0-9]+$' || { echo "VERSION isn't like 0.1: $line" >&2; exit 1; }
 last=$(git tag --list 'v*' --sort=-v:refname | head -1)
-if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':!docs' ':!*.md' ':!*_tests.blood' ':!.github' ':!scripts' ':scripts/package.sh' ':!rust' ':!cpp' ':!web'; then
+if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':!docs' ':!*.md' ':!*_tests.blood' ':!.github' ':!.gitignore' ':!scripts' ':scripts/package.sh' ':!rust' ':!cpp' ':!web'; then
     echo "next="
     exit
 fi
