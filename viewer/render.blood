@@ -157,23 +157,30 @@ pub fn frame(frames: Vec<hqr.sprite.Sprite>, at: u64, palette: [u8], points: u64
     out
 }
 
+/// A palette's colours as an image has them, four bytes in one number, solid.
+pub fn inks(palette: [u8]) -> Vec<u32> {
+    let out = Vec.with_capacity<u32>(palette.len() / 3)
+    for i in 0..palette.len() / 3 { out.push(palette[i * 3].to_u32() | palette[i * 3 + 1].to_u32() << 8 | palette[i * 3 + 2].to_u32() << 16 | 0xFF000000) }
+    out
+}
+
 /// A picture that fills a box of `width` by `height` image pixels, each of its own `side` of them, and is `wide` of its
 /// own. The box's frame stays clear.
 pub fn framed(pixels: [u8], wide: u64, side: u64, palette: [u8], width: u64, height: u64) -> Image {
     let rgba = Vec.filled<u8>(width * height * 4, 255)
+    let inks = inks(palette)
+    let line = width * 4
     for y in 0..height {
         if y % side != 0 {
-            rgba.copy_within(y * width * 4, (y - 1) * width * 4, width * 4)
+            rgba.copy_within(y * line, (y - 1) * line, line)
             continue
         }
+        let from = pixels[y / side * wide..y / side * wide + wide]
+        let to: [u8] = rgba.slice_mut(y * line, (y + 1) * line)
         for x in 0..wide {
-            let c = pixels[y / side * wide + x].to_u64() * 3
-            let (red, green, blue) = (palette[c], palette[c + 1], palette[c + 2])
-            for k in x * side..std.num.min((x + 1) * side, width) {
-                let at = (y * width + k) * 4
-                rgba[at] = red
-                rgba[at + 1] = green
-                rgba[at + 2] = blue
+            let ink = inks[from[x].to_u64()]
+            if side == 2 && x * 2 + 2 <= width { std.bytes.store_u64_le_slice(mut to, x * 8, ink.to_u64() | ink.to_u64() << 32) } else {
+                for k in x * side..std.num.min((x + 1) * side, width) { std.bytes.store_u32_le_slice(mut to, k * 4, ink) }
             }
         }
     }

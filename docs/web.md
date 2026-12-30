@@ -65,6 +65,10 @@ the desktop's, and all the waves, to the pixel. Then it plays one of each game t
 desktop's samples without a gap, from the start, after a jump, and back from a room; and once more LBA1 without its CD, where all is MIDI. `M` is tried in a room with a CD piece, one with MIDI and one with nothing. The bars of the pitches aren't compared. `scripts/browser_music.mjs`, by
 hand, puts a recorder before the browser's real speaker in Firefox: what came out was the desktop's samples, for a CD track, for Ogg Vorbis files at both rates and for MIDI at the chip's own 49,716 a second, some seconds of each.
 
+`scripts/pace.mjs GAME PAGE [PAGE]` takes the page's program in Node through a globe, a flight, a room, a turning model and two sheets, and
+says how long its frames take. Given two built pages it lets them take turns, and compares every picture they upload and all they place, to the byte:
+so a change that should only be faster is known to draw the same.
+
 `scripts/browser_test.mjs` opens the real
 page in Firefox without a window and saves what it shows; Firefox is the only browser it has been run in. An
 island held about 56 frames a second there. It plays sounds without anybody hearing them.

@@ -105,6 +105,11 @@ pub fn frame(mut to: viewer.render.Image, a: Area, fill: Fill) {
     let darker: Vec<u8> = []
     if fill is .Shade(alpha) { for c in 0..256u32 { darker.push((c * (255 - alpha.to_u32()) / 255).to_u8()) } }
     let edge = RADIUS.to_u64()
+    let inks: Vec<u32> = match fill {
+        .Shade(_) => [],
+        .Cursor { .. } => [ink(c) for c in CURSOR],
+        .Value { .. } => [ink(c) for c in VALUE],
+    }
     for y in 0..h {
         let x: u64 = 0
         while x < w {
@@ -114,6 +119,16 @@ pub fn frame(mut to: viewer.render.Image, a: Area, fill: Fill) {
                 for i in 0..w - 2 * edge {
                     for j in from + i * 4..from + i * 4 + 3 { to.rgba[j] = darker[to.rgba[j].to_u64()] }
                 }
+                x = w - edge
+            }
+            // The same of plasma, which is drawn anew many times a second.
+            if !inks.is_empty() && x == edge && y >= LINE.to_u64() && y + LINE.to_u64() < h && w > 2 * edge {
+                let from = ((a.y * DENSITY + y) * to.width + a.x * DENSITY) * 4
+                let line = to.rgba.slice_mut(from, from + w * 4)
+                let row = steps[y / BLOCK * across..(y / BLOCK + 1) * across]
+                let end = if fill is .Value { to: last, .. } { std.num.clamp(last, edge, w - edge) } else { w - edge }
+                for i in edge..end { std.bytes.store_u32_le_slice(mut line, i * 4, inks[row[i / BLOCK]]) }
+                for i in end..w - edge { std.bytes.store_u32_le_slice(mut line, i * 4, ink(SELECTED)) }
                 x = w - edge
             }
             let inside = depth(x, y, w, h)
@@ -135,6 +150,9 @@ pub fn frame(mut to: viewer.render.Image, a: Area, fill: Fill) {
         }
     }
 }
+
+/// A colour as an image has it, four bytes in one number, solid.
+pub fn ink(colour: u32) -> u32 { std.u32.swap_bytes(colour) >> 8 | 0xFF000000 }
 
 /// How far a pixel is inside a box with round corners; 0 or less is outside.
 priv fn depth(x: u64, y: u64, w: u64, h: u64) -> f64 {
