@@ -1,0 +1,86 @@
+/// Which folder is opened: the one that was given, the one of the last time, or one that is asked for.
+namespace app
+
+const ASK: str = "Choose the folder with your Little Big Adventure files. It can hold one game or both."
+const ASK_NS: u64 = 3_600_000_000_000
+
+/// Asks for a folder in the system's own window. `.None` if the user would rather not.
+service Chooser { fn ask(title: str) -> Option<str> fails { viewer.Refused, std.sys.IoError } }
+
+layer Chooser.Windows: Chooser needs { app.windows.System, app.windows.Calls } {
+    fn ask(title: str) -> Option<str> fails { viewer.Refused, std.sys.IoError } { app.windows.ask(title)? }
+}
+
+layer Chooser.Mac: Chooser needs { std.sys.Process } {
+    fn ask(title: str) -> Option<str> fails { viewer.Refused, std.sys.IoError } {
+        let command = std.sys.argv_command(["osascript", "-e", "on run argv", "-e", "POSIX path of (choose folder with prompt (item 1 of argv))", "-e", "end run", title.clone()])
+        // What it writes is thrown away unless asked for.
+        command.stdout = std.sys.Stream.Capture
+        // As long as it takes to find the folder, within reason.
+        command.timeout_ns = ASK_NS
+        let out = std.sys.Process.run(command) catch {
+            std.sys.Nonzero { .. } => return .None,
+            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+        }
+        let path = out.stdout.trim()
+        .Some(if path.len() > 1 && path.ends_with("/") { path[..path.len() - 1].clone() } else { path.clone() })
+    }
+}
+
+/// Between one folder and the next: what is given, what is open, and what is said when asking.
+struct Search {
+    /// None if the program was started without a folder.
+    given: Vec<str> = []
+    /// Where the chosen folder is remembered.
+    place: Option<str> = .None
+    begun: bool = false
+    /// The folders that are open, for whoever asks for others and then would rather not.
+    before: Vec<str> = []
+    dirs: Vec<str> = []
+    title: str = ASK
+}
+
+/// The next games to open, and a notice for the viewer. The given folder comes first, or the one of the last time, and then it
+/// asks until a folder has a game. `.None` if none was chosen.
+fn Search.next(mut p: Search) -> Option<(Vec<str>, str)> needs { std.sys.Fs, std.sys.Stdio, Chooser } fails { viewer.Refused, std.sys.IoError } {
+    p.dirs = []
+    if !p.begun {
+        p.begun = true
+        p.dirs = p.given.clone()
+        if p.dirs.is_empty() { if p.place is .Some(at) { if app.memory.recall(at) is .Some(dir) { p.dirs.push(dir) } } }
+    }
+    loop {
+        let chosen = p.dirs.is_empty()
+        if chosen {
+            match Chooser.ask(p.title)? {
+                .Some(dir) => p.dirs.push(dir)
+                .None if !p.before.is_empty() => {
+                    p.dirs = p.before.clone()
+                    chosen = false
+                }
+                .None => return .None
+            }
+        }
+        let games: Vec<str> = viewer.find_games(p.dirs) catch {
+            viewer.Refused { text } => {
+                p.refuse(text)?
+                p.dirs = []
+                continue
+            }
+            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }
+        }
+        p.title = ASK
+        let kept = if chosen && p.place is .Some(at) { app.memory.keep(at, p.dirs[0]) } else { false }
+        return .Some((games, if kept { "This folder opens by itself from now on. O chooses another." } else { "" }))
+    }
+}
+
+/// These games couldn't be opened, which is said when it asks again. Whoever gave the folder is told instead.
+fn Search.refuse(mut p: Search, text: str) needs { std.sys.Stdio } fails { viewer.Refused } {
+    if !p.given.is_empty() && p.before.is_empty() { fail viewer.Refused { text: text.clone() } }
+    std.sys.Stdio.eprintln("viewer: $text")
+    p.title = if text.ends_with(".") { "$text $ASK" } else { "$text. $ASK" }
+}
+
+/// These are open now.
+fn Search.opened(mut p: Search) { p.before = p.dirs.clone() }

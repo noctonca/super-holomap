@@ -1,0 +1,10 @@
+namespace viewer
+
+test "O asks for another folder, where whoever opened the viewer can open one" {
+    let s = State { tabs: [Tab { name: "LBA1 sprites", count: 100 }], reopens: true }
+    let _ = on(mut s, .Elsewhere, ui.Cmds.new())
+    assert s.elsewhere
+    let page = State { tabs: [Tab { name: "LBA1 sprites", count: 100 }] }
+    let _ = on(mut page, .Elsewhere, ui.Cmds.new())
+    assert !page.elsewhere
+}

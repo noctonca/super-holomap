@@ -1,7 +1,8 @@
 /// A window over the sprites, bricks, rooms, models and sounds of LBA1 and LBA2: `viewer DIR...`, where each folder
 /// holds one game's archives. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file,
 /// with no window; `--explore` in place of `--shot` draws a room, model or island as it is explored. SET is a number
-/// or a title. A folder can also hold the games' own folders, and without one the viewer asks for it.
+/// or a title. A folder can also hold the games' own folders, and without one the viewer
+/// opens the folder of the last time, or asks.
 namespace app
 
 const USAGE: str = "usage: viewer [--size WxH] [DIR...] | viewer [--size WxH] [--who N|--life N] [--him X,Y] [--at SECONDS] --shot|--explore OUT.png SET PICTURE DIR..."
@@ -54,24 +55,15 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
         } else {
             if !args.is_empty() && args[0].starts_with("-") { fail viewer.Refused { text: USAGE } }
             windowed = true
-            let dirs = args[..].to_vec()
-            if dirs.is_empty() {
-                let chosen = if std.os.target() is .Windows { provide { std.Unsafe, app.windows.System, app.windows.Calls } { app.windows.ask(ASK)? } } else { ask()? }
-                let .Some(dir) = chosen else {
-                    std.sys.Stdio.eprintln("viewer: no folder was chosen")
-                    return 1
-                }
-                dirs.push(move dir)
-            }
-            dirs = viewer.find_games(dirs)?
-            let s = provide { player.Player.Live, smacker.Library, smacker.Smacker.Live, music.Music.Live } { viewer.open_state(dirs, viewer.read_names("${beside()}/names/lba2-scenes.txt"))? }
-            s.0.layout = layout
-            let picture = viewer.menu_picture(dirs)
-            // Each system's program has only its own ways to play sound in it.
-            if std.os.target() is .Windows {
-                provide { ui.WindowHost, music.Music.Live, player.Player.Live, smacker.Library, smacker.Smacker.Live, speaker.Room, speaker.Winmm, speaker.Wave.Live, speaker.Speaker.Waves, speaker.Stream.Waves, std.tasks.PoolTasks } { look(move s.0, move s.1, move picture)? }
+            // Each system's program has only its own ways to play sound in it, and to ask for a folder.
+            let opened = if std.os.target() is .Windows {
+                provide { ui.WindowHost, music.Music.Live, player.Player.Live, smacker.Library, smacker.Smacker.Live, speaker.Room, speaker.Winmm, speaker.Wave.Live, speaker.Speaker.Waves, speaker.Stream.Waves, std.tasks.PoolTasks, std.Unsafe, app.windows.System, app.windows.Calls, app.Chooser.Windows } { open(args, layout)? }
             } else {
-                provide { ui.WindowHost, music.Music.Live, player.Player.Live, smacker.Library, smacker.Smacker.Live, speaker.Speaker.Live, speaker.Cocoa, speaker.Stream.Live, speaker.Engine, std.tasks.PoolTasks } { look(move s.0, move s.1, move picture)? }
+                provide { ui.WindowHost, music.Music.Live, player.Player.Live, smacker.Library, smacker.Smacker.Live, speaker.Speaker.Live, speaker.Cocoa, speaker.Stream.Live, speaker.Engine, std.tasks.PoolTasks, app.Chooser.Mac } { open(args, layout)? }
+            }
+            if !opened {
+                std.sys.Stdio.eprintln("viewer: no folder was chosen")
+                return 1
             }
         }
         ""
@@ -86,16 +78,33 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
     1
 }
 
-/// Shows it in a window until that is closed.
-priv fn look(move s: viewer.State, move sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>) needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, music.Music, player.Player, speaker.Speaker, speaker.Stream, std.tasks.Tasks } fails { viewer.Refused } {
-    let show = viewer.Show.open(move s, move sets, move picture, "${beside()}/$FONT_FILE")?
-    show.frame()
-    explain(mut show.s)
-    while show.wait() {
+/// Opens the viewer in a window, and again for each other folder that is asked for in it. False if none was chosen.
+priv fn open(given: Vec<str>, layout: viewer.layout.Layout) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, music.Music, player.Player, speaker.Speaker, speaker.Stream, std.tasks.Tasks, Chooser } fails { viewer.Refused, std.sys.IoError } {
+    let search = Search { given: given.clone(), place: app.memory.place() }
+    while search.next()? is .Some((dirs, notice)) {
+        let (s, sets) = viewer.open_state(dirs, viewer.read_names("${beside()}/names/lba2-scenes.txt")) catch {
+            viewer.Refused { text } => {
+                search.refuse(text)?
+                continue
+            }
+            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }
+        }
+        search.opened()
+        s.layout = layout
+        s.reopens = true
+        if !notice.is_empty() { s.notices.push(notice) }
+        let show = viewer.Show.open(move s, move sets, viewer.menu_picture(dirs), "${beside()}/$FONT_FILE")?
         show.frame()
         explain(mut show.s)
+        while show.wait() {
+            show.frame()
+            explain(mut show.s)
+        }
+        let another = show.s.elsewhere
+        show.close()
+        if !another { return true }
     }
-    show.close()
+    false
 }
 
 /// Says in the terminal what was wrong with what couldn't be read.
@@ -120,24 +129,6 @@ priv fn number(text: str, below: u64) -> u64 fails { viewer.Refused } {
     let n = std.num.parse_u64(text) catch { _ => fail viewer.Refused { text: USAGE } }
     if n >= below { fail viewer.Refused { text: "$n is past the last, ${below - 1}" } }
     n
-}
-
-const ASK: str = "Choose the folder with your Little Big Adventure files. It can hold one game or both."
-const ASK_NS: u64 = 3_600_000_000_000
-
-/// Asks for a folder in macOS's own window. `.None` if the user would rather not.
-priv fn ask() -> Option<str> needs { std.sys.Process } fails { std.sys.IoError } {
-    let command = std.sys.argv_command(["osascript", "-e", "POSIX path of (choose folder with prompt \"$ASK\")"])
-    // What it writes is thrown away unless asked for.
-    command.stdout = std.sys.Stream.Capture
-    // As long as it takes to find the folder, within reason.
-    command.timeout_ns = ASK_NS
-    let out = std.sys.Process.run(command) catch {
-        std.sys.Nonzero { .. } => return .None,
-        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
-    }
-    let path = out.stdout.trim()
-    .Some(if path.len() > 1 && path.ends_with("/") { path[..path.len() - 1].clone() } else { path.clone() })
 }
 
 /// The folder the program is in; its font and names are there.

@@ -85,7 +85,7 @@ build tools for C++ ([more](https://github.com/anomalyco/blood/blob/v0.0.28/docs
 ```sh
 mkdir -p build/fonts && cp viewer/fonts/ZillaSlab-Bold.ttf build/fonts/
 blood build app.main -o build/viewer
-build/viewer PATH/TO/YOUR/GAME    # or no folder, and it asks
+build/viewer PATH/TO/YOUR/GAME    # or no folder: it asks once, and remembers
 scripts/page.sh                   # the web page, in build/page; needs LLVM's wasm-ld
 ```
 

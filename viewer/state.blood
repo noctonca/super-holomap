@@ -23,6 +23,8 @@ pub enum Msg {
     Leave
     /// Into full screen, or out of it.
     Full
+    /// To the games in another folder.
+    Elsewhere
     /// Moves over the room, or around the model, by this many points.
     Pan(f64, f64)
     /// Lets the open model turn by itself, or stops it.
@@ -210,6 +212,9 @@ pub struct State {
     pub alert: bool = false
     /// What is said once at the start, one after the other: which files can't be read.
     pub notices: Vec<str> = []
+    /// Whoever opened the viewer can ask for another folder, and the user wants that.
+    pub reopens: bool = false
+    pub elsewhere: bool = false
     /// What was wrong with what couldn't be read, for the terminal.
     pub whys: Vec<str> = []
     /// The words of the chosen voice, and those under the sounds of the page, as far as it is drawn.

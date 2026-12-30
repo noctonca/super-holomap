@@ -64,9 +64,9 @@ pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Spe
     }
 }
 
-/// Waits a little for what the user does, and takes it. False once the window should close.
+/// Waits a little for what the user does, and takes it. False once the window should close, or another folder is asked for.
 pub fn Show.wait(mut p: Show) -> bool needs { ui.WindowHost } {
-    p.sh.poll_inputs_with(if p.s.gliding() { GLIDE_WAIT_MS } else { WAIT_MS }, mut p.events, mut p.w, mut p.s, ui.OutlineText {}, draw, on)
+    p.sh.poll_inputs_with(if p.s.gliding() { GLIDE_WAIT_MS } else { WAIT_MS }, mut p.events, mut p.w, mut p.s, ui.OutlineText {}, draw, on) && !p.s.elsewhere
 }
 
 /// Takes one thing the user did, or that time went by, from a host that doesn't wait.

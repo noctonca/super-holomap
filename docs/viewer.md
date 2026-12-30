@@ -57,6 +57,10 @@ read is a red square, and the reason is printed in the terminal.
 the same for an open room, model, screen or island. A film is drawn ten seconds in. SET counts from 0 in the order of the rows, LBA1's first, or is a title, like Films.
 `--size 1728x1080` before either makes the picture as large as such a window.
 
+Without a folder on its command line the viewer asks for one, and opens it by itself from then on. If no game is in it any more it says so and
+asks again. O chooses another. The choice is kept in `~/Library/Application Support/Super Holomap/folder.txt`, or `%APPDATA%\Super Holomap\folder.txt`
+on Windows. A folder on the command line is only for that time. The web page can't remember: a browser gives it the files for one visit.
+
 F goes to full screen and back. A larger window shows more pictures, somewhat larger, and more of the room
 or island that is open; it can't be made smaller than 1024 by 710 points. In a window wider than about 1540
 points an island is drawn at half the display's resolution, to keep flying smooth.
@@ -235,6 +239,6 @@ It uses `ui`, Blood's own GPU toolkit. Blood's `audio` package makes and reads s
 `speaker/` calls the system's own from Blood: `NSSound` and `AVAudioEngine` on macOS, and `waveOut` on Windows. Where there is nothing to
 play sound on, the viewer says so and films and music go on without it.
 
-On Windows, opening the program without a folder shows the system's window for choosing one, and what goes wrong before the viewer
+On Windows, what goes wrong before the viewer
 opens is said in a message. Started from a terminal with `--shot` or `--explore`, it writes that there instead. The letters are drawn by Windows, so
 their edges differ a little from a Mac's, and a line can break in another place; the rest of a picture is the same but for faint shades.

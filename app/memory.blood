@@ -1,0 +1,30 @@
+/// The folder that was chosen the last time, in a small file where the system keeps such things.
+namespace app.memory
+
+const FILE: str = "folder.txt"
+
+/// Where the file is, in a folder of its own. `.None` if the system doesn't say.
+fn place() -> Option<str> needs { std.sys.Env } {
+    let (name, below) = if std.os.target() is .Windows { ("APPDATA", "") } else { ("HOME", "/Library/Application Support") }
+    let base = std.os.env(name) catch { NotFound => return .None }
+    if base.is_empty() { return .None }
+    .Some("$base$below/Super Holomap")
+}
+
+/// What `keep` wrote. Whether that folder is still there is for others to see.
+fn recall(place: str) -> Option<str> needs { std.sys.Fs } {
+    let dir = std.sys.Fs.read_text("$place/$FILE") catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    if dir.is_empty() { .None } else { .Some(dir) }
+}
+
+/// False if it couldn't be written.
+fn keep(place: str, dir: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(place)?
+        std.sys.Fs.write("$place/$FILE", std.bytes.of_str(dir))?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}

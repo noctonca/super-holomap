@@ -15,6 +15,7 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     for i in 0..groups.len() { v.key(.Char { ch: '1' + i.to_u32() }, none, .Group(groups[i])) }
     if s.two_games() { v.key(.Tab, none, .Switch) }
     v.key(.Char { ch: 'f' }, none, .Full)
+    if s.reopens { v.key(.Char { ch: 'o' }, none, .Elsewhere) }
     if s.exploring {
         v.key(.Escape, none, .Leave)
         open_keys(s, mut v)
@@ -129,6 +130,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Leave => if !rise(mut s) { go_back(mut s) },
         .Find(key) => viewer.find.press(mut s, key),
         .Full => cmds.fullscreen(),
+        .Elsewhere => s.elsewhere = s.reopens,
         .Pan(x, y) => pan(mut s, x, y),
         .Spin => s.spinning = !s.spinning,
         .Slide(x, y) => {

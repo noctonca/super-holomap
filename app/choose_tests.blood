@@ -1,0 +1,93 @@
+namespace app
+
+/// What happened, one after the other, and what the user will do.
+service Diary {
+    fn write(line: str)
+    fn next() -> str
+    fn all() -> str
+}
+
+priv fn parts(answers: str) -> std.sync.Mutex<Vec<str>> { std.sync.Mutex.new(answers.split("|")) }
+
+/// What the user does, one after the other: chooses a folder, "" for rather not or closing the window, or "O" for the key.
+layer Diary.Told(answers: str): Diary {
+    let left: std.sync.Mutex<Vec<str>> = parts(answers)
+    let lines: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new([])
+    fn write(line: str) { lines.with { mut l => l.push(line.clone()) } }
+    fn next() -> str { left.with { mut l => if l.is_empty() { "" } else { l.remove(0) ?? "" } } }
+    fn all() -> str { lines.with { mut l => std.text.join(l, "\n") } }
+}
+
+layer Chooser.Told: Chooser needs { Diary } {
+    fn ask(title: str) -> Option<str> fails { viewer.Refused, std.sys.IoError } {
+        Diary.write("asks: ${title.replace(ASK, "ASK")}")
+        let answer = Diary.next()
+        if answer.is_empty() { .None } else { .Some(answer) }
+    }
+}
+
+const PLACE: str = "/home/Super Holomap"
+
+/// Opens with folders `/a` and `/b` that have a game and `/c` that has none.
+priv fn told(given: [str], kept: str) -> (str, str) needs { std.sys.Fs, std.sys.Stdio, Chooser, Diary } {
+    for dir in ["/a", "/b", "/c"] { let _ = try std.sys.Fs.make_dir_all(dir) }
+    for dir in ["/a", "/b"] { let _ = try std.sys.Fs.write("$dir/LBA_BKG.HQR", [0]) }
+    if !kept.is_empty() { let _ = app.memory.keep(PLACE, kept) }
+    let end = try {
+        let search = Search { given: given.to_vec(), place: .Some(PLACE) }
+        let last = "none chosen"
+        while search.next()? is .Some((dirs, notice)) {
+            search.opened()
+            Diary.write("shows: ${std.text.join(dirs, " ")}${if notice.is_empty() { "" } else { ", new" }}")
+            if Diary.next() != "O" {
+                last = "closed"
+                break
+            }
+        }
+        last
+    } catch {
+        viewer.Refused { text } => text,
+        std.sys.IoError { path, .. } => path,
+    }
+    ("${Diary.all()}\n$end", app.memory.recall(PLACE) ?? "")
+}
+
+test "the first time it asks, and remembers what was chosen" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told("/a|"), Chooser.Told } {
+        assert told([], "") == ("asks: ASK\nshows: /a, new\nclosed", "/a")
+    }
+}
+
+test "the next time it doesn't ask" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told(""), Chooser.Told } {
+        assert told([], "/b") == ("shows: /b\nclosed", "/b")
+    }
+}
+
+test "a folder that is gone or has no game is said, and it asks until one has" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told("/c|/b|"), Chooser.Told } {
+        let none = "No archives of Little Big Adventure 1 or 2 in"
+        assert told([], "/gone") == ("asks: $none /gone. ASK\nasks: $none /c. ASK\nshows: /b, new\nclosed", "/b")
+    }
+}
+
+test "whoever would rather not choose keeps what was remembered" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told(""), Chooser.Told } {
+        assert told([], "/gone").1 == "/gone"
+    }
+}
+
+test "another folder can be asked for while one is open, or not after all" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told("O|/b|O||"), Chooser.Told } {
+        assert told([], "/a") == ("shows: /a\nasks: ASK\nshows: /b, new\nasks: ASK\nshows: /b\nclosed", "/b")
+    }
+}
+
+test "a folder that is given isn't remembered, and one without a game is refused" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told(""), Chooser.Told } {
+        assert told(["/a"], "/b") == ("shows: /a\nclosed", "/b")
+    }
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told(""), Chooser.Told } {
+        assert told(["/c"], "/b") == ("\nNo archives of Little Big Adventure 1 or 2 in /c", "/b")
+    }
+}

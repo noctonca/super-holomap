@@ -1,0 +1,14 @@
+namespace app.memory
+
+test "a folder is remembered, and the one chosen last is what counts" {
+    provide { std.sys.MemFs } {
+        let at = "/home/not/there yet"
+        assert recall(at) is .None
+        assert keep(at, "/games/Little Big Adventure é")
+        assert recall(at) == .Some("/games/Little Big Adventure é")
+        assert keep(at, "E:\\Games")
+        assert recall(at) == .Some("E:\\Games")
+        assert keep(at, "")
+        assert recall(at) is .None
+    }
+}
