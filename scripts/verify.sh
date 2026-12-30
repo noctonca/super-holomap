@@ -9,7 +9,7 @@ set -o pipefail
 . "$(dirname "$0")/common.sh"
 CASES=${CASES:-2000}
 LBA1RE=${LBA1RE:-../lba1-re/tools}
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/holomap.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
 games="$ASSETS/lba1-gog-dosbox $ASSETS/lba2-gog-dosbox"
 
 tests() {

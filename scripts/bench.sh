@@ -5,7 +5,7 @@
 set -eu
 . "$(dirname "$0")/common.sh"
 RUNS=${RUNS:-10}
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/holomap.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
 run=0
 while [ $run -lt "$RUNS" ]; do
     for v in cpp rust rust-checked blood ${EXTRA:-}; do

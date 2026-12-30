@@ -34,21 +34,23 @@ case "$branch" in new/blood-*)
     git diff --binary origin/main > "$look/tmp/blood.patch"
     if [ -s "$look/tmp/blood.patch" ]; then git -C "$look/repo" apply --index "$look/tmp/blood.patch"; git -C "$look/repo" commit -qm "Blood ${branch#new/blood-}"; fi ;;
 esac
-git clone -q "$home/lba2cc" "$look/lba2cc"
+git clone -q "$home/lba2cc" "$look/lba2cc" 2> /dev/null
 git -C "$look/lba2cc" fetch -q "$home/lba2cc" '+refs/remotes/origin/*:refs/remotes/origin/*'
 git -C "$look/lba2cc" checkout -q --detach "$(git -C "$home/lba2cc" rev-parse HEAD)"
 logs=$(sed -n 's/^logs: //p' "$home/status.txt" | tail -1)
 cp -R "$logs" "$look/logs"
 cp "$home/status.txt" "$look/status.txt"
 [ ! -f "$home/lba2cc.good" ] || cp "$home/lba2cc.good" "$look/"
-# The checks of LBA1 need two Python packages, which are fetched here.
+# What the build and the checks would fetch from the internet: Blood's packages, and two of Python's for LBA1.
+mkdir -m 700 "$look/cache"
+(cd "$look/repo" && BLOOD_CACHE_DIR=$look/cache "$HOME/.blood/bin/blood" pkg fetch > /dev/null)
 UV_CACHE_DIR=$look/uv uv run -q --with unicorn==2.1.4 --with capstone python -c ''
 
 python3 -I - "$look" "$HOME" "$ASSETS" "$FLADE" "$LBA1SRC" "$LBA1RE" <<'P'
 import json, os, sys
 look, home, *read = sys.argv[1:]
 read += [home + "/" + d for d in (".blood", ".cargo", ".rustup", ".local/share/uv", ".local/bin", ".config/git", ".gitconfig")]
-env = {"UV_CACHE_DIR": look + "/uv", "UV_OFFLINE": "1", "CARGO_NET_OFFLINE": "true", "BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+env = {"UV_CACHE_DIR": look + "/uv", "UV_OFFLINE": "1", "BLOOD_CACHE_DIR": look + "/cache", "CARGO_NET_OFFLINE": "true", "BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 env.update(zip(("ASSETS", "FLADE", "LBA1SRC", "LBA1RE"), read))
 env["LBA2CC"] = look + "/lba2cc"
 # The way to the model that this Mac's other sessions take.

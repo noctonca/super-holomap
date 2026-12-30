@@ -17,7 +17,7 @@ import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import ProcessPoolExecutor
+from pool import ProcessPoolExecutor
 
 BLOOD, GAME, TOOLS = sys.argv[1:4]
 EVERY = int(sys.argv[4]) if len(sys.argv) > 4 else 1

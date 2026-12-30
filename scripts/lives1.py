@@ -16,7 +16,7 @@ import struct
 import subprocess
 import sys
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from pool import ProcessPoolExecutor
 
 sys.dont_write_bytecode = True
 import people1

@@ -13,7 +13,7 @@ import random
 import struct
 import subprocess
 import sys
-from concurrent.futures import ProcessPoolExecutor
+from pool import ProcessPoolExecutor
 
 HQR, MUSIC, GAME, WORK = sys.argv[1:5]
 # The stack is below 64 KB: once a segment register is loaded, the emulator takes the stack for one of 16 bits.

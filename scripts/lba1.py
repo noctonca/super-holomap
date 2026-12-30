@@ -13,7 +13,7 @@ import re
 import struct
 import subprocess
 import sys
-from concurrent.futures import ProcessPoolExecutor
+from pool import ProcessPoolExecutor
 
 BLOOD, GAME, TOOLS = sys.argv[1:4]
 PARTS = 8
