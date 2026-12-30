@@ -25,7 +25,7 @@ beside itself too, in `Super Holomap.app/Contents/MacOS`, where there are links 
 It seals the app, so after putting names for LBA2's rooms in, sign it again: `codesign --force --sign - "Super Holomap.app"`.
 
 Without the line `WITHOUT_APP: 1` in the `windows` job, the viewer goes into the Windows package. With it, there is only the
-unpacker, and the test of `speaker`, which is written for macOS, may fail there.
+unpacker, and the tests of `speaker` are left out there.
 
 The icon is drawn by `scripts/icon.py`, from nothing of the games. What it writes into `app/` is committed.
 

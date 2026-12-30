@@ -80,6 +80,9 @@ END
     ;;
 MINGW* | MSYS*)
     file=Super-Holomap-windows-x86_64.zip
+    # Blood has a program ask for VCRUNTIME140.dll, which isn't part of Windows: somebody without Visual Studio's files would
+    # only see that it is missing. The linker takes what is named here first, and this library puts the same into the program.
+    export LINK=libvcruntime.lib
     "$BLOOD" build hqr.main -o "$top/hqr.exe"
     what="hqr.exe unpacks HQR, the games' archives: open a terminal here and type  .\\hqr.exe list FILE"
     if [ -z "${WITHOUT_APP:-}" ]; then
