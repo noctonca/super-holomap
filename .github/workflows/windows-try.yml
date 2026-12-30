@@ -1,0 +1,51 @@
+# Only for trying things out on the branch new/windows; not to be merged.
+name: windows-try
+on:
+  push:
+    branches: [new/windows]
+permissions:
+  contents: read
+concurrency:
+  group: windows-try-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  try:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - name: build
+        run: |
+          mkdir -p build/fonts out
+          cp viewer/fonts/ZillaSlab-Bold.ttf build/fonts/
+          time "$BLOOD" build app.main -o build/viewer.exe
+          ls -l build/viewer.exe
+      - name: test
+        if: always()
+        run: time "$BLOOD" test 2>&1 | tail -60
+      - name: libraries
+        if: always()
+        run: |
+          llvm-readobj --coff-imports build/viewer.exe | grep Name: | sort | uniq -c || true
+          llvm-readobj --file-headers build/viewer.exe | grep -i subsystem || true
+      - name: pictures
+        if: always()
+        run: |
+          python scripts/made_game.py build/game
+          for t in 0 1 2 3 4 5 6; do
+              time build/viewer.exe --shot out/$t.png $t $((t > 0)) build/game || echo "exit $?"
+          done
+          build/viewer.exe --shot out/x.png 99 0 build/game || echo "exit $?"
+          cmd //c "build\viewer.exe --shot out\back.png 1 1 $(cygpath -w "$PWD/build/game")\\" || echo "exit $?"
+          ls -l out
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: out
+          path: out
