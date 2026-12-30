@@ -6,7 +6,8 @@ import { inflateSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join, dirname, basename, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { open, EVENT } from '../web/page/core.js'
+import { open } from '../web/page/core.js'
+import { EVENT, EVENT_UNITS } from '../web/page/toolkit.js'
 import { pick, read } from '../web/page/files.js'
 import { flows as makeFlows } from '../web/page/tunes.js'
 import { compare, reels, LOOK_BYTES } from './page_films.mjs'
@@ -491,8 +492,8 @@ function begin(files, large = [], music = []) {
     image: (wide, high) => { const t = shown.find(t => t.kind === 'image' && t.rect[2] === wide && (!high || t.rect[3] === high)); return t && { ...images.get(t.id), rect: t.rect } },
     /** Pressed at the first point and let go at the last, all of them in the window. */
     drag(...points) {
-      for (const [i, [x, y]] of points.entries()) { viewer.post(i ? EVENT.move : EVENT.down, 0, x * 16, y * 16); frame() }
-      viewer.post(EVENT.up, 0, ...points.at(-1).map(n => n * 16))
+      for (const [i, [x, y]] of points.entries()) { viewer.post(i ? EVENT.move : EVENT.down, 0, x * EVENT_UNITS, y * EVENT_UNITS); frame() }
+      viewer.post(EVENT.up, 0, ...points.at(-1).map(n => n * EVENT_UNITS))
       frame()
     },
     key(code) { viewer.post(EVENT.key, 0, code, code); frame() },

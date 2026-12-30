@@ -1,13 +1,9 @@
 // The viewer's program in WebAssembly, and what it asks of a page. Nothing here knows a browser:
 // `screen` does the drawing and `sounds` the playing, so scripts/page_test.mjs can run it as well.
 
-const VIEW = { quad: 80, run: 64, image: 64, clip: 32 }
-const BANDED = 8, RUN_CLIP_INDEX = 64, CLIP_INDEX = 32
-const text = new TextDecoder()
+import { QUAD, RUN, IMAGE, CLIP, DISPLAY, CLIP_INDEX, RUN_BANDED, RUN_UNITS } from './toolkit.js'
 
-/** What the toolkit's window tells the program. Positions are in sixteenths of a point. */
-export const EVENT = { resize: 2, move: 3, down: 4, up: 5, scroll: 6, key: 7, blur: 12 }
-export const WHEEL_PRECISE = 0x00400000
+const text = new TextDecoder()
 
 class Stay {}
 
@@ -52,27 +48,27 @@ export function open(module, files, screen, sounds, now, films, tunes, flows) {
         return r.every(v => v === 0) ? null : r
       }
       const slot = view.getUint32(at, true)
-      return slot === 0xffffffff ? null : rect(view, clips + slot * VIEW.clip)
+      return slot === 0xffffffff ? null : rect(view, clips + slot * CLIP.size + CLIP.rect)
     }
     // Everything has a band; what is in a later one lies over what is in an earlier one.
     const things = []
     for (let i = 0; i < quadCount; i++) {
-      const at = quads + i * VIEW.quad, flags = view.getUint32(at + 36, true)
-      const fill = css(view, at + 56)
-      if (fill) things.push({ band: flags >> 8 & 255, order: 0, kind: 'box', rect: rect(view, at), clip: clipOf(at + 16, flags & CLIP_INDEX), radius: half(view.getUint16(at + 40, true)), fill })
+      const at = quads + i * QUAD.size, flags = view.getUint32(at + QUAD.flags, true)
+      const fill = css(view, at + QUAD.fill)
+      if (fill) things.push({ band: flags >> 8 & 255, order: 0, kind: 'box', rect: rect(view, at + QUAD.rect), clip: clipOf(at + QUAD.clip, flags & CLIP_INDEX.quad), radius: half(view.getUint16(at + QUAD.radii, true)), fill })
     }
     for (let i = 0; i < imageCount; i++) {
-      const at = images + i * VIEW.image, flags = view.getUint32(at + 60, true)
-      things.push({ band: flags >> 8 & 255, order: 1, kind: 'image', rect: rect(view, at), clip: clipOf(at + 16, flags & CLIP_INDEX), id: view.getUint32(at + 56, true) })
+      const at = images + i * IMAGE.size, flags = view.getUint32(at + IMAGE.flags, true)
+      things.push({ band: flags >> 8 & 255, order: 1, kind: 'image', rect: rect(view, at + IMAGE.rect), clip: clipOf(at + IMAGE.clip, flags & CLIP_INDEX.image), id: view.getUint32(at + IMAGE.image, true) })
     }
     for (let i = 0; i < runCount; i++) {
-      const at = runs + i * VIEW.run, align = view.getUint8(at + 43), size = view.getUint32(at + 36, true)
+      const at = runs + i * RUN.size, align = view.getUint8(at + RUN.align), size = view.getUint32(at + RUN.byte_len, true)
       if (!size) continue
-      const [r, g, b, alpha] = bytes(at + 44, 4)
+      const [r, g, b, alpha] = bytes(at + RUN.rgba, 4)
       things.push({
-        band: align & BANDED ? view.getUint32(at + 20, true) & 255 : 0, order: 2, kind: 'text',
-        rect: rect(view, at), clip: clipOf(at + 16, align & RUN_CLIP_INDEX), align: align & 3,
-        text: say(words + view.getUint32(at + 32, true), size), size: view.getUint16(at + 40, true) / 64,
+        band: align & RUN_BANDED ? view.getUint32(at + RUN.clip + 4, true) & 255 : 0, order: 2, kind: 'text',
+        rect: rect(view, at + RUN.rect), clip: clipOf(at + RUN.clip, align & CLIP_INDEX.run), align: align & 3,
+        text: say(words + view.getUint32(at + RUN.byte_off, true), size), size: view.getUint16(at + RUN.size_milli, true) / RUN_UNITS,
         fill: `rgba(${r},${g},${b},${alpha / 255})`,
       })
     }
@@ -168,9 +164,10 @@ export function open(module, files, screen, sounds, now, films, tunes, flows) {
     },
     blood_ui_window_display(host, at) {
       const { width, height, scale } = screen.size()
-      const out = new Float32Array(e.memory.buffer, at >>> 0, 16).fill(0)
-      out.set([0, 0, width, height, 0, 0, width, height])
-      out[14] = scale
+      const out = new Float32Array(e.memory.buffer, at >>> 0, DISPLAY.size / 4).fill(0)
+      out.set([0, 0, width, height], DISPLAY.frame / 4)
+      out.set([0, 0, width, height], DISPLAY.visible / 4)
+      out[DISPLAY.scale / 4] = scale
       return 1n
     },
     blood_ui_toggle_fullscreen() { screen.fullscreen(); return 1n },

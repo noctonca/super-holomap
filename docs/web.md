@@ -73,7 +73,13 @@ so a change that should only be faster is known to draw the same.
 page in Firefox without a window and saves what it shows; Firefox is the only browser it has been run in. An
 island held about 56 frames a second there. It plays sounds without anybody hearing them.
 
-Two things in Blood got in the way (met in 0.0.25, not tried again in 0.0.28). Its wasm build refers to a callback of the toolkit's waiting poll
+The page reads the toolkit's own memory to draw, by offsets, codes and units that a new version may change without a word: in
+0.0.26 the size of text went from sixteenths of a point to 64ths, and all of it was drawn four times too large. So all of them are in
+`web/page/toolkit.js`, which is made from the toolkit itself, and `blood test viewer.toolkit` fails when the two differ. It then
+writes what the file should be to `build/toolkit.js`: see what changed, change `core.js` and `viewer.js` for it, and copy it over.
+What a number means can still change without it.
+
+Two things in Blood got in the way, in 0.0.25 and still in 0.0.28. Its wasm build refers to a callback of the toolkit's waiting poll
 as data where it is a function, and `wasm-ld` crashes on that, so the page hands over events by another way.
 And it has no flag to export the table of functions, so `scripts/wasm-ld.sh` adds it.
 

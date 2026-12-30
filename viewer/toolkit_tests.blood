@@ -1,0 +1,81 @@
+namespace viewer.toolkit
+
+// The page draws from the toolkit's own memory, so it has to know where everything is in it, and the codes of what the user
+// does. This is what `web/page/toolkit.js` has to be, from what the toolkit says of itself. The C is there so that anything
+// else that changes is seen as well: a field's kind, or an argument between two others.
+
+/// The functions that the page answers with more than "yes" or "no".
+const ANSWERED: [str; 7] = ["blood_ui_present_frame", "blood_ui_measure_text", "blood_ui_font_metrics", "blood_ui_image", "blood_ui_read_pixels", "blood_ui_window_display", "blood_ui_now_ns"]
+
+/// The lines of a C declaration that say something of the struct itself, and in `at` where its fields are.
+priv fn fields(c: str, name: str, mut at: str) -> str {
+    let shown = ""
+    let inside = false
+    let places: Vec<str> = []
+    for line in c.split("\n") {
+        if line == "typedef struct $name {" { inside = true }
+        if inside { shown.push("// $line\n") }
+        if line.starts_with("}") { inside = false }
+        // _Static_assert(offsetof(TextRun, clip) == 16, "TextRun.clip: offset");
+        let before = "_Static_assert(offsetof($name, "
+        if line.starts_with(before) {
+            let part = line.split(") == ")
+            places.push("${part[0][before.len()..]}: ${part[1].split(",")[0]}")
+        }
+        let whole = "_Static_assert(sizeof($name) == "
+        if line.starts_with(whole) { places.push("size: ${line.split(",")[0][whole.len()..]}") }
+    }
+    at = std.text.join(places, ", ")
+    shown
+}
+
+priv fn page() -> str {
+    let quad: Option<ui.engine.QuadInst> = .None
+    let run: Option<ui.engine.TextRun> = .None
+    let image: Option<ui.engine.ImageInst> = .None
+    let clip: Option<ui.engine.ClipRect> = .None
+    let display: Option<ui.DisplayMetrics> = .None
+    let out = "// What the page has to know of Blood's toolkit. Made from the toolkit itself by viewer/toolkit_tests.blood, which fails when\n// a new version of it has something else: see docs/web.md. Not to be changed by hand.\n\n"
+    let all = [
+        ("QUAD", "QuadInst", abi.C.c_decl(quad)), ("RUN", "TextRun", abi.C.c_decl(run)), ("IMAGE", "ImageInst", abi.C.c_decl(image)),
+        ("CLIP", "ClipRect", abi.C.c_decl(clip)), ("DISPLAY", "DisplayMetrics", abi.C.c_decl(display)),
+    ]
+    for (name, struct_name, c) in all {
+        let at = ""
+        out.push(fields(c, struct_name, mut at))
+        out.push("export const $name = { $at }\n\n")
+    }
+    out.push("export const CLIP_INDEX = { quad: ${ui.engine.QUAD_CLIP_INDEX}, image: ${ui.engine.IMAGE_CLIP_INDEX}, run: ${ui.engine.RUN_CLIP_INDEX} }\n")
+    out.push("export const RUN_BANDED = ${ui.engine.RUN_BANDED}\n")
+    out.push("/** So many of a run's `size_milli` are a point. */\nexport const RUN_UNITS = ${ui.engine.RUN_SIZE_UNITS_PER_PT.to_u64()}\n\n")
+    out.push("/** What the toolkit's window tells the program. */\n")
+    out.push("export const EVENT = { resize: ${ui.engine.EV_RESIZE}, move: ${ui.engine.EV_MOVE}, down: ${ui.engine.EV_DOWN}, up: ${ui.engine.EV_UP}, scroll: ${ui.engine.EV_SCROLL}, key: ${ui.engine.EV_KEY}, blur: ${ui.engine.EV_BLUR} }\n")
+    out.push("/** So many of an event's units are a point. */\nexport const EVENT_UNITS = ${units()}\n")
+    out.push("export const REPEAT = ${ui.engine.MOD_REPEAT}, WHEEL_PRECISE = ${ui.engine.WHEEL_PRECISE}\n")
+    out.push("/** The toolkit's codes for keys, under the browser's names for them. */\nexport const KEYS = {\n")
+    out.push("  Tab: ${ui.engine.HOST_KEY_TAB}, Enter: ${ui.engine.HOST_KEY_ENTER}, Backspace: ${ui.engine.HOST_KEY_BACKSPACE}, Escape: ${ui.engine.HOST_KEY_ESCAPE}, ' ': ${ui.engine.HOST_KEY_SPACE},\n")
+    out.push("  ArrowUp: ${ui.engine.HOST_KEY_UP}, ArrowDown: ${ui.engine.HOST_KEY_DOWN}, ArrowLeft: ${ui.engine.HOST_KEY_LEFT}, ArrowRight: ${ui.engine.HOST_KEY_RIGHT},\n")
+    out.push("  Home: ${ui.engine.HOST_KEY_HOME}, End: ${ui.engine.HOST_KEY_END}, PageUp: ${ui.engine.HOST_KEY_PAGE_UP}, PageDown: ${ui.engine.HOST_KEY_PAGE_DOWN},\n}\n\n")
+    out.push("// The functions that core.js answers for the toolkit's window.\n")
+    for line in ui.C_for_WindowHost().split("\n") {
+        for name in ANSWERED { if line.contains(" $name(") { out.push("// $line\n") } }
+    }
+    out
+}
+
+/// By how much an event's numbers are more than points. The toolkit has no name for it, so it is asked.
+priv fn units() -> u64 {
+    let e = ui.engine.HostEvent { kind: ui.engine.EV_MOVE, mods: 0, a: 4096, b: 4096, t_ns: 0 }
+    if e.input(0.0, 0.0) is .Some(.Move { x, y }) && x == y { (4096.0 / x).to_u64() } else { 0 }
+}
+
+test "the page knows the toolkit it is built with" {
+    provide { std.sys.SystemFs } {
+        let now = page()
+        if std.sys.Fs.read_text("web/page/toolkit.js")? != now {
+            if !std.sys.Fs.exists("build")? { std.sys.Fs.create_dir("build")? }
+            std.sys.Fs.write_atomic("build/toolkit.js", now[..])?
+            std.test.fail_msg("The toolkit has changed: compare build/toolkit.js with web/page/toolkit.js, see what core.js and viewer.js make of it, then copy it there.")
+        }
+    }
+}

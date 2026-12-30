@@ -1,5 +1,6 @@
 // The browser's side of the viewer: a canvas for its window, and the keys, the mouse and the sounds.
-import { open, EVENT, WHEEL_PRECISE } from './core.js'
+import { open } from './core.js'
+import { EVENT, EVENT_UNITS, KEYS, REPEAT, WHEEL_PRECISE } from './toolkit.js'
 import { pick, read, dropped } from './files.js'
 import { ask } from './films.js'
 import { ask as askTunes, flows as makeFlows } from './tunes.js'
@@ -7,10 +8,6 @@ import { ask as askTunes, flows as makeFlows } from './tunes.js'
 const FONT = 'Zilla Slab'
 /** The smallest window the viewer is laid out for. In a smaller one it is drawn smaller. */
 const WIDTH = 1024, HEIGHT = 710
-const KEYS = {
-  Tab: 9, Enter: 13, Backspace: 127, Escape: 27, ' ': 32, ArrowUp: 63232, ArrowDown: 63233, ArrowLeft: 63234, ArrowRight: 63235,
-  Home: 63273, End: 63275, PageUp: 63276, PageDown: 63277,
-}
 
 const $ = id => document.getElementById(id)
 const canvas = $('window'), ink = canvas.getContext('2d', { alpha: false })
@@ -140,7 +137,7 @@ for (const name of ['keydown', 'pointerdown']) addEventListener(name, () => flow
 
 function listen(post) {
   const mods = e => (e.metaKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.ctrlKey ? 8 : 0)
-  const at = e => { const { small } = size(); return [Math.round(e.clientX / small * 16), Math.round(e.clientY / small * 16)] }
+  const at = e => { const { small } = size(); return [Math.round(e.clientX / small * EVENT_UNITS), Math.round(e.clientY / small * EVENT_UNITS)] }
   const pointer = (name, kind) => canvas.addEventListener(name, e => {
     if (kind !== EVENT.move && e.button !== 0) return
     if (kind === EVENT.down) canvas.setPointerCapture(e.pointerId)
@@ -155,17 +152,17 @@ function listen(post) {
     // A trackpad moves by small steps and to all sides, a wheel by large ones. Pinching is a wheel with Ctrl.
     const precise = !e.ctrlKey && e.deltaMode === 0 && (e.deltaX !== 0 || Math.abs(e.deltaY) < 50)
     post(EVENT.move, 0, ...at(e))
-    post(EVENT.scroll, precise ? WHEEL_PRECISE : 0, Math.round(-e.deltaX * step * 16), Math.round(-e.deltaY * step * 16))
+    post(EVENT.scroll, precise ? WHEEL_PRECISE : 0, Math.round(-e.deltaX * step * EVENT_UNITS), Math.round(-e.deltaY * step * EVENT_UNITS))
   }, { passive: false })
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const code = KEYS[e.key] ?? (e.key.length === 1 ? e.key.toLowerCase().codePointAt(0) : 0)
     if (!code) return
     e.preventDefault()
-    post(EVENT.key, mods(e) | (e.repeat ? 16 : 0), code, code)
+    post(EVENT.key, mods(e) | (e.repeat ? REPEAT : 0), code, code)
   })
   addEventListener('blur', () => post(EVENT.blur, 0, 0, 0))
-  const resized = () => { const { width, height } = size(); post(EVENT.resize, 0, width * 16, height * 16) }
+  const resized = () => { const { width, height } = size(); post(EVENT.resize, 0, width * EVENT_UNITS, height * EVENT_UNITS) }
   addEventListener('resize', resized)
   resized()
 }

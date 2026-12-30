@@ -5,6 +5,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { EVENT } from '../web/page/toolkit.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const { pick, read } = await import(pathToFileURL(join(root, 'web/page/files.js')))
@@ -26,7 +27,7 @@ const files = await read(picked, () => {})
 
 /** The program with nothing shown yet. `hash` takes what it draws, for as long as there is one. */
 async function begin(page) {
-  const { open, EVENT } = await import(pathToFileURL(join(resolve(page), 'core.js')))
+  const { open } = await import(pathToFileURL(join(resolve(page), 'core.js')))
   const module = new WebAssembly.Module(readFileSync(join(page, 'viewer.wasm')))
   let clock = 0, last = 0, shown = [], hash = null
   const quiet = { play: () => 0, heard: () => -1, hush() {}, hold() {}, go() {} }
