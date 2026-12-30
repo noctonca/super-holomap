@@ -9,7 +9,7 @@ You are in a folder made for this:
 - `repo/scripts/build.sh` builds, `repo/scripts/verify.sh` checks everything (about 5 minutes; `ONLY="isles walks"` for some parts).
   Run them one after another, in the foreground. The folders they need are set.
 - Some checks can't work in the closed-off place you are in, and fail there whatever the code: `old old_globe lives1 midi` and the last
-  part of `people` and `walks`, which run LBA1's own program ("Illegal instruction"); `player`, `page` and `page_music`, for sound and
+  part of `people` and `walks`, which run LBA1's own program; `player`, `page` and `page_music`, for sound and
   graphics; and in `tests` the one of `speaker` that plays a stream. All of them run when a person ships your fix. Don't look into them, but name
   those in the report that have to do with what you changed. `tests` stops before check and lint then, so run `blood check` and `blood lint` yourself.
 - The skill of the language Blood, whose compiler is newer than what you know: `~/.blood/toolchains/vVERSION/share/skill/SKILL.md`,
