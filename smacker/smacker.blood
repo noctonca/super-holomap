@@ -58,7 +58,7 @@ pub extern service Library {
     fn palette(film: Handle) -> Option<Lent> = "smk_get_palette"
     fn pixels(film: Handle) -> Option<Lent> = "smk_get_video"
     fn sound(film: Handle, track: u8) -> Option<Lent> = "smk_get_audio"
-    fn sound_size(film: Handle, track: u8) -> std.ffi.CSize = "smk_get_audio_size"
+    fn sound_size(film: Handle, track: u8) -> std.ffi.CULong = "smk_get_audio_size"
     fn copy(@ptr mut into: [u8], from: Lent, count: std.ffi.CSize) -> Lent = "memcpy"
     fn fill(into: Lent, byte: i32, count: std.ffi.CSize) -> Lent = "memset"
 }

@@ -1,0 +1,32 @@
+/// What the program asks of Windows itself, where it has a window and no terminal of its own.
+namespace app.windows
+
+/// The terminal of the program that started this one.
+const PARENT: u32 = 0xFFFF_FFFF
+/// With the sign for something that went wrong, and before all other windows.
+const STOP: u32 = 0x1_0010
+
+extern service System {
+    fn attach(process: u32) -> i32 = "AttachConsole"
+    fn message(over: u64, @ptr text: [u16], @ptr title: [u16], kind: u32) -> i32 = "MessageBoxW"
+}
+
+/// Writes to the terminal that it was started in, if there is one. A file that the output goes to stays.
+fn find_terminal() needs { System } { let _ = System.attach(PARENT) }
+
+/// Shows `text` in a small window until it is closed.
+fn tell(text: str) needs { System } { let _ = System.message(0, wide(text), wide("Super Holomap"), STOP) }
+
+priv fn wide(text: str) -> Vec<u16> {
+    let out = std.utf16.utf8_to_utf16(text)
+    out.push(0)
+    out
+}
+
+/// Asks for a folder. `.None` if the user would rather not.
+fn ask(title: str) -> Option<str> needs { ui.desktop.Host } fails { viewer.Refused } {
+    let options = ui.desktop.OpenFileOptions { title: .Some(title.clone()), can_choose_files: false, can_choose_directories: true }
+    let chosen = ui.desktop.open_files(options) catch { _ => fail viewer.Refused { text: "no folder could be asked for" } }
+    let dirs = chosen ?? []
+    if dirs.is_empty() { .None } else { .Some(dirs[0].clone()) }
+}

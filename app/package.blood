@@ -4,6 +4,11 @@ Package {
     version: "0.1.0"
     entry: "app.main"
     caps: [.Fs, .Env, .Stdio, .Clock, .Process]
+    ffi: Ffi {
+        symbols: ["AttachConsole", "MessageBoxW"]
+        // A window, and no terminal that opens with it.
+        windows: Link { libs: ["user32"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+    }
     deps: [
         Dep { name: "viewer", caps: [.Fs, .Env, .Stdio, .Clock], allow_ffi: true }
         Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
@@ -11,6 +16,7 @@ Package {
         Dep { name: "player", caps: [.Fs, .Env, .Stdio, .Clock], allow_ffi: true }
         Dep { name: "smacker", allow_ffi: true }
         Dep { name: "music", caps: [.Fs, .Env, .Stdio, .Clock] }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
     ]
 }

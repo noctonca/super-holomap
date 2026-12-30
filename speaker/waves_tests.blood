@@ -1,0 +1,254 @@
+namespace speaker
+
+/// What a pretended Windows has been given, and how far it is.
+struct Desk {
+    open: bool = false
+    paused: bool = false
+    /// Where the head of each piece is that isn't done, and how many are prepared.
+    queue: Vec<Lent> = []
+    prepared: u64 = 0
+    /// Bytes that have been heard since it began to count, and those of the first piece.
+    at: u64 = 0
+    within: u64 = 0
+    /// It refuses everything.
+    gone: bool = false
+}
+
+/// What only the test does to that Windows.
+service Hand {
+    /// Lets so many bytes be heard at most, and gives them.
+    fn pass(bytes: u64) -> Vec<u8>;
+    /// Pulls out the speaker.
+    fn pull();
+    /// How many pieces it has, how many are prepared, and whether it is open.
+    fn left() -> (u64, u64, bool);
+}
+
+const LINE: u64 = 77
+
+extern service Peek { fn copy(@ptr mut to: [u8], from: Lent, size: std.ffi.CSize) -> Lent = "memcpy" }
+
+priv fn copied(from: Lent, size: u64) -> Vec<u8> needs { Peek } {
+    let out = Vec.filled<u8>(size, 0)
+    let _ = Peek.copy(mut out, from, std.ffi.CSize.from_u64(size))
+    out
+}
+
+priv fn head_at(room: Lent) -> Head needs { Room } {
+    let h = Head { sound: 0, size: 0 }
+    let _ = Room.head(mut h, room, std.ffi.CSize.from_u64(HEAD_BYTES))
+    h
+}
+
+priv fn mark(room: Lent) needs { Room } {
+    let h = head_at(room)
+    h.marks = h.marks | DONE
+    let _ = Room.put_head(room, h, std.ffi.CSize.from_u64(HEAD_BYTES))
+}
+
+/// waveOut as its description has it.
+layer Wave.Desk: Wave, Hand needs { Room, Peek } {
+    let desk: std.sync.Mutex<Desk> = std.sync.Mutex.new(Desk {})
+    fn open(form: Form) -> Option<u64> {
+        desk.with { mut d =>
+            assert form.moment > 0 && !d.open
+            if d.gone { return .None }
+            d.open = true
+            .Some(LINE)
+        }
+    }
+    fn close(line: u64) {
+        desk.with { mut d =>
+            assert line == LINE && d.open && d.queue.is_empty() && d.prepared == 0
+            d.open = false
+        }
+    }
+    fn give(line: u64, room: Lent) -> bool {
+        assert line == LINE && head_at(room).marks == 0
+        desk.with { mut d =>
+            if d.gone { return false }
+            d.queue.push(room)
+            d.prepared += 1
+            true
+        }
+    }
+    fn back(line: u64, room: Lent) {
+        desk.with { mut d =>
+            // Not while it is played.
+            for q in d.queue { assert line == LINE && q.raw != room.raw }
+            d.prepared -= 1
+        }
+    }
+    fn pause(line: u64) { desk.with { mut d => d.paused = line == LINE } }
+    fn restart(line: u64) -> bool {
+        desk.with { mut d =>
+            d.paused = line != LINE
+            !d.gone
+        }
+    }
+    fn reset(line: u64) {
+        assert line == LINE
+        desk.with { mut d =>
+            for q in d.queue { mark(q) }
+            d.queue = []
+            d.at = 0
+            d.within = 0
+            d.paused = false
+        }
+    }
+    fn heard(line: u64) -> Option<u64> { desk.with { mut d => if d.gone || line != LINE { .None } else { .Some(d.at) } } }
+    fn pass(bytes: u64) -> Vec<u8> {
+        desk.with { mut d =>
+            let out: Vec<u8> = []
+            while !d.paused && out.len() < bytes && !d.queue.is_empty() {
+                let room = d.queue[0]
+                let h = head_at(room)
+                let some = std.num.min(h.size.to_u64() - d.within, bytes - out.len())
+                out.append_move(copied(Lent { raw: h.sound + d.within }, some))
+                d.within += some
+                d.at += some
+                if d.within == h.size.to_u64() {
+                    d.queue = d.queue[1..].to_vec()
+                    d.within = 0
+                    mark(room)
+                }
+            }
+            out
+        }
+    }
+    fn pull() { desk.with { mut d => d.gone = true } }
+    fn left() -> (u64, u64, bool) { desk.with { mut d => (d.queue.len(), d.prepared, d.open) } }
+}
+
+priv fn as_bytes(samples: [i16]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for v in samples { out.push_u16_le((v.to_i64() & 65535).to_u16()) }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// A WAV file of 1000 moments a second, with something else before its sound.
+priv fn wav_of(sound: [u8], way: u16 = 1) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("RIFF")
+    out.push_u32_le((48 + sound.len()).to_u32())
+    out.push_str("WAVEfmt ")
+    out.push_u32_le(16)
+    out.push_u16_le(way)
+    out.push_u16_le(2)
+    out.push_u32_le(1000)
+    out.push_u32_le(4000)
+    out.push_u16_le(4)
+    out.push_u16_le(16)
+    out.push_str("LIST")
+    out.push_u32_le(3)
+    out.push_bytes([1, 2, 3, 0])
+    out.push_str("data")
+    out.push_u32_le(sound.len().to_u32())
+    out.push_bytes(sound)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+test "by waveOut a stream plays what it is given, holds, and begins again" {
+    provide { Room, Peek, Wave.Desk, Stream.Waves } {
+        let .Some(f) = Stream.open(22_050, 2) else {
+            assert false
+            return
+        }
+        let given: Vec<i16> = []
+        for i in 0..3000i64 {
+            given.push((i * 7 % 20_000 - 10_000).to_i16())
+            given.push((-i).to_i16())
+        }
+        Stream.give(f, given[..2000])
+        assert Hand.pass(100).is_empty() && Stream.at(f) is .None
+        assert Stream.run(f)
+        assert Stream.at(f) == .Some(0)
+        let heard = Hand.pass(3000)
+        assert Stream.at(f) == .Some(750)
+        Stream.give(f, given[2000..])
+        heard.append_move(Hand.pass(5000))
+        assert Stream.at(f) == .Some(2000)
+        // The first piece is given back when there is more to give.
+        Stream.give(f, [])
+        assert Hand.left() == (1, 1, true)
+        Stream.hold(f)
+        assert Hand.pass(100).is_empty() && Stream.at(f) is .None
+        assert Stream.run(f)
+        heard.append_move(Hand.pass(9000))
+        assert heard == as_bytes(given)
+        // It waits for more, and counts on with that.
+        assert Stream.at(f) == .Some(3000)
+        Stream.give(f, given[..200])
+        assert Stream.at(f) == .Some(3000)
+        assert Hand.pass(40).len() == 40 && Stream.at(f) == .Some(3010)
+        Stream.cut(f)
+        assert Hand.left() == (0, 0, true)
+        Stream.give(f, given[1000..2000])
+        assert Hand.pass(8).is_empty()
+        assert Stream.run(f)
+        assert Hand.pass(1000) == as_bytes(given[1000..1500])
+        assert Stream.at(f) == .Some(250)
+        Stream.close(f)
+        assert Hand.left() == (0, 0, false)
+        assert Stream.at(f) is .None && !Stream.run(f)
+    }
+}
+
+test "by waveOut a sound is heard from any moment of it, also after its end" {
+    provide { Room, Peek, Wave.Desk, Speaker.Waves } {
+        let sound: Vec<u8> = []
+        for i in 0..8000u64 { sound.push((i * 31 % 251).to_u8()) }
+        let .Some(p) = Speaker.start(wav_of(sound)) else {
+            assert false
+            return
+        }
+        assert Hand.pass(1000) == sound[..1000].to_vec()
+        assert Speaker.at(p) == .Some(0.25)
+        Speaker.hold(p)
+        assert Hand.pass(1000).is_empty()
+        Speaker.go(p, 1.5)
+        assert Speaker.at(p) == .Some(1.5)
+        assert Hand.pass(400) == sound[6000..6400].to_vec()
+        assert Speaker.at(p) == .Some(1.6)
+        assert Hand.pass(4000) == sound[6400..].to_vec()
+        assert Speaker.at(p) is .None
+        // Between two moments it is the one before.
+        Speaker.go(p, 0.5015)
+        assert Hand.pass(4) == sound[2004..2008].to_vec()
+        Speaker.go(p, 9.0)
+        assert Speaker.at(p) is .None && Hand.left() == (0, 0, true)
+        Speaker.stop(p)
+        assert Hand.left() == (0, 0, false)
+    }
+}
+
+test "by waveOut nothing plays without a speaker, or once it is gone" {
+    provide { Room, Peek, Wave.Desk, Speaker.Waves, Stream.Waves } {
+        let .Some(f) = Stream.open(44_100, 1) else {
+            assert false
+            return
+        }
+        Stream.give(f, [1, 2, 3, 4])
+        assert Stream.run(f)
+        Hand.pull()
+        assert Stream.at(f) is .None && !Stream.run(f)
+        Stream.give(f, [5, 6])
+        Stream.close(f)
+        assert Hand.left() == (0, 0, false)
+        assert Stream.open(44_100, 1) is .None
+        assert Speaker.start(wav_of([1, 2, 3, 4])) is .None
+    }
+}
+
+test "a WAV file says how its sound lies, or isn't played" {
+    let sound: Vec<u8> = Vec.filled<u8>(10, 5)
+    let all = wav_of(sound)
+    // Half a moment at its end is left out.
+    let form = Form { channels: 2, rate: 1000, bytes: 4000, moment: 4, bits: 16 }
+    assert read_wav(all) == .Some((form, 56, 8))
+    assert form == form_of(1000, 2)
+    assert read_wav(all[..61]) == .Some((form, 56, 4))
+    for i in 0..56u64 { assert read_wav(all[..i]) is .None }
+    assert read_wav(wav_of(sound, 2)) is .None
+    assert std.mem.size_of<Head>() == HEAD_BYTES && std.mem.size_of<Reached>() == REACHED_BYTES.to_u64()
+}

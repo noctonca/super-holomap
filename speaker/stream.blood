@@ -19,8 +19,8 @@ pub service Stream {
     fn hold(f: Flow);
     /// Forgets what it has, and is silent until `run`.
     fn cut(f: Flow);
-    /// How many moments have been played since `open` or `cut`, or `.None` while it isn't playing. Once it has nothing left,
-    /// it plays silence, which counts.
+    /// How many moments have been played since `open` or `cut`, or `.None` while it isn't playing. Once it has nothing left
+    /// it plays silence, which counts on macOS and not on Windows.
     fn at(f: Flow) -> Option<u64>;
     fn close(f: Flow);
 }
