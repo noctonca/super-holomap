@@ -72,7 +72,7 @@ export function open(module, files, screen, sounds, now, films, tunes, flows) {
       things.push({
         band: align & BANDED ? view.getUint32(at + 20, true) & 255 : 0, order: 2, kind: 'text',
         rect: rect(view, at), clip: clipOf(at + 16, align & RUN_CLIP_INDEX), align: align & 3,
-        text: say(words + view.getUint32(at + 32, true), size), size: view.getUint16(at + 40, true) / 16,
+        text: say(words + view.getUint32(at + 32, true), size), size: view.getUint16(at + 40, true) / 64,
         fill: `rgba(${r},${g},${b},${alpha / 255})`,
       })
     }
