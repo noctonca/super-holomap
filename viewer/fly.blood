@@ -70,6 +70,8 @@ pub struct View {
     pub circles: bool = false
     /// With what the story hides at its start.
     pub secrets: bool = false
+    /// With what reaches near the eye cut there, and whoever is followed seen through what hides them.
+    pub clear: bool = false
     /// With the small map.
     pub mapped: bool = true
     /// Someone has flown it, so that it is worth coming back to.
@@ -81,15 +83,23 @@ pub struct View {
 pub fn View.at(start: (i64, i64, i64)) -> View { View { x: start.0.to_f64(), z: start.1.to_f64(), turn: start.2.to_f64(), home: start } }
 
 /// Seen as at first again.
-pub fn View.back(v: View) -> View { View { x: v.home.0.to_f64(), z: v.home.1.to_f64(), turn: v.home.2.to_f64(), home: v.home, mapped: v.mapped, secrets: v.secrets, moved: true } }
+pub fn View.back(v: View) -> View { View { x: v.home.0.to_f64(), z: v.home.1.to_f64(), turn: v.home.2.to_f64(), home: v.home, mapped: v.mapped, secrets: v.secrets, clear: v.clear, moved: true } }
 
 /// The same place and direction, going nowhere.
-pub fn View.still(v: View) -> View { View { x: v.x, z: v.z, lift: v.lift, turn: v.turn, tilt: v.tilt, zoom: v.zoom, mapped: v.mapped, secrets: v.secrets, moved: v.moved, home: v.home } }
+pub fn View.still(v: View) -> View { View { x: v.x, z: v.z, lift: v.lift, turn: v.turn, tilt: v.tilt, zoom: v.zoom, mapped: v.mapped, secrets: v.secrets, clear: v.clear, moved: v.moved, home: v.home } }
 
 /// Shows what the story hides at its start, or hides it again.
 pub fn View.reveal(v: View) -> View {
     let out = v.clone()
     out.secrets = !v.secrets
+    out.moved = true
+    out
+}
+
+/// Draws as far as near the eye, or only what the game does again.
+pub fn View.clears(v: View) -> View {
+    let out = v.clone()
+    out.clear = !v.clear
     out.moved = true
     out
 }
@@ -205,7 +215,7 @@ pub fn View.near(v: View, isle: hqr.isle.Isle, box: viewer.look.Area, land: hqr.
 priv fn View.hidden(v: View, land: hqr.walk.Land, at: hqr.scene.Spot) -> u64 {
     let (tilt, turn) = (v.tilt * TURN, v.turn * TURN)
     let (out, far): (u64, i64) = (0, 2 * SIGHT)
-    while far < DISTANCES[v.zoom] - hqr.isle.NEAREST {
+    while far < DISTANCES[v.zoom] - (if v.clear { hqr.near.CUT } else { hqr.isle.NEAREST }) {
         let level = std.f64.cos(tilt) * far.to_f64()
         let (x, y, z) = (at.x - (std.f64.sin(turn) * level).to_i64(), at.y + HEAD + (std.f64.sin(tilt) * far.to_f64()).to_i64(), at.z + (std.f64.cos(turn) * level).to_i64())
         if land.height(x, z, 0) > y || land.blocks.any({ b => b.has(x, y, z) }) { out += 1 }
@@ -268,14 +278,15 @@ priv fn bounds(isle: hqr.isle.Isle) -> ((f64, f64), (f64, f64)) {
     ((std.num.max(x0.to_f64() * side - side / 2.0, 0.0), std.num.max(z0.to_f64() * side - side / 2.0, 0.0)), (std.num.min(x1.to_f64() * side + side / 2.0, edge), std.num.min(z1.to_f64() * side + side / 2.0, edge)))
 }
 
-/// Where that puts the game's camera, for a picture in this box. Nothing is drawn near the camera, so ground there
-/// would be a black hole: the camera stays so high that the picture's lower edge meets the ground further away.
+/// Where that puts the game's camera, for a picture in this box. Nothing is drawn right before the camera, so ground there
+/// would be a hole: the camera stays so high that the picture's lower edge meets the ground further away.
 /// Both the camera and what it looks at rise before a cliff comes, not at it.
 pub fn View.camera(v: View, isle: hqr.isle.Isle, box: viewer.look.Area) -> hqr.isle.View {
     let distance = DISTANCES[v.zoom]
     let (tilt, turn) = (v.tilt * TURN, v.turn * TURN)
     let (down, level) = (std.f64.sin(tilt), std.f64.cos(tilt))
-    let near = (hqr.isle.NEAREST + TILE).to_f64()
+    // Ground that is cut is there up to the cut.
+    let near = (if v.clear { hqr.near.CUT } else { hqr.isle.NEAREST + TILE }).to_f64()
     // From the middle of the picture to its side, for each step away from the camera.
     let side = LENS_WIDTH.to_f64() / (2.0 * LENS.to_f64())
     let clear = near * (down + level * side * box.h.to_f64() / box.w.to_f64())
@@ -285,7 +296,7 @@ pub fn View.camera(v: View, isle: hqr.isle.Isle, box: viewer.look.Area) -> hqr.i
     let short = ground + clear - (y + down * distance.to_f64())
     hqr.isle.View {
         x: v.x.to_i64(), y: (y + std.num.max(short, 0.0)).to_i64(), z: v.z.to_i64(),
-        turn: v.turn.to_i64(), tilt: v.tilt.to_i64(), distance, zoom: LENS.to_i64(), skirt: false, secrets: v.secrets,
+        turn: v.turn.to_i64(), tilt: v.tilt.to_i64(), distance, zoom: LENS.to_i64(), skirt: false, secrets: v.secrets, close: v.clear,
     }
 }
 
@@ -305,10 +316,10 @@ priv fn sized(view: hqr.isle.View, box: viewer.look.Area) -> (u64, hqr.isle.View
     (side, seen, wide, high)
 }
 
-/// The land alone, for `peopled`. Several threads draw it where there are any; a web page has one.
-pub fn bare(isle: hqr.isle.Isle, view: hqr.isle.View, box: viewer.look.Area) -> hqr.depth.Screen needs { std.tasks.Tasks } {
+/// The land alone, for `peopled`, with what `Isle.veils` found. Several threads draw it where there are any; a web page has one.
+pub fn bare(isle: hqr.isle.Isle, view: hqr.isle.View, box: viewer.look.Area, veils: Vec<hqr.isle.Veil> = []) -> hqr.depth.Screen needs { std.tasks.Tasks } {
     let (_, seen, wide, high) = sized(view, box)
-    hqr.isle.draw_shared(isle, seen, wide, high)
+    hqr.isle.draw_shared(isle, seen, wide, high, veils)
 }
 
 /// The land with everybody there, `ms` after they began to move: whom it has, and how many points a pixel of theirs is.

@@ -147,6 +147,10 @@ viewer is open, and Home goes back to its first view. The camera keeps out of th
 before it comes to a cliff. H shows the things and people that the story hides, all at once, also those
 that take each other's place; whoever has left is not there either. Rain isn't there, and the fog ends the view where the game's does.
 
+The game leaves out whatever has a corner too close to the eye, so a house you come near is suddenly gone. C, or "Clear" in the corner, cuts it off
+close to the eye instead and draws the rest, and the camera can come lower. If you follow somebody whose script is open, what hides them is drawn
+see-through. Both are as in lba2cc's `fix_near_scenery`. C or "1997" goes back to the game's own way, in which every island opens first.
+
 People, animals, vehicles and doors are there as at the beginning of the story, and live by their scripts as in a room. T takes them away
 and brings them back. The games have one scene of an island at a time; here those of all its squares are there at once, each as it is
 in its own scene. Of several scenes for one place, only the first is shown. Citadel and Celebration have the same people on their later land.

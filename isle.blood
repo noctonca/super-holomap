@@ -85,9 +85,19 @@ pub struct Isle {
 /// The view: `x`, `y` and `z` are what it looks at, counted from the map's corner; `turn` and `tilt` are
 /// in 4096ths of a turn. `skirt` is whether ground that is cut off right before the view is filled up below, as the
 /// game does. Looking nearly straight down that can cover the whole picture. `secrets` shows what isn't there at the
-/// story's start too.
+/// story's start too. With `close`, what reaches nearer to the eye than the game draws is cut off there and not left out, as
+/// lba2cc's `fix_near_scenery` has it, and there is no skirt.
 @derive(Copy, Eq)
-pub struct View { pub x: i64, pub y: i64, pub z: i64, pub turn: i64, pub tilt: i64, pub distance: i64, pub zoom: i64, pub skirt: bool = true, pub secrets: bool = false }
+pub struct View { pub x: i64, pub y: i64, pub z: i64, pub turn: i64, pub tilt: i64, pub distance: i64, pub zoom: i64, pub skirt: bool = true, pub secrets: bool = false, pub close: bool = false }
+
+/// Somebody whom a view follows: where their feet are, counted as in a `View`, and how high and wide they are. `past` is
+/// whether anything may hide them, however far from the eye, and not only what the game leaves out.
+@derive(Copy, Eq, Show)
+pub struct Whom { pub x: i64, pub y: i64, pub z: i64, pub high: i64, pub wide: i64, pub past: bool = true }
+
+/// Something on the ground that is drawn see-through: its square, as `Isle.map` counts them, and its number there.
+@derive(Copy, Eq, Show)
+pub struct Veil { square: u64, thing: u64 }
 
 /// Puts an island together from the parts of its `.ILE` file and of its `.OBL` file, the page of waves
 /// and clouds, and the file with its palette and shades.
@@ -273,7 +283,7 @@ pub fn Isle.height(isle: Isle, x: i64, z: i64) -> i64 {
 }
 
 /// How the view stands to one square: `rows` turn a point, and the view's own place is taken away.
-struct Eye { rows: [[i64; 3]; 3], x: i64, y: i64, z: i64, zoom: i64, wide: i64, high: i64, skirt: bool = true }
+struct Eye { rows: [[i64; 3]; 3], x: i64, y: i64, z: i64, zoom: i64, wide: i64, high: i64, skirt: bool = true, near: i64 = NEAREST }
 
 /// Turned in whole numbers, 16384 being 1, as the game did on most computers: then the squares meet
 /// without gaps.
@@ -300,13 +310,19 @@ priv fn Eye.away(e: Eye, x: i64, y: i64, z: i64) -> hqr.depth.Away {
     hqr.depth.Away { x: dot(e.rows[0], x, y, z) - e.x, y: dot(e.rows[1], x, y, z) - e.y, z: e.z - dot(e.rows[2], x, y, z) }
 }
 
+/// The same as a corner of a shape that may have to be cut.
+priv fn Eye.corner(e: Eye, x: i64, y: i64, z: i64) -> hqr.near.Corner {
+    let p = e.away(x, y, z)
+    hqr.near.Corner { x: p.x, y: p.y, z: p.z }
+}
+
 /// Where that is in the picture.
 priv fn Eye.seen(e: Eye, p: hqr.depth.Away) -> (i64, i64) {
     (e.wide / 2 + nearest(p.x * e.zoom, p.z), e.high / 2 - nearest(p.y * e.zoom, p.z))
 }
 
 /// `n / d` to the nearest number, or to the even one between two. `d` is more than 0.
-priv fn nearest(n: i64, d: i64) -> i64 {
+fn nearest(n: i64, d: i64) -> i64 {
     let (q, r) = (n / d, std.i64.abs(n % d))
     if r * 2 > d || (r * 2 == d && q & 1 == 1) { if n < 0 { q - 1 } else { q + 1 } } else { q }
 }
@@ -365,25 +381,48 @@ priv fn Isle.main(isle: Isle, view: View) -> u64 {
 /// Into at most so many bands is a picture cut. Each goes over all of the island, so with more there is little left to win.
 const BANDS_MAX: u64 = 6
 
-/// Draws the island from a point of view, in a picture of this size.
-pub fn draw(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen { band(isle, view, width, height, hqr.depth.Band { from: 0, to: height }) }
+/// Draws the island from a point of view, in a picture of this size. `veils` is what `Isle.veils` found.
+pub fn draw(isle: Isle, view: View, width: u64, height: u64, veils: Vec<Veil> = []) -> hqr.depth.Screen { band(isle, view, width, height, veils, hqr.depth.Band { from: 0, to: height }) }
 
 /// The same by as many threads as there are, each a band of rows of its own.
-pub fn draw_shared(isle: Isle, view: View, width: u64, height: u64) -> hqr.depth.Screen needs { std.tasks.Tasks } {
+pub fn draw_shared(isle: Isle, view: View, width: u64, height: u64, veils: Vec<Veil> = []) -> hqr.depth.Screen needs { std.tasks.Tasks } {
     let count = std.num.min(std.tasks.Tasks.width(), BANDS_MAX)
-    if count <= 1 { return draw(isle, view, width, height) }
-    hqr.depth.joined(std.tasks.par_map(hqr.depth.bands(height, count)) { b => band(isle, view, width, height, b) })
+    if count <= 1 { return draw(isle, view, width, height, veils) }
+    hqr.depth.joined(std.tasks.par_map(hqr.depth.bands(height, count)) { b => band(isle, view, width, height, veils, b) })
 }
 
-fn band(isle: Isle, view: View, width: u64, height: u64, rows_of: hqr.depth.Band) -> hqr.depth.Screen {
-    let screen = hqr.depth.Screen.part(width, height, isle.haze, rows_of)
-    let (mid_x, mid_z) = (view.x >> 15, view.z >> 15)
+/// How a view stands to the ground of its own square, and where from: back from what it looks at, along the line of sight.
+priv fn View.eye(view: View, width: u64, height: u64) -> (Eye, [i64; 3]) {
     let rows = turning(view.tilt, view.turn)
-    // Back from what it looks at, along the line of sight.
     let (tx, ty, tz) = (view.x & (SQUARE - 1), view.y, view.z & (SQUARE - 1))
     let (rx, ry, rz) = (dot(rows[0], tx, ty, tz), dot(rows[1], tx, ty, tz), dot(rows[2], tx, ty, tz) + view.distance)
     let at: [i64; 3] = [0; 3]
     for i in 0..3 { at[i] = rounded(rows[0][i] * rx + rows[1][i] * ry + rows[2][i] * rz) }
+    let e = eye(rows, at, view.zoom, width, height)
+    e.skirt = view.skirt && !view.close
+    if view.close { e.near = hqr.near.CUT }
+    (e, at)
+}
+
+/// The same for the square `dx` and `dz` further, whose own corner counts there.
+priv fn View.eye_at(view: View, at: [i64; 3], dx: i64, dz: i64, width: u64, height: u64) -> Eye {
+    let (own, _) = view.eye(width, height)
+    let e = eye(own.rows, [at[0] - dx * SQUARE, at[1], at[2] - dz * SQUARE], view.zoom, width, height)
+    e.skirt = own.skirt
+    e.near = own.near
+    e
+}
+
+priv fn View.standing(view: View, from: hqr.model.Point, light: hqr.model.Point, dx: i64, dz: i64) -> hqr.standing.Eye {
+    let e = hqr.standing.Eye.new(view.tilt, view.turn, hqr.model.Point { x: from.x - dx * SQUARE, y: from.y, z: from.z - dz * SQUARE }, light, view.zoom, NEAREST)
+    e.close = view.close
+    e
+}
+
+fn band(isle: Isle, view: View, width: u64, height: u64, veils: Vec<Veil>, rows_of: hqr.depth.Band) -> hqr.depth.Screen {
+    let screen = hqr.depth.Screen.part(width, height, isle.haze, rows_of)
+    let (mid_x, mid_z) = (view.x >> 15, view.z >> 15)
+    let (e, at) = view.eye(width, height)
     // The fog and the sky are the middle square's, or any square's where that is sea.
     let own = isle.at(mid_x, mid_z)
     if isle.squares.is_empty() { return screen }
@@ -394,28 +433,24 @@ fn band(isle: Isle, view: View, width: u64, height: u64, rows_of: hqr.depth.Band
     for (dx, dz) in AROUND[((view.turn >> 10) & 3).to_u64()] {
         if dx == 0 && dz == 0 { continue }
         let n = isle.at(mid_x + dx, mid_z + dz)
-        let e = eye(rows, [at[0] - dx * SQUARE, at[1], at[2] - dz * SQUARE], view.zoom, width, height)
-        e.skirt = view.skirt
+        let e = view.eye_at(at, dx, dz, width, height)
         if n > 0 {
             alone = false
             fog = isle.squares[n - 1].fog
-            let from = hqr.model.Point { x: stand.x - dx * SQUARE, y: stand.y, z: stand.z - dz * SQUARE }
-            let row = things_on(mut screen, isle, isle.squares[n - 1], hqr.standing.Eye.new(view.tilt, view.turn, from, light, view.zoom, NEAREST), view.secrets)
+            let row = things_on(mut screen, isle, n, view.standing(stand, light, dx, dz), view.secrets, veils)
             ground(mut screen, isle, isle.squares[n - 1], e, row)
-            sea(mut screen, isle, isle.squares[n - 1].sea, e, fog)
+            sea(mut screen, isle, isle.squares[n - 1].seas(view.close), e, fog)
         } else {
             sea(mut screen, isle, 65535, e, fog)
         }
     }
     fog = isle.squares[main].fog
-    let e = eye(rows, at, view.zoom, width, height)
-    e.skirt = view.skirt
     if own > 0 {
-        let row = things_on(mut screen, isle, isle.squares[own - 1], hqr.standing.Eye.new(view.tilt, view.turn, stand, light, view.zoom, NEAREST), view.secrets)
+        let row = things_on(mut screen, isle, own, view.standing(stand, light, 0, 0), view.secrets, veils)
         ground(mut screen, isle, isle.squares[own - 1], e, row)
     }
     // The game only reads the square's own parts again if it drew another one.
-    sea(mut screen, isle, if own > 0 && !alone { isle.squares[own - 1].sea } else { 65535 }, e, fog)
+    sea(mut screen, isle, if own > 0 && !alone { isle.squares[own - 1].seas(view.close) } else { 65535 }, e, fog)
     let part = SQUARE / SEA_PARTS
     for i in 0..SEA_PARTS * 3 {
         for j in 0..SEA_PARTS * 3 {
@@ -426,8 +461,8 @@ fn band(isle: Isle, view: View, width: u64, height: u64, rows_of: hqr.depth.Band
     screen
 }
 
-/// Draws what stands on a square, the furthest first. Answers the row of the shade table used last.
-priv fn things_on(mut screen: hqr.depth.Screen, isle: Isle, s: Square, e: hqr.standing.Eye, secrets: bool) -> u64 {
+/// What stands on a square and can be drawn, the furthest first; `key` is how far the eye is from it, below 0.
+priv fn Square.in_view(s: Square, e: hqr.standing.Eye, secrets: bool) -> Vec<hqr.sort.Item> {
     let order: Vec<hqr.sort.Item> = []
     for i in 0..s.things.len() {
         let t = s.things[i]
@@ -438,18 +473,90 @@ priv fn things_on(mut screen: hqr.depth.Screen, isle: Isle, s: Square, e: hqr.st
             far = far || e.away(hqr.model.Point { x, y: t.low.y, z }) > s.fog.far
         }
         let away = e.away(t.at)
-        if !far && away >= NEAREST { order.push(hqr.sort.Item { key: -away, id: i }) }
+        if !far && (away >= NEAREST || e.close && t.corners().any({ p => e.away(p) > hqr.near.CUT })) { order.push(hqr.sort.Item { key: -away, id: i }) }
     }
     hqr.sort.sort(mut order)
+    order
+}
+
+/// The corners of its box.
+priv fn Thing.corners(t: Thing) -> Vec<hqr.model.Point> {
+    [hqr.model.Point { x: if k & 1 != 0 { t.high.x } else { t.low.x }, y: if k & 2 != 0 { t.high.y } else { t.low.y }, z: if k & 4 != 0 { t.high.z } else { t.low.z } } for k in 0..8u64]
+}
+
+/// Draws what stands on square `n`. Answers the row of the shade table used last.
+priv fn things_on(mut screen: hqr.depth.Screen, isle: Isle, n: u64, e: hqr.standing.Eye, secrets: bool, veils: Vec<Veil>) -> u64 {
+    let s: view Square = isle.squares[n - 1]
     let row = isle.level
-    for o in order {
+    for o in s.in_view(e, secrets) {
         let t = s.things[o.id]
         let fog = s.fog.step(-o.key).to_u64() * 16
         row = fog + isle.level
         let .Some(m) = isle.bodies[t.body] else { continue }
-        hqr.standing.draw(mut screen, m, e, t.at, t.turn, s.fog, fog, isle.level, isle.coats)
+        if veils.contains(Veil { square: n, thing: o.id }) {
+            let (pixels, depth) = (screen.pixels.clone(), screen.depth.clone())
+            hqr.standing.draw(mut screen, m, e, t.at, t.turn, s.fog, fog, isle.level, isle.coats)
+            screen.sieve(pixels, depth)
+        } else { hqr.standing.draw(mut screen, m, e, t.at, t.turn, s.fog, fog, isle.level, isle.coats) }
     }
     row
+}
+
+/// What has to be drawn see-through for somebody to be seen, if the view is `close`. `before` is what it was in the picture before, if this
+/// goes on from there.
+pub fn Isle.veils(isle: Isle, view: View, whom: Whom, before: Vec<Veil> = []) -> Vec<Veil> {
+    let out: Vec<Veil> = []
+    if !view.close || isle.squares.is_empty() { return out }
+    let (e, _) = view.eye(0, 0)
+    let (left, top) = (view.x >> 15, view.z >> 15)
+    let feet = e.corner(whom.x - left * SQUARE, whom.y, whom.z - top * SQUARE)
+    let head = e.corner(whom.x - left * SQUARE, whom.y + whom.high, whom.z - top * SQUARE)
+    let .Some(target) = hqr.near.target(feet, head, whom.wide / 2) else { return out }
+    let (stand, light) = eye_of(view, isle.squares[isle.main(view)])
+    for (dx, dz) in AROUND[0] {
+        let n = isle.at(left + dx, top + dz)
+        if n == 0 { continue }
+        let s: view Square = isle.squares[n - 1]
+        // Those of a square count together: two trees side by side hide somebody as a wall does.
+        let (all, was) = (0u64, false)
+        let found: Vec<(Veil, u64, bool)> = []
+        for o in s.in_view(view.standing(stand, light, dx, dz), view.secrets) {
+            let t = s.things[o.id]
+            let box: Vec<hqr.near.Corner> = [e.corner(p.x + dx * SQUARE, p.y, p.z + dz * SQUARE) for p in t.corners()]
+            if !whom.past && !box.any({ p => p.z < NEAREST }) || target.misses(box) { continue }
+            let .Some(m) = isle.bodies[t.body] else { continue }
+            let turn = turning(0, t.turn)
+            let spots: u64 = 0
+            let points: Vec<hqr.near.Corner> = [e.corner(t.at.x + dot(turn[0], p.x, p.y, p.z) + dx * SQUARE, t.at.y + dot(turn[1], p.x, p.y, p.z), t.at.z + dot(turn[2], p.x, p.y, p.z) + dz * SQUARE) for p in m.points]
+            for shape in m.shapes { if shape.corners >= 3 { spots |= target.covered([points[shape.points[i]] for i in 0..shape.corners]) } }
+            let v = Veil { square: n, thing: o.id }
+            let did = before.contains(v)
+            all |= spots
+            was = was || spots != 0 && did
+            found.push((v, spots, did))
+        }
+        if !hqr.near.hidden(all.popcount(), was) { continue }
+        for f in found { if hqr.near.shares(f.1.popcount(), f.2) { out.push(f.0) } }
+    }
+    out
+}
+
+/// Which parts of the sea are drawn. When the ground is cut off `close` by, one could see past its edge: then the sea is
+/// under it too, but not where the ground goes below it or has a hole, for a stair or a well.
+priv fn Square.seas(s: Square, close: bool) -> i64 {
+    if !close { return s.sea }
+    let out = s.sea
+    let side = TILES / SEA_PARTS.to_u64()
+    for b in 0..(SEA_PARTS * SEA_PARTS).to_u64() {
+        let (left, top) = (b % SEA_PARTS.to_u64() * side, b / SEA_PARTS.to_u64() * side)
+        let dry = s.sea >> b.to_i64() & 1 == 0
+        for z in top..=top + side { for x in left..=left + side { dry = dry && s.heights[z * CORNERS + x] >= SEA_LEVEL } }
+        for z in top..top + side {
+            for x in left..left + side { for h in 0..2u64 { dry = dry && s.halves[(z * TILES + x) * 2 + h] & 0xF0 != 0 } }
+        }
+        if dry { out |= 1 << b.to_i64() }
+    }
+    out
 }
 
 priv fn sea(mut screen: hqr.depth.Screen, isle: Isle, parts: i64, e: Eye, fog: hqr.depth.Fog) {
@@ -472,7 +579,7 @@ priv fn flat(mut screen: hqr.depth.Screen, isle: Isle, patch: hqr.depth.Patch, c
         p.v = SPREAD[i].1
         around.push(p)
     }
-    around = hqr.depth.sliced(around, NEAREST + 1, true)
+    around = hqr.depth.sliced(around, e.near + 1, true)
     if around.is_empty() { return }
     around = hqr.depth.sliced(around, fog.far, false)
     if around.is_empty() { return }
@@ -494,7 +601,7 @@ priv fn ground(mut screen: hqr.depth.Screen, isle: Isle, s: Square, e: Eye, firs
     let spots: Vec<Spot> = []
     for i in 0..CORNERS * CORNERS {
         let p = e.away((i % CORNERS).to_i64() * TILE, s.heights[i], (i / CORNERS).to_i64() * TILE)
-        if p.z <= NEAREST { spots.push(Spot { near: true }) }
+        if p.z <= NEAREST { spots.push(Spot { away: p.z, near: true }) }
         else if p.z >= s.fog.far { spots.push(Spot {}) }
         else {
             let (x, y) = e.seen(p)
@@ -521,7 +628,10 @@ priv fn ground(mut screen: hqr.depth.Screen, isle: Isle, s: Square, e: Eye, firs
         if all {
             if past != 0 || (s.halves[tile * 2] | s.halves[tile * 2 + 1]) & 0xF0 == 0 { continue }
             row = s.fog.step(spots[i].away).to_u64() * 16 + isle.level
-            tiled(mut screen, isle, s, tile, around, spots)
+            tiled(mut screen, isle, s, tile, around, spots, e)
+        } else if near && e.near < NEAREST {
+            // Not if a corner is beyond the fog.
+            if around[..].all({ c => spots[c].ok || spots[c].near }) { tiled(mut screen, isle, s, tile, around, spots, e) }
         } else if near && e.skirt { skirt(mut screen, isle, s, row, around, spots, e) }
     }
 }
@@ -543,11 +653,30 @@ priv fn skirt(mut screen: hqr.depth.Screen, isle: Isle, s: Square, row: u64, aro
 /// The corners of a tile's two triangles, by which way it is split.
 const SPLIT: [[[u64; 3]; 2]; 2] = [[[0, 1, 2], [2, 3, 0]], [[3, 0, 1], [1, 2, 3]]]
 
-priv fn tiled(mut screen: hqr.depth.Screen, isle: Isle, s: Square, tile: u64, around: [u64; 4], spots: Vec<Spot>) {
+/// Half a tile, cut if `from` says where its corners are from the eye. Answers whether it was cut off at the picture's sides.
+priv fn laid(mut screen: hqr.depth.Screen, isle: Isle, fog: hqr.depth.Fog, lens: hqr.near.Lens, from: Vec<hqr.near.Corner>, shape: Vec<hqr.depth.Corner>, paint: hqr.depth.Paint) -> bool {
+    if from.is_empty() { return hqr.depth.polygon(mut screen, shape, paint, isle.ground, fog) }
+    let corners = [hqr.near.Corner { u: shape[i].u, v: shape[i].v, light: shape[i].light, ..from[i] } for i in 0..3u64]
+    for part in lens.parts(corners, false, fog, 0) { let _ = hqr.depth.polygon(mut screen, part, paint, isle.ground, fog) }
+    true
+}
+
+priv fn tiled(mut screen: hqr.depth.Screen, isle: Isle, s: Square, tile: u64, around: [u64; 4], spots: Vec<Spot>, e: Eye) {
     let bits: [u32; 2] = [s.halves[tile * 2], s.halves[tile * 2 + 1]]
     let split = SPLIT[((bits[0] >> 16) & 1).to_u64()]
     // Rows of the shade table: 16 for each step into the fog, one for each shade.
     let rows = s.fog.step(spots[around[0]].away).to_u64() * 4096
+    // Its corners from the eye, if it reaches nearer than the game draws.
+    let from: Vec<hqr.near.Corner> = []
+    if around[..].any({ c => spots[c].near }) {
+        for c in around {
+            let p = e.corner((c % CORNERS).to_i64() * TILE, s.heights[c], (c / CORNERS).to_i64() * TILE)
+            if spots[c].ok { p.placed = .Some((spots[c].x.to_i32(), spots[c].y.to_i32())) }
+            from.push(p)
+        }
+        if !from.any({ p => p.z > e.near }) { return }
+    }
+    let lens = hqr.near.Lens { zoom: e.zoom, mid_x: e.wide / 2, mid_y: e.high / 2 }
     for h in 0..2 {
         let (textured, plain) = ((bits[h] >> 4) & 3, (bits[h] >> 6) & 3)
         if textured == 0 && plain == 0 { continue }
@@ -559,14 +688,16 @@ priv fn tiled(mut screen: hqr.depth.Screen, isle: Isle, s: Square, tile: u64, ar
             sum += light
             shape.push(hqr.depth.Corner { x: spot.x, y: spot.y, z: s.fog.depth(spot.away), light })
         }
-        if !hqr.depth.faces(shape[0], shape[1], shape[2]) { continue }
+        let cuts = !from.is_empty()
+        if !(if cuts { hqr.near.faces(from[split[h][0]], from[split[h][1]], from[split[h][2]]) } else { hqr.depth.faces(shape[0], shape[1], shape[2]) }) { continue }
+        let cut_from: Vec<hqr.near.Corner> = if cuts { [from[split[h][i]] for i in 0..3u64] } else { [] }
         let shade = ((sum * 21845) >> 24).to_u64()
         let column = (bits[h] & 15).to_u64() * 16 + 11
         if plain > 0 {
             let dither = plain == 3
             let paint = if plain == 1 { hqr.depth.Paint.Even(isle.ground.shades[rows + isle.level * 256 + (column + shade) % 256]) }
                 else { hqr.depth.Paint.Table { at: rows + column, dither } }
-            let cut = hqr.depth.polygon(mut screen, shape, paint, isle.ground, s.fog)
+            let cut = laid(mut screen, isle, s.fog, lens, cut_from, shape, paint)
             // The game leaves the changed light for the texture on top.
             if dither && !cut { for i in 0..3 { shape[i].light = hqr.depth.roomy(shape[i].light) } }
         }
@@ -583,7 +714,7 @@ priv fn tiled(mut screen: hqr.depth.Screen, isle: Isle, s: Square, tile: u64, ar
                 2 => hqr.depth.Paint.Flat { patch: GROUND, row: rows + shade * 256, cut }
                 _ => hqr.depth.Paint.Lit { patch: GROUND, row: rows, cut, dither: false }
             }
-            hqr.depth.polygon(mut screen, shape, paint, isle.ground, s.fog)
+            laid(mut screen, isle, s.fog, lens, cut_from, shape, paint)
         }
     }
 }

@@ -49,6 +49,7 @@ things in it, who live there by their scripts, and its ways out lead on to the n
 | **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another of LBA2's planets or islands |
 | **R** | Turn an open model; from a piece of music or a voice, go to a room or island where it is heard |
 | **H**, **M** | Over an island, show what the story hides, and hide the map |
+| **C** | Over an island, keep what the game leaves out close to the eye, and see whoever you follow through walls and trees |
 | **M** | In a room, go to its music |
 | **B** | Light or dark behind sprites and bricks |
 | **F** | Full screen |
@@ -57,7 +58,7 @@ In something open, drag or use the arrow keys to move, turn or fly, and **+** an
 Down take a room apart by its layers, go through a model's animations, or rise and sink over an island. **[** and
 **]** cut a room open from the front. In a room, **D** marks a way out and
 Enter goes through it, or click it. Click somebody, or press **S**, to read their scripts in words and start their tracks. What they say there can be clicked to hear it, and **V** plays the next line. **T** takes the people out, and **H** adds those the game hides. All but the doors and **H** is the same over an island.
-The keys named in the band below can be clicked too, so the mouse does most things. Only by key are, among others, finding by name with `/`, cutting a room open and **H**.
+The keys named in the band below can be clicked too, so the mouse does most things. Only by key are, among others, finding by name with `/`, cutting a room open, **H** and **C**.
 [More about each](docs/viewer.md).
 
 ## For AI agents

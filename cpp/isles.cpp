@@ -1,10 +1,12 @@
 // Draws LBA2's islands with lba2cc's own code (SOURCES/3DEXT and what it stands on), for comparison
-// with `hqr-blood isles`: reads what that drew from stdin, a header of 13 numbers and the picture's
-// pixels for each view, and says which differ. The GPL-2.0 sources come from a checkout.
+// with `hqr-blood isles`: reads what that drew from stdin, a header of 21 numbers and the picture's
+// pixels for each view, and says which differ. A view is as the 1997 game has it, or with lba2cc's fix_near_scenery
+// and somebody to be seen through what hides them. The GPL-2.0 sources come from a checkout.
 #include TERRAIN_CPP
 #include VAR_EXT_CPP
 #include LOADISLE_CPP
 #include DECORS_CPP
+#include NEARSCENERY_CPP
 #include LZ_CPP
 #include "archive.h"
 #include <algorithm>
@@ -25,12 +27,6 @@ S16 ListVarGame[1024];
 U32 IsleObjMem, CubeInfosMem, ListDecorsMem, MapPGroundMem, ListTexDefMem, MapSommetYMem, MapIntensityMem;
 extern "C" { PTR_U8 BufSpeak; }
 S32 RetailFix_On(T_RETAIL_FIX) { return 1; }
-// lba2cc's fix_near_scenery is off, as NearCut stays 0: what comes too near the eye is left out, as in 1997.
-void NearScenery_Cube(S32, S32) {}
-S32 NearScenery_Hides(S32) { return 0; }
-void NearScenery_SeeThroughBegin(void) {}
-void NearScenery_SeeThroughEnd(void) {}
-
 static U32 clear_colour;
 void SetClearColor(U32 c) { clear_colour = c; }
 void BoxCls(S32, S32, S32, S32) { memset(canvas, clear_colour, ModeDesiredX * ModeDesiredY); }
@@ -95,8 +91,8 @@ int main(int argc, char **argv) {
     ListTriExt = order.data();
     PtrCLUTFog = PtrCLUTGouraud = look.data() + head[3], PalLevel = head[6], FogCoul = head[8];
 
-    S32 h[13], same = 0, wrong = 0;
-    while (fread(h, 4, 13, stdin) == 13) {
+    S32 h[21], same = 0, wrong = 0, close = 0, through = 0;
+    while (fread(h, 4, 21, stdin) == 21) {
         int W = h[0], H = h[1];
         std::vector<U8> mine(W * H);
         if (fread(mine.data(), 1, mine.size(), stdin) != mine.size()) return 1;
@@ -120,18 +116,30 @@ int main(int argc, char **argv) {
         ClearAniPoly();
         ClsTerrainZBuf();
         LoadCube(CurrentCubeX, CurrentCubeY);
+        // As AffGrilleExt has it. 13 is whether, 14 whether what hid them in the view before counts, then who it is.
+        if (h[13]) {
+            NearCut = NearScenery_Distance(), close++;
+            if (!h[14]) NearScenery_Reset();
+            T_NEAR_FOLLOWED who = {h[15], h[16], h[17], h[18], h[19], h[18] > 0, h[20]};
+            NearScenery_Begin(&who);
+        }
         DrawHorizon2ZBuf();
         AffichageTerrainZBuf();
         DrawSkySeaZBuf();
+        if (NearCut) {
+            int any = 0;
+            for (int c = 0; c < CubeCount; c++) for (int i = 0; i < Cubes[c].Count; i++) any |= Pieces[Cubes[c].First + i].Hides;
+            through += any, NearCut = 0;
+        }
         int bad = 0, first = -1;
         for (int i = 0; i < W * H; i++) if (canvas[i] != mine[i]) { if (!bad++) first = i; }
         if (!bad) { same++; continue; }
-        if (wrong++ < 6) fprintf(stderr, "%s view %d: %d of %d differ, first at %d,%d: %d not %d\n", argv[2], h[11], bad, W * H, first % W, first / W, mine[first], canvas[first]);
+        if (wrong++ < 6) fprintf(stderr, "%s view %d%s: %d of %d differ, first at %d,%d: %d not %d\n", argv[2], h[11], h[14] ? " (goes on)" : h[13] ? " (close)" : "", bad, W * H, first % W, first / W, mine[first], canvas[first]);
         if (getenv("SHOW") && atoi(getenv("SHOW")) == h[11]) {
             FILE *f = fopen("theirs.raw", "wb"); fwrite(canvas, 1, W * H, f); fclose(f);
             f = fopen("ours.raw", "wb"); fwrite(mine.data(), 1, W * H, f); fclose(f);
         }
     }
-    printf("%s: %d views the same, %d differ\n", argv[2], same, wrong);
+    printf("%s: %d views the same, %d differ, %d close by, %d of them through something\n", argv[2], same, wrong, close, through);
     return wrong || !same;
 }

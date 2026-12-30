@@ -35,6 +35,8 @@ pub enum Msg {
     Fly(viewer.fly.Way, i64)
     /// What the story hides at its start on an island, or not.
     Reveal
+    /// An island drawn up to near the eye, with whoever is followed seen through what hides them, or as in the game.
+    Clear
     /// The small map over an island, or none.
     Map
     /// The mouse took hold of what is open here, or has dragged it here.

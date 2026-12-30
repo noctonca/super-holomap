@@ -142,6 +142,17 @@ priv fn Crowd.spot(c: Crowd, s: State, host: u64, who: u64) -> hqr.scene.Spot {
     if who == 0 { s.hosts[host].cast.scene.start } else { c.troops[host].world.people[who].walker.at }
 }
 
+/// Whom the panel is about, for the view to be clear of what hides them, if they can be seen at all. Twinsen isn't there.
+fn Crowd.whom(c: Crowd, s: State) -> Option<hqr.isle.Whom> {
+    let .Some(p) = s.panel else { return .None }
+    let .Some(f) = s.fly else { return .None }
+    if !f.clear || !s.folk || p.who == 0 || s.host >= c.troops.len() { return .None }
+    let w: view hqr.walk.Walker = c.troops[s.host].world.people[p.who].walker
+    if w.shown() < 0 || w.is_unseen() && !f.secrets { return .None }
+    let square = s.hosts[s.host].square
+    .Some(hqr.isle.Whom { x: w.at.x + square.0 * hqr.isle.SQUARE, y: w.at.y, z: w.at.z + square.1 * hqr.isle.SQUARE, high: w.box[3], wide: w.box[1] - w.box[0] })
+}
+
 /// Brings everybody up to this moment, and the view to whom it is about. Whether anything beside the picture is new.
 fn Crowd.goes_on(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, isle: hqr.isle.Isle, mut view: viewer.fly.View, step: u64) -> bool needs { std.sys.Clock } {
     let until = std.sys.Clock.now() + GATHER_NS
@@ -322,6 +333,8 @@ fn State.flight_words(s: State) -> Vec<(viewer.look.Area, str, str, Msg)> {
     out.push((box, if f.circles { "Stop" } else { "Circle" }, "Fly around by itself, or stop", .Play))
     box.x += 72
     out.push((box, if f.secrets { "Hide" } else { "Hidden" }, "Show what the story hides, or not", .Reveal))
+    box.x += 72
+    out.push((box, if f.clear { "1997" } else { "Clear" }, if f.clear { "Leave out what is close to the eye, as the game does" } else { "Cut what is close to the eye, and see whoever you follow through what hides them" }, .Clear))
     box.x += 72
     if s.panel is .Some(_) && s.voices() is .Some(_) { out.push((box, if s.voiced { "Quiet" } else { "Voices" }, if s.voiced { "Hear nobody" } else { "Hear what they say" }, .Voiced)) }
     out

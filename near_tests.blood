@@ -1,0 +1,46 @@
+namespace hqr.near
+
+const LENS: Lens = Lens { zoom: 600, mid_x: 320, mid_y: 240 }
+
+priv fn at(x: i64, y: i64, z: i64) -> Corner { Corner { x, y, z } }
+
+test "a shape is cut where the eye is, and left alone further away" {
+    let fog = hqr.depth.Fog.new(12000, 48000)
+    let far: Vec<Corner> = [at(-900, 0, 5000), at(900, 0, 5000), at(0, 900, 6000)]
+    assert LENS.parts(far, false, fog, 0).len() == 1
+    // From right under the eye into the distance: in strips, as its texture would swim otherwise.
+    let floor: Vec<Corner> = [at(-900, -500, -4000), at(900, -500, -4000), at(0, -500, 9000)]
+    let strips = LENS.parts(floor, false, fog, 0)
+    assert strips.len() == 6 && LENS.parts(floor, true, fog, 0).len() == 1
+    let nearest = fog.depth(CUT)
+    for part in strips { for c in part { assert c.z >= nearest } }
+    // Behind the eye, and beside the picture.
+    assert LENS.parts([at(0, 0, 10), at(9, 0, 10), at(0, 9, 900)], false, fog, 0).is_empty()
+    assert LENS.parts([at(9000, 0, 2000), at(9900, 0, 2000), at(9000, 90, 4000)], false, fog, 0).is_empty()
+}
+
+test "two shapes that share an edge are cut at the same places of it" {
+    let (a, b) = (at(-777, -501, -3210), at(1234, 333, 7654))
+    for side in [Side.Beyond(CUT), Side.Before(2000), Side.Right, Side.Top] {
+        let (one, two) = (crossing(a, LENS.inside(a, side), b, LENS.inside(b, side)), crossing(b, LENS.inside(b, side), a, LENS.inside(a, side)))
+        assert (one.x, one.y, one.z) == (two.x, two.y, two.z)
+    }
+}
+
+/// A wall as wide as high, seen from its front.
+priv fn wall(z: i64, x: i64) -> Vec<Corner> { [at(x - 900, -900, z), at(x + 900, -900, z), at(x + 900, 900, z), at(x - 900, 900, z)] }
+
+test "somebody is hidden by what is before them, not by what is beside or behind them" {
+    let .Some(t) = target(at(0, -700, 8000), at(0, 700, 8000), 300) else { fail hqr.isle.Fault.NoBody { body: 0 } }
+    assert t.spots.len() == SPOTS
+    assert t.covered(wall(4000, 0)).popcount() == SPOTS
+    assert t.covered(wall(9000, 0)) == 0 && t.covered(wall(4000, 2500)) == 0
+    // Cut off before the eye, and seen from its other side.
+    assert t.covered(wall(900, 0)) == 0
+    let back = wall(4000, 0)
+    back.reverse()
+    assert t.covered(back) == 0
+    let half = t.covered(wall(4000, 900)).popcount()
+    assert half == SPOTS / 2 && hidden(half, false) && !hidden(half - 1, false) && hidden(half - 1, true)
+    assert target(at(0, 0, 500), at(0, 900, 500), 300) is .None
+}

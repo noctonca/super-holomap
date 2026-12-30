@@ -1,0 +1,192 @@
+/// Land and things that reach nearer to the eye than the 1997 game draws them. It leaves out a whole shape if one corner is
+/// nearer than `hqr.isle.NEAREST`. lba2cc cuts such shapes nearer by instead and draws the rest, and draws what then hides
+/// somebody see-through: `LIB386/pol_work/NEARCUT.CPP` and `SOURCES/NEARSCENERY_COVER.H`, in whole numbers as there.
+namespace hqr.near
+
+/// Where they are cut, from the eye.
+pub const CUT: i64 = 1000
+/// Corners further than this from the middle, in pixels, are cut off before they are placed.
+const REACH: i64 = 16000
+/// Above this a share of an edge is taken more roughly.
+const SHARE_MAX: i64 = 0x3FFFFFFF
+/// Nothing is this far from the eye, three squares and a model's reach. In a damaged file it can be, and its numbers would
+/// be too large to reckon with.
+const FAR: i64 = 1 << 18
+/// Spots of somebody up and across.
+const ROWS: i64 = 6
+const COLS: i64 = 6
+const SPOTS: u64 = 36
+
+/// A corner from the eye: right, up and into the picture. `placed` is where it is in the picture, if it can be placed as
+/// ever: so an edge that is shared with a shape drawn whole has no gap.
+@derive(Copy)
+struct Corner { x: i64, y: i64, z: i64, u: i64 = 0, v: i64 = 0, light: i64 = 0, placed: Option<(i32, i32)> = .None }
+
+/// How large things are, and the middle of the picture.
+@derive(Copy)
+struct Lens { zoom: i64, mid_x: i64, mid_y: i64 }
+
+@derive(Copy)
+enum Side { Beyond(i64), Before(i64), Right, Left, Top, Bottom }
+
+const EDGES: [Side; 4] = [Side.Right, Side.Left, Side.Top, Side.Bottom]
+
+/// Whether a shape with these first corners faces the eye, wherever they are.
+fn faces(a: Corner, b: Corner, c: Corner) -> bool { !a.strays() && !b.strays() && !c.strays() && volume(a, b, c) >= 0 }
+
+priv fn Corner.strays(p: Corner) -> bool { std.i64.abs(p.x) > FAR || std.i64.abs(p.y) > FAR || std.i64.abs(p.z) > FAR }
+
+priv fn volume(a: Corner, b: Corner, c: Corner) -> i64 {
+    a.x * (b.y * c.z - b.z * c.y) - a.y * (b.x * c.z - b.z * c.x) + a.z * (b.x * c.y - b.y * c.x)
+}
+
+/// How far inside a side a corner is.
+fn Lens.inside(l: Lens, p: Corner, side: Side) -> i64 {
+    match side {
+        .Beyond(at) => p.z - at
+        .Before(at) => at - p.z
+        .Right => REACH * p.z - p.x * l.zoom
+        .Left => REACH * p.z + p.x * l.zoom
+        .Top => REACH * p.z - p.y * l.zoom
+        .Bottom => REACH * p.z + p.y * l.zoom
+    }
+}
+
+/// Where an edge meets a side. Counted from its further end, so that both shapes that share it get the same corner.
+fn crossing(p: Corner, p_in: i64, q: Corner, q_in: i64) -> Corner {
+    let turned = q.z > p.z || q.z == p.z && (q.x > p.x || q.x == p.x && q.y > p.y)
+    let (a, a_in, b, b_in) = if turned { (q, q_in, p, p_in) } else { (p, p_in, q, q_in) }
+    let (part, whole) = (std.i64.abs(a_in), std.i64.abs(a_in - b_in))
+    while whole > SHARE_MAX {
+        part >>= 1
+        whole >>= 1
+    }
+    let at: [i64; 6] = [a.x, a.y, a.z, a.u, a.v, a.light]
+    let to: [i64; 6] = [b.x, b.y, b.z, b.u, b.v, b.light]
+    for i in 0..6 { at[i] += hqr.isle.nearest((to[i] - at[i]) * part, whole) }
+    Corner { x: at[0], y: at[1], z: at[2], u: at[3], v: at[4], light: at[5] }
+}
+
+/// What is left of a shape on one side.
+priv fn Lens.kept(l: Lens, corners: Vec<Corner>, side: Side) -> Vec<Corner> {
+    let out: Vec<Corner> = []
+    if corners.len() < 3 { return out }
+    let last = corners[corners.len() - 1]
+    let was = l.inside(last, side)
+    for p in corners {
+        let is = l.inside(p, side)
+        if (is >= 0) != (was >= 0) {
+            let new = crossing(p, is, last, was)
+            match side {
+                .Beyond(at) | .Before(at) => { new.z = at }
+                _ => {}
+            }
+            out.push(new)
+        }
+        if is >= 0 { out.push(p) }
+        last = p
+        was = is
+    }
+    out
+}
+
+/// Whether all of it is past one side of the picture.
+priv fn Lens.misses(l: Lens, corners: Vec<Corner>) -> bool {
+    let (wide, high) = (l.mid_x + 2, l.mid_y + 2)
+    corners.all({ p => p.x * l.zoom > p.z * wide }) || corners.all({ p => p.x * l.zoom < -p.z * wide })
+        || corners.all({ p => p.y * l.zoom > p.z * high }) || corners.all({ p => p.y * l.zoom < -p.z * high })
+}
+
+/// What there is to draw of a shape without corners that point inwards: one part if its texture `follows` the depth, or else
+/// strips, each a quarter further than the last, as a texture and a depth that go evenly over the picture are only right
+/// for what is about as far away all over. `w` is what `hqr.depth.Corner.w` is a share of.
+fn Lens.parts(l: Lens, corners: Vec<Corner>, follows: bool, fog: hqr.depth.Fog, w: i64) -> Vec<Vec<hqr.depth.Corner>> {
+    let out: Vec<Vec<hqr.depth.Corner>> = []
+    if l.misses(corners) { return out }
+    let at = CUT
+    let rest = l.kept(corners, Side.Beyond(at))
+    while rest.len() >= 3 {
+        at = std.num.min(at + at / 4 + 1, hqr.isle.NEAREST)
+        if follows || !rest.any({ p => p.z > at }) {
+            l.place(rest, fog, w, mut out)
+            break
+        }
+        l.place(l.kept(rest, Side.Before(at)), fog, w, mut out)
+        rest = l.kept(rest, Side.Beyond(at))
+        if at >= hqr.isle.NEAREST {
+            l.place(rest, fog, w, mut out)
+            break
+        }
+    }
+    out
+}
+
+priv fn Lens.place(l: Lens, corners: Vec<Corner>, fog: hqr.depth.Fog, w: i64, mut out: Vec<Vec<hqr.depth.Corner>>) {
+    let left = corners.clone()
+    if left.any({ p => p.placed is .None && EDGES[..].any({ e => l.inside(p, e) < 0 }) }) { for e in EDGES { left = l.kept(left, e) } }
+    if left.len() < 3 { return }
+    out.push([l.placed(p, fog, w) for p in left])
+}
+
+priv fn Lens.placed(l: Lens, p: Corner, fog: hqr.depth.Fog, w: i64) -> hqr.depth.Corner {
+    let (x, y) = if p.placed is .Some(at) { (at.0.to_i64(), at.1.to_i64()) } else { (l.mid_x + hqr.isle.nearest(p.x * l.zoom, p.z), l.mid_y + hqr.isle.nearest(-p.y * l.zoom, p.z)) }
+    hqr.depth.Corner { x: hqr.model.short(x), y: hqr.model.short(y), z: fog.depth(p.z), light: p.light & 65535, u: p.u & 65535, v: p.v & 65535, w: w / p.z }
+}
+
+/// Somebody that a view follows: spots all over them, from the feet up, and the four corners around those.
+struct Target { spots: Vec<Corner>, corners: Vec<Corner> }
+
+/// From their feet to the top of their head, and `half` to each side. None if they aren't in front of the eye.
+fn target(feet: Corner, head: Corner, half: i64) -> Option<Target> {
+    if feet.z <= CUT || head.z <= CUT { return .None }
+    let spots: Vec<Corner> = []
+    for row in 0..ROWS {
+        for col in 0..COLS {
+            spots.push(Corner { x: up_to(feet.x, head.x, row) + half * (2 * col + 1 - COLS) / COLS, y: up_to(feet.y, head.y, row), z: up_to(feet.z, head.z, row) })
+        }
+    }
+    .Some(Target { spots, corners: [Corner { x: p.x + by, ..p } for (p, by) in [(feet, -half), (feet, half), (head, -half), (head, half)]] })
+}
+
+/// The middle of a row of spots.
+priv fn up_to(from: i64, to: i64, row: i64) -> i64 { from + (to - from) * (2 * row + 1) / (2 * ROWS) }
+
+/// How far a corner is to the right of another as the eye has it, and how far over it: only the sign counts.
+priv fn past(p: Corner, c: Corner) -> i64 { p.x * c.z - c.x * p.z }
+priv fn over(p: Corner, c: Corner) -> i64 { p.y * c.z - c.y * p.z }
+
+/// Whether all these are to one side of them as the eye has it, or further away, or one of them is nowhere.
+fn Target.misses(t: Target, all: Vec<Corner>) -> bool {
+    if all.any({ p => p.strays() }) { return true }
+    let c: view Vec<Corner> = t.corners
+    all.all({ p => c.all({ c => past(p, c) > 0 }) }) || all.all({ p => c.all({ c => past(p, c) < 0 }) })
+        || all.all({ p => c.all({ c => over(p, c) > 0 }) }) || all.all({ p => c.all({ c => over(p, c) < 0 }) })
+        || all.all({ p => p.z > c[0].z && p.z > c[2].z })
+}
+
+/// Which spots a shape of 3 or 4 corners is in front of, a bit for each. Only the side that it shows counts: a house hides
+/// nobody from an eye inside it.
+fn Target.covered(t: Target, shape: Vec<Corner>) -> u64 {
+    if t.misses(shape) { return 0 }
+    let out: u64 = 0
+    for i in 2..shape.len() {
+        let (a, b, c) = (shape[0], shape[i - 1], shape[i])
+        let all = volume(a, b, c)
+        if all <= 0 { continue }
+        for k in 0..SPOTS {
+            let to = t.spots[k]
+            let (u, v, w) = (volume(to, a, b), volume(to, b, c), volume(to, c, a))
+            if u < 0 || v < 0 || w < 0 || all >= u + v + w { continue }
+            let across = (u + v + w) / to.z
+            if across > 0 && all / across > CUT { out |= 1 << k }
+        }
+    }
+    out
+}
+
+/// Whether somebody with so many spots covered is hidden: from half of them on, and then until less than a sixth is. `was`
+/// is whether they were before, so that nothing comes and goes from one picture to the next.
+fn hidden(spots: u64, was: bool) -> bool { spots * (if was { 6 } else { 2 }) >= SPOTS }
+
+/// Whether something that covers so many is one of those that hide them, and doesn't only touch their edge.
+fn shares(spots: u64, was: bool) -> bool { spots >= (if was { 1 } else { 3 }) }

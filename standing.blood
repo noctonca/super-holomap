@@ -12,6 +12,8 @@ struct Eye {
     nearest: i64
     /// How far above the picture's middle it looks, in pixels.
     raise: i64 = 0
+    /// Shapes that reach nearer than `nearest` are cut off at `hqr.near.CUT` instead.
+    close: bool = false
 }
 
 fn Eye.new(tilt: i64, turn: i64, at: hqr.model.Point, light: hqr.model.Point, zoom: i64, nearest: i64) -> Eye {
@@ -35,11 +37,12 @@ fn draw_leaning(mut s: hqr.depth.Screen, m: hqr.model.Model, e: Eye, at: hqr.mod
     if view.shows(s.width, s.height) { draw_seen(mut s, m, e, view, !m.glassy, fog, row, level, skin) }
 }
 
-/// A model in a pose as an eye sees it in a picture. The edges are those of its points.
-struct Sight { posed: hqr.model.Posed, seen: Vec<hqr.model.Seen>, left: i64, top: i64, right: i64, bottom: i64 }
+/// A model in a pose as an eye sees it in a picture. The edges are those of its points that have a place there. `from` is
+/// how the model stands to the eye, and `cuts` whether some of its shapes have to be cut.
+struct Sight { posed: hqr.model.Posed, seen: Vec<hqr.model.Seen>, left: i64, top: i64, right: i64, bottom: i64, from: hqr.model.Point, cuts: bool }
 
 /// By its points alone: a ball that reaches into the picture doesn't count.
-fn Sight.shows(s: Sight, width: u64, height: u64) -> bool { s.left < width.to_i64() && s.top < height.to_i64() && s.right >= 0 && s.bottom >= 0 }
+fn Sight.shows(s: Sight, width: u64, height: u64) -> bool { s.cuts || s.left < width.to_i64() && s.top < height.to_i64() && s.right >= 0 && s.bottom >= 0 }
 
 fn sight(m: hqr.model.Model, pose: Vec<hqr.model.Joint>, e: Eye, at: hqr.model.Point, way: hqr.model.Matrix, width: u64, height: u64) -> Sight {
     let there = e.turned.rotate(at)
@@ -47,6 +50,7 @@ fn sight(m: hqr.model.Model, pose: Vec<hqr.model.Joint>, e: Eye, at: hqr.model.P
     let posed = hqr.model.pose_points(m, pose, hqr.model.times(e.turned, way), e.light)
     let (mid_x, mid_y) = ((width / 2).to_i64(), (height / 2).to_i64() - e.raise)
     let seen: Vec<hqr.model.Seen> = []
+    let cuts = false
     let (x0, y0, x1, y1) = (std.i64.MAX, std.i64.MAX, std.i64.MIN, std.i64.MIN)
     for p in posed.points {
         let near = -(p.z + z) < e.nearest
@@ -60,10 +64,22 @@ fn sight(m: hqr.model.Model, pose: Vec<hqr.model.Joint>, e: Eye, at: hqr.model.P
             y0 = std.num.min(y0, q.y)
             x1 = std.num.max(x1, q.x)
             y1 = std.num.max(y1, q.y)
-        }
+        } else { cuts = e.close }
         seen.push(q)
     }
-    Sight { posed, seen, left: x0, top: y0, right: x1, bottom: y1 }
+    Sight { posed, seen, left: x0, top: y0, right: x1, bottom: y1, from: hqr.model.Point { x, y, z }, cuts }
+}
+
+/// Whether a corner of the shape has no place in the picture, so that it has to be cut.
+priv fn Sight.breaks(s: Sight, shape: hqr.model.Shape) -> bool {
+    if s.cuts { for c in 0..shape.corners { if !s.seen[shape.points[c]].ok { return true } } }
+    false
+}
+
+/// Point `i` from the eye.
+priv fn Sight.corner(s: Sight, i: u64) -> hqr.near.Corner {
+    let (p, q) = (s.posed.points[i], s.seen[i])
+    hqr.near.Corner { x: p.x + s.from.x, y: p.y + s.from.y, z: -q.z, placed: if q.ok { .Some((q.x.to_i32(), q.y.to_i32())) } else { .None } }
 }
 
 /// The shapes that face the eye, the furthest first.
@@ -71,7 +87,10 @@ fn Sight.order(s: Sight, m: hqr.model.Model) -> Vec<(i64, u64)> {
     let order: Vec<(i64, u64)> = []
     for i in 0..m.shapes.len() {
         let shape = m.shapes[i]
-        if !hqr.model.visible(shape, s.seen) { continue }
+        if s.breaks(shape) {
+            // Balls and lines aren't cut.
+            if shape.corners < 3 || !hqr.near.faces(s.corner(shape.points[0]), s.corner(shape.points[1]), s.corner(shape.points[2])) { continue }
+        } else if !hqr.model.visible(shape, s.seen) { continue }
         let furthest = std.i64.MAX
         for c in 0..shape.corners { furthest = std.num.min(furthest, s.posed.points[shape.points[c]].z) }
         order.push((furthest, i))
@@ -84,21 +103,21 @@ fn Sight.order(s: Sight, m: hqr.model.Model) -> Vec<(i64, u64)> {
 fn draw_seen(mut s: hqr.depth.Screen, m: hqr.model.Model, e: Eye, view: Sight, nearest_first: bool, fog: hqr.depth.Fog, row: u64, level: u64, skin: hqr.fill.Skin) {
     let order = view.order(m)
     if m.sorted && nearest_first { order.reverse() }
-    for o in order { paint(mut s, m, m.shapes[o.1], view.seen, view.posed, e, fog, row * 256, level * 256, skin) }
+    for o in order { paint(mut s, m, m.shapes[o.1], view, e, fog, row * 256, level * 256, skin) }
 }
 
 /// `rows` is the byte of the shade table where the 16 shades for this fog start.
-priv fn paint(mut s: hqr.depth.Screen, m: hqr.model.Model, shape: hqr.model.Shape, seen: Vec<hqr.model.Seen>, posed: hqr.model.Posed, e: Eye, fog: hqr.depth.Fog, rows: u64, level: u64, skin: hqr.fill.Skin) {
+priv fn paint(mut s: hqr.depth.Screen, m: hqr.model.Model, shape: hqr.model.Shape, view: Sight, e: Eye, fog: hqr.depth.Fog, rows: u64, level: u64, skin: hqr.fill.Skin) {
     let corners: Vec<hqr.depth.Corner> = []
     for i in 0..shape.corners {
-        let p = seen[shape.points[i]]
-        corners.push(hqr.depth.Corner { x: p.x, y: p.y, z: fog.depth(-p.z), light: posed.lights[shape.points[i]], w: if p.z == 0 { 0 } else { hqr.model.NEARNESS / p.z } })
+        let p = view.seen[shape.points[i]]
+        corners.push(hqr.depth.Corner { x: p.x, y: p.y, z: fog.depth(-p.z), light: view.posed.lights[shape.points[i]], w: if p.z == 0 { 0 } else { hqr.model.NEARNESS / p.z } })
     }
     let even = rows + level
-    let shade = if shape.normal < posed.lights.len() { (posed.lights[shape.normal] >> 8).to_u64() } else { 0 }
+    let shade = if shape.normal < view.posed.lights.len() { (view.posed.lights[shape.normal] >> 8).to_u64() } else { 0 }
     let paint = match shape.kind {
         .Ball { radius, glass } => {
-            hqr.depth.disc(mut s, corners[0], radius * e.zoom / -seen[shape.points[0]].z, fogged(skin, even, shape.colour), glass)
+            hqr.depth.disc(mut s, corners[0], radius * e.zoom / -view.seen[shape.points[0]].z, fogged(skin, even, shape.colour), glass)
             return
         }
         .Line => {
@@ -123,12 +142,18 @@ priv fn paint(mut s: hqr.depth.Screen, m: hqr.model.Model, shape: hqr.model.Shap
         .Mirror { fill, texture, scale } => {
             for i in 0..shape.corners {
                 let p = shape.points[i]
-                let n = posed.matrices[m.turns_with[p]].rotate(m.normals[p])
+                let n = view.posed.matrices[m.turns_with[p]].rotate(m.normals[p])
                 corners[i].u = hqr.model.reflected(n.x, scale & 255)
                 corners[i].v = hqr.model.reflected(n.y, scale >> 8)
             }
             skinned(m.textures[texture], fill, rows, level, shade)
         }
+    }
+    if view.breaks(shape) {
+        let lens = hqr.near.Lens { zoom: e.zoom, mid_x: (s.width / 2).to_i64(), mid_y: (s.height / 2).to_i64() - e.raise }
+        let all = [hqr.near.Corner { u: corners[i].u & 65535, v: corners[i].v & 65535, light: corners[i].light & 65535, ..view.corner(shape.points[i]) } for i in 0..shape.corners]
+        for part in lens.parts(all, paint.follows(), fog, -hqr.model.NEARNESS) { let _ = hqr.depth.polygon(mut s, part, paint, skin, fog) }
+        return
     }
     let _ = hqr.depth.polygon(mut s, corners, paint, skin, fog)
 }

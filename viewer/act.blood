@@ -146,6 +146,9 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.view is .Some(_) { s.unseen = !s.unseen }
             if s.fly is .Some(fly) { s.fly = .Some(fly.reveal()) }
         }
+        .Clear => {
+            if s.fly is .Some(fly) { s.fly = .Some(fly.clears()) }
+        }
         .Map => {
             if s.fly is .Some(fly) { s.fly = .Some(fly.map()) }
         }

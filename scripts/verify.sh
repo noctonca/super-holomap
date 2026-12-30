@@ -103,7 +103,7 @@ isles() {
         ./build/hqr-blood isles "$n" 20 "$ASSETS/lba2-gog-dosbox" | ./build/hqr-cpp-isles "$ASSETS/lba2-gog-dosbox" "$n" "$w" "$l" > "$tmp/isle.$n" & jobs="$jobs $!"
     done
     for j in $jobs; do wait "$j"; done
-    cat "$tmp"/isle.* | awk '{ v += $2; d += $6 } END { print "same: " v " views of " NR " islands, pixel for pixel, as lba2cc draws them"; exit d != 0 || NR != 14 || v != 1380 }'
+    cat "$tmp"/isle.* | awk '{ v += $2; d += $6; t += $11 } END { print "same: " v " views of " NR " islands, pixel for pixel, as lba2cc draws them, " t " of them through what hides somebody"; exit d != 0 || NR != 14 || v != 4140 || t < 500 }'
 }
 holomap() {
     l1="$ASSETS/lba1-gog-dosbox"; l2="$ASSETS/lba2-gog-dosbox"

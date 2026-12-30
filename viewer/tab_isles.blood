@@ -7,10 +7,10 @@ const FLY_KEYS: [(str, str); 10] = [("Esc", "Back"), ("T", "People"), ("S", "Scr
 
 /// How an island was last drawn: from where, at which step of its water, with what over it, and at which step of whom.
 @derive(Eq)
-struct Flown { camera: hqr.isle.View, step: u64, mapped: bool, folk: bool, hosts: u64, walk: u64, framed: Vec<Met>, panel: Option<bool>, corner: u64 }
+struct Flown { camera: hqr.isle.View, veils: Vec<hqr.isle.Veil>, step: u64, mapped: bool, folk: bool, hosts: u64, walk: u64, framed: Vec<Met>, panel: Option<bool>, corner: u64 }
 
-/// An island without its people, from where and at which step of its water.
-struct Bare { camera: hqr.isle.View, step: u64, screen: hqr.depth.Screen }
+/// An island without its people, from where, what is see-through in it, and at which step of its water.
+struct Bare { camera: hqr.isle.View, veils: Vec<hqr.isle.Veil>, step: u64, screen: hqr.depth.Screen }
 
 fn State.gliding(s: State) -> bool { if s.fly is .Some(fly) { fly.glides() } else if s.globe is .Some(globe) { globe.hurries() } else { false } }
 
@@ -47,15 +47,17 @@ priv fn fly(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: 
     viewer.fly.park(mut s.parked, s.picked, view)
     g.ticked = .Some(now)
     let camera = view.camera(g.isle[0], s.layout.view())
+    let veils: Vec<hqr.isle.Veil> = []
+    if g.crowd.whom(s) is .Some(whom) { veils = g.isle[0].veils(camera, whom, if g.bare is .Some(b) { b.veils.clone() } else { [] }) }
     let step = s.moved_ns / WATER_NS
     if s.say(s.says_who() ?? view.says(g.isle[0], s.secrets()) ?? s.of_isle()) { changed = true }
-    let flown = Flown { camera, step, mapped: view.mapped, folk: s.folk, hosts: s.hosts.len(), walk: if s.crowded(camera) { walk } else { 0 }, framed: s.framed(), panel: if s.panel is .Some(p) { .Some(p.left) } else { .None }, corner: s.flight_words().len() }
+    let flown = Flown { camera, veils: veils.clone(), step, mapped: view.mapped, folk: s.folk, hosts: s.hosts.len(), walk: if s.crowded(camera) { walk } else { 0 }, framed: s.framed(), panel: if s.panel is .Some(p) { .Some(p.left) } else { .None }, corner: s.flight_words().len() }
     if g.flown == .Some(flown.clone()) { return changed }
     let box = s.layout.view()
     // While the view and the water stay as they are only people have to be painted again.
-    if !(g.bare is .Some(b) && b.camera == camera && b.step == step) {
+    if !(g.bare is .Some(b) && b.camera == camera && b.step == step && b.veils == veils) {
         if step > 0 { g.isle[0].flow(camera.x, camera.z, step) }
-        g.bare = .Some(Bare { camera, step, screen: viewer.fly.bare(g.isle[0], camera, box) })
+        g.bare = .Some(Bare { camera, veils: veils.clone(), step, screen: viewer.fly.bare(g.isle[0], camera, box, veils) })
     }
     let .Some(land) = g.bare else { return changed }
     let nobody: Vec<hqr.outdoors.Place> = []
@@ -88,6 +90,7 @@ priv fn isle_keys(mut v: ui.View<Msg>) {
     v.key(.Down, none, .Fly(.Ahead, -1))
     v.key(.Char { ch: 'm' }, none, .Map)
     v.key(.Char { ch: 'h' }, none, .Reveal)
+    v.key(.Char { ch: 'c' }, none, .Clear)
     v.key(.Char { ch: 't' }, none, .Folk)
     v.key(.Char { ch: 's' }, none, .About(.Next(1)))
     v.key(.Char { ch: 's' }, ui.Mods { shift: true }, .About(.Next(-1)))

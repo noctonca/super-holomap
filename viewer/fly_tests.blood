@@ -68,7 +68,8 @@ test "threads draw an island as one alone does" {
     isle.cliff(30, 9000)
     let v = middle()
     let box = viewer.layout.Layout {}.view()
-    for i in 0..8 {
+    for i in 0..16 {
+        v.clear = i >= 8
         let camera = v.camera(isle, box)
         let (_, seen, wide, high) = sized(camera, box)
         let alone = hqr.isle.draw(isle, seen, wide, high)
@@ -86,8 +87,9 @@ test "it climbs before a cliff comes, and never looks into the ground" {
     for i in 0..3 { palette[i] = 0 }
     let small = viewer.look.Area { x: 0, y: 0, w: 98, h: 52 }
     // Towards it, and then the other way, with the camera over the high ground behind.
-    for back in [0.0f64, 2048.0] {
+    for (back, clear) in [(0.0f64, false), (2048.0, false), (0.0, true), (2048.0, true)] {
         let v = middle()
+        v.clear = clear
         v.z += 14000.0
         v.turn = back
         let last = v.camera(isle, BOX).y
@@ -147,9 +149,9 @@ test "it goes around by itself until it is flown" {
 
 test "what is hidden and the map are kept with the view" {
     let isle = hqr.isle.flat_isle()?
-    let v = middle().reveal().map()
-    assert v.secrets && !v.mapped && v.moved && v.camera(isle, BOX).secrets
+    let v = middle().reveal().map().clears()
+    assert v.secrets && !v.mapped && v.moved && v.camera(isle, BOX).secrets && v.camera(isle, BOX).close
     assert v.says(isle) == .Some("Nothing is hidden here.") && middle().says(isle) is .None
-    for w in [v.still(), v.back(), v.circle(), v.push(.Up, 1.0), v.after(500)] { assert w.secrets && !w.mapped }
-    assert !v.reveal().secrets && v.map().mapped
+    for w in [v.still(), v.back(), v.circle(), v.push(.Up, 1.0), v.after(500)] { assert w.secrets && !w.mapped && w.clear }
+    assert !v.reveal().secrets && v.map().mapped && !v.clears().clear
 }

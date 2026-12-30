@@ -703,8 +703,10 @@ fn old_models(dir: str, part: u64, parts: u64, objects: bool) needs { std.sys.Fs
 
 /// Views of an island from all sides, heights and distances, `views` for each of its squares. Before
 /// each picture come its width and height, the square, what it looks at from the square's corner, the
-/// turn, tilt and distance, the zoom, its number, and the water's step. `cpp/isles.cpp` draws the
-/// same with lba2cc's code.
+/// turn, tilt and distance, the zoom, its number, and the water's step. Each view comes three times: as in the 1997 game,
+/// then with what is close by and somebody there to be seen, and that again a little later. So then come whether it is
+/// close, whether it goes on from the one before, and who is there: where, how high and wide, and whether anything may
+/// hide them. `cpp/isles.cpp` draws the same with lba2cc's code.
 fn isles(dir: str, name: str, views: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     for place in hqr.gallery.isles_in(dir)? {
         if place.file != name { continue }
@@ -729,13 +731,34 @@ fn isles(dir: str, name: str, views: u64) needs { std.sys.Fs, std.sys.Stdio } fa
                 // The water as it is after so many quarters of a second.
                 let step = (count % 25).to_u64()
                 if step > 0 { isle.flow(view.x, view.z, step) }
-                let picture = hqr.isle.draw(isle, view, width, height)
-                let out = std.bytes.Bytes.new()
-                for n in [width.to_i64(), height.to_i64(), square.0, square.1, x, view.y, z, view.turn, view.tilt, view.distance, view.zoom, count, step.to_i64()] {
-                    out.push_u32_le((n & 0xFFFFFFFF).to_u32())
+                let veils: Vec<hqr.isle.Veil> = []
+                let behind: Option<hqr.walk.Block> = if isle.land(square) is .Some(land) && !land.blocks.is_empty() { .Some(land.blocks[k.to_u64() % land.blocks.len()]) } else { .None }
+                for time in 0..3i64 {
+                    // Every second view then goes to somebody behind something.
+                    if time == 1 && count % 2 == 1 && behind is .Some(b) {
+                        let turn = view.turn.to_f64() * std.f64.TAU / 4096.0
+                        view.x = std.num.clamp((b.low.x + b.high.x) / 2 + (std.f64.sin(turn) * 1200.0).to_i64(), 0, hqr.isle.SQUARE - 1) + square.0 * hqr.isle.SQUARE
+                        view.z = std.num.clamp((b.low.z + b.high.z) / 2 - (std.f64.cos(turn) * 1200.0).to_i64(), 0, hqr.isle.SQUARE - 1) + square.1 * hqr.isle.SQUARE
+                        view.y = isle.height(view.x, view.z) + 700
+                    }
+                    let whom = hqr.isle.Whom { x: view.x, y: isle.height(view.x, view.z), z: view.z, high: 1400, wide: 600, past: k % 3 > 0 }
+                    if time > 0 {
+                        view.close = true
+                        // Some views follow nobody.
+                        if k % 9 != 4 { veils = isle.veils(view, whom, veils) }
+                    }
+                    let picture = hqr.isle.draw(isle, view, width, height, veils)
+                    let out = std.bytes.Bytes.new()
+                    let at = (view.x - square.0 * hqr.isle.SQUARE, view.z - square.1 * hqr.isle.SQUARE)
+                    let who: [i64; 6] = if time > 0 && k % 9 != 4 { [at.0, whom.y, at.1, whom.high, whom.wide, if whom.past { 1 } else { 0 }] } else { [0; 6] }
+                    for n in [width.to_i64(), height.to_i64(), square.0, square.1, at.0, view.y, at.1, view.turn, view.tilt, view.distance, view.zoom, count, step.to_i64(), std.num.min(time, 1), time / 2] {
+                        out.push_u32_le((n & 0xFFFFFFFF).to_u32())
+                    }
+                    for n in who { out.push_u32_le((n & 0xFFFFFFFF).to_u32()) }
+                    out.push_bytes(picture.pixels)
+                    std.sys.Stdio.write_out(out)?
+                    if time > 0 { view.turn = (view.turn + 30) % 4096 }
                 }
-                out.push_bytes(picture.pixels)
-                std.sys.Stdio.write_out(out)?
                 count += 1
             }
         }
@@ -772,9 +795,10 @@ fn hurt_isles(dir: str, cases: u64) needs { std.sys.Fs, std.sys.Stdio } fails { 
                     let any = [next(mut state), next(mut state), next(mut state), next(mut state), next(mut state)]
                     let view = hqr.isle.View {
                         x: at.0 * hqr.isle.SQUARE + (any[0] % 32768).to_i64(), y: (any[1] % 8000).to_i64(), z: at.1 * hqr.isle.SQUARE + (any[2] % 32768).to_i64(),
-                        turn: (any[3] % 4096).to_i64(), tilt: (any[4] % 1024).to_i64(), distance: 3000 + (any[1] % 14000).to_i64(), zoom: 150,
+                        turn: (any[3] % 4096).to_i64(), tilt: (any[4] % 1024).to_i64(), distance: 3000 + (any[1] % 14000).to_i64(), zoom: 150, close: any[0] % 2 == 0,
                     }
-                    if hqr.isle.draw(isle, view, 160, 120).pixels.len() == 160 * 120 { drawn += 1 }
+                    let veils = isle.veils(view, hqr.isle.Whom { x: view.x, y: view.y - 500, z: view.z, high: 1400, wide: 600 })
+                    if hqr.isle.draw(isle, view, 160, 120, veils).pixels.len() == 160 * 120 { drawn += 1 }
                 }
             }
         }
