@@ -69,7 +69,7 @@ hand, puts a recorder before the browser's real speaker in Firefox: what came ou
 page in Firefox without a window and saves what it shows; Firefox is the only browser it has been run in. An
 island held about 56 frames a second there. It plays sounds without anybody hearing them.
 
-Two things in Blood 0.0.25 got in the way. Its wasm build refers to a callback of the toolkit's waiting poll
+Two things in Blood got in the way (met in 0.0.25, not tried again in 0.0.28). Its wasm build refers to a callback of the toolkit's waiting poll
 as data where it is a function, and `wasm-ld` crashes on that, so the page hands over events by another way.
 And it has no flag to export the table of functions, so `scripts/wasm-ld.sh` adds it.
 

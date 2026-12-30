@@ -1,5 +1,5 @@
 /// The music alone, for comparing it with other programs. No sound is played.
-namespace music
+namespace listen
 
 const USAGE: str = "usage: music vorbis FILE... | list GAME DIR | samples GAME DIR [NUMBER...] | jumps GAME DIR [NUMBER...] | hurt CASES FILE | notes INSTRUMENTS FILE... | tones LOGS"
 
@@ -99,7 +99,7 @@ priv fn found(game: str, dir: str) -> Vec<hqr.pieces.Piece> needs { std.sys.Fs }
     all
 }
 
-priv fn opened(p: hqr.pieces.Piece) -> (Source, Size) needs { std.sys.Fs } fails { Refused } { read(p) catch { f => fail Refused { text: "${p.name}: ${f.reason()}" } } }
+priv fn opened(p: hqr.pieces.Piece) -> (music.Source, music.Size) needs { std.sys.Fs } fails { Refused } { music.read(p) catch { f => fail Refused { text: "${p.name}: ${f.reason()}" } } }
 
 /// A piece's number, rate, channels and how many samples it says it has, and then all of them.
 fn samples(p: hqr.pieces.Piece) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {

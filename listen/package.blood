@@ -1,0 +1,11 @@
+/// The program that reads all music for the checks. It is apart from `music`, which others use: only a program of its own can be started.
+Package {
+    name: "listen"
+    version: "0.1.0"
+    entry: "listen.main"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "music", caps: [.Fs, .Env, .Stdio, .Clock] }
+        Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
+    ]
+}

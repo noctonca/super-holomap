@@ -120,7 +120,7 @@ priv fn rank(set: hqr.gallery.Set) -> u64 {
 }
 
 /// Lines of a scene's number, a tab and its name. Without the file there are no names.
-priv fn read_names(path: str) -> Vec<(u64, str)> needs { std.sys.Fs } {
+pub fn read_names(path: str) -> Vec<(u64, str)> needs { std.sys.Fs } {
     let out: Vec<(u64, str)> = []
     let text = std.sys.Fs.read_text(path) ?? ""
     for line in text.lines() {

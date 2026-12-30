@@ -60,12 +60,12 @@ The keys named in the band below can be clicked too, so the mouse does most thin
 
 ## Building it
 
-It is written in [Blood](https://github.com/anomalyco/blood) 0.0.25, a young language, and began as a test of
+It is written in [Blood](https://github.com/anomalyco/blood) 0.0.28, a young language, and began as a test of
 that language's claims. The program needs macOS with Xcode. From a checkout, with Blood installed:
 
 ```sh
 mkdir -p build/fonts && cp viewer/fonts/ZillaSlab-Bold.ttf build/fonts/
-blood build viewer.main -o build/viewer
+blood build app.main -o build/viewer
 build/viewer PATH/TO/YOUR/GAME    # or no folder, and it asks
 scripts/page.sh                   # the web page, in build/page; needs LLVM's wasm-ld
 ```

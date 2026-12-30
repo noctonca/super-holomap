@@ -13,9 +13,9 @@ also() { "$@" & jobs="$jobs $!"; }
 # Two builds at once in a folder of Blood's stop each other.
 blood() {
     "${BLOOD:-$HOME/.blood/bin/blood}" build hqr.main -o build/hqr-blood
-    "${BLOOD:-$HOME/.blood/bin/blood}" build viewer.main -o build/viewer
+    "${BLOOD:-$HOME/.blood/bin/blood}" build app.main -o build/viewer
     "${BLOOD:-$HOME/.blood/bin/blood}" build reel.main -o build/reel
-    "${BLOOD:-$HOME/.blood/bin/blood}" build music.main -o build/music
+    "${BLOOD:-$HOME/.blood/bin/blood}" build listen.main -o build/music
     scripts/page.sh
 }
 rust() {

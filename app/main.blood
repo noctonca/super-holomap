@@ -1,0 +1,129 @@
+/// A window over the sprites, bricks, rooms, models and sounds of LBA1 and LBA2: `viewer DIR...`, where each folder
+/// holds one game's archives. `viewer --shot OUT.png SET PICTURE DIR...` draws one frame to a file,
+/// with no window; `--explore` in place of `--shot` draws a room, model or island as it is explored. SET is a number
+/// or a title. A folder can also hold the games' own folders, and without one the viewer asks for it.
+namespace app
+
+const USAGE: str = "usage: viewer [--size WxH] [DIR...] | viewer [--size WxH] [--who N|--life N] [--him X,Y] [--at SECONDS] --shot|--explore OUT.png SET PICTURE DIR..."
+/// Beside the program.
+const FONT_FILE: str = "fonts/ZillaSlab-Bold.ttf"
+/// How far into its animation a model is when it is drawn to a file.
+const SHOT_NS: u64 = 400_000_000
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
+    let args = std.os.args()
+    try {
+        let layout = viewer.layout.Layout {}
+        if args.len() >= 2 && args[0] == "--size" {
+            layout = size(args[1])?
+            args = args[2..].to_vec()
+        }
+        // Somebody's scripts in an open room, or what they do of the two: Twinsen's are 0.
+        let who: Option<u64> = .None
+        let life = args.len() >= 2 && args[0] == "--life"
+        if args.len() >= 2 && (args[0] == "--who" || life) {
+            who = .Some(number(args[1], 1000)?)
+            args = args[2..].to_vec()
+        }
+        // Twinsen stands in it all the time, at this point of the view.
+        let him: Option<(u64, u64)> = .None
+        if args.len() >= 2 && args[0] == "--him" {
+            let comma = args[1].find(",") catch { _ => fail viewer.Refused { text: USAGE } }
+            him = .Some((number(args[1][..comma], 8000)?, number(args[1][comma + 1..], 8000)?))
+            args = args[2..].to_vec()
+        }
+        // How long they have been moving there, in seconds.
+        let ns = SHOT_NS
+        if args.len() >= 2 && args[0] == "--at" {
+            ns = number(args[1], 1000)? * 1_000_000_000
+            args = args[2..].to_vec()
+        }
+        if args.len() >= 5 && (args[0] == "--shot" || args[0] == "--explore") {
+            let dirs = viewer.find_games(args[4..].to_vec())?
+            let s = provide { player.Player.Live, smacker.Library, smacker.Smacker.Live, music.Music.Live } { viewer.open_state(dirs, viewer.read_names("${beside()}/names/lba2-scenes.txt"))? }
+            explain(mut s.0)
+            s.0.layout = layout
+            let picture = viewer.menu_picture(dirs)
+            s.0.tab = titled(s.0, args[2]) ?? number(args[2], s.0.tabs.len())?
+            s.0.split()
+            s.0.picked = number(args[3], s.0.tabs[s.0.tab].count)?
+            s.0.exploring = args[0] == "--explore" && s.0.opens()
+            provide { ui.WindowHost, player.Player.Live, smacker.Library, smacker.Smacker.Live, music.Music.Live } { viewer.shot(move s.0, s.1, move picture, args[1], "${beside()}/$FONT_FILE", who, ns, him, life)? }
+        } else {
+            if !args.is_empty() && args[0].starts_with("-") { fail viewer.Refused { text: USAGE } }
+            let dirs = viewer.find_games(if args.is_empty() { [ask()?] } else { args[..].to_vec() })?
+            let s = provide { player.Player.Live, smacker.Library, smacker.Smacker.Live, music.Music.Live } { viewer.open_state(dirs, viewer.read_names("${beside()}/names/lba2-scenes.txt"))? }
+            s.0.layout = layout
+            let picture = viewer.menu_picture(dirs)
+            provide { ui.WindowHost, speaker.Speaker.Live, speaker.Cocoa, speaker.Stream.Live, speaker.Engine, music.Music.Live, player.Player.Live, smacker.Library, smacker.Smacker.Live } {
+                let show = viewer.Show.open(move s.0, move s.1, move picture, "${beside()}/$FONT_FILE")?
+                show.frame()
+                explain(mut show.s)
+                while show.wait() {
+                    show.frame()
+                    explain(mut show.s)
+                }
+                show.close()
+            }
+        }
+        0
+    } catch {
+        viewer.Refused { text } => {
+            std.sys.Stdio.eprintln("viewer: $text")
+            1
+        }
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("viewer: $path: could not be read")
+            1
+        }
+    }
+}
+
+/// Says in the terminal what was wrong with what couldn't be read.
+priv fn explain(mut s: viewer.State) needs { std.sys.Stdio } {
+    for why in s.whys { std.sys.Stdio.eprintln("viewer: $why") }
+    s.whys = []
+}
+
+/// "1440x900", in points.
+priv fn size(text: str) -> viewer.layout.Layout fails { viewer.Refused } {
+    let cross = text.find("x") catch { _ => fail viewer.Refused { text: USAGE } }
+    viewer.layout.Layout.of(number(text[..cross], 8000)?, number(text[cross + 1..], 8000)?)
+}
+
+/// The first set with this title, as its row has it.
+priv fn titled(s: viewer.State, title: str) -> Option<u64> {
+    for i in 0..s.tabs.len() { if s.tabs[i].title == title { return .Some(i) } }
+    .None
+}
+
+priv fn number(text: str, below: u64) -> u64 fails { viewer.Refused } {
+    let n = std.num.parse_u64(text) catch { _ => fail viewer.Refused { text: USAGE } }
+    if n >= below { fail viewer.Refused { text: "$n is past the last, ${below - 1}" } }
+    n
+}
+
+const ASK_NS: u64 = 3_600_000_000_000
+
+/// Asks for a folder in macOS's own window.
+priv fn ask() -> str needs { std.sys.Process } fails { viewer.Refused, std.sys.IoError } {
+    let script = "POSIX path of (choose folder with prompt \"Choose the folder with your Little Big Adventure files. It can hold one game or both.\")"
+    let command = std.sys.argv_command(["osascript", "-e", script])
+    // As long as it takes to find the folder, within reason.
+    command.timeout_ns = ASK_NS
+    let out = std.sys.Process.run(command) catch {
+        std.sys.Nonzero { .. } => fail viewer.Refused { text: "no folder was chosen" },
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+    }
+    let path = out.stdout.trim()
+    if path.len() > 1 && path.ends_with("/") { path[..path.len() - 1].clone() } else { path.clone() }
+}
+
+/// The folder the program is in; its font and names are there.
+priv fn beside() -> str needs { std.sys.Env } {
+    let program = std.text.from_utf8_lossy((std.os.argv0_bytes() ?? std.bytes.Bytes.new()).view_of())
+    match (try program.rfind("/")).ok() {
+        .Some(slash) => program[..slash].clone(),
+        .None => ".",
+    }
+}

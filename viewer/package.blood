@@ -1,9 +1,8 @@
-/// A window over the sprites and bricks of both games. `ui` is Blood's own GPU toolkit.
+/// What the program and the web page show of both games. `ui` is Blood's own GPU toolkit.
 Package {
     name: "viewer"
     version: "0.1.0"
-    entry: "viewer.main"
-    caps: [.Fs, .Env, .Stdio, .Clock, .Process]
+    caps: [.Fs, .Env, .Stdio, .Clock]
     deps: [
         Dep { name: "hqr", caps: [.Fs, .Env, .Stdio] }
         Dep { name: "speaker", allow_ffi: true }
