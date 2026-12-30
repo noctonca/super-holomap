@@ -26,10 +26,12 @@ runs:
         mkdir -p .blood-download
         cd .blood-download
         from=https://github.com/anomalyco/blood
+        # Git's shell on Windows has one of the two programs for sums, a Mac the other.
+        sums=$(command -v sha256sum || echo "shasum -a 256")
         get() {
             [ -f "$1" ] || curl -fsSL --retry 3 -o "$1" "$2"
             # A version whose sum isn't in the list stops here too.
-            grep " $1\$" ../.github/blood.sha256 | shasum -a 256 -c -
+            grep " $1\$" ../.github/blood.sha256 | $sums -c -
         }
         get "$ARCHIVE" "$from/releases/download/v$VERSION/$ARCHIVE"
         root=$RUNNER_TEMP/blood
