@@ -1,0 +1,51 @@
+name: Blood
+description: Installs the version of Blood that workspace.blood names, checked against .github/blood.sha256.
+runs:
+  using: composite
+  steps:
+    - id: which
+      shell: bash
+      run: |
+        version=$(sed -n 's/.*toolchain: "\([0-9.]*\)".*/\1/p' workspace.blood)
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+            macOS-ARM64) archive=blood-$version-macos-arm64.tar.gz ;;
+            Windows-X64) archive=blood-$version-windows-x86_64.zip ;;
+            Linux-X64) archive=blood-$version-linux-x86_64.tar.gz ;;
+            *) echo "::error::no Blood for $RUNNER_OS-$RUNNER_ARCH here"; exit 1 ;;
+        esac
+        { echo "version=$version"; echo "archive=$archive"; } >> "$GITHUB_OUTPUT"
+    # The archive is kept, not what comes out of it, so that it is checked every time.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .blood-download
+        key: ${{ steps.which.outputs.archive }}
+    - shell: bash
+      env:
+        VERSION: ${{ steps.which.outputs.version }}
+        ARCHIVE: ${{ steps.which.outputs.archive }}
+      run: |
+        mkdir -p .blood-download
+        cd .blood-download
+        from=https://github.com/anomalyco/blood
+        # Git's shell on Windows has one of the two programs for sums, a Mac the other.
+        sums=$(command -v sha256sum || echo "shasum -a 256")
+        get() {
+            [ -f "$1" ] || curl -fsSL --retry 3 -o "$1" "$2"
+            # A version whose sum isn't in the list stops here too.
+            grep " $1\$" ../.github/blood.sha256 | $sums -c -
+        }
+        get "$ARCHIVE" "$from/releases/download/v$VERSION/$ARCHIVE"
+        root=$RUNNER_TEMP/blood
+        if [ "$RUNNER_OS" = Windows ]; then
+            root=$(cygpath -m "$root")
+            # Blood's own installer: its library must keep the times its files had, which no unzip does.
+            get "install-$VERSION.ps1" "https://raw.githubusercontent.com/anomalyco/blood/v$VERSION/tools/install/install.ps1"
+            pwsh -File "install-$VERSION.ps1" -ArchivePath "$ARCHIVE" -ChecksumsPath ../.github/blood.sha256 -InstallRoot "$root" -NoPathUpdate
+            blood=$root/bin/blood.exe
+        else
+            mkdir -p "$root"
+            tar -xzf "$ARCHIVE" -C "$root"
+            blood=$root/blood
+        fi
+        { echo "BLOOD=$blood"; echo "BLOOD_LICENSE=$root/LICENSE"; } >> "$GITHUB_ENV"
+        "$blood" --version

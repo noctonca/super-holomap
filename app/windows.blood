@@ -1,0 +1,103 @@
+/// What the program asks of Windows itself, where it has a window and no terminal of its own.
+namespace app.windows
+
+/// The terminal of the program that started this one.
+const PARENT: u32 = 0xFFFF_FFFF
+/// With the sign for something that went wrong, and before all other windows.
+const STOP: u32 = 0x1_0010
+
+/// The names of the window that asks for files, and of what can be asked of it (`FileOpenDialog`, `IFileOpenDialog`).
+const DIALOG: Guid = Guid { a: 0xDC1C_5A9C, b: 0xE88A, c: 0x4DDE, d: [0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7] }
+const ASKING: Guid = Guid { a: 0xD57C_7288, b: 0xD4AD, c: 0x4768, d: [0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60] }
+/// Within this program, and only from the thread that asks for it.
+const HERE: u32 = 1
+const ALONE: u32 = 6
+/// A folder that is on a disk and there, and the program stays in its own.
+const FOLDERS: u32 = 0x868
+/// A path, as a file is opened with.
+const PATH: u32 = 0x8005_8000
+/// `ERROR_CANCELLED`, as the window says it.
+const RATHER_NOT: i32 = -2147023673
+/// Where in the table of what an object can do each of these is.
+const RELEASE: u64 = 2
+const SHOW: u64 = 3
+const SET_OPTIONS: u64 = 9
+const SET_TITLE: u64 = 17
+const RESULT: u64 = 20
+/// Of a chosen folder.
+const NAME: u64 = 5
+/// No path is longer.
+const LETTERS_MAX: u64 = 32_768
+
+@repr(C) @derive(Copy)
+struct Guid { a: u32, b: u16, c: u16, d: [u8; 8] }
+
+/// What gives an `i32` back but for `message` and `attach` is below 0 if it went wrong.
+extern service System {
+    fn attach(process: u32) -> i32 = "AttachConsole"
+    fn message(over: u64, @ptr text: [u16], @ptr title: [u16], kind: u32) -> i32 = "MessageBoxW"
+    fn begin(none: u64, how: u32) -> i32 = "CoInitializeEx"
+    fn end() = "CoUninitialize"
+    fn make(kind: Guid, outer: u64, place: u32, asked: Guid, mut made: u64) -> i32 = "CoCreateInstance"
+    fn free(text: u64) = "CoTaskMemFree"
+    fn letters(text: u64) -> std.ffi.CSize = "wcslen"
+    fn copy_text(@ptr mut to: [u16], from: u64, size: std.ffi.CSize) -> u64 = "memcpy"
+    fn copy_place(mut to: u64, from: u64, size: std.ffi.CSize) -> u64 = "memcpy"
+}
+
+/// Calls to an object, by where the function is.
+extern service Calls {
+    @indirect fn plain(at: u64, it: u64) -> i32
+    @indirect fn set(at: u64, it: u64, n: u32) -> i32
+    @indirect fn show(at: u64, it: u64, over: u64) -> i32
+    @indirect fn say(at: u64, it: u64, @ptr text: [u16]) -> i32
+    @indirect fn get(at: u64, it: u64, mut out: u64) -> i32
+    @indirect fn name(at: u64, it: u64, kind: u32, mut out: u64) -> i32
+}
+
+/// Writes to the terminal that it was started in, if there is one. A file that the output goes to stays.
+fn find_terminal() needs { System } { let _ = System.attach(PARENT) }
+
+/// Shows `text` in a small window until it is closed.
+fn tell(text: str) needs { System } { let _ = System.message(0, wide(text), wide("Super Holomap"), STOP) }
+
+priv fn wide(text: str) -> Vec<u16> {
+    let out = std.utf16.utf8_to_utf16(text)
+    out.push(0)
+    out
+}
+
+/// Asks for a folder. `.None` if the user would rather not.
+fn ask(title: str) -> Option<str> needs { System, Calls } fails { viewer.Refused } {
+    if System.begin(0, ALONE) < 0 { fail refused() }
+    defer System.end()
+    let dialog: u64 = 0
+    if System.make(DIALOG, 0, HERE, ASKING, mut dialog) < 0 { fail refused() }
+    defer release(dialog)
+    let _ = Calls.say(can(dialog, SET_TITLE), dialog, wide(title))
+    if Calls.set(can(dialog, SET_OPTIONS), dialog, FOLDERS) < 0 { fail refused() }
+    let how = Calls.show(can(dialog, SHOW), dialog, 0)
+    if how == RATHER_NOT { return .None }
+    let folder: u64 = 0
+    if how < 0 || Calls.get(can(dialog, RESULT), dialog, mut folder) < 0 { fail refused() }
+    defer release(folder)
+    let name: u64 = 0
+    if Calls.name(can(folder, NAME), folder, PATH, mut name) < 0 { fail refused() }
+    defer System.free(name)
+    let count = std.num.min(System.letters(name).to_u64(), LETTERS_MAX)
+    let path = Vec.filled<u16>(count, 0)
+    let _ = System.copy_text(mut path, name, std.ffi.CSize.from_u64(count * 2))
+    .Some(std.utf16.utf16_to_utf8_lossy(path))
+}
+
+priv fn refused() -> viewer.Refused { viewer.Refused { text: "no folder could be asked for" } }
+
+priv fn release(it: u64) needs { System, Calls } { let _ = Calls.plain(can(it, RELEASE), it) }
+
+/// Where function `i` of an object is. It begins with where its table is.
+priv fn can(it: u64, i: u64) -> u64 needs { System } {
+    let (table, at): (u64, u64) = (0, 0)
+    let _ = System.copy_place(mut table, it, std.ffi.CSize.from_u64(8))
+    let _ = System.copy_place(mut at, table + i * 8, std.ffi.CSize.from_u64(8))
+    at
+}

@@ -1,0 +1,350 @@
+/// Both services on Windows, by waveOut, the oldest of its ways to play sound: it takes samples of any rate, one piece after
+/// another, moves by itself to another speaker that is chosen, and says how much has been heard.
+namespace speaker
+
+/// How samples lie, as a WAV file and Windows both have it (`WAVEFORMATEX`).
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Form {
+    way: u16 = PLAIN
+    channels: u16
+    rate: u32
+    /// In a second, and in a moment.
+    bytes: u32
+    moment: u16
+    bits: u16
+    more: u16 = 0
+}
+
+/// What stands before a piece of sound that Windows has, and is marked when it has been played (`WAVEHDR`).
+@repr(C) @derive(Copy)
+pub struct Head {
+    sound: u64
+    size: u32
+    recorded: u32 = 0
+    user: u64 = 0
+    marks: u32 = 0
+    loops: u32 = 0
+    next: u64 = 0
+    reserved: u64 = 0
+}
+
+/// How far a line is (`MMTIME`).
+@repr(C) @derive(Copy)
+pub struct Reached { kind: u32, bytes: u32 = 0, rest: u32 = 0 }
+
+/// Whole numbers, not packed in any way.
+const PLAIN: u16 = 1
+const HEAD_BYTES: u64 = 48
+const REACHED_BYTES: u32 = 12
+const IN_BYTES: u32 = 4
+/// In `marks`: it has been played, or thrown away.
+const DONE: u32 = 1
+/// Whichever speaker the user has chosen.
+const ANY: u32 = 0xFFFF_FFFF
+
+/// What is asked of Windows. A line is what it plays one thing on.
+pub service Wave {
+    fn open(form: Form) -> Option<u64>;
+    /// Once it has nothing more.
+    fn close(line: u64);
+    /// Lets it have the sound that the head at `room` is of. False if it won't.
+    fn give(line: u64, room: Lent) -> bool;
+    /// Takes one back that is done.
+    fn back(line: u64, room: Lent);
+    fn pause(line: u64);
+    fn restart(line: u64) -> bool;
+    /// All that it has is done, and it begins to count again.
+    fn reset(line: u64);
+    /// How many bytes have been heard, or `.None` if it doesn't say.
+    fn heard(line: u64) -> Option<u64>;
+}
+
+/// What each gives back is 0 if all went well.
+pub extern service Winmm {
+    fn open(mut line: u64, device: u32, form: Form, call: u64, user: u64, how: u32) -> u32 = "waveOutOpen"
+    fn close(line: u64) -> u32 = "waveOutClose"
+    fn prepare(line: u64, head: Lent, size: u32) -> u32 = "waveOutPrepareHeader"
+    fn unprepare(line: u64, head: Lent, size: u32) -> u32 = "waveOutUnprepareHeader"
+    fn write(line: u64, head: Lent, size: u32) -> u32 = "waveOutWrite"
+    fn pause(line: u64) -> u32 = "waveOutPause"
+    fn restart(line: u64) -> u32 = "waveOutRestart"
+    fn reset(line: u64) -> u32 = "waveOutReset"
+    fn position(line: u64, mut at: Reached, size: u32) -> u32 = "waveOutGetPosition"
+}
+
+pub layer Wave.Live: Wave needs { Winmm } {
+    fn open(form: Form) -> Option<u64> {
+        let line: u64 = 0
+        if Winmm.open(mut line, ANY, form, 0, 0, 0) == 0 { .Some(line) } else { .None }
+    }
+    fn close(line: u64) { let _ = Winmm.close(line) }
+    fn give(line: u64, room: Lent) -> bool {
+        if Winmm.prepare(line, room, HEAD_BYTES.to_u32()) != 0 { return false }
+        if Winmm.write(line, room, HEAD_BYTES.to_u32()) == 0 { return true }
+        let _ = Winmm.unprepare(line, room, HEAD_BYTES.to_u32())
+        false
+    }
+    fn back(line: u64, room: Lent) { let _ = Winmm.unprepare(line, room, HEAD_BYTES.to_u32()) }
+    fn pause(line: u64) { let _ = Winmm.pause(line) }
+    fn restart(line: u64) -> bool { Winmm.restart(line) == 0 }
+    fn reset(line: u64) { let _ = Winmm.reset(line) }
+    fn heard(line: u64) -> Option<u64> {
+        let at = Reached { kind: IN_BYTES }
+        if Winmm.position(line, mut at, REACHED_BYTES) != 0 || at.kind != IN_BYTES { return .None }
+        .Some(at.bytes.to_u64())
+    }
+}
+
+/// Memory that stays where it is for as long as Windows reads it.
+pub extern service Room {
+    fn take(size: std.ffi.CSize) -> Option<Lent> = "malloc"
+    fn free(room: Lent) = "free"
+    fn put_head(to: Lent, from: Head, size: std.ffi.CSize) -> Lent = "memcpy"
+    fn head(mut to: Head, from: Lent, size: std.ffi.CSize) -> Lent = "memcpy"
+    fn put_bytes(to: Lent, @ptr from: [u8], size: std.ffi.CSize) -> Lent = "memcpy"
+    fn put_samples(to: Lent, @ptr from: [i16], size: std.ffi.CSize) -> Lent = "memcpy"
+}
+
+/// A head with its sound behind it. `out` while Windows has it.
+@derive(Copy)
+struct Piece { room: Lent, size: u64, out: bool = false }
+
+/// Something that is played, a sound or a stream. All it counts is in bytes.
+struct Voice {
+    number: u64
+    line: u64
+    form: Form
+    pieces: Vec<Piece> = []
+    /// What Windows has been given since it began to count, and where in the sound that was.
+    given: u64 = 0
+    base: u64 = 0
+    held: bool = true
+    /// Windows refused something: what it played on is gone.
+    lost: bool = false
+}
+
+struct Voices { all: Vec<Voice> = [], last: u64 = 0 }
+
+pub layer Speaker.Waves: Speaker needs { Wave, Room } {
+    let voices: std.sync.Mutex<Voices> = std.sync.Mutex.new(Voices {})
+    fn start(wav: [u8]) -> Option<Playing> {
+        let (form, from, size) = read_wav(wav)?
+        voices.with { mut k =>
+            let v = k.open(form)?
+            let .Some(room) = Room.take(std.ffi.CSize.from_u64(HEAD_BYTES + size)) else {
+                v.close()
+                return .None
+            }
+            let _ = Room.put_bytes(behind(room), wav[from..from + size], std.ffi.CSize.from_u64(size))
+            v.pieces.push(Piece { room, size })
+            v.give(0, 0)
+            if !v.run() {
+                v.close()
+                return .None
+            }
+            let number = v.number
+            k.all.push(move v)
+            .Some(Playing { handle: number })
+        }
+    }
+    fn at(p: Playing) -> Option<f64> {
+        voices.with { mut k =>
+            let i = k.find(p.handle)?
+            if k.all[i].lost || k.all[i].over() { return .None }
+            .Some((k.all[i].base + k.all[i].heard()?).to_f64() / k.all[i].form.bytes.to_f64())
+        }
+    }
+    fn hold(p: Playing) { voices.with { mut k => if k.find(p.handle) is .Some(i) { k.all[i].hold() } } }
+    fn go(p: Playing, seconds: f64) {
+        voices.with { mut k =>
+            let .Some(i) = k.find(p.handle) else { return }
+            k.all[i].still()
+            let from = byte_at(k.all[i].form, seconds, k.all[i].pieces[0].size)
+            k.all[i].base = from
+            k.all[i].give(0, from)
+            let _ = k.all[i].run()
+        }
+    }
+    fn stop(p: Playing) { voices.with { mut k => k.close(p.handle) } }
+}
+
+pub layer Stream.Waves: Stream needs { Wave, Room } {
+    let voices: std.sync.Mutex<Voices> = std.sync.Mutex.new(Voices {})
+    fn open(rate: u64, channels: u64) -> Option<Flow> {
+        voices.with { mut k =>
+            let v = k.open(form_of(rate, channels))?
+            let number = v.number
+            k.all.push(move v)
+            .Some(numbered(number, channels))
+        }
+    }
+    fn give(f: Flow, samples: [i16]) {
+        voices.with { mut k =>
+            let .Some(i) = k.find(f.number()) else { return }
+            k.all[i].sweep()
+            let size = samples.len() / f.channels * f.channels * 2
+            if size == 0 { return }
+            let .Some(room) = Room.take(std.ffi.CSize.from_u64(HEAD_BYTES + size)) else { return }
+            let _ = Room.put_samples(behind(room), samples, std.ffi.CSize.from_u64(size))
+            k.all[i].pieces.push(Piece { room, size })
+            k.all[i].give(k.all[i].pieces.len() - 1, 0)
+        }
+    }
+    fn run(f: Flow) -> bool { voices.with { mut k => if k.find(f.number()) is .Some(i) { k.all[i].run() } else { false } } }
+    fn hold(f: Flow) { voices.with { mut k => if k.find(f.number()) is .Some(i) { k.all[i].hold() } } }
+    fn cut(f: Flow) {
+        voices.with { mut k =>
+            let .Some(i) = k.find(f.number()) else { return }
+            k.all[i].still()
+            k.all[i].sweep()
+        }
+    }
+    fn at(f: Flow) -> Option<u64> {
+        voices.with { mut k =>
+            let i = k.find(f.number())?
+            if k.all[i].held || k.all[i].lost { return .None }
+            .Some(k.all[i].heard()? / k.all[i].form.moment.to_u64())
+        }
+    }
+    fn close(f: Flow) { voices.with { mut k => k.close(f.number()) } }
+}
+
+/// Of 16-bit samples.
+fn form_of(rate: u64, channels: u64) -> Form {
+    Form { channels: channels.to_u16(), rate: rate.to_u32(), bytes: (rate * channels * 2).to_u32(), moment: (channels * 2).to_u16(), bits: 16 }
+}
+
+/// How the samples of a WAV file lie, where they start, and how many bytes they are. A file that ends early has fewer.
+fn read_wav(wav: [u8]) -> Option<(Form, u64, u64)> {
+    if wav.len() < 12 || wav[..4] != std.bytes.of_str("RIFF") || wav[8..12] != std.bytes.of_str("WAVE") { return .None }
+    let form: Option<Form> = .None
+    let at: u64 = 12
+    while at + 8 <= wav.len() {
+        let size = number(wav, at + 4, 4)
+        let from = at + 8
+        if wav[at..at + 4] == std.bytes.of_str("fmt ") && size >= 16 && from + 16 <= wav.len() {
+            let f = Form {
+                way: number(wav, from, 2).to_u16(), channels: number(wav, from + 2, 2).to_u16(), rate: number(wav, from + 4, 4).to_u32(),
+                bytes: number(wav, from + 8, 4).to_u32(), moment: number(wav, from + 12, 2).to_u16(), bits: number(wav, from + 14, 2).to_u16(),
+            }
+            if f.way != PLAIN || f.moment == 0 || f.bytes == 0 { return .None }
+            form = .Some(f)
+        }
+        if wav[at..at + 4] == std.bytes.of_str("data") {
+            let f = form?
+            let there = std.num.min(size, wav.len() - from)
+            return .Some((f, from, there - there % f.moment.to_u64()))
+        }
+        // An odd one has a byte behind it.
+        at = from + size + size % 2
+    }
+    .None
+}
+
+/// The lowest byte comes first.
+priv fn number(wav: [u8], at: u64, count: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..count { n = n | (wav[at + i].to_u64() << (8 * i)) }
+    n
+}
+
+/// The byte that so many seconds are at, where a moment begins, in a sound of `size` bytes.
+fn byte_at(form: Form, seconds: f64, size: u64) -> u64 {
+    let moments = (std.num.max(seconds, 0.0) * form.rate.to_f64()).to_u64()
+    std.num.min(moments * form.moment.to_u64(), size)
+}
+
+priv fn behind(room: Lent) -> Lent { Lent { raw: room.raw + HEAD_BYTES } }
+
+fn Voices.find(k: Voices, number: u64) -> Option<u64> { k.all.find_index { v => v.number == number } }
+
+/// A new one, which isn't in `all` yet. It holds.
+fn Voices.open(mut k: Voices, form: Form) -> Option<Voice> needs { Wave } {
+    let line = Wave.open(form)?
+    k.last += 1
+    let v = Voice { number: k.last, line, form }
+    v.hold()
+    .Some(move v)
+}
+
+fn Voices.close(mut k: Voices, number: u64) needs { Wave, Room } {
+    let .Some(i) = k.find(number) else { return }
+    let v = k.all.remove(i) catch { std.NotFound { .. } => return }
+    v.close()
+}
+
+fn Voice.close(mut v: Voice) needs { Wave, Room } {
+    v.still()
+    for p in v.pieces { Room.free(p.room) }
+    v.pieces = []
+    Wave.close(v.line)
+}
+
+/// Gives Windows piece `i`, from this byte on.
+fn Voice.give(mut v: Voice, i: u64, from: u64) needs { Wave, Room } {
+    let p = v.pieces[i]
+    if from >= p.size { return }
+    let head = Head { sound: behind(p.room).raw + from, size: (p.size - from).to_u32() }
+    let _ = Room.put_head(p.room, head, std.ffi.CSize.from_u64(HEAD_BYTES))
+    if !Wave.give(v.line, p.room) {
+        v.lost = true
+        return
+    }
+    v.pieces[i].out = true
+    v.given += p.size - from
+}
+
+fn Voice.run(mut v: Voice) -> bool needs { Wave } {
+    if v.lost || !Wave.restart(v.line) { return false }
+    v.held = false
+    true
+}
+
+fn Voice.hold(mut v: Voice) needs { Wave } {
+    Wave.pause(v.line)
+    v.held = true
+}
+
+/// Takes back all that Windows has. It holds then, and counts from 0.
+fn Voice.still(mut v: Voice) needs { Wave, Room } {
+    Wave.reset(v.line)
+    v.hold()
+    for i in 0..v.pieces.len() { v.back(i) }
+    v.given = 0
+    v.base = 0
+}
+
+priv fn Voice.back(mut v: Voice, i: u64) needs { Wave } {
+    if v.pieces[i].out { Wave.back(v.line, v.pieces[i].room) }
+    v.pieces[i].out = false
+}
+
+/// Whether Windows is done with a piece.
+priv fn done(p: Piece) -> bool needs { Room } {
+    if !p.out { return true }
+    let head = Head { sound: 0, size: 0 }
+    let _ = Room.head(mut head, p.room, std.ffi.CSize.from_u64(HEAD_BYTES))
+    head.marks & DONE != 0
+}
+
+/// All that it was given has been played. The last is played last.
+fn Voice.over(v: Voice) -> bool needs { Room } { v.pieces.is_empty() || done(v.pieces[v.pieces.len() - 1]) }
+
+/// Frees the pieces that have been played.
+fn Voice.sweep(mut v: Voice) needs { Wave, Room } {
+    let count: u64 = 0
+    while count < v.pieces.len() && done(v.pieces[count]) {
+        v.back(count)
+        Room.free(v.pieces[count].room)
+        count += 1
+    }
+    if count > 0 { v.pieces = v.pieces[count..].to_vec() }
+}
+
+/// How much has been heard since it began to count. All of it, if it is over: what Windows says can stop just short of that.
+fn Voice.heard(mut v: Voice) -> Option<u64> needs { Wave, Room } {
+    if v.over() { return .Some(v.given) }
+    let at = Wave.heard(v.line)
+    v.lost = at is .None
+    .Some(std.num.min(at?, v.given))
+}

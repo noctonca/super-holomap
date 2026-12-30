@@ -1,4 +1,5 @@
-/// Plays a sound that is in memory, through macOS's own NSSound, or one that comes bit by bit, through its AVAudioEngine.
+/// Plays a sound that is in memory, or one that comes bit by bit: on macOS through its own NSSound and AVAudioEngine, on
+/// Windows through waveOut.
 Package {
     name: "speaker"
     version: "0.1.0"
@@ -7,7 +8,8 @@ Package {
             "AVAudioEngine", "AVAudioPlayerNode", "AVAudioFormat", "AVAudioPCMBuffer", "init", "initStandardFormatWithSampleRate:channels:", "initWithPCMFormat:frameCapacity:",
             "floatChannelData", "setFrameLength:", "attachNode:", "mainMixerNode", "connect:to:format:", "startAndReturnError:", "isRunning", "scheduleBuffer:completionHandler:",
             "lastRenderTime", "playerTimeForNodeTime:", "sampleTime", "enableManualRenderingMode:format:maximumFrameCount:error:", "renderOffline:toBuffer:error:",
-            "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "memcpy"]
+            "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "waveOut*", "malloc", "free", "memcpy"]
         macos: Link { frameworks: ["AppKit", "AVFAudio"] }
+        windows: Link { libs: ["winmm"] }
     }
 }

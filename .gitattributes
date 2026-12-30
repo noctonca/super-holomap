@@ -1,0 +1,2 @@
+# Files as they come from CI: without this, Git on Windows changes the line ends.
+* -text

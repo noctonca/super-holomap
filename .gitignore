@@ -1,4 +1,5 @@
 /build/
+/.blood-download/
 /rust/target/
 .DS_Store
 # Game data never belongs here.
