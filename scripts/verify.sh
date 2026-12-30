@@ -2,7 +2,7 @@
 # Tests, lint, then every entry of both games against lba2cc's decoder, every picture, room and
 # LBA2 model against its drawing code, every LBA2 animation against its moving code, every sound against flade and lba2cc, every film
 # against flade, and damaged archives against the Rust version. Run scripts/build.sh
-# first. CASES is the damaged copies per archive.
+# first. CASES is the damaged copies per archive. ONLY="isles walks" checks just those parts.
 set -eu
 # A program that stops with an error fails its part, also in front of a pipe.
 set -o pipefail
@@ -420,10 +420,15 @@ finish() {
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
 short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks lives lives1 old_films films player music midi page page_music damage"
-start seeds tests $short
-finish $short
-start models
-finish tests seeds models
+if [ -n "${ONLY:-}" ]; then
+    start $ONLY
+    finish $ONLY
+else
+    start seeds tests $short
+    finish $short
+    start models
+    finish tests seeds models
+fi
 # What wasn't checked is easy to miss among the rest.
 grep -h "^SKIPPED" "$tmp"/*.log | sort -u | sed 's/^SKIPPED/not checked/' || true
 [ -z "$failed" ] || { echo "failed:$failed" >&2; exit 1; }
