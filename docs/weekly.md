@@ -32,7 +32,8 @@ It reads what others wrote, with nobody watching, so it can't publish anything. 
 that folder, read nothing else at home but the games and the sources to compare with, and have no internet, keychain or GitHub. If this
 Mac's sessions reach the model through a proxy (`ANTHROPIC_BASE_URL` in Claude Code's settings), so does this one, and without the proxy it doesn't run. It stops after
 three hours or at a set cost. A problem that it has reported on isn't looked at again the next week: the message is repeated.
-`settings.json` in the folder has the limits. Delete a folder when it is dealt with.
+The checks that run LBA1's own program, or need sound or
+graphics, can't work in there; `ship.sh` runs them with all the others. `settings.json` in the folder has the limits. Delete a folder when it is dealt with.
 
 ## Setting it up
 
