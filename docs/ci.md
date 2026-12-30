@@ -5,11 +5,15 @@ it can't compare anything with the games: `scripts/verify.sh` does that, on a co
 
 | Job | On | What it does |
 |---|---|---|
-| `macos` | macOS 15, Apple silicon | `blood check`, `lint` and `test`; builds the viewer, packs it and starts it from the package |
+| `checks` | Ubuntu 24.04 | `blood check`, `lint` and `test` |
+| `macos` | macOS 15, Apple silicon | `blood test`; builds the viewer, packs it and starts it from the package |
 | `windows` | Windows Server 2025, x86-64 | `blood check` and `test`; the same with the viewer and the unpacker for Windows |
 | `page` | Ubuntu 24.04 | builds the web page with LLVM 18's `wasm-ld`, as a proof; `scripts/publish.sh` puts it online, by hand |
 | `downloads` | Ubuntu 24.04 | both packages and `SHA256SUMS`, as one artifact that is kept with the run |
 | `release` | Ubuntu 24.04 | only on a tag: a draft of a release with those files |
+
+GitHub has few Macs, and a job has waited more than ten minutes for one. So `macos`, and `downloads` which needs it, run for `main`, for a
+tag, and by hand: `gh workflow run build --ref BRANCH`. Other branches are checked on the other systems.
 
 A job has no game to open. `scripts/made_game.py` makes something that the viewer takes for one, with nothing of the games in it,
 and `scripts/try_package.sh` has the viewer from the package draw a picture of that. It draws a second one with the font

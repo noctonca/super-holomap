@@ -14,7 +14,23 @@ defaults:
   run:
     shell: bash
 jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: |
+          "$BLOOD" check
+          "$BLOOD" lint
+      - run: |
+          "$BLOOD" test
+
+  # GitHub has few Macs, and a job can wait long for one. So a branch goes without, unless somebody starts it by hand.
   macos:
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 40
     env:
@@ -24,9 +40,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/blood
-      - run: |
-          "$BLOOD" check
-          "$BLOOD" lint
       - run: |
           "$BLOOD" test
       - run: |
@@ -82,7 +95,7 @@ jobs:
 
   # Everything to download, in one artifact with one list of checksums.
   downloads:
-    needs: [macos, windows, page]
+    needs: [checks, macos, windows, page]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
