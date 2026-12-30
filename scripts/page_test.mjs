@@ -471,7 +471,12 @@ function begin(files, large = [], music = []) {
     measure: (text, points) => text.length * points / 2,
     metrics: points => [points * 0.8, points * 0.2, 0, points * 0.7],
     image(id, rgba, w, h) { id ||= ++last; images.set(id, { rgba: rgba.slice(), w, h }); return id },
-    present(things) { shown = things },
+    present(things) {
+      // Its box is as high as a line, or more. The toolkit once began to count the size in other parts of a point.
+      const wrong = things.find(t => t.kind === 'text' && !(t.size >= 10 && t.size <= t.rect[3]))
+      if (wrong) throw Error(`"${wrong.text}" is ${wrong.size} points high in a box of ${wrong.rect[3]}`)
+      shown = things
+    },
     fullscreen() {},
   }
   const sounds = tape(() => clock)
