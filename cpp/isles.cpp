@@ -25,6 +25,11 @@ S16 ListVarGame[1024];
 U32 IsleObjMem, CubeInfosMem, ListDecorsMem, MapPGroundMem, ListTexDefMem, MapSommetYMem, MapIntensityMem;
 extern "C" { PTR_U8 BufSpeak; }
 S32 RetailFix_On(T_RETAIL_FIX) { return 1; }
+// lba2cc's fix_near_scenery is off, as NearCut stays 0: what comes too near the eye is left out, as in 1997.
+void NearScenery_Cube(S32, S32) {}
+S32 NearScenery_Hides(S32) { return 0; }
+void NearScenery_SeeThroughBegin(void) {}
+void NearScenery_SeeThroughEnd(void) {}
 
 static U32 clear_colour;
 void SetClearColor(U32 c) { clear_colour = c; }
