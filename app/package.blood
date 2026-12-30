@@ -4,6 +4,7 @@ Package {
     version: "0.1.0"
     entry: "app.main"
     caps: [.Fs, .Env, .Stdio, .Clock, .Process]
+    windows: Windows { icon: "icon.ico", product: "Super Holomap" }
     ffi: Ffi {
         symbols: ["AttachConsole", "MessageBoxW", "CoInitializeEx", "CoUninitialize", "CoCreateInstance", "CoTaskMemFree", "wcslen", "memcpy", "@indirect"]
         // A window, and no terminal that opens with it.
