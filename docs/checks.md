@@ -44,9 +44,9 @@ window uses about 10% of one core when idle, for the plasma. Flying takes about 
 LBA2's 14 islands, with their ground, sea, sky, moving water and the things that stand on them, match lba2cc's
 own outdoor code (`cpp/isles.cpp`): 1,380 views, 20 for each square of land, from many sides, heights
 and distances. Things that the story hides at its start are left out. lba2cc's corrected arithmetic is
-used, which closes the hairline gaps that the 1997 game had between squares. In one place lba2cc itself
-is corrected: its textured fill loses a carry that the game's assembly keeps, which changed 196 pixels
-in 10 of the views. `MOON.ILE` has a layout of its own, which lba2cc has no reader for: it is given to it in
+used, which closes the hairline gaps that the 1997 game had between squares. The comparison
+found a bug in lba2cc: its textured fill lost a carry that the game's assembly keeps, which changed 196 pixels
+in 10 of the views. lba2cc has fixed it since. `MOON.ILE` has a layout of its own, which lba2cc has no reader for: it is given to it in
 the other islands' layout. That checks the drawing and not that reading, but all
 31,233 of its textured triangles have the texels of the same triangle in `EMERAUDE.ILE`, to within one.
 `hurt-isles` draws islands with damaged files, which have to be drawn or refused.
