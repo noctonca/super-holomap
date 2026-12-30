@@ -78,7 +78,8 @@ If you would rather not, the [web page](https://noctonca.github.io/super-holomap
 ## Building it
 
 It is written in [Blood](https://github.com/anomalyco/blood) 0.0.28, a young language, and began as a test of
-that language's claims. The program needs macOS with Xcode. From a checkout, with Blood installed:
+that language's claims. The program needs macOS with Xcode, or 64-bit Windows 10 or 11 with LLVM's Clang and Visual Studio's
+build tools for C++ ([more](https://github.com/anomalyco/blood/blob/v0.0.28/docs/windows-bootstrap.md#what-you-need)). From a checkout, with Blood installed:
 
 ```sh
 mkdir -p build/fonts && cp viewer/fonts/ZillaSlab-Bold.ttf build/fonts/
@@ -86,6 +87,8 @@ blood build app.main -o build/viewer
 build/viewer PATH/TO/YOUR/GAME    # or no folder, and it asks
 scripts/page.sh                   # the web page, in build/page; needs LLVM's wasm-ld
 ```
+
+On Windows, do this in Git's shell and build `build/viewer.exe`. The other scripts here are for a Mac.
 
 There is also an unpacker for HQR, the games' archive format:
 
@@ -117,9 +120,9 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 
 Under licences of their own: `rust/src/lz.rs`, from opar (MIT or Apache-2.0, texts in `rust/`), and Zilla Slab in
 `viewer/fonts/` (SIL Open Font License), and libsmacker in `smacker/libsmacker/` (LGPL 2.1 or later), which reads LBA2's films
-and is in the program for macOS and in the web page: pass `smacker/libsmacker/COPYING.txt` on with them.
+and is in the programs for macOS and Windows and in the web page: pass `smacker/libsmacker/COPYING.txt` on with them.
 `opl3.blood`, the sound chip that LBA1's MIDI music is played on, is a translation of [Nuked OPL3](https://github.com/nukeykt/Nuked-OPL3)
-by Nuke.YKT (LGPL 2.1 or later). It is in both too, so pass `cpp/opl3/LICENSE` on as well. The original beside that text is only for the checks.
+by Nuke.YKT (LGPL 2.1 or later). It is in all of them too, so pass `cpp/opl3/LICENSE` on as well. The original beside that text is only for the checks.
 
 Little Big Adventure was made by Adeline Software. This is a fan project, not connected with the games' owners. The
 pictures in the GIF are the games' own.

@@ -50,13 +50,13 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             s.0.split()
             s.0.picked = number(args[3], s.0.tabs[s.0.tab].count)?
             s.0.exploring = args[0] == "--explore" && s.0.opens()
-            provide { ui.WindowHost, player.Player.Live, smacker.Library, smacker.Smacker.Live, music.Music.Live } { viewer.shot(move s.0, s.1, move picture, args[1], "${beside()}/$FONT_FILE", who, ns, him, life)? }
+            provide { ui.WindowHost, player.Player.Live, smacker.Library, smacker.Smacker.Live, music.Music.Live, std.tasks.PoolTasks } { viewer.shot(move s.0, s.1, move picture, args[1], "${beside()}/$FONT_FILE", who, ns, him, life)? }
         } else {
             if !args.is_empty() && args[0].starts_with("-") { fail viewer.Refused { text: USAGE } }
             windowed = true
             let dirs = args[..].to_vec()
             if dirs.is_empty() {
-                let chosen = if std.os.target() is .Windows { provide { ui.desktop.DesktopSys, ui.desktop.Host.Live } { app.windows.ask(ASK)? } } else { ask()? }
+                let chosen = if std.os.target() is .Windows { provide { std.Unsafe, app.windows.System, app.windows.Calls } { app.windows.ask(ASK)? } } else { ask()? }
                 let .Some(dir) = chosen else {
                     std.sys.Stdio.eprintln("viewer: no folder was chosen")
                     return 1
@@ -69,9 +69,9 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
             let picture = viewer.menu_picture(dirs)
             // Each system's program has only its own ways to play sound in it.
             if std.os.target() is .Windows {
-                provide { ui.WindowHost, music.Music.Live, player.Player.Live, smacker.Library, smacker.Smacker.Live, speaker.Room, speaker.Winmm, speaker.Wave.Live, speaker.Speaker.Waves, speaker.Stream.Waves } { look(move s.0, move s.1, move picture)? }
+                provide { ui.WindowHost, music.Music.Live, player.Player.Live, smacker.Library, smacker.Smacker.Live, speaker.Room, speaker.Winmm, speaker.Wave.Live, speaker.Speaker.Waves, speaker.Stream.Waves, std.tasks.PoolTasks } { look(move s.0, move s.1, move picture)? }
             } else {
-                provide { ui.WindowHost, music.Music.Live, player.Player.Live, smacker.Library, smacker.Smacker.Live, speaker.Speaker.Live, speaker.Cocoa, speaker.Stream.Live, speaker.Engine } { look(move s.0, move s.1, move picture)? }
+                provide { ui.WindowHost, music.Music.Live, player.Player.Live, smacker.Library, smacker.Smacker.Live, speaker.Speaker.Live, speaker.Cocoa, speaker.Stream.Live, speaker.Engine, std.tasks.PoolTasks } { look(move s.0, move s.1, move picture)? }
             }
         }
         ""
