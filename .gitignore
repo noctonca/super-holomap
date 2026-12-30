@@ -5,3 +5,4 @@
 # Game data never belongs here.
 *.HQR
 *.hqr
+__pycache__/
