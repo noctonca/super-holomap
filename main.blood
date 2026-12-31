@@ -541,7 +541,7 @@ fn pictures(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, st
             f => fail Refused { text: f.text() },
         }
         for s in sets {
-            if s.rooms is .Some(_) || s.cast is .Some(_) || s.sounds is .Some(_) || !s.lands.is_empty() || !s.screens.is_empty() || s.atlas is .Some(_) || s.planet is .Some(_) { continue }
+            if s.rooms is .Some(_) || s.cast is .Some(_) || s.sounds is .Some(_) || !s.lands.is_empty() || !s.screens.is_empty() || s.atlas is .Some(_) || s.planet is .Some(_) || !s.credits.is_empty() { continue }
             let out = std.bytes.Bytes.new()
             let count = std.num.max(s.count, s.frames)
             for i in 0..count {
