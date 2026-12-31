@@ -49,6 +49,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 4 && args[0] == "lives" && args[3] == "outdoors" { return lives(args[1], number(args[2])?, true)? }
     if n == 2 && args[0] == "walked" { return walked(args[1])? }
     if n == 3 && args[0] == "tell" { return tell(args[1], number(args[2])?)? }
+    if n == 3 && args[0] == "plots" { return plots(args[1], number(args[2])?)? }
     if n == 2 && args[0] == "lines" { return lines(args[1])? }
     if n == 3 && args[0] == "hurt-scripts" { return hurt_scripts(args[2], number(args[1])?)? }
     if n == 3 && args[0] == "hurt-scenes" { return hurt_scenes(args[2], number(args[1])?)? }
@@ -1525,6 +1526,25 @@ priv fn isle_of(dir: str, file: str) -> hqr.isle.Isle needs { std.sys.Fs } fails
 
 /// Everybody in the rooms of a game, or in LBA2's scenes outdoors, lives there together for a minute, without Twinsen and with
 /// him in a few places, as cpp/lives.cpp and cpp/lives1.c have it. Those files say what is written.
+/// Lets every scene go on `visits` times by dice, and compares with what `plot.blood` foresees.
+fn plots(dir: str, visits: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let stage = stage_in(dir)?
+    let (ran, met, foreseen, wrong): (u64, u64, u64, u64) = (0, 0, 0, 0)
+    for n in 0..stage.len() {
+        let data = stage.bytes(n) catch { f => fail Refused { text: f.text() } }
+        let scene = stage.scene(n) catch { f => fail Refused { text: f.text() } }
+        let all = hqr.script.read(data, scene) catch { f => fail Refused { text: "scene $n: $f" } }
+        let found = hqr.plot.check(stage.units, all, n.to_i64() + 1, visits, 40)
+        ran += found.ran
+        met += found.met
+        foreseen += found.foreseen
+        wrong += found.wrong.len()
+        for w in found.wrong { std.sys.Stdio.eprintln("scene $n, $w") }
+    }
+    std.sys.Stdio.eprintln("${if stage.units == .Lba1 { "LBA1" } else { "LBA2" }}: $ran times an order of the story ran, $met of $foreseen foreseen ones, $wrong wrong")
+    if wrong > 0 { fail Refused { text: "something of the story isn't as foreseen" } }
+}
+
 fn lives(dir: str, every: u64, outdoors: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     let stage = stage_in(dir)?
     let sets = hqr.gallery.open(dir) catch {

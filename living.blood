@@ -503,7 +503,7 @@ priv fn World.lives(mut w: World, i: u64) {
     }
 }
 
-priv fn holds(answer: i64, how: u64, than: i64) -> bool {
+fn holds(answer: i64, how: u64, than: i64) -> bool {
     match how { 0 => answer == than, 1 => answer > than, 2 => answer < than, 3 => answer >= than, 4 => answer <= than, _ => answer != than }
 }
 

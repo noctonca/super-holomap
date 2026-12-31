@@ -432,6 +432,41 @@ function listen({ key, said, wait, sounds }, group) {
   return 'no. 4 of scene 92 is on no island'
 }
 
+/** The story's panel says where the chosen thing is changed, and R goes there: to other rooms and islands, with the same thing chosen, and back. Says what is wrong. */
+function follow({ key, said, wait }, group) {
+  const NEXT = 46, R = 114, Y = 121, DOWN = 63233
+  const place = () => said().find(t => /^Changed in \d+ other scenes?\. R: /.test(t))
+  const line = () => said().find(t => /\.$/.test(t))
+  let gone = 0
+  key(49 + group)
+  key(ENTER)
+  for (let room = 0; room < 30 && gone < 12; room++) {
+    key(Y)
+    wait(0)
+    if (!said().includes('The story')) return `Y opens no story in: ${line()}`
+    for (let i = 0; i < 6 && !place(); i++) key(DOWN)
+    if (place()) {
+      const [from, to] = [line(), place().replace(/.* R: /, '')]
+      key(R)
+      wait(40)
+      if (said().includes('The story')) return `R goes nowhere from: ${from}`
+      if (line() === from) return `R stays in: ${from}`
+      key(Y)
+      wait(0)
+      if (!said().some(t => /^Changed (in|only)/.test(t))) return `nothing is chosen after going to ${to}`
+      key(ESCAPE)
+      key(ESCAPE)
+      wait(40)
+      if (line() !== from) return `Escape does not come back from ${to} to: ${from} but to: ${line()}`
+      gone++
+    } else key(ESCAPE)
+    key(NEXT)
+    wait(0)
+  }
+  if (!gone) return 'nothing of the story is changed elsewhere'
+  console.log(`same: from ${gone} rooms R goes to where something of the story is changed, and Escape comes back`)
+}
+
 /** Words that stop everybody, and are heard only once that is asked for; and Twinsen put into a room of LBA2, moved, turned, asked for and taken away. Says what is wrong. */
 function live({ key, said, wait, view, drag, sounds }, group, old) {
   const NEXT = 46, SPACE = 32, A = 97, L = 108, P = 112, Q = 113, S = 115, V = 118, W = 119
@@ -773,6 +808,8 @@ for (const dir of process.argv[2] === '--lives' ? process.argv.slice(3) : []) {
   const page = begin(await read(await pick(under(dir)), () => {})), groups = [...new Set(page.said())].filter(t => SETS[t])
   const bad = live(page, groups.indexOf('Rooms'), !groups.includes('Islands'))
   if (bad) { failed++; console.log(`DIFFERENT: lives in rooms: ${bad}`) }
+  const lost = follow(begin(await read(await pick(under(dir)), () => {})), groups.indexOf('Rooms'))
+  if (lost) { failed++; console.log(`DIFFERENT: the story from room to room: ${lost}`) }
   const worse = groups.includes('Islands') && listen(begin(await read(await pick(under(dir)), () => {})), groups.indexOf('Islands'))
   if (worse) { failed++; console.log(`DIFFERENT: lives on islands: ${worse}`) }
 }
@@ -830,6 +867,8 @@ for (const dir of only ? [] : process.argv.slice(2)) {
   const groups = [...new Set(said())].filter(t => SETS[t])
   const alone = groups.includes('Islands') && meet(begin(files), groups.indexOf('Islands'))
   if (alone) { failed++; console.log(`DIFFERENT: people on an island: ${alone}`) }
+  const lost = follow(begin(files), groups.indexOf('Rooms'))
+  if (lost) { failed++; console.log(`DIFFERENT: the story from room to room: ${lost}`) }
   const settled = groups.includes('Islands') && settle(begin(files), groups.indexOf('Islands'))
   if (settled) { failed++; console.log(`DIFFERENT: Twinsen on an island: ${settled}`) }
   const astray = walk(begin(files), groups.indexOf('Rooms'), groups.includes('Islands'))

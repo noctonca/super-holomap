@@ -1,0 +1,180 @@
+/// How the story hangs together over all scenes: who changes what, what that needs, and what waits for it.
+namespace agent.game
+
+/// The story of all scenes, worked out when it is first asked for.
+fn Game.learn_plot(mut g: Game) fails { Refused } {
+    if g.plot is .Some(_) { return }
+    g.learn()?
+    let units = g.units()
+    let all = [hqr.plot.turns(units, k.scripts) for k in g.known]
+    g.plot = .Some(hqr.plot.plot(units, all, [hqr.plot.doors(k.scene) for k in g.known]))
+}
+
+priv fn Game.units(g: Game) -> hqr.model.Units { if g.old() { .Lba1 } else { .Lba2 } }
+
+/// What an order does to a note: "at 1", "3 more", "2 less".
+fn change_words(c: hqr.plot.Change) -> str {
+    match c {
+        .To(v) => "to $v"
+        .By(n) => if n < 0 { "${-n} less" } else { "$n more" }
+        .Label(_) => "to the number of the track's last label"
+    }
+}
+
+/// What has to be otherwise than at the start, and then what still has to be as it is there: "chapter: 3; and still note 40 (About it): 0".
+priv fn Game.when(g: Game, units: hqr.model.Units, known: Vec<hqr.plot.Known>) -> str {
+    let (first, still): (Vec<str>, Vec<str>) = ([], [])
+    for k in known {
+        let words = "${g.fact(k.fact)}: ${k.values.words()}"
+        if hqr.plot.needs(units, k) { first.push(words) } else { still.push(words) }
+    }
+    if first.is_empty() && still.is_empty() { return "asks for nothing of the story" }
+    let rest = if still.is_empty() { "" } else { "still ${std.text.join(still, "; ")}" }
+    if first.is_empty() { return "when $rest" }
+    "needs ${std.text.join(first, "; ")}${if rest.is_empty() { "" } else { "; and $rest" }}"
+}
+
+priv fn Game.does(g: Game, d: hqr.plot.Deed) -> str { match d { .Changes(f, c) => "${g.fact(f)} ${change_words(c)}", .Leaves(n) => "goes to scene $n" } }
+
+/// An order that changes the story or goes elsewhere, with what is known by then.
+priv fn Game.event(g: Game, p: hqr.plot.Plot, e: hqr.plot.Event) -> str {
+    let t = e.turn
+    let never = if e.round is .Some(_) { "" } else if p.is_met(e.scene) { " (never, as some of that is never so)" } else { " (never, as nothing leads to this scene)" }
+    "${place(e.scene, t.who, true)}, byte ${t.byte}: ${g.does(t.deed)}; ${g.when(p.units, t.known)}$never"
+}
+
+/// Everything that asks about something of the story, in short: which values, and the scenes.
+priv fn Game.waiting(g: Game, p: hqr.plot.Plot, fact: hqr.story.Fact) -> Vec<str> {
+    let found: Vec<(hqr.plot.Values, Vec<u64>)> = []
+    for n in 0..g.known.len() {
+        for pair in g.known[n].scripts {
+            for s in pair.life {
+                let .Some(t) = s.asked else { continue }
+                let .Some(k) = hqr.plot.wanted(p.units, t) else { continue }
+                if k.fact != fact { continue }
+                let i = found.find_index({ f => f.0 == k.values }) ?? found.len()
+                if i == found.len() { found.push((k.values, [])) }
+                if !found[i].1.contains(n) { found[i].1.push(n) }
+            }
+        }
+    }
+    let ever = p.ever(fact)
+    ["  ${f.0.words()}${if f.0.both(ever).is_none() { " (never so)" } else { "" }}: scene${if f.1.len() == 1 { "" } else { "s" }} ${std.text.join(["$n" for n in f.1], ", ")}" for f in found]
+}
+
+/// The number that the tool has for something of the story, checked.
+priv fn Game.fact_of(g: Game, note: Option<u64>, chapter: bool) -> Option<hqr.story.Fact> fails { Refused } {
+    if chapter { return .Some(.Chapter) }
+    let .Some(n) = note else { return .None }
+    if n > 255 { fail Refused { text: "There are 256 notes, 0 to 255" } }
+    .Some(hqr.story.noted(g.units(), n))
+}
+
+/// What the tool answers: a way to a value, all about one note, all about a scene, or all notes in short.
+pub fn Game.tell_plot(mut g: Game, note: Option<u64>, chapter: bool, value: Option<i64>, scene: Option<u64>) -> Vec<str> fails { Refused } {
+    g.learn_plot()?
+    let .Some(p) = g.plot else { return [] }
+    let fact = g.fact_of(note, chapter)?
+    if fact is .Some(f) {
+        if value is .Some(v) { return g.tell_way(p, f, v) }
+        return g.tell_fact(p, f, scene)
+    }
+    if value is .Some(_) { fail Refused { text: "A value of what? Give a note or the chapter with it" } }
+    if scene is .Some(n) {
+        if n >= g.known.len() { fail Refused { text: "LBA${g.number} has scenes 0 to ${g.known.len() - 1}" } }
+        return g.tell_part(p, n)
+    }
+    g.tell_whole(p)
+}
+
+/// One way to a value, from the start of the story.
+priv fn Game.tell_way(g: Game, p: hqr.plot.Plot, fact: hqr.story.Fact, value: i64) -> Vec<str> {
+    let name = g.fact(fact)
+    let way = p.way(hqr.plot.Known { fact, values: hqr.plot.only(value) })
+    let .Some(steps) = way else { return ["No life leads to $name at $value from the start of the game. It can be: ${p.ever(fact).words()}."] }
+    if steps.is_empty() { return [if hqr.plot.by_itself(p.units, fact) { "The game itself changes $name." } else { "$name is $value at the start." }] }
+    let out: Vec<str> = ["One way to $name at $value from the start of the game, ${steps.len()} order${if steps.len() == 1 { "" } else { "s" }}, each after those that it needs. The story asks for no more than this on this way, but closed doors, keys and fights may, and players may go another:"]
+    for i in 0..steps.len() { out.push("${i + 1}. ${g.event(p, p.events[steps[i]])}") }
+    out
+}
+
+/// Who changes something, what that needs and what comes of it, and who asks for it.
+priv fn Game.tell_fact(g: Game, p: hqr.plot.Plot, fact: hqr.story.Fact, only: Option<u64>) -> Vec<str> {
+    let out: Vec<str> = ["${g.fact(fact)}: ${hqr.story.at_start(p.units, fact)} at the start, and can be ${p.ever(fact).words()}"]
+    if hqr.plot.by_itself(p.units, fact) { out.push("The game itself changes it too.") }
+    let mine = [i for i in 0..p.events.len() if p.events[i].turn.fact() == .Some(fact) && (only is .None || only == .Some(p.events[i].scene))]
+    out.push(if mine.is_empty() { "No life changes it." } else { "Changed by:" })
+    for i in mine { out.push("  ${g.event(p, p.events[i])}") }
+    let next: Vec<u64> = []
+    for i in mine { for n in p.opens(i) { if !next.contains(n) && p.events[n].turn.fact() != .Some(fact) { next.push(n) } } }
+    next.sort()
+    if !next.is_empty() { out.push("What can only happen once it is otherwise than at the start (ask for a note to see all that it needs):") }
+    let lines: Vec<(str, Vec<u64>)> = []
+    for n in next {
+        let does = g.does(p.events[n].turn.deed)
+        if lines.find_index({ l => l.0 == does }) is .Some(i) { lines[i].1.push(n) } else { lines.push((does, [n])) }
+    }
+    for l in lines { out.push("  ${l.0}: scene${if l.1.all({ n => p.events[n].scene == p.events[l.1[0]].scene }) { "" } else { "s" }} ${scenes_of(p, l.1)}") }
+    let asked = g.waiting(p, fact)
+    out.push(if asked.is_empty() { "No life asks about it." } else { "Asked about, for these values:" })
+    out.append_move(asked)
+    out
+}
+
+/// What the lives of a scene change, where what they need comes from, and where it goes on.
+priv fn Game.tell_part(g: Game, p: hqr.plot.Plot, scene: u64) -> Vec<str> {
+    let mine = [i for i in 0..p.events.len() if p.events[i].scene == scene]
+    if mine.is_empty() { return ["No life of scene $scene changes the story or goes to another scene."] }
+    let out: Vec<str> = ["What the lives of scene $scene change of the story, and where they go:"]
+    if !p.is_met(scene) { out.push("No way out or script leads here from the first scene, so nothing of this counts elsewhere.") }
+    for i in mine { out.push("  ${g.event(p, p.events[i])}") }
+    let needed: Vec<hqr.story.Fact> = []
+    for i in mine { for k in p.events[i].turn.known { if hqr.plot.needs(p.units, k) && !needed.contains(k.fact) { needed.push(k.fact) } } }
+    if !needed.is_empty() { out.push("What they need that isn't so at the start, and the scenes that change it:") }
+    for f in needed { out.push("  ${g.fact(f)}: ${scenes_of(p, [i for i in 0..p.events.len() if p.events[i].turn.fact() == .Some(f)])}") }
+    let lines: Vec<str> = []
+    let done: Vec<hqr.story.Fact> = []
+    for i in mine {
+        let .Some(f) = p.events[i].turn.fact() else { continue }
+        if done.contains(f) { continue }
+        done.push(f)
+        let next: Vec<u64> = []
+        for m in mine { if p.events[m].turn.fact() == .Some(f) { for n in p.opens(m) { if p.events[n].scene != scene { next.push(n) } } } }
+        if !next.is_empty() { lines.push("  ${g.fact(f)}: ${scenes_of(p, next)}") }
+    }
+    if !lines.is_empty() { out.push("Other scenes where something changes only after that:") }
+    out.append_move(lines)
+    out
+}
+
+fn scenes_of(p: hqr.plot.Plot, events: Vec<u64>) -> str {
+    let all: Vec<u64> = []
+    for i in events { if !all.contains(p.events[i].scene) { all.push(p.events[i].scene) } }
+    all.sort()
+    if all.is_empty() { "none" } else { std.text.join(["$n" for n in all], ", ") }
+}
+
+/// Everything that changes, by when it first can.
+priv fn Game.tell_whole(g: Game, p: hqr.plot.Plot) -> Vec<str> {
+    let facts: Vec<(u64, hqr.story.Fact)> = []
+    let count: u64 = 0
+    for e in p.events {
+        let .Some(fact) = e.turn.fact() else { continue }
+        count += 1
+        let round = e.round ?? std.u64.MAX
+        if facts.find_index({ f => f.1 == fact }) is .Some(i) { facts[i].0 = std.num.min(facts[i].0, round) } else { facts.push((round, fact)) }
+    }
+    facts.sort_by({ a, b => a.0.cmp(b.0) })
+    let out: Vec<str> = ["$count orders change ${facts.len()} things of the story. By how many other changes in a row have to come before, at the least:"]
+    let last: Option<u64> = .None
+    for f in facts {
+        if last != .Some(f.0) {
+            last = .Some(f.0)
+            out.push(if f.0 == std.u64.MAX { "Never:" } else { "After ${f.0 - 1}:" })
+        }
+        out.push("  ${g.fact(f.1)}: ${if f.0 == std.u64.MAX { "" } else { "${p.ever(f.1).words()}; " }}changed in scenes ${scenes_of(p, [i for i in 0..p.events.len() if p.events[i].turn.fact() == .Some(f.1)])}")
+    }
+    let apart = [n for n in 0..g.known.len() if !p.is_met(n)]
+    if !apart.is_empty() { out.push("Scenes that no way out or script leads to from the first, whose changes don't count here: ${std.text.join(["$n" for n in apart], ", ")}") }
+    out
+}

@@ -1,0 +1,178 @@
+/// The changes of the story in all scenes of a game, and which of them have to come before which. It begins in the first scene with
+/// everything as it is at the start, and sees what can change there and where one can go, what can change after that, and so on. What Twinsen
+/// has to do for it isn't looked at. Ways out are taken to be open.
+namespace hqr.plot
+
+/// A turn and its scene. `round` is the first in which it can happen, from 1 on.
+@derive(Eq, Show)
+pub struct Event { pub scene: u64, pub turn: Turn, pub round: Option<u64> = .None }
+
+/// A value of something, the round in which it can first become so, and the event that makes it so. None if it is so at the start, or the
+/// game itself sees to it.
+@derive(Copy, Eq, Show)
+priv struct Came { round: u64, by: Option<u64> }
+
+/// How one first gets to a scene: in which round, from where, and by which event if it isn't through a way out.
+@derive(Copy, Eq, Show)
+priv struct Arrival { round: u64, from: u64, by: Option<u64> }
+
+pub struct Plot {
+    pub units: hqr.model.Units
+    pub events: Vec<Event>
+    facts: Vec<hqr.story.Fact>
+    /// For each of them and each value.
+    came: Vec<Vec<Option<Came>>>
+    arrivals: Vec<Option<Arrival>>
+}
+
+/// Notes that the game changes by itself: darts, the Meca-Penguin, clover boxes, money, films seen, and a scene that was cut short.
+/// `FLAG_` in both `COMMON.H`.
+const ITSELF1: [u64; 2] = [14, 27]
+const ITSELF2: [u64; 8] = [2, 8, 14, 235, 236, 237, 249, 251]
+
+pub fn by_itself(units: hqr.model.Units, fact: hqr.story.Fact) -> bool {
+    let .Note(n) = fact else { return false }
+    for i in if units == .Lba1 { ITSELF1[..] } else { ITSELF2[..] } { if i == n { return true } }
+    false
+}
+
+pub fn Turn.fact(t: Turn) -> Option<hqr.story.Fact> { if t.deed is .Changes(f, _) { .Some(f) } else { .None } }
+
+/// Where the ways out of a scene lead.
+pub fn doors(scene: hqr.scene.Scene) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for z in scene.zones { if z.kind == 0 && z.number >= 0 { out.push(z.number.to_u64()) } }
+    out
+}
+
+/// The story of a game, from the turns in all its scenes in their order, and where the ways out of each lead.
+pub fn plot(units: hqr.model.Units, scenes: Vec<Vec<Turn>>, doors: Vec<Vec<u64>>) -> Plot {
+    let p = Plot { units, events: [], facts: [], came: [], arrivals: Vec.filled<Option<Arrival>>(scenes.len(), .None) }
+    let of: Vec<Vec<u64>> = []
+    for scene in 0..scenes.len() {
+        let mine: Vec<u64> = []
+        for t in scenes[scene] {
+            if t.fact() is .Some(f) { p.meets(f) }
+            for k in t.known { p.meets(k.fact) }
+            mine.push(p.events.len())
+            p.events.push(Event { scene, turn: t.clone() })
+        }
+        of.push(move mine)
+    }
+    let now = [p.ever(f) for f in p.facts]
+    let needs = [[(p.at(k.fact), k.values) for k in e.turn.known] for e in p.events]
+    let round: u64 = 0
+    loop {
+        round += 1
+        p.arrives(of, doors, needs, now, round)
+        // Only what could be so before this round counts in it.
+        let next = now.clone()
+        for i in 0..p.events.len() {
+            if p.arrivals[p.events[i].scene] is .None || !can(needs[i], now) { continue }
+            if p.events[i].round is .None { p.events[i].round = .Some(round) }
+            let .Changes(f, change) = p.events[i].turn.deed else { continue }
+            let fact = p.at(f)
+            let before = now[fact]
+            for k in needs[i] { if k.0 == fact { before = before.both(k.1) } }
+            let after = change.on(before)
+            let both = next[fact].either(after)
+            if both == next[fact] { continue }
+            for v in 0..=OTHERS { if after.has(v.to_i64()) && p.came[fact][v] is .None { p.came[fact][v] = .Some(Came { round, by: .Some(i) }) } }
+            next[fact] = both
+        }
+        if next == now { break }
+        now = next
+    }
+    p
+}
+
+priv fn can(needs: Vec<(u64, Values)>, now: Vec<Values>) -> bool { needs.all({ k => !now[k.0].both(k.1).is_none() }) }
+
+/// Goes on to all scenes that one can get to with the story as it can be now.
+priv fn Plot.arrives(mut p: Plot, of: Vec<Vec<u64>>, doors: Vec<Vec<u64>>, needs: Vec<Vec<(u64, Values)>>, now: Vec<Values>, round: u64) {
+    if p.arrivals.is_empty() { return }
+    if p.arrivals[0] is .None { p.arrivals[0] = .Some(Arrival { round, from: 0, by: .None }) }
+    let waiting = [n for n in 0..p.arrivals.len() if p.arrivals[n] is .Some(_)]
+    let at: u64 = 0
+    while at < waiting.len() {
+        let from = waiting[at]
+        at += 1
+        let ways: Vec<(u64, Option<u64>)> = [(d, .None) for d in doors[from]]
+        for i in of[from] { if p.events[i].turn.deed is .Leaves(to) && can(needs[i], now) { ways.push((to, .Some(i))) } }
+        for w in ways {
+            if w.0 >= p.arrivals.len() || p.arrivals[w.0] is .Some(_) { continue }
+            p.arrivals[w.0] = .Some(Arrival { round, from, by: w.1 })
+            waiting.push(w.0)
+        }
+    }
+}
+
+priv fn Plot.meets(mut p: Plot, fact: hqr.story.Fact) {
+    if p.facts.contains(fact) { return }
+    p.facts.push(fact)
+    let free = by_itself(p.units, fact)
+    let start = hqr.story.at_start(p.units, fact)
+    p.came.push([if free || v.to_i64() == start { .Some(Came { round: 0, by: .None }) } else { .None } for v in 0..=OTHERS])
+}
+
+priv fn Plot.at(p: Plot, fact: hqr.story.Fact) -> u64 { p.facts.find_index({ f => f == fact }) ?? 0 }
+
+/// Whether one ever gets to a scene, by ways out and by what scripts do.
+pub fn Plot.is_met(p: Plot, scene: u64) -> bool { scene < p.arrivals.len() && p.arrivals[scene] is .Some(_) }
+
+/// All values that something ever has. What no order of the story touches stays as it is at the start.
+pub fn Plot.ever(p: Plot, fact: hqr.story.Fact) -> Values {
+    if by_itself(p.units, fact) { return any() }
+    if !p.facts.contains(fact) { return only(hqr.story.at_start(p.units, fact)) }
+    let out = none()
+    let all: view Vec<Option<Came>> = p.came[p.at(fact)]
+    for v in 0..all.len() { if all[v] is .Some(_) { out.adds(v.to_i64()) } }
+    out
+}
+
+/// Whether one of these values can only be there once somebody's life has changed it.
+pub fn needs(units: hqr.model.Units, k: Known) -> bool { !by_itself(units, k.fact) && !k.values.has(hqr.story.at_start(units, k.fact)) }
+
+/// The orders that lead to one of these values, each after those that it needs: one way there in few rounds, not the only one. Those that go
+/// to another scene are among them if they need something. None if there is no way. Nothing if it is so at the start.
+pub fn Plot.way(p: Plot, k: Known) -> Option<Vec<u64>> {
+    let out: Vec<u64> = []
+    if p.leads(k, std.u64.MAX, mut out) { .Some(move out) } else { .None }
+}
+
+priv fn Plot.leads(p: Plot, k: Known, before: u64, mut out: Vec<u64>) -> bool {
+    if !needs(p.units, k) { return true }
+    if !p.facts.contains(k.fact) { return false }
+    let best: Option<Came> = .None
+    let all: view Vec<Option<Came>> = p.came[p.at(k.fact)]
+    for v in 0..all.len() { if all[v] is .Some(one) && k.values.has(v.to_i64()) && one.round < before && (best is .None || best is .Some(b) && one.round < b.round) { best = .Some(one) } }
+    let .Some(first) = best else { return false }
+    let .Some(i) = first.by else { return true }
+    if out.contains(i) { return true }
+    p.gets_to(p.events[i].scene, mut out)
+    // What it needs could be so in an earlier round, so this comes to an end.
+    for need in p.events[i].turn.known { if !p.leads(need, first.round, mut out) { return false } }
+    if !out.contains(i) { out.push(i) }
+    true
+}
+
+/// What has to be before one can get to a scene. Whence one comes was reached before.
+priv fn Plot.gets_to(p: Plot, scene: u64, mut out: Vec<u64>) {
+    let .Some(a) = p.arrivals[scene] else { return }
+    if a.from == scene { return }
+    p.gets_to(a.from, mut out)
+    let .Some(i) = a.by else { return }
+    if out.contains(i) || !p.events[i].turn.known.any({ k => needs(p.units, k) }) { return }
+    for need in p.events[i].turn.known { let _ = p.leads(need, a.round, mut out) }
+    if !out.contains(i) { out.push(i) }
+}
+
+/// The orders that need one of the values that this one leaves behind, and couldn't run with all as it is at the start.
+pub fn Plot.opens(p: Plot, i: u64) -> Vec<u64> {
+    let t = p.events[i].turn
+    let .Changes(fact, change) = t.deed else { return [] }
+    let before = p.ever(fact)
+    for k in t.known { if k.fact == fact { before = before.both(k.values) } }
+    let after = change.on(before)
+    [n for n in 0..p.events.len() if n != i && p.events[n].turn.known.any({ k => k.fact == fact && needs(p.units, k) && !k.values.both(after).is_none() })]
+}

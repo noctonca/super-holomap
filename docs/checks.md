@@ -240,6 +240,11 @@ In Node, a step of a room with everybody walking takes about 3 ms at 1024 by 710
 
 `hurt-scenes` damages every scene 100 times; each copy has to be read or refused.
 
+**The story.** `plot.blood` says what each order that changes the story, or goes to another scene, has to be preceded by. `hqr-blood plots DIR 1000` checks that by a second way through the scripts (`dice.blood`):
+every scene goes on 1,000 times for 40 rounds from a story at random, and dice answer whatever isn't about the story. Each time such an order ran it had been foreseen, and all that it is
+said to need had been so in that visit: 4.6 million times in both games and LBA2's demo. 1,669 of the 1,798 orders foreseen in the two games came up; the others may be impossible, or only rare.
+It found one mistake on the way: a counter to which three people each add 1. Of four mistakes made on purpose it found one, a case of a switch read the wrong way. It didn't notice a kind of order that both sides pass over, nor two ways through a life that were left out. It can't say that a need is missing, and what comes before what over several scenes is only tested with small made-up ones.
+
 **Scripts.** All 76,564 orders in the tracks and 123,930 in the lives of both games' scenes are gone through one by one by the games'
 own `DoTrack` and `DoLife`, compiled from lba2cc and lba1-classic (`cpp/scripts.cpp`, `cpp/scripts1.c`, `cpp/walk.h`). For each, where
 the game reads the next one is the same as in `script.blood`, whichever way a question is answered, and so is which script it starts

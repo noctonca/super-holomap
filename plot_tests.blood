@@ -1,0 +1,76 @@
+namespace hqr.plot
+
+/// The scripts of a scene from the lives of its people, Twinsen first.
+priv fn scene_of(units: hqr.model.Units, lives: Vec<Vec<u8>>) -> Vec<hqr.script.Pair> fails { hqr.script.Fault } {
+    let out: Vec<hqr.script.Pair> = []
+    for i in 0..lives.len() { out.push(hqr.script.Pair { track: [], life: hqr.script.steps(lives[i], hqr.scene.Script { at: 0, len: lives[i].len() }, units, .Life(i))? }) }
+    hqr.script.resolve(mut out, units)?
+    out
+}
+
+priv fn upto(low: i64, high: i64) -> Values {
+    let out = none()
+    for v in low..=high { out.adds(v) }
+    out
+}
+
+priv fn known(of: u64, values: Values) -> Known { Known { fact: .Note(of), values } }
+
+test "values are told in few words" {
+    assert any().words() == "anything" && none().words() == "nothing" && only(3).words() == "3" && upto(0, 1).words() == "0 or 1"
+    assert upto(1, 4).words() == "1 to 4" && upto(2, 255).words() == "at least 2" && upto(0, 2).either(only(7)).words() == "0 to 2 or 7"
+    assert upto(1, 3).moved(2) == upto(3, 5) && upto(0, 3).moved(-2) == upto(0, 1) && any().moved(1) == upto(1, 255) && any().moved(-1) == any()
+}
+
+test "an order needs what every way to it asks for, and not what its own life has set" {
+    // If note 5 is 2: note 6 becomes 1, note 7 becomes 1. In any case note 8 becomes 1.
+    let all = scene_of(.Lba2, [[12, 15, 5, 0, 2, 0, 16, 0, 36, 6, 1, 0, 36, 7, 1, 0, 36, 8, 1, 0, 0]])?
+    let t = turns(.Lba2, all)
+    assert t.len() == 3 && t[0].deed == .Changes(.Note(6), .To(1)) && t[0].known == [known(5, only(2))]
+    assert t[1].known == [known(5, only(2))] && t[2].known.is_empty()
+}
+
+test "a variable of the scene hands on what whoever sets it knew" {
+    // Twinsen: if note 5 is 2, the scene's 1 becomes 3. No. 1: if the scene's 1 is 3, note 6 becomes 1; if it is 4, note 7 does.
+    let all = scene_of(.Lba2, [[12, 15, 5, 0, 2, 0, 11, 0, 31, 1, 3, 0], [12, 11, 1, 0, 3, 11, 0, 36, 6, 1, 0, 12, 11, 1, 0, 4, 22, 0, 36, 7, 1, 0, 0]])?
+    let t = turns(.Lba2, all)
+    assert t.len() == 1 && t[0].who == 1 && t[0].deed == .Changes(.Note(6), .To(1)) && t[0].known == [known(5, only(2))]
+}
+
+test "several who add to a variable can bring it higher than one alone" {
+    // Two add 1 to the scene's 2, and Twinsen goes to scene 9 when it is 2.
+    let all = scene_of(.Lba2, [[12, 11, 2, 0, 2, 9, 0, 52, 9, 0], [130, 2, 1, 41, 0], [130, 2, 1, 41, 0]])?
+    let t = turns(.Lba2, all)
+    assert t.len() == 1 && t[0].deed == .Leaves(9) && t[0].known.is_empty()
+}
+
+test "a part of a life needs what starting it needed" {
+    // If note 5 is at least 2, live by the part at 12, where note 6 becomes 1.
+    let all = scene_of(.Lba2, [[12, 15, 5, 3, 2, 0, 11, 0, 33, 12, 0, 35, 36, 6, 1, 0, 35, 0]])?
+    let t = turns(.Lba2, all)
+    assert t.len() == 1 && t[0].known == [known(5, upto(2, 255))]
+}
+
+priv fn turn(fact: u64, to: i64, move known: Vec<Known>) -> Turn { Turn { who: 0, step: 0, byte: 0, deed: .Changes(.Note(fact), .To(to)), known } }
+
+test "scenes follow each other by what the story needs" {
+    // Scene 0 sets note 100, with which one can leave for scene 1, where note 101 can be set. Nothing leads to scene 2.
+    let leave = Turn { who: 0, step: 1, byte: 9, deed: .Leaves(1), known: [known(100, only(1))] }
+    let scenes: Vec<Vec<Turn>> = [[turn(100, 1, []), leave], [turn(101, 1, [])], [turn(101, 2, [])]]
+    let p = plot(.Lba2, scenes, [[], [0], [0]])
+    assert p.is_met(1) && !p.is_met(2) && p.ever(.Note(101)) == upto(0, 1) && p.ever(.Note(102)) == only(0)
+    assert p.way(known(101, only(1))) == .Some([0, 1, 2]) && p.way(known(101, only(2))) is .None && p.way(known(101, only(0))) == .Some([])
+    assert p.events[0].round == .Some(1) && p.events[2].round == .Some(2) && p.events[3].round is .None
+    assert p.opens(0) == [1]
+}
+
+test "what the game changes by itself is open to all" {
+    let p = plot(.Lba2, [[turn(100, 1, [known(2, only(3))])]], [[]])
+    assert p.ever(.Note(2)).is_any() && p.way(known(100, only(1))) == .Some([0])
+}
+
+test "lives run by dice do only what was foreseen" {
+    let all = scene_of(.Lba2, [[12, 15, 5, 0, 2, 0, 16, 0, 36, 6, 1, 0, 36, 7, 1, 0, 36, 8, 1, 0, 0]])?
+    let found = check(.Lba2, all, 1, 50, 3)
+    assert found.wrong.is_empty() && found.met == 3 && found.foreseen == 3 && found.ran > 50
+}

@@ -241,6 +241,11 @@ walks() {
     # Every fifteenth room; all of them with 1, in about a minute.
     uv run -q --with unicorn==2.1.4 --with capstone python scripts/walks1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE" "${WALKS_EVERY:-15}"
 }
+plots() {
+    # Every scene goes on 1000 times by dice, which has to do nothing that wasn't foreseen.
+    for g in lba1-gog-dosbox lba2-gog-dosbox lba2-demo; do ./build/hqr-blood plots "$ASSETS/$g" 1000 2> "$tmp/$g" & echo $! > "$tmp/$g.id"; done
+    for g in lba1-gog-dosbox lba2-gog-dosbox lba2-demo; do wait "$(cat "$tmp/$g.id")" || { cat "$tmp/$g"; return 1; }; cat "$tmp/$g"; done
+}
 lives() {
     # Every third room; all of them with 1, in about 15 s.
     ./build/hqr-cpp-lives "$ASSETS/lba2-gog-dosbox" "${LIVES_EVERY:-3}" | shasum -a 256 > "$tmp/lives.c" & c=$!
@@ -421,7 +426,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks lives lives1 old_films films player music midi page page_music damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks plots lives lives1 old_films films player music midi page page_music damage"
 if [ -n "${CLOSED:-}" ]; then
     for p in midi page page_music; do short=$(echo " $short " | sed "s/ $p / /"); done
     echo "not checked in a sandbox: LBA1's own program, MIDI music, the web page's pictures and music, and playing a stream"

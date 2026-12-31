@@ -8,7 +8,7 @@ const TALE_TOP: u64 = 86
 /// The boxes at the end of a line for the value before and the next, and the room for the value between them.
 const STEP_W: u64 = 26
 const VALUE_W: u64 = 64
-const TALE_KEYS: [(str, str); 5] = [("Esc", "Close"), ("PgDn", "Next"), ("PgUp", ""), ("<>", "Set"), ("S", "Script")]
+const TALE_KEYS: [(str, str); 6] = [("Esc", "Close"), ("PgDn", "Next"), ("PgUp", ""), ("<>", "Set"), ("R", "Place"), ("S", "Script")]
 
 /// The open panel: what the scripts ask about, who asks in words, the chosen one, and the first in view.
 pub struct Tale { pub points: Vec<hqr.story.Point>, pub who: Vec<str>, pub at: u64 = 0, pub top: u64 = 0 }
@@ -25,6 +25,8 @@ pub enum Telling {
     Around(u64)
     /// All of the story is at its start again.
     Afresh
+    /// To the next scene where somebody's life changes the chosen one.
+    Place
 }
 
 priv fn State.units(s: State) -> hqr.model.Units { if s.game() == 1 { .Lba1 } else { .Lba2 } }
@@ -44,7 +46,14 @@ fn narrate(mut s: State, how: Telling) {
             if !s.has_folk() { return }
             s.panel = .None
             s.placing = false
-            s.tale = .Some(s.tale_here())
+            s.learn_turning()
+            let t = s.tale_here()
+            // Whoever came here for something of the story finds it chosen.
+            if s.sought is .Some(f) && t.points.find_index({ p => p.fact == f.0 }) is .Some(i) {
+                t.at = i
+                t.top = (i + 1).saturating_sub(s.tale_rows())
+            }
+            s.tale = .Some(move t)
         }
         .Row(by) => {
             let rows = s.tale_rows()
@@ -60,6 +69,17 @@ fn narrate(mut s: State, how: Telling) {
             if s.story().is_start() { return }
             s.stories[if s.game() == 1 { 0 } else { 1 }] = hqr.story.Story {}
             s.retell()
+        }
+        .Place => {
+            let .Some(t) = s.tale else { return }
+            if t.at >= t.points.len() { return }
+            let fact = t.points[t.at].fact
+            let .Some((scene, _)) = s.place_turned(fact) else { return }
+            let (trail, here) = (s.trail.clone(), Step { set: s.tab, pick: s.picked, at: .None })
+            if visit_scene(mut s, scene) {
+                s.came_by(move trail, here)
+                s.sought = .Some((fact, scene))
+            }
         }
     }
 }
@@ -118,6 +138,56 @@ fn asked_by(who: Vec<str>) -> str {
     "Asked by ${std.text.join(who[..3].to_vec(), ", ")} and ${who.len() - 3} more"
 }
 
+/// Finds the scenes where lives change something of the story, once for each game.
+priv fn State.learn_turning(mut s: State) {
+    let (game, units) = (if s.game() == 1 { 0u64 } else { 1 }, s.units())
+    if !s.turning[game].is_empty() { return }
+    let found: Vec<(hqr.story.Fact, Vec<u64>)> = []
+    let .Some(p) = s.scenes() else { return }
+    for n in 0..p.stage.len() {
+        let (.Some(data), .Some(scene)) = ((try p.stage.bytes(n)).ok(), (try p.stage.scene(n)).ok()) else { continue }
+        let .Some(scripts) = (try hqr.script.read(data, scene)).ok() else { continue }
+        for pair in scripts {
+            for step in pair.life {
+                let .Some(c) = hqr.plot.changes(units, step) else { continue }
+                let i = found.find_index({ f => f.0 == c.0 }) ?? found.len()
+                if i == found.len() { found.push((c.0, [])) }
+                if !found[i].1.contains(n) { found[i].1.push(n) }
+            }
+        }
+    }
+    s.turning[game] = move found
+}
+
+/// The scenes whose lives change something, but for those that are open.
+fn State.places_turned(s: State, fact: hqr.story.Fact) -> Vec<u64> {
+    let .Some(f) = s.turning[if s.game() == 1 { 0 } else { 1 }].find({ f => f.0 == fact }) else { return [] }
+    let here: Vec<u64> = if s.fly is .Some(_) { [h.number for h in s.hosts] } else if s.scenes() is .Some(p) { p.stage.scenes_in(s.picked) } else { [] }
+    [n for n in f.1 if !here.contains(n)]
+}
+
+/// The next of them after the one that was gone to last, and what it is called.
+fn State.place_turned(s: State, fact: hqr.story.Fact) -> Option<(u64, str)> {
+    let all = s.places_turned(fact)
+    let last: Option<u64> = if s.sought is .Some(f) && f.0 == fact { .Some(f.1) } else { .None }
+    let from = if last is .Some(l) { all.find_index({ n => n > l }) ?? 0 } else { 0 }
+    for i in 0..all.len() {
+        let scene = all[(from + i) % all.len()]
+        if s.scene_name(scene) is .Some(name) { return .Some((scene, name)) }
+    }
+    .None
+}
+
+/// Where a fact is changed, in short: "Changed in 4 other scenes. R: Harbor".
+fn State.turned_words(s: State, fact: hqr.story.Fact) -> str {
+    let count = s.places_turned(fact).len()
+    let all = if s.turning[if s.game() == 1 { 0 } else { 1 }].find({ f => f.0 == fact }) is .Some(f) { f.1.len() } else { 0 }
+    if all == 0 { return "No script changes it" }
+    if count == 0 { return "Changed only here" }
+    let to = if s.place_turned(fact) is .Some(p) { ". R: ${p.1}" } else { "" }
+    "Changed in $count other scene${if count == 1 { "" } else { "s" }}$to"
+}
+
 /// What a fact is called, and its value.
 fn State.fact_name(s: State, fact: hqr.story.Fact) -> str {
     match fact {
@@ -145,6 +215,7 @@ fn tale_keys(mut v: ui.View<Msg>) {
     v.key(.Right, none, .Story(.Set(1)))
     v.key(.PageUp, none, .Peel(true))
     v.key(.PageDown, none, .Peel(false))
+    v.key(.Char { ch: 'r' }, none, .Story(.Place))
     v.key(.Char { ch: 's' }, none, .About(.Next(1)))
     v.key(.Char { ch: 't' }, none, .Folk)
     v.key(.Space, none, .Heard)
@@ -197,11 +268,11 @@ priv fn tale(s: State, mut v: ui.View<Msg>) {
         let steps = 2 * STEP_W + VALUE_W
         // Its number too, which the scripts have.
         let number = if p.fact is .Note(n) && name != "Note $n" { " (note $n)" } else { "" }
-        target(mut v, "tale$i", viewer.look.Area { w: row.w - steps, ..row }, "$name$number: $value. ${t.who[i]}", i == t.at, .Story(.Around(i)))
+        target(mut v, "tale$i", viewer.look.Area { w: row.w - steps, ..row }, "$name$number: $value. ${t.who[i]}. ${s.turned_words(p.fact)}", i == t.at, .Story(.Around(i)))
         let now = story.value(s.units(), p.fact)
         let ink = if now == hqr.story.at_start(s.units(), p.fact) { viewer.look.INK } else { viewer.look.MENU }
         at(mut v, "tale_name$i", x, row.y + 2) { mut v => words(mut v, "words", clipped(name, row.w - steps - 8, 16.0), 16.0, viewer.look.INK, 0.0) }
-        at(mut v, "tale_who$i", x, row.y + 21) { mut v => words(mut v, "words", clipped(t.who[i], row.w - steps - 8, 13.0), 13.0, viewer.look.VOICE, 0.0) }
+        at(mut v, "tale_who$i", x, row.y + 21) { mut v => words(mut v, "words", clipped(if i == t.at { s.turned_words(p.fact) } else { t.who[i].clone() }, row.w - steps - 8, 13.0), 13.0, viewer.look.VOICE, 0.0) }
         let less = viewer.look.Area { x: row.x + row.w - steps, y: row.y, w: STEP_W, h: row.h }
         let more = viewer.look.Area { x: row.x + row.w - STEP_W, ..less }
         if p.next(now, -1, false) != now {

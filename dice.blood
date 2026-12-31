@@ -1,0 +1,149 @@
+/// A check of `plot.blood` against running the lives: whatever has nothing to do with the story is answered by dice, so they get to nearly
+/// every order. Whenever one changes the story or goes to another scene, that has to have been foreseen, and all that it is
+/// said to need has to have been so while this scene went on.
+namespace hqr.plot
+
+/// Orders of one life in one round, in case it goes in a circle.
+const MOST: u64 = 2000
+
+/// What a check has seen: how many orders of the story ran, how many different ones of how many foreseen, and what was wrong.
+pub struct Found { pub ran: u64 = 0, pub met: u64 = 0, pub foreseen: u64 = 0, pub wrong: Vec<str> = [] }
+
+@derive(Copy)
+priv struct Dice { seed: i64 }
+
+priv fn Dice.below(mut d: Dice, most: i64) -> i64 {
+    d.seed = d.seed * 1103515245 + 12345 & 0xFFFFFFFF
+    (d.seed >> 16 & 0x7FFF) % most
+}
+
+/// The life of somebody as it goes: where rounds begin, where one was kept, the last switch, and conditions that have turned.
+priv struct Living { at: Option<u64> = .Some(0), kept: Option<u64> = .Some(0), switched: i64 = 0, turned: Vec<bool> }
+
+priv struct Game { units: hqr.model.Units, notes: Vec<i64>, chapter: i64 = 0, cube: Vec<i64>, had: Vec<Values>, chapters: Values }
+
+priv fn Game.set(mut g: Game, a: About, v: i64) {
+    match a {
+        .Story(.Chapter) => {
+            g.chapter = v
+            g.chapters.adds(v)
+        }
+        .Story(.Note(n)) => {
+            g.notes[n] = v
+            g.had[n].adds(v)
+        }
+        .Cube(n) => g.cube[n] = v & 255
+    }
+}
+
+priv fn Game.get(g: Game, a: About) -> i64 { match a { .Story(.Chapter) => g.chapter, .Story(.Note(n)) => g.notes[n], .Cube(n) => g.cube[n] } }
+
+/// Lets a scene go on for some rounds from some story, over and over, and compares.
+pub fn check(units: hqr.model.Units, all: Vec<hqr.script.Pair>, seed: i64, visits: u64, rounds: u64) -> Found {
+    let foreseen = turns(units, all)
+    let out = Found { foreseen: foreseen.len() }
+    if all.all({ p => !p.life.any({ s => s.code == CHANGE_CUBE || changes(units, s) is .Some(_) }) }) { return out }
+    let met = Vec.filled<bool>(foreseen.len(), false)
+    let d = Dice { seed }
+    for visit in 0..visits {
+        let g = Game { units, notes: Vec.filled<i64>(256, 0), cube: Vec.filled<i64>(256, 0), had: Vec.filled<Values>(256, none()), chapters: none() }
+        // Small values, as the scripts have, and mostly the first few.
+        for n in 0..256u64 {
+            let most = [1i64, 2, 4, 25][d.below(4).to_u64()]
+            g.set(.Story(.Note(n)), d.below(most))
+        }
+        g.set(.Story(.Chapter), d.below(16))
+        let people = [Living { turned: Vec.filled<bool>(p.life.len(), false) } for p in all]
+        for _ in 0..rounds {
+            for who in 0..all.len() { lives(mut g, mut people, mut d, all, who, foreseen, mut met, mut out) }
+            if out.wrong.len() > 5 { return out }
+        }
+    }
+    for m in met { if m { out.met += 1 } }
+    out
+}
+
+priv fn lives(mut g: Game, mut people: Vec<Living>, mut d: Dice, all: Vec<hqr.script.Pair>, who: u64, foreseen: Vec<Turn>, mut met: Vec<bool>, mut out: Found) {
+    let .Some(at) = people[who].at else { return }
+    let life: view Vec<hqr.script.Step> = all[who].life
+    for _ in 0..MOST {
+        if at >= life.len() { return }
+        let s: view hqr.script.Step = life[at]
+        let to: Option<u64> = if s.jump is .Some(j) { j.step } else { .None }
+        let next = at + 1
+        if s.asked is .Some(t) {
+            let answer = if s.code == SWITCH || s.code != OR_CASE && s.code != CASE { g.answers(mut d, t) } else { people[who].switched }
+            if s.code == SWITCH { people[who].switched = answer } else {
+                let so = t.how is .Some(how) && hqr.living.holds(answer, how, t.than)
+                if people[who].jumps(s.code, at, so) && to is .Some(there) { next = there }
+            }
+            at = next
+            continue
+        }
+        let does = changed(g.units, s)
+        if s.code == CHANGE_CUBE || does is .Some(c) && c.0 is .Story(_) {
+            out.ran += 1
+            if foreseen.find_index({ f => f.who == who && f.step == at }) is .Some(i) {
+                met[i] = true
+                for k in foreseen[i].known {
+                    let had = if k.fact is .Note(n) { g.had[n] } else { g.chapters }
+                    if had.both(k.values).is_none() { out.wrong.push("no. $who, byte ${s.at}: it needs ${k.fact} ${k.values.words()}, which was only ${had.words()}") }
+                }
+            } else { out.wrong.push("no. $who, byte ${s.at}: it isn't foreseen") }
+        }
+        if does is .Some(c) {
+            let now = g.get(c.0)
+            g.set(c.0, match c.1 { .To(v) => v, .By(n) => std.num.clamp(now + n, 0, 32767), .Label(_) => d.below(6) })
+        }
+        match s.code {
+            0 | END_LIFE => {
+                people[who].at = .None
+                return
+            }
+            RETURN | END_PART => return
+            OFFSET | ELSE | BREAK => if to is .Some(there) { next = there }
+            SAVE_LIFE => if g.units == .Lba2 { people[who].kept = people[who].at }
+            RESTORE_LIFE => if g.units == .Lba2 { people[who].at = people[who].kept }
+            SAVE_LIFE_OF => if g.units == .Lba2 && s.args[0].to_u64() < people.len() { people[s.args[0].to_u64()].kept = people[s.args[0].to_u64()].at }
+            RESTORE_LIFE_OF => if g.units == .Lba2 && s.args[0].to_u64() < people.len() { people[s.args[0].to_u64()].at = people[s.args[0].to_u64()].kept }
+            _ => if s.jump is .Some(j) && j.to is .Life(other) && other < people.len() { people[other].at = to }
+        }
+        at = next
+    }
+}
+
+const CASE: u64 = 115
+const SAVE_LIFE: u64 = 120
+const SAVE_LIFE_OF: u64 = 139
+
+/// As it is of the story and the scene, or else thrown: often what is asked for, so that rare things happen too.
+priv fn Game.answers(g: Game, mut d: Dice, t: hqr.script.Test) -> i64 {
+    let about = subject(g.units, t)
+    if t.ask != Q_USES && about is .Some(a) {
+        if g.units == .Lba1 && t.ask == Q_NOTE && t.of is .Some(n) && n < CARRIED && g.notes[70] != 0 { return 0 }
+        return g.get(a)
+    }
+    if t.ask == Q_USES && about is .Some(a) {
+        let has = g.get(a)
+        return if (if g.units == .Lba1 { has == 1 } else { has > 0 }) && d.below(2) == 0 { 1 } else { 0 }
+    }
+    match d.below(4) { 0 => t.than, 1 => t.than + 1, 2 => t.than - 1, _ => d.below(12) - 1 }
+}
+
+/// `Person.turns` of `living.blood`.
+priv fn Living.jumps(mut p: Living, given: u64, at: u64, so: bool) -> bool {
+    let code = if !p.turned[at] { given } else if given == SWIF { SNIF } else if given == SNIF { SWIF } else { NEVERIF }
+    match code {
+        OR_IF | OR_CASE => so
+        SWIF | ONEIF => {
+            if so { p.turned[at] = !p.turned[at] }
+            !so
+        }
+        SNIF => {
+            if !so { p.turned[at] = !p.turned[at] }
+            true
+        }
+        NEVERIF => true
+        _ => !so
+    }
+}

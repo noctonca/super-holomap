@@ -114,7 +114,7 @@ fn changes(old: bool, s: hqr.script.Step, fact: hqr.story.Fact) -> bool {
     }
 }
 
-priv fn Game.fact(g: Game, f: hqr.story.Fact) -> str { match f { .Chapter => "chapter", .Note(n) => "note ${g.noted(n.to_i64())}" } }
+fn Game.fact(g: Game, f: hqr.story.Fact) -> str { match f { .Chapter => "chapter", .Note(n) => "note ${g.noted(n.to_i64())}" } }
 
 /// A note as `noted` has it. The game has words of its own for what Twinsen carries.
 fn Game.noted(g: Game, n: i64) -> str {

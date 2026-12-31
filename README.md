@@ -47,7 +47,7 @@ things in it, who live there by their scripts, and its ways out lead on to the n
 | **W** | In a room or over an island, put Twinsen there or take him away; **Q** and **E** turn him, **A** is the action key |
 | **Left**, **Right**, **Space** | In a film or a piece of music, 5 seconds back or on, and pause |
 | **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another of LBA2's planets or islands |
-| **R** | Turn an open model; from a piece of music or a voice, go to a room or island where it is heard |
+| **R** | Turn an open model; from a piece of music or a voice, go to a room or island where it is heard; from a line of the story, to where it is changed |
 | **H**, **M** | Over an island, show what the story hides, and hide the map |
 | **C** | Over an island, keep what the game leaves out close to the eye, and see whoever you follow through walls and trees |
 | **M** | In a room, go to its music |
@@ -70,6 +70,7 @@ engines can look things up instead of writing a script for each question. For ex
 - Which scenes show a text over a full-screen picture, and what does it say?
 - What must have happened before this order in somebody's script runs, and who starts that part?
 - Who is in this scene in chapter 4, and what do they say?
+- What has to happen from the start of the game until this note is set, and what waits for it?
 - Where does this way out lead, and what does this camera look at?
 
 It answers with the engine's own names and the numbers in the files, for both games and for each copy that you have. On a Mac with Apple silicon it keeps

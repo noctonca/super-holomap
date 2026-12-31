@@ -115,6 +115,8 @@ answer somewhere here, and everybody begins to live again by that, with Twinsen 
 all rooms and islands of that game until "Start over", or until the viewer is closed. It changes what the scripts ask, not the rest that would have come with
 it: the chapter alone doesn't give Twinsen what he would have by then.
 
+The chosen line also says in how many other scenes a script changes it. R goes to the next of them, where Y opens the story with the same line chosen, and Escape comes back.
+
 Some orders aren't run, and the panel says so beside them:
 
 - Whoever comes to one of these stops living there, since what follows depends on you or happens elsewhere: a question with a choice, another scene, the end of the game.

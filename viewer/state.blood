@@ -163,6 +163,10 @@ pub struct State {
     /// How far the story is in each game, what is open about it, and whether everybody is to begin anew by it.
     pub stories: Vec<hqr.story.Story> = [hqr.story.Story {}, hqr.story.Story {}]
     pub tale: Option<Tale> = .None
+    /// For each game what lives change of the story and in which scenes, once that was looked for; and what of it was last
+    /// gone after, and to which scene.
+    pub turning: Vec<Vec<(hqr.story.Fact, Vec<u64>)>> = [[], []]
+    pub sought: Option<(hqr.story.Fact, u64)> = .None
     pub retold: bool = false
     /// Twinsen is in the room, or is to be put where the mouse is clicked next; what is asked of him, and whether the
     /// mouse has hold of him.

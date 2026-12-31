@@ -78,3 +78,19 @@ test "a note goes by what it is about, or else by its number" {
     let s = asking()
     assert s.fact_name(.Chapter) == "Chapter" && s.fact_name(.Note(107)) == "How the elevator to the Undergas goes" && s.fact_name(.Note(100)) == "Note 100"
 }
+
+test "what changes something elsewhere is told, and one after the other is gone to" {
+    let s = asking()
+    ask_tale(mut s, .Story(.Open))
+    assert s.turned_words(.Chapter) == "No script changes it" && s.place_turned(.Chapter) is .None
+    s.turning[1] = [(.Chapter, [0, 41, 46])]
+    assert s.places_turned(.Chapter) == [0, 41, 46] && s.places_turned(.Note(100)).is_empty()
+    // Without the game's scenes there is nowhere to go, and it stays open.
+    assert s.turned_words(.Chapter) == "Changed in 3 other scenes"
+    ask_tale(mut s, .Story(.Place))
+    assert s.tale is .Some(_) && s.sought is .None
+    s.sought = .Some((.Note(104), 7))
+    ask_tale(mut s, .Story(.Open))
+    ask_tale(mut s, .Story(.Open))
+    assert s.tale is .Some(t) && t.points[t.at].fact == .Note(104)
+}

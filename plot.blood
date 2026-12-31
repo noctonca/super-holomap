@@ -1,0 +1,388 @@
+/// How the story hangs together: which orders of which scenes change its notes, and what has to be so for each of them to run.
+/// It goes through every life as the games would, along all ways at once, and keeps for each order what the questions on the way
+/// there have settled. Nobody lives here, so it holds for whatever Twinsen does; what depends on where he is, what he
+/// hits or what he answers isn't known to it.
+namespace hqr.plot
+
+/// Values are told apart from 0 to one below this; the last stands for all others.
+const OTHERS: u64 = 255
+const ALL: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+/// Some of the values that something can have.
+@derive(Copy, Eq, Show)
+pub struct Values { bits: [u64; 4] }
+
+pub fn any() -> Values { Values { bits: [ALL, ALL, ALL, ALL] } }
+pub fn none() -> Values { Values { bits: [0, 0, 0, 0] } }
+pub fn only(v: i64) -> Values {
+    let out = none()
+    out.adds(v)
+    out
+}
+
+priv fn place(v: i64) -> u64 { if v < 0 || v >= OTHERS.to_i64() { OTHERS } else { v.to_u64() } }
+
+pub fn Values.adds(mut s: Values, v: i64) { s.bits[place(v) / 64] |= 1 << place(v) % 64 }
+pub fn Values.has(s: Values, v: i64) -> bool { s.bits[place(v) / 64] >> place(v) % 64 & 1 != 0 }
+pub fn Values.is_none(s: Values) -> bool { s == none() }
+pub fn Values.is_any(s: Values) -> bool { s == any() }
+pub fn Values.both(a: Values, b: Values) -> Values { Values { bits: [a.bits[0] & b.bits[0], a.bits[1] & b.bits[1], a.bits[2] & b.bits[2], a.bits[3] & b.bits[3]] } }
+pub fn Values.either(a: Values, b: Values) -> Values { Values { bits: [a.bits[0] | b.bits[0], a.bits[1] | b.bits[1], a.bits[2] | b.bits[2], a.bits[3] | b.bits[3]] } }
+
+/// All of them with something added, or taken away. None goes below 0 here.
+fn Values.moved(s: Values, by: i64) -> Values {
+    if by == 0 || s.is_none() { return s }
+    let out = none()
+    for v in 0..OTHERS.to_i64() { if s.has(v) { out.adds(std.num.max(v + by, 0)) } }
+    if s.has(-1) {
+        out.adds(-1)
+        if by < 0 { for v in std.num.max(OTHERS.to_i64() + by, 0)..OTHERS.to_i64() { out.adds(v) } }
+    }
+    out
+}
+
+/// "2", "0 or 3", "1 to 4", "at least 2".
+pub fn Values.words(s: Values) -> str {
+    let runs: Vec<(u64, u64)> = []
+    for v in 0..=OTHERS {
+        if s.bits[v / 64] >> v % 64 & 1 == 0 { continue }
+        if !runs.is_empty() && runs[runs.len() - 1].1 + 1 == v { runs[runs.len() - 1].1 = v } else { runs.push((v, v)) }
+    }
+    let out: Vec<str> = []
+    for r in runs {
+        if r == (0, OTHERS) { return "anything" }
+        out.push(if r.1 == OTHERS { if r.0 == OTHERS { "something else" } else { "at least ${r.0}" } } else if r.0 == r.1 { "${r.0}" } else if r.0 + 1 == r.1 { "${r.0} or ${r.1}" } else { "${r.0} to ${r.1}" })
+    }
+    if out.is_empty() { "nothing" } else { std.text.join(out, " or ") }
+}
+
+/// What an order does to a value. A track says how far it is by the number of its last label.
+@derive(Copy, Eq, Show)
+pub enum Change { To(i64), By(i64), Label(Values) }
+
+fn Change.on(c: Change, s: Values) -> Values { match c { .To(v) => only(v), .By(n) => s.moved(n), .Label(all) => all } }
+
+/// Something of the story with the values that it may have.
+@derive(Copy, Eq, Show)
+pub struct Known { pub fact: hqr.story.Fact, pub values: Values }
+
+/// What an order does that matters to the story of the whole game.
+@derive(Copy, Eq, Show)
+pub enum Deed { Changes(hqr.story.Fact, Change), Leaves(u64) }
+
+/// An order that changes the story or goes to another scene: whose life it is in, and what every way to it has asked for. That was
+/// so when it was asked; somebody else may have changed it since. What the same life has set itself isn't told.
+@derive(Eq, Show)
+pub struct Turn { pub who: u64, pub step: u64, pub byte: u64, pub deed: Deed, pub known: Vec<Known> }
+
+/// What is known of a value on the way to an order, and whether that was asked rather than set.
+@derive(Copy, Eq)
+priv struct Held { values: Values, asked: bool = false }
+
+// The orders and questions that matter, by LBA2's numbers, which LBA1 shares.
+const SNIF: u64 = 2
+const OFFSET: u64 = 3
+const NEVERIF: u64 = 4
+const SWIF: u64 = 13
+const ONEIF: u64 = 14
+const RETURN: u64 = 11
+const ELSE: u64 = 15
+const SET_CUBE: u64 = 31
+const END_PART: u64 = 35
+const SET_NOTE: u64 = 36
+const END_LIFE: u64 = 41
+const NEXT_CHAPTER: u64 = 45
+const CHANGE_CUBE: u64 = 52
+const OR_IF: u64 = 55
+const LABEL: u64 = 9
+const TRACK_TO_NOTE: u64 = 101
+const SWITCH: u64 = 113
+const OR_CASE: u64 = 114
+const BREAK: u64 = 117
+const RESTORE_LIFE: u64 = 121
+const ADD_NOTE: u64 = 128
+const SUB_NOTE: u64 = 129
+const ADD_CUBE: u64 = 130
+const SUB_CUBE: u64 = 131
+const RESTORE_LIFE_OF: u64 = 140
+const Q_CUBE: u64 = 11
+const Q_NOTE: u64 = 15
+const Q_USES: u64 = 25
+/// While LBA1's `FLAG_CONSIGNE` is set, whoever asks for one of the things below `CARRIED` hears 0.
+const CARRIED: i64 = 28
+
+/// What can be asked about: the story, or a variable that the scene has for as long as one is there.
+@derive(Copy, Eq, Show)
+priv enum About { Story(hqr.story.Fact), Cube(u64) }
+
+/// The thing that an order changes, and how.
+priv fn changed(units: hqr.model.Units, s: hqr.script.Step) -> Option<(About, Change)> {
+    if s.asked is .Some(_) { return .None }
+    if s.code == NEXT_CHAPTER { return .Some((.Story(.Chapter), .By(1))) }
+    if s.args.is_empty() { return .None }
+    let of = s.args[0].to_u64()
+    let note: About = .Story(hqr.story.noted(units, of))
+    if s.code == SET_NOTE { return .Some((note, .To(s.args[1]))) }
+    if s.code == SET_CUBE { return .Some((.Cube(of), .To(s.args[1]))) }
+    if units == .Lba1 { return .None }
+    match s.code {
+        TRACK_TO_NOTE => .Some((note, .Label(any())))
+        ADD_NOTE => .Some((note, .By(s.args[1])))
+        SUB_NOTE => .Some((note, .By(-s.args[1])))
+        ADD_CUBE => .Some((.Cube(of), .By(s.args[1])))
+        SUB_CUBE => .Some((.Cube(of), .By(-s.args[1])))
+        _ => .None
+    }
+}
+
+/// The order of a life that changes the story, and how.
+pub fn changes(units: hqr.model.Units, s: hqr.script.Step) -> Option<(hqr.story.Fact, Change)> {
+    if changed(units, s) is .Some(c) && c.0 is .Story(f) { .Some((f, c.1)) } else { .None }
+}
+
+/// What a question is about, if it is about any of this.
+priv fn subject(units: hqr.model.Units, t: hqr.script.Test) -> Option<About> {
+    if hqr.story.asked(units, t) is .Some(f) { return .Some(.Story(f)) }
+    let .Some(of) = t.of else { return .None }
+    if t.ask == Q_CUBE { return .Some(.Cube(of.to_u64())) }
+    // Only what one has can be used.
+    if t.ask == Q_USES { .Some(.Story(hqr.story.noted(units, of.to_u64()))) } else { .None }
+}
+
+/// The values with which a question can be answered so, or not so.
+priv fn answered(units: hqr.model.Units, t: hqr.script.Test, so: bool) -> Values {
+    let .Some(how) = t.how else { return any() }
+    let zero = hqr.living.holds(0, how, t.than) == so
+    if t.ask == Q_USES {
+        // The answer is 0 also when it isn't used.
+        if zero { return any() }
+        if hqr.living.holds(1, how, t.than) != so { return none() }
+        if units == .Lba1 { return only(1) }
+        let out = any()
+        out.bits[0] &= ~1
+        return out
+    }
+    if zero && units == .Lba1 && t.ask == Q_NOTE && t.of is .Some(n) && n < CARRIED { return any() }
+    let out = none()
+    // No order of either game sets anything below 0.
+    for v in 0..=OTHERS.to_i64() { if hqr.living.holds(v, how, t.than) == so { out.adds(v) } }
+    out
+}
+
+/// The values that a question of the story is asked for.
+pub fn wanted(units: hqr.model.Units, t: hqr.script.Test) -> Option<Known> {
+    let .Some(fact) = hqr.story.asked(units, t) else { return .None }
+    .Some(Known { fact, values: answered(units, t, true) })
+}
+
+/// All lives of a scene in one row of orders, with what is known before each of them.
+priv struct Search {
+    units: hqr.model.Units
+    abouts: Vec<About>
+    /// Where the life of each begins in the row.
+    from: Vec<u64>
+    reached: Vec<bool>
+    /// For each order the values of all `abouts`, one after the other.
+    known: Vec<Held>
+    waiting: Vec<u64>
+    queued: Vec<bool>
+}
+
+priv fn Search.index(s: Search, a: About) -> Option<u64> { s.abouts.find_index({ b => b == a }) }
+
+/// One more way to an order, with what is known on it.
+priv fn Search.comes(mut s: Search, to: u64, state: Vec<Held>) {
+    let wide = s.abouts.len()
+    let news = !s.reached[to]
+    s.reached[to] = true
+    for i in 0..wide {
+        let before = s.known[to * wide + i]
+        let now = Held { values: before.values.either(state[i].values), asked: before.asked || state[i].asked }
+        if now != before {
+            s.known[to * wide + i] = now
+            news = true
+        }
+    }
+    if news && !s.queued[to] {
+        s.queued[to] = true
+        s.waiting.push(to)
+    }
+}
+
+priv fn Search.state(s: Search, at: u64) -> Vec<Held> { s.known[at * s.abouts.len()..(at + 1) * s.abouts.len()].to_vec() }
+
+/// What is known after a question was answered. A variable of the scene is 0 when one comes, so for any other value somebody
+/// here has set it, and what they knew then holds as well.
+priv fn Search.answers(s: Search, all: Vec<hqr.script.Pair>, setters: Vec<Vec<(u64, u64)>>, mut state: Vec<Held>, t: hqr.script.Test, so: bool) -> bool {
+    let .Some(a) = subject(s.units, t) else { return true }
+    let .Some(i) = s.index(a) else { return true }
+    let can = answered(s.units, t, so)
+    if can.is_none() { return false }
+    let now = state[i].values.both(can)
+    // It has changed since it was last asked for.
+    state[i] = Held { values: if now.is_none() { can } else { now }, asked: true }
+    if !(a is .Cube(_)) || can.has(0) { return true }
+    let theirs = Vec.filled<Held>(state.len(), Held { values: none() })
+    let set = false
+    for w in setters[i] {
+        let at = s.from[w.0] + w.1
+        if !s.reached[at] { continue }
+        let .Some(c) = changed(s.units, all[w.0].life[w.1]) else { continue }
+        let then = s.state(at)
+        // What is added may come on top of what others have added.
+        then[i].values = if c.1 is .By(_) { any() } else { c.1.on(then[i].values) }
+        if then[i].values.both(can).is_none() { continue }
+        set = true
+        for k in 0..theirs.len() { theirs[k] = Held { values: theirs[k].values.either(then[k].values), asked: theirs[k].asked || then[k].asked } }
+    }
+    if !set { return false }
+    for k in 0..theirs.len() {
+        if k == i || !theirs[k].asked { continue }
+        let one = state[k].values.both(theirs[k].values)
+        if !one.is_none() { state[k] = Held { values: one, asked: true } }
+    }
+    true
+}
+
+/// Every order in a scene that changes the story or leaves the scene, in the order of its people and their lives. Those that nothing leads to are left out.
+pub fn turns(units: hqr.model.Units, all: Vec<hqr.script.Pair>) -> Vec<Turn> {
+    let s = Search { units, abouts: [], from: [], reached: [], known: [], waiting: [], queued: [] }
+    let count: u64 = 0
+    let any_turn = false
+    for p in all {
+        s.from.push(count)
+        count += p.life.len()
+        for step in p.life {
+            let found: Option<About> = .None
+            if step.asked is .Some(t) { found = subject(units, t) } else if changed(units, step) is .Some(c) {
+                found = .Some(c.0)
+                if c.0 is .Story(_) { any_turn = true }
+            } else if step.code == CHANGE_CUBE { any_turn = true }
+            if found is .Some(a) && s.index(a) is .None { s.abouts.push(a) }
+        }
+    }
+    if !any_turn { return [] }
+    let wide = s.abouts.len()
+    s.reached = Vec.filled<bool>(count, false)
+    s.queued = Vec.filled<bool>(count, false)
+    s.known = Vec.filled<Held>(count * wide, Held { values: none() })
+    // Who sets each variable of the scene, and which questions wait for that.
+    let setters: Vec<Vec<(u64, u64)>> = [[] for _ in 0..wide]
+    let askers: Vec<Vec<u64>> = [[] for _ in 0..wide]
+    let owner: Vec<u64> = []
+    let restores: Vec<(u64, u64)> = []
+    for who in 0..all.len() {
+        for n in 0..all[who].life.len() {
+            let step = all[who].life[n]
+            owner.push(who)
+            if step.asked is .Some(t) {
+                if subject(units, t) is .Some(a) && a is .Cube(_) && s.index(a) is .Some(i) { askers[i].push(s.from[who] + n) }
+            } else if changed(units, step) is .Some(c) && c.0 is .Cube(_) && s.index(c.0) is .Some(i) { setters[i].push((who, n)) }
+            if units == .Lba2 && step.code == RESTORE_LIFE { restores.push((s.from[who] + n, who)) }
+            if units == .Lba2 && step.code == RESTORE_LIFE_OF && step.args[0].to_u64() < all.len() { restores.push((s.from[who] + n, step.args[0].to_u64())) }
+        }
+    }
+    let parts: Vec<Vec<u64>> = [hqr.telling.parts(all, who) for who in 0..all.len()]
+    let start: Vec<Held> = [Held { values: any() } for _ in s.abouts]
+    for who in 0..all.len() { if !all[who].life.is_empty() { s.comes(s.from[who], start) } }
+    loop {
+        while !s.waiting.is_empty() {
+            let at = s.waiting.pop() ?? 0
+            s.queued[at] = false
+            let who = owner[at]
+            s.goes_on(all, setters, parts, who, at - s.from[who])
+            if changed(units, all[who].life[at - s.from[who]]) is .Some(c) && c.0 is .Cube(_) && s.index(c.0) is .Some(i) {
+                for q in askers[i] {
+                    if !s.reached[q] || s.queued[q] { continue }
+                    s.queued[q] = true
+                    s.waiting.push(q)
+                }
+            }
+        }
+        // A life that was kept goes on from the start of some part that it has been in.
+        for r in restores {
+            if !s.reached[r.0] { continue }
+            let state = s.state(r.0)
+            for p in parts[r.1] { if s.reached[s.from[r.1] + p] { s.comes(s.from[r.1] + p, state) } }
+        }
+        if s.waiting.is_empty() { break }
+    }
+    let out: Vec<Turn> = []
+    for who in 0..all.len() {
+        for n in 0..all[who].life.len() {
+            let at = s.from[who] + n
+            if !s.reached[at] { continue }
+            let step: view hqr.script.Step = all[who].life[n]
+            let deed: Deed = if step.code == CHANGE_CUBE { .Leaves(step.args[0].to_u64()) } else if changes(units, step) is .Some(c) { .Changes(c.0, if c.1 is .Label(_) { .Label(labels(all[who].track)) } else { c.1 }) } else { continue }
+            let known: Vec<Known> = []
+            for i in 0..wide {
+                let held = s.known[at * wide + i]
+                if s.abouts[i] is .Story(fact) && held.asked && !held.values.is_any() { known.push(Known { fact, values: held.values }) }
+            }
+            out.push(Turn { who, step: n, byte: step.at, deed, known: move known })
+        }
+    }
+    out
+}
+
+/// The numbers of a track's labels, and 0, which it has before the first.
+priv fn labels(track: Vec<hqr.script.Step>) -> Values {
+    let out = only(0)
+    for s in track { if s.code == LABEL { out.adds(s.args[0]) } }
+    out
+}
+
+/// From one order to all that can come after it.
+priv fn Search.goes_on(mut s: Search, all: Vec<hqr.script.Pair>, setters: Vec<Vec<(u64, u64)>>, parts: Vec<Vec<u64>>, who: u64, n: u64) {
+    let life: view Vec<hqr.script.Step> = all[who].life
+    let step: view hqr.script.Step = life[n]
+    let base = s.from[who]
+    let state = s.state(base + n)
+    let next = n + 1
+    let to: Option<u64> = if step.jump is .Some(j) { j.step } else { .None }
+    if step.asked is .Some(t) {
+        if step.code == SWITCH {
+            if next < life.len() { s.comes(base + next, state) }
+            return
+        }
+        let turned = step.code == SNIF || step.code == SWIF || step.code == ONEIF
+        let jumps_if = step.code == OR_IF || step.code == OR_CASE
+        // One that holds only once, or not yet, may jump whatever the answer is.
+        if step.code != NEVERIF && next < life.len() {
+            let then = state.clone()
+            if s.answers(all, setters, mut then, t, !jumps_if) { s.comes(base + next, then) }
+        }
+        if to is .Some(target) {
+            let then = state.clone()
+            if step.code == NEVERIF || turned || s.answers(all, setters, mut then, t, jumps_if) { s.comes(base + target, then) }
+        }
+        return
+    }
+    if changed(s.units, step) is .Some(c) && s.index(c.0) is .Some(i) { state[i] = Held { values: c.1.on(state[i].values) } }
+    match step.code {
+        OFFSET | ELSE | BREAK => if to is .Some(target) { s.comes(base + target, state) }
+        0 | END_LIFE => {}
+        RETURN | END_PART => {
+            // The next round begins at the start of the part.
+            let start: u64 = 0
+            for p in parts[who] { if p <= n { start = p } }
+            s.comes(base + start, state)
+        }
+        _ => {
+            if step.jump is .Some(j) && j.to is .Life(other) && to is .Some(target) && other < all.len() { s.comes(s.from[other] + target, s.settled(life, next, state)) }
+            if next < life.len() { s.comes(base + next, state) }
+        }
+    }
+}
+
+/// What is known once the round is over: another part only begins with the next, so what is changed up to the end counts, or up
+/// to the next question.
+priv fn Search.settled(s: Search, life: Vec<hqr.script.Step>, from: u64, state: Vec<Held>) -> Vec<Held> {
+    let out = state.clone()
+    for n in from..life.len() {
+        let step: view hqr.script.Step = life[n]
+        if step.asked is .Some(_) || step.code == 0 || step.code == OFFSET || step.code == ELSE || step.code == BREAK || step.code == RETURN || step.code == END_PART || step.code == END_LIFE { break }
+        if changed(s.units, step) is .Some(c) && s.index(c.0) is .Some(i) { out[i] = Held { values: c.1.on(out[i].values) } }
+    }
+    out
+}

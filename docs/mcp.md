@@ -10,6 +10,7 @@ It only reads, opens no network connection, and opens no file but the games' own
 | `scene` | one scene: its room, or its island and square with the other scenes there, music, everybody in it with their model, animation or sprite, life points and flags, the zones with where ways out lead and what cameras show, the points |
 | `script` | somebody's life or track script, a line for each order: its byte, the engine's names (`LM_IF LF_VAR_GAME(13 FLAG_TICKET_FERRY) == 0`), and plain words; or one order of it, with every condition it is under and what starts its part. Orders with nothing to say, such as the end of a part, are named below with their bytes |
 | `story` | which chapter and `VAR_GAME` values a scene depends on: what its lives ask, who asks, and the values where an answer changes; and who is there after 100 rounds, about 4 seconds, with all at 0 and with values of your choice, as what, where, what was said, which notes were changed, and the line for lba2cc's console. Touching, the action key, choices and fights aren't played |
+| `plot` | how the story hangs together over all scenes: who changes a note or the chapter, what every way to that order asks for, what can only happen after it, and which scenes ask for which values; one way from the start of the game to a value, order by order; for a scene what it changes and where what it needs comes from; or all notes by how much has to come before |
 | `search` | words in all scripts of a game: the engine's names, the plain words, and what is said and in which kind of box, or that there is no such text; in one scene if asked |
 | `uses` | every scene with a character, model, animation, sprite, armour, kind of movement, piece of music, noise, room or kind of zone, the ways to a scene, or the uses of an order, a condition, a film, a text or a variable; in one scene if asked |
 | `count` | totals over all scenes, indoors and outdoors apart: how often each order, condition, variable, sprite, kind of zone or camera and so on is there, or one of them and in which scenes |
@@ -24,6 +25,9 @@ An answer of more than 200 lines is cut, and says how to get the rest.
 
 A scene's number is the engine's: `cube N` in the console of [lba2cc](https://github.com/LBALab/lba2-classic-community). Everything is as
 the files have it before a script has run, but for `story`, which simulates the scripts as the viewer does ([how that is checked](checks.md)); this isn't a running game. `story`, `count` and `uses` say what most of the notes are about; those words aren't the games', but read out of the scripts.
+
+`plot` doesn't play anything either: it follows all ways through the scripts at once ([how that is checked](checks.md)). So what it says an order needs is needed, but there may be more: what Twinsen has to touch, hit,
+carry or answer, doors that are closed, and what somebody else changes in between. Scenes that no way out or script leads to, such as LBA2's from 193 on, don't count for what can come before what.
 
 `scripts/try_mcp.py` asks it things from a terminal:
 
