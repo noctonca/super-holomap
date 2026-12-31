@@ -69,6 +69,7 @@ template <class... T> static void nothing(T...) {}
 #define AffScene nothing
 #define CopyBlock nothing
 #define Renderer_OweRedraw nothing
+#define Canvas_BeginPlay nothing
 #include EFFECT_PCX
 }
 

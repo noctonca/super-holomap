@@ -33,6 +33,10 @@ the agent should be enough to find the same thing in the viewer.
 
 What somebody was trying to do, what they asked, what came back and what was missing. The newest is first.
 
+- **Agent, December 2026.** Took seven past cases of lba2cc's to the new `story`. It helped with two (which notes scene 42 depends on, and from which chapter
+  somebody is there), gave half of the answer in two, and was no use in three: those needed the action key, positions over time, or `script`. So it is for choosing the state
+  of a test scene, not for finding bugs. In six runs of the engine itself the people drawn were the same ones. Now it also tells those who are alive with nothing to see from those who are gone,
+  says which notes changed, and gives the line for the console. `uses` with `var-game` is better for who shares a note.
 - **Agent, December 2026.** A second session, three more questions. All answers were right, and one showed that scenes have wrong names in lba2cc's docs.
   Finding out what an order waits for took a dozen calls, so `script` now tells one order with every condition it is under and what starts its part.
   It also asked for the box a text opens in, which scenes share a square of an island, and a short form of `scene`. For whether something ever happens
@@ -45,8 +49,3 @@ What somebody was trying to do, what they asked, what came back and what was mis
 - **Agent, December 2026.** A session working on lba2cc said, before using it, that it would mostly ask who uses something, and pick rooms to test in.
   It asked for the engine's names, for the copy to be named in every answer, for films, and that nothing is cut silently. All four were built.
   Not built: scripts with malformed `SWITCH` and `CASE` (scenes 197 and 200), whether an actor reacts to hits, which enemies fly.
-
-**`story`, tried on lba2cc's past work.** An agent took seven past cases to it. It helped with two (which notes scene 42 depends on, and from which chapter
-somebody is there), gave half of the answer in two, and was no use in three: those needed the action key, positions over time, or `script`. So it is for choosing the state
-of a test scene, not for finding bugs. In six runs of the engine itself the people drawn were the same ones. Now it also tells those who are alive with nothing to see from those who are gone,
-says which notes changed, and gives the line for the console. `uses` with `var-game` is better for who shares a note.
