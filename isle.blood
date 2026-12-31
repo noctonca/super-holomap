@@ -306,7 +306,7 @@ priv fn eye(rows: [[i64; 3]; 3], at: [i64; 3], zoom: i64, width: u64, height: u6
 }
 
 /// Where a point is from the eye. `z` grows away from it.
-priv fn Eye.away(e: Eye, x: i64, y: i64, z: i64) -> hqr.depth.Away {
+fn Eye.away(e: Eye, x: i64, y: i64, z: i64) -> hqr.depth.Away {
     hqr.depth.Away { x: dot(e.rows[0], x, y, z) - e.x, y: dot(e.rows[1], x, y, z) - e.y, z: e.z - dot(e.rows[2], x, y, z) }
 }
 
@@ -317,7 +317,7 @@ priv fn Eye.corner(e: Eye, x: i64, y: i64, z: i64) -> hqr.near.Corner {
 }
 
 /// Where that is in the picture.
-priv fn Eye.seen(e: Eye, p: hqr.depth.Away) -> (i64, i64) {
+fn Eye.seen(e: Eye, p: hqr.depth.Away) -> (i64, i64) {
     (e.wide / 2 + nearest(p.x * e.zoom, p.z), e.high / 2 - nearest(p.y * e.zoom, p.z))
 }
 
@@ -392,7 +392,7 @@ pub fn draw_shared(isle: Isle, view: View, width: u64, height: u64, veils: Vec<V
 }
 
 /// How a view stands to the ground of its own square, and where from: back from what it looks at, along the line of sight.
-priv fn View.eye(view: View, width: u64, height: u64) -> (Eye, [i64; 3]) {
+fn View.eye(view: View, width: u64, height: u64) -> (Eye, [i64; 3]) {
     let rows = turning(view.tilt, view.turn)
     let (tx, ty, tz) = (view.x & (SQUARE - 1), view.y, view.z & (SQUARE - 1))
     let (rx, ry, rz) = (dot(rows[0], tx, ty, tz), dot(rows[1], tx, ty, tz), dot(rows[2], tx, ty, tz) + view.distance)

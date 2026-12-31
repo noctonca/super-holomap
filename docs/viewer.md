@@ -162,9 +162,13 @@ and brings them back. The games have one scene of an island at a time; here thos
 in its own scene. Of several scenes for one place, only the first is shown. Citadel and Celebration have the same people on their later land.
 Each scene lives by itself, with its own notes, and knows nobody of another. Whoever doesn't belong to the beginning leaves at once, so nobody is near Twinsen's house then.
 You don't see that: each scene has lived for five rounds, a fifth of a second, before it is shown, by when all who leave at once have left and all who start in the air have landed.
-Twinsen isn't there and can't be put there, so most have little to say: no. 4 of scene 92 speaks after 13 seconds, no. 3 of scene 60 after 53. Shadows are left out, and so is everybody in the picture beside the sheet.
+Without Twinsen most have little to say: no. 4 of scene 92 speaks after 13 seconds, no. 3 of scene 60 after 53. Shadows are left out, and so is everybody in the picture beside the sheet.
 
-People speak only while you have their script open, and then also what their script has others say; so nothing is said over a flight. Their scene waits until the words are read, the
+W, or "Twinsen" in the corner, puts Twinsen there as in a room: click the ground, or press Enter for where one comes into the nearest scene. He stands on what you click, also on a bench or a roof if
+its top is there, and beside it if you click a wall. Where the water is deep or the slope too steep for him he can't stand, and the band says so. Drag him, turn him with Q and E, press A for the action
+key, and W again takes him away. He is in the scene of the square he stands on, and only those there notice him; dragged onto another square he is in that scene, and no longer in the first.
+
+People speak only while Twinsen is in their scene, or while you have their script open, and then also what their script has others say; so nothing is said over a flight. Their scene waits until the words are read, the
 others go on. Closing the script ends it. The script shows what ran, with the answers, as in a room, and "Voices" in the corner beside it lets them be heard.
 After a break of more than ten seconds, as with the window hidden, all go on from where they were.
 

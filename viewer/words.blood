@@ -48,15 +48,17 @@ pub enum Him {
 pub enum Ask { Start, Put(f64, f64), Turn(i64), Act, Away }
 
 fn him(mut s: State, how: Him) {
-    if s.cast is .None { return }
+    if s.cast is .None && s.hosts.is_empty() { return }
+    s.astray = false
     match how {
         .Ask => {
             if s.him { s.asks.push(.Away) } else { s.placing = !s.placing }
             return
         }
         .Start => if !s.placing { return } else { s.asks.push(.Start) }
-        .Put(x, y) => if s.view is .Some(v) {
-            let at = v.under(x.to_f64(), y.to_f64())
+        .Put(x, y) => {
+            // Over an island it is a point of the view itself.
+            let at = if s.view is .Some(v) { v.under(x.to_f64(), y.to_f64()) } else if s.fly is .Some(_) { (x.to_f64(), y.to_f64()) } else { return }
             // Only the last of those that come between two pictures counts.
             s.asks.retain({ a => !(a is .Put(_, _)) })
             s.asks.push(.Put(at.0, at.1))
@@ -65,7 +67,7 @@ fn him(mut s: State, how: Him) {
         .Act => if s.him { s.asks.push(.Act) }
     }
     if s.placing || s.him {
-        s.walks = true
+        if s.fly is .None { s.walks = true }
         s.folk = true
     }
 }
@@ -75,11 +77,12 @@ fn State.him_keys(s: State) -> Option<Vec<(str, str)>> {
     if !s.words.is_empty() { return .Some([("Esc", if s.panel is .Some(_) || s.tale is .Some(_) { "Close" } else { "Back" }), ("Space", "Go on")]) }
     if s.placing { return .Some([("Esc", "Cancel"), ("Enter", "Way in")]) }
     if !s.him || s.panel is .Some(_) { return .None }
+    if s.fly is .Some(_) { return .Some([("Esc", "Back"), ("W", "Away"), ("A", "Action"), ("E", "Turn"), ("Q", ""), ("S", "Script"), ("<>", "Fly")]) }
     .Some([("Esc", "Back"), ("W", "Away"), ("A", "Action"), ("E", "Turn"), ("Q", ""), ("S", "Script"), ("D", "Door")])
 }
 
 /// Whether a point of the view is on Twinsen.
-fn State.on_him(s: State, x: f64, y: f64) -> bool { s.him && s.meant(x, y).1 == .Some(0) }
+fn State.on_him(s: State, x: f64, y: f64) -> bool { s.him && (if s.fly is .Some(_) { s.met_at(x, y) == .Some((s.him_host, 0)) } else { s.meant(x, y).1 == .Some(0) }) }
 
 /// Takes in what was said in a round. Whether anything of it is to be read.
 fn State.hears(mut s: State, mut before: Vec<(hqr.living.Said, u64)>, said: Vec<hqr.living.Said>, step: u64) -> bool {

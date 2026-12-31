@@ -316,6 +316,13 @@ priv fn sized(view: hqr.isle.View, box: viewer.look.Area) -> (u64, hqr.isle.View
     (side, seen, wide, high)
 }
 
+/// What of the island is under a point of a box of this size.
+pub fn struck(isle: hqr.isle.Isle, view: hqr.isle.View, box: viewer.look.Area, x: f64, y: f64) -> Option<hqr.isle.Struck> {
+    let (side, seen, wide, high) = sized(view, box)
+    let scale = viewer.look.DENSITY.to_f64() / side.to_f64()
+    isle.struck(seen, wide, high, x * scale, y * scale)
+}
+
 /// The land alone, for `peopled`, with what `Isle.veils` found. Several threads draw it where there are any; a web page has one.
 pub fn bare(isle: hqr.isle.Isle, view: hqr.isle.View, box: viewer.look.Area, veils: Vec<hqr.isle.Veil> = []) -> hqr.depth.Screen needs { std.tasks.Tasks } {
     let (_, seen, wide, high) = sized(view, box)

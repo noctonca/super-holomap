@@ -1,0 +1,36 @@
+namespace hqr.walk
+
+const HIS: [i64; 6] = [-200, 200, 0, 1500, -200, 200]
+
+priv fn level(blocks: Vec<Block>) -> Land {
+    Land { heights: Vec.filled<i64>(65 * 65, 100), depths: Vec.filled<i64>(65 * 65, 0), halves: Vec.filled<u32>(64 * 64 * 2, 0), blocks: blocks.clone() }
+}
+
+priv fn cube(x: i64, y: i64, z: i64, size: i64) -> Block { Block { low: hqr.model.Point { x, y, z }, high: hqr.model.Point { x: x + size, y: y + size, z: z + size }, code: 0 } }
+
+priv fn at(x: i64, y: i64, z: i64) -> hqr.scene.Spot { hqr.scene.Spot { x, y, z } }
+
+test "somebody is put on the ground, on a thing's top, or beside its wall" {
+    let l = level([cube(5000, 100, 5000, 1000)])
+    assert l.footing(at(3000, 90, 3000), (0.0, 1.0), HIS) == .Some(at(3000, 100, 3000))
+    assert l.footing(at(5500, 1099, 5500), (0.0, 1.0), HIS) == .Some(at(5500, 1101, 5500))
+    // The wall was met half way up, from the south.
+    let beside = l.footing(at(5500, 600, 5999), (0.0, 1.0), HIS)
+    assert beside is .Some(b) && b.x == 5500 && b.y == 100 && b.z > 6200 && b.z <= 6300
+    assert l.fills(at(5500, 600, 5500)) && l.fills(at(3000, 100, 3000)) && !l.fills(at(3000, 101, 3000))
+}
+
+test "nobody is put in deep water, on a slope that is too steep, under something low or off the land" {
+    let l = level([])
+    for i in 0..l.halves.len() { l.halves[i] = (WATER << 12).to_u32() }
+    assert l.footing(at(3000, 100, 3000), (0.0, 1.0), HIS) is .None
+    for i in 0..l.halves.len() { l.halves[i] = 1 << 17 }
+    assert l.footing(at(3000, 100, 3000), (0.0, 1.0), HIS) is .None
+    // The bank is a step back.
+    for i in 0..l.halves.len() { l.halves[i] = if i < 6 * 128 { (WATER << 12).to_u32() } else { 0 } }
+    assert l.footing(at(3000, 100, 3000), (0.0, 1.0), HIS) is .Some(b) && b.z == 3100
+    let low = level([cube(2000, 900, 0, 6000)])
+    assert low.footing(at(5000, 100, 3000), (0.0, 0.0), HIS) is .None
+    let l = level([])
+    assert l.footing(at(-300, 100, 3000), (0.0, 1.0), HIS) is .None
+}

@@ -44,7 +44,7 @@ things in it, who live there by their scripts, and its ways out lead on to the n
 | **,** and **.** | With something open, the one before and the next |
 | **/** | Find a voice by its words, or an island or sound by its name |
 | **P** | Play or stop; over an island, circle; in a room, let people live or put them back |
-| **W** | In a room, put Twinsen there or take him away; **Q** and **E** turn him, **A** is the action key |
+| **W** | In a room or over an island, put Twinsen there or take him away; **Q** and **E** turn him, **A** is the action key |
 | **Left**, **Right**, **Space** | In a film or a piece of music, 5 seconds back or on, and pause |
 | **Left**, **Right** | On the holomap, the next place; **Enter** goes there, **Page Down** to another of LBA2's planets or islands |
 | **R** | Turn an open model; from a piece of music or a voice, go to a room or island where it is heard |

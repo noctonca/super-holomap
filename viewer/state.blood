@@ -170,6 +170,9 @@ pub struct State {
     pub placing: bool = false
     pub asks: Vec<Ask> = []
     pub held: bool = false
+    /// Over an island, whose scene he is in, of `hosts`; and whether he was last put where nobody can stand.
+    pub him_host: u64 = 0
+    pub astray: bool = false
     /// What is being said in the room, first the one whose words are there. It is heard once the user has asked for that.
     pub words: Vec<Spoken> = []
     pub voiced: bool = false

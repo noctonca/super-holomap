@@ -122,6 +122,7 @@ fn State.empty_room(mut s: State) {
     s.ran = []
     s.him = false
     s.placing = false
+    s.astray = false
     s.asks = []
     s.words = []
 }
@@ -236,7 +237,7 @@ priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
     let .Some(c) = s.cast else { return [] }
     let .Some(p) = s.scenes() else { return [] }
     let all: Vec<str> = []
-    if who == 0 { all.push("Nobody plays him. ${if s.fly is .Some(_) { "He isn't on the island." } else if s.him { "He only stands there." } else { "W puts him in the room." }}${if walks(c.scripts[0]) { " The story starts these tracks." } else { "" }}") } else {
+    if who == 0 { all.push("Nobody plays him. ${if s.fly is .Some(_) && s.him && s.him_host != s.host { "He is in another scene now." } else if s.fly is .Some(_) && !s.him { "W puts him on the island." } else if s.him { "He only stands there." } else { "W puts him in the room." }}${if walks(c.scripts[0]) { " The story starts these tracks." } else { "" }}") } else {
         let a = c.scene.actors[who - 1]
         let what = match p.stage.look(c.scene, who - 1) {
             .Model { slot, .. } => "Model ${slot + 1}",

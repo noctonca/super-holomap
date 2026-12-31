@@ -42,26 +42,26 @@ fn Block.has(b: Block, x: i64, y: i64, z: i64) -> bool {
 }
 
 /// `TestZVDecorsZV`
-priv fn Block.meets(b: Block, o: [i64; 6]) -> bool {
+fn Block.meets(b: Block, o: [i64; 6]) -> bool {
     b.low.x <= o[1] && b.high.x >= o[0] && b.low.z <= o[5] && b.high.z >= o[4] && b.low.y <= o[3] && b.high.y >= o[2] - 1
 }
 
 /// Which half of a tile that is.
-priv fn Land.half(l: Land, x: i64, z: i64) -> i64 {
+fn Land.half(l: Land, x: i64, z: i64) -> i64 {
     let (east, south) = (x & CELL - 1, z & CELL - 1)
     let first = if l.leans(x, z) { CELL - 1 - east > south } else { east < south }
     if first { 0 } else { 1 }
 }
 
-priv fn tile_of(x: i64, z: i64) -> i64 { ((z >> 9) * TILES + (x >> 9)) * 2 }
+fn tile_of(x: i64, z: i64) -> i64 { ((z >> 9) * TILES + (x >> 9)) * 2 }
 
-priv fn Land.word(l: Land, at: i64) -> i64 { if at >= 0 && at.to_u64() < l.halves.len() { l.halves[at.to_u64()].to_i64() } else { 0 } }
+fn Land.word(l: Land, at: i64) -> i64 { if at >= 0 && at.to_u64() < l.halves.len() { l.halves[at.to_u64()].to_i64() } else { 0 } }
 
 /// Which way a tile is cut in two.
 priv fn Land.leans(l: Land, x: i64, z: i64) -> bool { l.word(tile_of(x, z)) >> 16 & 1 != 0 }
 
 /// `GiveTerrainCol`: nobody can walk there.
-priv fn Land.stops(mut l: Land, x: i64, z: i64) -> bool {
+fn Land.stops(mut l: Land, x: i64, z: i64) -> bool {
     l.tile = tile_of(x, z)
     l.word(l.tile + l.half(x, z)) >> 17 & 1 != 0
 }

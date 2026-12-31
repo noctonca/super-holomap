@@ -1,0 +1,70 @@
+/// What of an island is under a point of its picture: a line from the eye through that point, up to the ground or the box
+/// around something that stands there.
+namespace hqr.isle
+
+/// The line is looked at every so many units, and then halved so many times.
+const STRIDE: f64 = 64.0
+const HALVES: u64 = 6
+
+/// The square, the spot in it, and which way along the ground leads back to the eye.
+@derive(Copy)
+pub struct Struck { pub square: (i64, i64), pub at: hqr.scene.Spot, pub back: (f64, f64) }
+
+priv struct Near { square: (i64, i64), land: hqr.walk.Land }
+
+/// None where there is only sea or sky, or land that is too far to be drawn.
+pub fn Isle.struck(isle: Isle, view: View, width: u64, height: u64, x: f64, y: f64) -> Option<Struck> {
+    if isle.squares.is_empty() { return .None }
+    let (e, from) = view.eye(width, height)
+    let own = (view.x >> 15, view.z >> 15)
+    let lands: Vec<Near> = []
+    for (dx, dz) in AROUND[0] {
+        let square = (own.0 + dx, own.1 + dz)
+        if isle.land(square) is .Some(land) { lands.push(Near { square, land }) }
+    }
+    let (right, up) = ((x - width.to_f64() / 2.0) / view.zoom.to_f64(), (height.to_f64() / 2.0 - y) / view.zoom.to_f64())
+    let (way, start): ([f64; 3], [f64; 3]) = ([0.0; 3], [0.0; 3])
+    for i in 0..3u64 {
+        way[i] = (e.rows[0][i].to_f64() * right + e.rows[1][i].to_f64() * up - e.rows[2][i].to_f64()) / 16384.0
+        start[i] = from[i].to_f64()
+    }
+    start[0] += (own.0 * SQUARE).to_f64()
+    start[2] += (own.1 * SQUARE).to_f64()
+    let far = e.near.to_f64()
+    let end = isle.fog(view, own.0, own.1).far.to_f64()
+    while far < end {
+        let there = after(start, way, far)
+        if there[1] < 0.0 { return .None }
+        if struck_in(lands, there) is .Some(_) {
+            let (clear, met) = (far - STRIDE, far)
+            for _ in 0..HALVES {
+                let middle = (clear + met) / 2.0
+                if struck_in(lands, after(start, way, middle)) is .Some(_) { met = middle } else { clear = middle }
+            }
+            let last = after(start, way, met)
+            let .Some(n) = struck_in(lands, last) else { return .None }
+            let (square, level) = (lands[n].square, std.f64.sqrt(way[0] * way[0] + way[2] * way[2]))
+            let back: (f64, f64) = if level > 0.0 { (-way[0] / level, -way[2] / level) } else { (0.0, 0.0) }
+            return .Some(Struck { square, at: within(last, square), back })
+        }
+        far += STRIDE
+    }
+    .None
+}
+
+priv fn after(start: [f64; 3], way: [f64; 3], far: f64) -> [f64; 3] { [start[0] + way[0] * far, start[1] + way[1] * far, start[2] + way[2] * far] }
+
+/// A point over the whole map as a spot of one square.
+priv fn within(p: [f64; 3], square: (i64, i64)) -> hqr.scene.Spot {
+    hqr.scene.Spot { x: std.f64.floor(p[0]).to_i64() - square.0 * SQUARE, y: std.f64.floor(p[1]).to_i64(), z: std.f64.floor(p[2]).to_i64() - square.1 * SQUARE }
+}
+
+/// The land whose ground or things a point is in.
+priv fn struck_in(lands: Vec<Near>, p: [f64; 3]) -> Option<u64> {
+    let square = (std.f64.floor(p[0]).to_i64() >> 15, std.f64.floor(p[2]).to_i64() >> 15)
+    for n in 0..lands.len() {
+        if lands[n].square != square { continue }
+        return if lands[n].land.fills(within(p, square)) { .Some(n) } else { .None }
+    }
+    .None
+}

@@ -32,6 +32,7 @@ struct Crowd {
     stale: Vec<u64> = []
     /// Whom the view goes along with, and where they were.
     along: Option<(u64, u64)> = .None
+    guest: Option<Guest> = .None
     was: hqr.scene.Spot = hqr.scene.Spot { x: 0, y: 0, z: 0 }
 }
 
@@ -106,6 +107,8 @@ priv fn Crowd.again(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>) {
     let world = hqr.living.world(of.scene, of.scripts, hqr.living.kits(p.stage, of.scene, of.scripts, cast), [], [])
     world.has_story(s.story())
     world.ground.land = c.troops[h].world.ground.land.clone()
+    // Twinsen stays where he is.
+    if s.has_him(h) { world.puts_him(c.troops[h].world.people[0].walker.at, c.troops[h].world.people[0].walker.beta) }
     for _ in 0..SETTLED { world.goes() }
     c.troops[h].world = move world
     c.troops[h].said = []
@@ -114,13 +117,13 @@ priv fn Crowd.again(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>) {
 
 /// Everybody lives up to `step`, unless they wait for somebody to have been read. Of what is said only the words of the
 /// one that the panel is about are taken in, or those that their life lets another say: whoever has a script open listens
-/// to that one, and nothing is said over a flight.
-priv fn Troop.live(mut t: Troop, mut s: State, step: u64, open: Option<u64>) {
+/// to that one, and nothing is said over a flight. With Twinsen there all of it is.
+priv fn Troop.live(mut t: Troop, mut s: State, step: u64, open: Option<u64>, him: bool) {
     if step < t.walked || step - t.walked > (if s.lively { ISLE_CATCH_UP } else { CATCH_UP }) { t.walked = step }
-    while t.walked < step && !(s.lively && open is .Some(_) && !s.words.is_empty()) {
+    while t.walked < step && !(s.lively && (him || open is .Some(_)) && !s.words.is_empty()) {
         t.world.goes()
         t.walked += 1
-        if open is .Some(who) { let _ = s.hears(mut t.said, t.world.said.filter({ a => a.who == who || a.by == who }), t.walked) }
+        if him { let _ = s.hears(mut t.said, t.world.said, t.walked) } else if open is .Some(who) { let _ = s.hears(mut t.said, t.world.said.filter({ a => a.who == who || a.by == who }), t.walked) }
     }
     // Nobody hurries after that.
     t.walked = step
@@ -130,7 +133,7 @@ priv fn Troop.live(mut t: Troop, mut s: State, step: u64, open: Option<u64>) {
 priv fn Crowd.live(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, view: viewer.fly.View, step: u64) {
     for h in 0..c.troops.len() {
         let before = c.troops[h].walked
-        c.troops[h].live(mut s, step, if s.panel is .Some(p) && s.host == h { .Some(p.who) } else { .None })
+        c.troops[h].live(mut s, step, if s.panel is .Some(p) && s.host == h { .Some(p.who) } else { .None }, s.has_him(h) && s.host == h)
         if before != step || c.troops[h].fresh { s.hosts[h].counts(c.troops[h].world) }
         c.troops[h].fresh = false
         let (dx, dz) = (s.hosts[h].square.0 - (view.x.to_i64() >> 15), s.hosts[h].square.1 - (view.z.to_i64() >> 15))
@@ -142,6 +145,7 @@ priv fn Crowd.live(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, view:
             // Someone whose new look can't be read keeps the last.
             if stood is .Err(_) { continue }
         }
+        if s.has_him(h) { c.shows_him(s, sets) }
     }
 }
 
@@ -158,14 +162,14 @@ priv fn Host.counts(mut h: Host, w: hqr.living.World) {
 
 /// Where one of them is, in their own scene.
 priv fn Crowd.spot(c: Crowd, s: State, host: u64, who: u64) -> hqr.scene.Spot {
-    if who == 0 { s.hosts[host].cast.scene.start } else { c.troops[host].world.people[who].walker.at }
+    if who == 0 && !s.has_him(host) { s.hosts[host].cast.scene.start } else { c.troops[host].world.people[who].walker.at }
 }
 
-/// Whom the panel is about, for the view to be clear of what hides them, if they can be seen at all. Twinsen isn't there.
+/// Whom the panel is about, for the view to be clear of what hides them, if they can be seen at all.
 fn Crowd.whom(c: Crowd, s: State) -> Option<hqr.isle.Whom> {
     let .Some(p) = s.panel else { return .None }
     let .Some(f) = s.fly else { return .None }
-    if !f.clear || !s.folk || p.who == 0 || s.host >= c.troops.len() { return .None }
+    if !f.clear || !s.folk || p.who == 0 && !s.has_him(s.host) || s.host >= c.troops.len() { return .None }
     let w: view hqr.walk.Walker = c.troops[s.host].world.people[p.who].walker
     if w.shown() < 0 || w.is_unseen() && !f.secrets { return .None }
     let square = s.hosts[s.host].square
@@ -187,6 +191,13 @@ fn Crowd.goes_on(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, isle: h
             s.meet(s.hosts.len() - 1, a.who, true)
             s.open_line(a)
         }
+    }
+    c.heeds(mut s, sets, isle, mut view)
+    // With no script open it is his scene that is listened to.
+    if s.him && s.panel is .None && (s.host != s.him_host || s.cast is .None) {
+        s.host = s.him_host
+        s.cast = .Some(s.hosts[s.host].cast.clone())
+        s.words = []
     }
     if s.told is .Some(t) {
         s.told = .None
@@ -229,7 +240,7 @@ fn Crowd.met(c: Crowd, seen: Vec<hqr.outdoors.Seen>, points: f64) -> Vec<Met> {
     let out: Vec<Met> = []
     for a in seen {
         out.push(Met {
-            host: a.place, who: c.places[a.place].people.all[a.who].actor + 1, left: a.area.left.to_f64() * points, top: a.area.top.to_f64() * points,
+            host: a.place, who: c.number(a.place, c.places[a.place].people.all[a.who].actor), left: a.area.left.to_f64() * points, top: a.area.top.to_f64() * points,
             right: (a.area.right + 1).to_f64() * points, bottom: (a.area.bottom + 1).to_f64() * points,
         })
     }
@@ -354,6 +365,8 @@ fn State.flight_words(s: State) -> Vec<(viewer.look.Area, str, str, Msg)> {
     // Beside a script.
     let left = if s.panel is .Some(p) && p.left { s.layout.panel(true).x + s.layout.panel(true).w + 8 - s.layout.view().x } else { 8 }
     let box = viewer.look.Area { x: left, y: 8, w: 68, h: 26 }
+    // Up to a script, or the story, at the right.
+    let end = if s.tale is .Some(_) || s.panel is .Some(p) && !p.left { s.layout.panel(false).x - s.layout.view().x } else { s.layout.view().w }
     out.push((box, if f.circles { "Stop" } else { "Circle" }, "Fly around by itself, or stop", .Play))
     box.x += 72
     out.push((box, if f.secrets { "Hide" } else { "Hidden" }, "Show what the story hides, or not", .Reveal))
@@ -364,7 +377,22 @@ fn State.flight_words(s: State) -> Vec<(viewer.look.Area, str, str, Msg)> {
         out.push((box, "Story", "Set how far the story is", .Story(.Open)))
         box.x += 72
     }
-    if s.panel is .Some(_) && s.voices() is .Some(_) { out.push((box, if s.voiced { "Quiet" } else { "Voices" }, if s.voiced { "Hear nobody" } else { "Hear what they say" }, .Voiced)) }
+    if (s.panel is .Some(_) || s.him) && s.voices() is .Some(_) {
+        out.push((box, if s.voiced { "Quiet" } else { "Voices" }, if s.voiced { "Hear nobody" } else { "Hear what they say" }, .Voiced))
+        box.x += 72
+    }
+    if !s.folk || s.hosts.is_empty() { return out }
+    box.w = 88
+    out.push((box, if s.him { "Take away" } else if s.placing { "Where?" } else { "Twinsen" }, if s.him { "Take Twinsen away" } else { "Put Twinsen somewhere on the island" }, .Him(.Ask)))
+    box.x += 92
+    box.w = 68
+    if s.placing && !s.him { out.push((box, "Way in", "Put him where one comes in", .Him(.Start))) }
+    if s.him {
+        out.push((box, "Turn", "Turn Twinsen", .Him(.Turn(1))))
+        box.x += 72
+        out.push((box, "Action", "Let Twinsen speak to those near him", .Him(.Act)))
+    }
+    out.retain({ w => w.0.x + w.0.w <= end })
     out
 }
 

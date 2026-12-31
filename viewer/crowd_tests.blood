@@ -57,3 +57,34 @@ test "the script of somebody clicked opens beside them" {
     s.meet(0, 2, false)
     assert s.panel is .Some(p) && p.left && !s.seeks
 }
+
+priv fn press_there(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
+
+test "Twinsen is asked for over an island, by its own points, without letting anybody walk in the rooms" {
+    let s = peopled_isle()
+    s.walks = false
+    press_there(mut s, .Him(.Ask))
+    assert s.placing && s.flight_words().any({ w => w.1 == "Way in" })
+    press_there(mut s, .Him(.Put(30.0, 40.0)))
+    assert s.asks == [Ask.Put(30.0, 40.0)] && s.folk && !s.walks
+    // Nothing is done with him before he is there.
+    s.asks = []
+    press_there(mut s, .Leave)
+    press_there(mut s, .Him(.Act))
+    assert !s.placing && s.asks.is_empty() && s.fly is .Some(_)
+}
+
+test "he is taken hold of where he is, and not in another scene" {
+    let s = peopled_isle()
+    s.him = true
+    s.him_host = 1
+    s.met = [Met { host: 0, who: 0, left: 0.0, top: 0.0, right: 20.0, bottom: 20.0 }, Met { host: 1, who: 0, left: 40.0, top: 0.0, right: 60.0, bottom: 20.0 }]
+    assert s.has_him(1) && !s.has_him(0) && s.on_him(50.0, 10.0) && !s.on_him(10.0, 10.0)
+    assert s.legend().contains(("W", "Away")) && !s.legend().contains(("D", "Door"))
+    let words = s.flight_words()
+    assert words.any({ w => w.1 == "Take away" }) && words.any({ w => w.1 == "Action" })
+    // None of them is under a script at the right.
+    s.meet(0, 2, false)
+    let end = s.layout.panel(false).x - s.layout.view().x
+    assert s.panel is .Some(p) && (p.left || s.flight_words().all({ w => w.0.x + w.0.w <= end }))
+}

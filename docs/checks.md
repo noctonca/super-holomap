@@ -229,7 +229,7 @@ Broken on purpose in nine places, five were found: standing on somebody, keeping
 Not found, so only read from the source: pushing a thing, the land rising over whoever carries one, no ground code while carried, and when a block no longer carries.
 For somebody dead `LM_SET_DIR_OBJ` of lba2cc (`GERELIFE.CPP`) reads one byte too few, and runs whom to follow as an order. It came up only where Twinsen isn't there; here nothing is run.
 
-With `--lives`, `scripts/page_test.mjs` listens to scene 92 of an island, looks that nobody else speaks, and puts Twinsen in a room of the page, drags, turns and takes him away, and looks that all wait while somebody speaks and that no voice begins unasked.
+With `--lives`, `scripts/page_test.mjs` listens to scene 92 of an island, looks that nobody else speaks, and puts Twinsen in a room of the page, drags, turns and takes him away, and looks that all wait while somebody speaks and that no voice begins unasked. The whole test puts him on an island as well, by a click and where one comes in, turns, drags and takes him away, on every island that has scenes.
 In Node, 148 rooms of LBA2 with him in them take 1.1 ms a frame at 1024 by 710 in the middle one and 4.0 in the fullest, where one frame in twenty takes over 10 ms. Opening one takes 13 ms, 40 at most.
 LBA1's 120 take 1.1 ms in the middle one and 2.6 in the fullest, and 22 to open, 56 at most; at 1728 by 1080 1.9, 3.6, 29 and 86.
 

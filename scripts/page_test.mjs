@@ -339,6 +339,64 @@ function meet({ key, said, wait, view, drag }, group) {
   console.log(`same: people on an island move, are taken away and brought back, and open their scripts by S and by a click`)
 }
 
+/** Twinsen on an island: put where one comes in, turned, dragged, spoken to, his script opened, and taken away. Says what is wrong. */
+function settle({ key, said, wait, view, drag }, group) {
+  const A = 97, NEXT = 46, Q = 113, S = 115, SPACE = 32, W = 119
+  const line = () => said().find(t => /\.$/.test(t)), copy = () => view().rgba.slice(), speaking = () => said().includes('Go on')
+  const same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0
+  key(49 + group)
+  key(ENTER)
+  wait(1000)
+  const before = copy()
+  key(W)
+  wait(0)
+  if (!said().includes('Way in') || !line().startsWith('Click')) return `W asks for no place: ${line()}`
+  key(ESCAPE)
+  wait(0)
+  if (said().includes('Way in') || !said().includes('Fly')) return 'Escape does not cancel that'
+  key(W)
+  drag([470, 420])
+  wait(0)
+  if (!said().includes('Take away') || same(before, copy())) return `a click puts nobody there: ${line()}`
+  let was = copy()
+  key(Q)
+  wait(0)
+  if (same(was, copy())) return 'Q does not turn him'
+  // Where he stands, from the feet up.
+  let held = false
+  for (let y = 415; y > 340 && !held; y -= 10) {
+    was = copy()
+    const from = line()
+    drag([470, y], [500, y + 5], [560, y + 20])
+    wait(0)
+    if (said().includes('What to do')) return 'a drag opens a script'
+    held = !same(was, copy()) && line() === from
+  }
+  if (!held) return 'Twinsen cannot be dragged'
+  key(W)
+  wait(0)
+  if (said().includes('Take away')) return 'W does not take him away'
+  // From island to island, where one comes in, until somebody says something.
+  let spoke = 0, put = 0
+  for (let isle = 0; isle < 12; isle++, key(NEXT)) {
+    wait(500)
+    // The file that the game doesn't use has no scenes, so there is nowhere for him to be.
+    if (!said().includes('Twinsen')) continue
+    key(W)
+    key(ENTER)
+    wait(40)
+    if (!said().includes('Take away')) return `Enter puts nobody at the way in of: ${line()}`
+    put++
+    key(A)
+    for (let i = 0; i < 30 && !speaking(); i++) wait(100)
+    if (!speaking()) continue
+    spoke++
+    for (let i = 0; i < 20 && speaking(); i++) key(SPACE)
+    if (speaking()) return `Space does not go on in: ${line()}`
+  }
+  console.log(`same: Twinsen can be put on an island, turned, dragged and taken away, and where one comes in on ${put}, with somebody speaking on ${spoke}`)
+}
+
 /** On an island only whoever has their script open is heard to speak, their lives show there, and Space goes on. Says what is wrong. */
 function listen({ key, said, wait, sounds }, group) {
   const NEXT = 46, SPACE = 32, H = 104, L = 108, S = 115
@@ -772,6 +830,8 @@ for (const dir of only ? [] : process.argv.slice(2)) {
   const groups = [...new Set(said())].filter(t => SETS[t])
   const alone = groups.includes('Islands') && meet(begin(files), groups.indexOf('Islands'))
   if (alone) { failed++; console.log(`DIFFERENT: people on an island: ${alone}`) }
+  const settled = groups.includes('Islands') && settle(begin(files), groups.indexOf('Islands'))
+  if (settled) { failed++; console.log(`DIFFERENT: Twinsen on an island: ${settled}`) }
   const astray = walk(begin(files), groups.indexOf('Rooms'), groups.includes('Islands'))
   if (astray) failed++
   if (astray) console.log(`DIFFERENT: a walk through the rooms: ${astray}`)
@@ -795,8 +855,8 @@ for (const dir of only ? [] : process.argv.slice(2)) {
       const at = (y * mine.w + x) * 4, from = ((y + 192) * theirs.w + x + 40) * theirs.n
       // The chosen place's name is written over the picture, and only the desktop's picture has it.
       if (tab === 'Holomap' && y > mine.h - 80 && Math.abs(x - mine.w / 2) < 500) continue
-      // So are a room's words in its corner, and an island's two.
-      if (tab === 'Rooms' && y < 72 && x < 1100 || tab === 'Islands' && y < 72 && x < 588) continue
+      // So are a room's words in its corner, and an island's.
+      if (tab === 'Rooms' && y < 72 && x < 1100 || tab === 'Islands' && y < 72 && x < 780) continue
       if (mine.rgba[at + 3] === 255 && [0, 1, 2].some(i => mine.rgba[at + i] !== theirs.out[from + i])) different++
     }
     if (different) failed++

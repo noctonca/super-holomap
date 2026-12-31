@@ -1,0 +1,42 @@
+namespace hqr.isle
+
+/// From the south and above, on the middle of the only square.
+priv fn over() -> View { View { x: 7 * SQUARE + 16000, y: 256, z: 7 * SQUARE + 16000, turn: 0, tilt: 300, distance: 5000, zoom: 600 } }
+
+priv fn thing_there(high: i64) -> Isle fails { hqr.isle.Fault } {
+    let isle = flat_isle()?
+    isle.squares[0].things.push(Thing { body: 0, at: hqr.model.Point { x: 16000, y: 768, z: 16000 }, turn: 0, low: hqr.model.Point { x: 15500, y: 768, z: 15500 }, high: hqr.model.Point { x: 16500, y: high, z: 16500 }, code: 0, secret: false })
+    isle
+}
+
+test "a point of the picture is found on the ground, where the picture has it" {
+    let isle = flat_isle()?
+    let view = over()
+    view.y = 768
+    let .Some(middle) = isle.struck(view, 640, 480, 320.0, 240.0) else { fail hqr.isle.Fault.Truncated { slot: 0, need: 0, have: 0 } }
+    assert middle.square == (7, 7) && std.i64.abs(middle.at.x - 16000) <= 4 && std.i64.abs(middle.at.y - 768) <= 2 && std.i64.abs(middle.at.z - 16000) <= 4
+    assert middle.back.1 > 0.99
+    // As `Eye.seen` has them, with the view turned as well.
+    view.turn = 700
+    let (e, _) = view.eye(640, 480)
+    let points: Vec<(f64, f64)> = [(100.0, 200.0), (320.0, 400.0), (600.0, 300.0)]
+    for (x, y) in points {
+        let struck = isle.struck(view, 640, 480, x, y)
+        let seen: (i64, i64) = if struck is .Some(s) { e.seen(e.away(s.at.x, s.at.y, s.at.z)) } else { (-1000, -1000) }
+        assert (seen.0.to_f64() - x).abs() <= 2.0 && (seen.1.to_f64() - y).abs() <= 2.0
+    }
+}
+
+test "what stands there is met before the ground behind it, and the sky and the sea are nothing" {
+    let isle = thing_there(1768)?
+    let view = over()
+    view.y = 1200
+    let front = isle.struck(view, 640, 480, 320.0, 240.0)
+    assert front is .Some(s) && s.at.y > 1000 && s.at.z > 16400 && s.at.z <= 16500
+    view.tilt = 0
+    view.y = 5000
+    assert isle.struck(view, 640, 480, 320.0, 10.0) is .None
+    view.x = 9 * SQUARE + 100
+    view.tilt = 600
+    assert isle.struck(view, 640, 480, 320.0, 240.0) is .None
+}

@@ -1,0 +1,96 @@
+/// Twinsen on an open island: he is in the scene of the square that he stands on, and in no other.
+namespace viewer
+
+/// The scene he is in, by its place in `State.hosts`, with him after all others.
+struct Guest { host: u64, scene: hqr.scene.Scene }
+
+/// Whether he is in this one of the island's scenes.
+fn State.has_him(s: State, host: u64) -> bool { s.him && s.him_host == host }
+
+/// What was asked of him since the last picture is done.
+fn Crowd.heeds(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, isle: hqr.isle.Isle, mut view: viewer.fly.View) {
+    let asks = std.mem.take(mut s.asks)
+    for ask in asks {
+        match ask {
+            .Start => if c.nearest(s, view) is .Some(h) {
+                let start = s.hosts[h].cast.scene.start
+                let to = c.foot(h, start, (0.0, 0.0)) ?? start
+                c.puts(mut s, sets, h, to, 0)
+                let square = s.hosts[h].square
+                if c.troops[h].world.ground.land is .Some(land) { view = view.near(isle, s.layout.view(), land, (square.0 * hqr.isle.SQUARE, square.1 * hqr.isle.SQUARE), to) }
+            }
+            .Put(x, y) => {
+                s.astray = true
+                let .Some(struck) = viewer.fly.struck(isle, view.camera(isle, s.layout.view()), s.layout.view(), x, y) else { continue }
+                let .Some(h) = s.hosts.find_index({ h => h.square == struck.square }) else { continue }
+                let .Some(to) = c.foot(h, struck.at, struck.back) else { continue }
+                // Whoever comes looks at the user.
+                c.puts(mut s, sets, h, to, (std.f64.atan2(struck.back.0, struck.back.1) * 4096.0 / std.f64.TAU).to_i64())
+            }
+            .Turn(by) => if s.him {
+                let (at, beta) = (c.troops[s.him_host].world.people[0].walker.at, c.troops[s.him_host].world.people[0].walker.beta)
+                let whole = c.troops[s.him_host].world.whole_turn()
+                c.troops[s.him_host].world.puts_him(at, beta + by * whole / 8)
+            }
+            .Act => if s.him { c.troops[s.him_host].world.asked = true }
+            .Away => c.takes(mut s, sets)
+        }
+    }
+}
+
+/// The scene nearest to what is looked at.
+priv fn Crowd.nearest(c: Crowd, s: State, view: viewer.fly.View) -> Option<u64> {
+    let out: Option<u64> = .None
+    let least = std.f64.MAX
+    for h in 0..c.troops.len() {
+        let (x, z) = ((s.hosts[h].square.0.to_f64() + 0.5) * hqr.isle.SQUARE.to_f64() - view.x, (s.hosts[h].square.1.to_f64() + 0.5) * hqr.isle.SQUARE.to_f64() - view.z)
+        if x * x + z * z >= least { continue }
+        least = x * x + z * z
+        out = .Some(h)
+    }
+    out
+}
+
+/// Where he would stand.
+priv fn Crowd.foot(mut c: Crowd, h: u64, at: hqr.scene.Spot, back: (f64, f64)) -> Option<hqr.scene.Spot> {
+    let box = c.troops[h].world.people[0].walker.box
+    let .Some(land) = c.troops[h].world.ground.land.clone() else { return .None }
+    land.footing(at, back, box)
+}
+
+/// He stands there from now on, and keeps the way he faces if he was on the island.
+priv fn Crowd.puts(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, h: u64, at: hqr.scene.Spot, beta: i64) {
+    let faces = if s.him { c.troops[s.him_host].world.people[0].walker.beta } else { beta }
+    if s.him && s.him_host != h { c.takes(mut s, sets) }
+    c.troops[h].world.puts_him(at, faces)
+    if !s.him { c.guest = .Some(Guest { host: h, scene: hqr.living.with_twinsen(s.hosts[h].cast.scene) }) }
+    c.troops[h].fresh = true
+    s.him = true
+    s.him_host = h
+    s.placing = false
+    s.astray = false
+}
+
+priv fn Crowd.takes(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>) {
+    if !s.him { return }
+    c.troops[s.him_host].world.takes_him()
+    c.shows_him(s, sets)
+    c.guest = .None
+    s.him = false
+    if s.panel is .None { s.words = [] }
+}
+
+/// Puts him in the picture as he is now, or takes him out.
+fn Crowd.shows_him(mut c: Crowd, s: State, sets: Vec<hqr.gallery.Set>) {
+    let .Some(g) = c.guest.clone() else { return }
+    let .Some(p) = s.scenes() else { return }
+    let last = g.scene.actors.len() - 1
+    // Without his model there is nothing to be seen of him.
+    let stood = try c.places[g.host].people.stand(p.stage, g.scene, sets, last, hqr.people.standing(c.troops[g.host].world.people[0].walker, p.stage, g.scene, last))
+    if stood is .Err(_) { return }
+}
+
+/// Who an actor of a scene is by the numbers of its scripts: he comes after all others among the actors, but is 0.
+fn Crowd.number(c: Crowd, host: u64, actor: u64) -> u64 {
+    if c.guest is .Some(g) && g.host == host && actor + 1 == g.scene.actors.len() { 0 } else { actor + 1 }
+}

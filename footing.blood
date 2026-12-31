@@ -1,0 +1,34 @@
+/// Where somebody can be put down outdoors.
+namespace hqr.walk
+
+/// Whoever would be in something is moved out of it by so much at a time, and so often.
+const ASIDE: f64 = 100.0
+const TRIES: u64 = 13
+/// Grounds nobody stands on for long.
+const DEADLY: [i64; 6] = [WATER, LAVA, GAS, MOVING_LAVA, MOVING_GAS, MOVING_WATER]
+
+/// Whether a spot is in the ground, or in the box of something on it.
+pub fn Land.fills(l: Land, at: hqr.scene.Spot) -> bool { l.height(at.x, at.z, 0) >= at.y || l.blocks.any({ b => b.has(at.x, at.y, at.z) }) }
+
+/// Where somebody with this box comes to stand who is put there: on the ground or on something whose top is there. If that
+/// is no place to stand, or something is in the way, as near to it as can be going `back`; or nowhere.
+pub fn Land.footing(mut l: Land, at: hqr.scene.Spot, back: (f64, f64), box: [i64; 6]) -> Option<hqr.scene.Spot> {
+    for k in 0..TRIES {
+        let far = k.to_f64() * ASIDE
+        let to = hqr.scene.Spot { x: at.x + (back.0 * far).to_i64(), y: at.y, z: at.z + (back.1 * far).to_i64() }
+        if to.x < CELL / 2 || to.z < CELL / 2 || to.x > TILES * CELL - CELL / 2 || to.z > TILES * CELL - CELL / 2 { continue }
+        to.y = l.height(to.x, to.z, 0)
+        let on: Option<i64> = .None
+        for b in l.blocks {
+            if b.low.x > to.x || b.high.x < to.x || b.low.z > to.z || b.high.z < to.z || b.high.y > at.y + STOREY / 2 || b.high.y < to.y { continue }
+            to.y = b.high.y + 1
+            on = .Some(b.code)
+        }
+        let code = on ?? (l.word(tile_of(to.x, to.z) + l.half(to.x, to.z)) >> 8)
+        if DEADLY[..].any({ d => d == (code >> 4 & 15) }) || on is .None && l.stops(to.x, to.z) { continue }
+        let around: [i64; 6] = [to.x + box[0], to.x + box[1], to.y + box[2] + 1, to.y + box[3], to.z + box[4], to.z + box[5]]
+        if l.blocks.any({ b => b.meets(around) }) { continue }
+        return .Some(to)
+    }
+    .None
+}

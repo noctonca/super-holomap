@@ -164,6 +164,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             s.grab_x = x
             s.grab_y = y
             s.press = .Some((x, y))
+            s.astray = false
             let a = s.layout.view()
             s.held = s.on_him((x - a.x.to_f32()).to_f64(), (y - a.y.to_f32()).to_f64())
         }
