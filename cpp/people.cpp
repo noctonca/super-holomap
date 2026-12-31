@@ -65,6 +65,7 @@ Func_Init3DView *PtrInit3DView;
 void FollowCamIsoBricksRedrawn() {}
 void FollowCamNoteHidden(S32) {}
 void ChangeIncrustPos(S32, S32, S32, S32) {}
+void Canvas_BeginPlay() {}
 
 // Moves whom it wants to before they are drawn, for walks.cpp.
 static void (*arrange)(int n);
