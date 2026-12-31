@@ -110,7 +110,7 @@ W, or "Twinsen" in the corner, puts Twinsen in a room: click the floor, or press
 action key, so that people near him talk to him. All have buttons too, and W again takes him away. He only stands there, but he is seen, near and in the way, and scripts ask about that.
 
 Much of what they do depends on how far the story is. Y, or "Story" in the corner, opens what the scripts of this room ask about it: the chapter, what
-Twinsen carries, and the notes the game keeps, which have only numbers in the files. The arrows or - and + set one to the next value that has another
+Twinsen carries, and the notes the game keeps. Those have only numbers in the files; most have words here, read out of what the scripts do with them, and the rest show as "Note 43". The arrows or - and + set one to the next value that has another
 answer somewhere here, and everybody begins to live again by that, with Twinsen where he was. In LBA1's Citadel tavern, for example, chapter 9 has it closed down. What you set holds for
 all rooms and islands of that game until "Start over", or until the viewer is closed. It changes what the scripts ask, not the rest that would have come with
 it: the chapter alone doesn't give Twinsen what he would have by then.

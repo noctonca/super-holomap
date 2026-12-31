@@ -23,7 +23,7 @@ the one with the most files. Names in capitals, numbers and bytes are the engine
 An answer of more than 200 lines is cut, and says how to get the rest.
 
 A scene's number is the engine's: `cube N` in the console of [lba2cc](https://github.com/LBALab/lba2-classic-community). Everything is as
-the files have it before a script has run, but for `story`, which simulates the scripts as the viewer does ([how that is checked](checks.md)); this isn't a running game.
+the files have it before a script has run, but for `story`, which simulates the scripts as the viewer does ([how that is checked](checks.md)); this isn't a running game. `story`, `count` and `uses` say what most of the notes are about; those words aren't the games', but read out of the scripts.
 
 `scripts/try_mcp.py` asks it things from a terminal:
 

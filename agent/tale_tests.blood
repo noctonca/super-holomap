@@ -21,3 +21,8 @@ test "a point of the story is told as lba2cc's console takes it" {
     s.changes(.Lba2, .Note(40), 1)
     assert console(42, s) == "vargame 253 4; vargame 40 1; cube 42"
 }
+
+test "a note is told with its number, its name and what it is about" {
+    assert noted(false, 83) == "83 (How far things are with the Esmers)" && noted(false, 79) == "79 FLAG_CELEBRATION (How far Celebration Island has changed)"
+    assert noted(false, 43) == "43" && noted(true, 68) == "68 (Catamaran bought)" && noted(true, -1) == "-1"
+}

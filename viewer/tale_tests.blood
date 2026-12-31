@@ -73,3 +73,8 @@ test "after a flight over an island a room has its own questions, and the holoma
     ask_tale(mut s, .Story(.Open))
     assert s.tale is .Some(island) && island.points.is_empty()
 }
+
+test "a note goes by what it is about, or else by its number" {
+    let s = asking()
+    assert s.fact_name(.Chapter) == "Chapter" && s.fact_name(.Note(107)) == "How the elevator to the Undergas goes" && s.fact_name(.Note(100)) == "Note 100"
+}

@@ -114,7 +114,19 @@ fn changes(old: bool, s: hqr.script.Step, fact: hqr.story.Fact) -> bool {
     }
 }
 
-priv fn Game.fact(g: Game, f: hqr.story.Fact) -> str { match f { .Chapter => "chapter", .Note(n) => "note ${flag(g.old(), n.to_i64())}" } }
+priv fn Game.fact(g: Game, f: hqr.story.Fact) -> str { match f { .Chapter => "chapter", .Note(n) => "note ${g.noted(n.to_i64())}" } }
+
+/// A note as `noted` has it. The game has words of its own for what Twinsen carries.
+fn Game.noted(g: Game, n: i64) -> str {
+    let thing = g.teller.thing(n)
+    if thing.is_empty() { noted(g.old(), n) } else { "${flag(g.old(), n)} (Twinsen has: $thing)" }
+}
+
+/// A note by its number and name, and what it is about if that is known.
+fn noted(old: bool, n: i64) -> str {
+    let about = if n < 0 { "" } else { hqr.meaning.note(if old { .Lba1 } else { .Lba2 }, n.to_u64()) }
+    if about.is_empty() { flag(old, n) } else { "${flag(old, n)} ($about)" }
+}
 
 /// What brings lba2cc to that point, typed in its console.
 fn console(number: u64, story: hqr.story.Story) -> str {

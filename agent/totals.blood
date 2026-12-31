@@ -83,7 +83,7 @@ priv fn Game.called(g: Game, kind: str, n: i64) -> str {
         "life-order" => "$n ${agent.names.life(old, whole(n))}"
         "track-order" => "$n ${agent.names.track(old, whole(n))}"
         "condition" => "$n ${agent.names.asks(old, whole(n))}"
-        "var-game" => flag(old, n)
+        "var-game" => g.noted(n)
         "move" => "$n ${agent.names.mode(old, whole(n))}"
         "zone" => "$n ${hqr.scene.zone_name(n)}"
         "camera" => "$n, ${shot_name(n)}"

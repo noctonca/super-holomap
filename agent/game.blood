@@ -491,6 +491,11 @@ pub fn Game.uses(mut g: Game, kind: str, number: i64, only: Option<u64>) -> Vec<
             for i in 0..s.count { for m in c.motions(c.slots[i]) { if m.slot.to_i64() == number { out.push("model ${c.slots[i]} can do it: ${m.name()}") } } }
         }
     }
+    if kind == "var-game" && !out.is_empty() && g.noted(number) != flag(g.old(), number) {
+        let first: Vec<str> = ["What it is about, by the game's texts or read out of the scripts: ${g.noted(number)}"]
+        first.append_move(out)
+        return first
+    }
     out
 }
 

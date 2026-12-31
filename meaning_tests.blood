@@ -1,0 +1,20 @@
+namespace hqr.meaning
+
+test "a note says what it is about in its own game, and stays silent where that isn't known" {
+    assert note(.Lba2, 42) == "Dino-Fly is cured" && note(.Lba1, 68) == "Catamaran bought"
+    assert note(.Lba1, 42) != note(.Lba2, 42)
+    assert note(.Lba2, 43).is_empty() && note(.Lba1, 255).is_empty() && note(.Lba2, 256).is_empty()
+}
+
+test "the words fit a row of the panel, and no two notes have the same" {
+    for units in [hqr.model.Units.Lba1, hqr.model.Units.Lba2] {
+        let seen: Vec<str> = []
+        for n in 0..256u64 {
+            let s = note(units, n)
+            if s.is_empty() { continue }
+            assert s.len() <= 48 && !seen.contains(s)
+            seen.push(s)
+        }
+        assert seen.len() > 90
+    }
+}

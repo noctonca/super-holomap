@@ -124,7 +124,9 @@ fn State.fact_name(s: State, fact: hqr.story.Fact) -> str {
         .Chapter => "Chapter",
         .Note(n) => {
             let thing = if s.scenes() is .Some(p) { p.teller.thing(n.to_i64()) } else { "" }
-            if thing.is_empty() { "Note $n" } else { "Twinsen has: $thing" }
+            if !thing.is_empty() { return "Twinsen has: $thing" }
+            let about = hqr.meaning.note(s.units(), n)
+            if about.is_empty() { "Note $n" } else { about }
         }
     }
 }
@@ -193,7 +195,9 @@ priv fn tale(s: State, mut v: ui.View<Msg>) {
         if i == t.at { at(mut v, "tale_here", row.x, row.y) { mut v => v.rect("fill", ui.Box { w: .Fixed(row.w.to_f32()), h: .Fixed(row.h.to_f32()), style: fill }) } }
         let (name, value) = (s.fact_name(p.fact), s.fact_value(p))
         let steps = 2 * STEP_W + VALUE_W
-        target(mut v, "tale$i", viewer.look.Area { w: row.w - steps, ..row }, "$name: $value. ${t.who[i]}", i == t.at, .Story(.Around(i)))
+        // Its number too, which the scripts have.
+        let number = if p.fact is .Note(n) && name != "Note $n" { " (note $n)" } else { "" }
+        target(mut v, "tale$i", viewer.look.Area { w: row.w - steps, ..row }, "$name$number: $value. ${t.who[i]}", i == t.at, .Story(.Around(i)))
         let now = story.value(s.units(), p.fact)
         let ink = if now == hqr.story.at_start(s.units(), p.fact) { viewer.look.INK } else { viewer.look.MENU }
         at(mut v, "tale_name$i", x, row.y + 2) { mut v => words(mut v, "words", clipped(name, row.w - steps - 8, 16.0), 16.0, viewer.look.INK, 0.0) }
