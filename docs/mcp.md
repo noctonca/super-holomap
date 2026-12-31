@@ -9,6 +9,7 @@ It only reads, opens no network connection, and opens no file but the games' own
 | `games` | which games there are, and how many sprites, rooms, models, sounds and so on each has |
 | `scene` | one scene: its room, or its island and square with the other scenes there, music, everybody in it with their model, animation or sprite, life points and flags, the zones with where ways out lead and what cameras show, the points |
 | `script` | somebody's life or track script, a line for each order: its byte, the engine's names (`LM_IF LF_VAR_GAME(13 FLAG_TICKET_FERRY) == 0`), and plain words; or one order of it, with every condition it is under and what starts its part |
+| `story` | what the lives of a scene ask about the story, and the values where an answer changes; and who is there after 100 rounds at its start and at a chapter or with notes of your choice, as what, where, and what was said |
 | `search` | words in all scripts of a game: the engine's names, the plain words, and what is said and in which kind of box, or that there is no such text; in one scene if asked |
 | `uses` | every scene with a character, model, animation, sprite, armour, kind of movement, piece of music, noise, room or kind of zone, the ways to a scene, or the uses of an order, a condition, a film, a text or a variable; in one scene if asked |
 | `films` | every film with its entry, size, frames and frame time |
@@ -20,7 +21,7 @@ the one with the most files. Names in capitals, numbers and bytes are the engine
 An answer of more than 200 lines is cut, and says how to get the rest.
 
 A scene's number is the engine's: `cube N` in the console of [lba2cc](https://github.com/LBALab/lba2-classic-community). Everything is as
-the files have it before a script has run; this isn't a running game.
+the files have it before a script has run, but for `story`, which simulates the scripts as the viewer does ([how that is checked](checks.md)); this isn't a running game.
 
 `scripts/try_mcp.py` asks it things from a terminal:
 

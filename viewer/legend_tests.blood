@@ -23,12 +23,13 @@ test "a click on a key's chip does what the key does, for every kind of set" {
     let clicked: u64 = 0
     let kinds: Vec<Kind> = [.Pictures, .Screens, .Rooms, .Models, .Sounds, .Islands, .Holomap, .Films, .Music]
     for kind in kinds {
-        // Closed, open, and open with somebody's script, which has keys of its own.
-        for how in 0..3u64 {
-            if how == 2 && kind != .Rooms { continue }
+        // Closed, open, and open with somebody's script or the story, which have keys of their own.
+        for how in 0..4u64 {
+            if how >= 2 && kind != .Rooms { continue }
             let open = how > 0
             let s = State { tabs: [Tab { name: "LBA2 models", title: "Models", kind, group: kind.group(), count: 100, pages: [viewer.globe.round(), viewer.globe.flat()] }], exploring: open }
             if how == 2 { s.panel = .Some(Panel { who: 0, life: true, title: "", about: [] }) }
+            if how == 3 { s.tale = .Some(Tale { points: [], who: [] }) }
             let legend = s.legend()
             let w = ui.Scene.open<Msg>(1024, 1024.0, 710.0)
             let sh = ui.FakeShell {}

@@ -74,6 +74,8 @@ pub enum Msg {
     Tune(Tune)
     /// To whoever says the chosen voice, in their room.
     Said
+    /// About how far the story is.
+    Story(Telling)
 }
 
 @derive(Copy, Eq)
@@ -158,6 +160,10 @@ pub struct State {
     pub at_step: Option<u64> = .None
     /// What of the life on the panel ran in the last round.
     pub ran: Vec<hqr.living.Ran> = []
+    /// How far the story is in each game, what is open about it, and whether everybody is to begin anew by it.
+    pub stories: Vec<hqr.story.Story> = [hqr.story.Story {}, hqr.story.Story {}]
+    pub tale: Option<Tale> = .None
+    pub retold: bool = false
     /// Twinsen is in the room, or is to be put where the mouse is clicked next; what is asked of him, and whether the
     /// mouse has hold of him.
     pub him: bool = false

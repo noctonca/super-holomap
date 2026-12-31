@@ -18,6 +18,11 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     if s.reopens { v.key(.Char { ch: 'o' }, none, .Elsewhere) }
     if s.exploring {
         v.key(.Escape, none, .Leave)
+        if s.has_folk() { v.key(.Char { ch: 'y' }, none, .Story(.Open)) }
+        if s.tale is .Some(_) {
+            tale_keys(mut v)
+            return
+        }
         open_keys(s, mut v)
         v.key(.Char { ch: 'p' }, none, .Play)
         v.key(.PageUp, none, .Peel(true))
@@ -124,7 +129,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Him(how) => him(mut s, how),
         .Heard => s.reads_on(),
         .Voiced => hear_all(mut s),
+        .Story(how) => narrate(mut s, how),
         .Leave if s.panel is .Some(_) => s.panel = .None,
+        .Leave if s.tale is .Some(_) => s.tale = .None,
+        .Peel(up) if s.tale is .Some(_) => narrate(mut s, .Row(if up { -1 } else { 1 })),
         .Peel(up) if s.panel is .Some(_) => about(mut s, .Turn(if up { -1 } else { 1 })),
         .All(top) if s.panel is .Some(_) => about(mut s, .To(if top { 0.0 } else { 1.0 })),
         .Leave => if !rise(mut s) { go_back(mut s) },

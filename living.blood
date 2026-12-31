@@ -1,6 +1,6 @@
 /// Everybody of a scene living there together: each round of the game each of them moves and then lives, in the order of
 /// the scene. `MainLoop` in lba2cc's `SOURCES/PERSO.CPP`, `DoLife`, `DoFuncLife` and `DoTest` in `GERELIFE.CPP`, and for
-/// LBA1 the same in its `PERSO.C` and `GERELIFE.C`. The story has just begun, and nobody plays: Twinsen isn't there unless he is put somewhere, and then he stands still
+/// LBA1 the same in its `PERSO.C` and `GERELIFE.C`. The story has just begun unless it is told to be elsewhere, and nobody plays: Twinsen isn't there unless he is put somewhere, and then he stands still
 /// whatever is done to him. What there is no game around for isn't run: it is noted, and docs/viewer.md lists it.
 namespace hqr.living
 
@@ -905,6 +905,16 @@ pub fn World.sum(w: World) -> i64 {
     for i in 0u64..256 { out = out * 31 + (w.game[i] & 65535) & 0xFFFFFFFF }
     for v in if w.ground.units == .Lba1 { [w.keys, w.magic_level, w.magic, w.gold, w.fuel, w.chapter][..] } else { [w.keys, w.magic_level, w.magic, w.gold, 0][..] } { out = out * 31 + (v & 65535) & 0xFFFFFFFF }
     out
+}
+
+/// The story is there and not at its start. For before anybody has lived.
+pub fn World.has_story(mut w: World, story: hqr.story.Story) {
+    for one in story.all() {
+        match one.0 {
+            .Chapter => if w.ground.units == .Lba1 { w.chapter = one.1 } else { w.game[CHAPTER] = one.1 }
+            .Note(n) => if n < w.game.len() { w.game[n] = one.1 }
+        }
+    }
 }
 
 /// The story somewhere in the middle: all variables are drawn from 0 to below `most`.

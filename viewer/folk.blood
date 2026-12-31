@@ -83,11 +83,22 @@ fn Folk.heed(mut f: Folk, mut s: State, sets: Vec<hqr.gallery.Set>) fails { hqr.
         f.people.back(p.stage, f.scene, sets)?
         return
     }
+    let him: Option<(hqr.scene.Spot, i64)> = .None
+    if s.retold {
+        s.retold = false
+        // Twinsen stays where he is.
+        if f.world is .Some(w) && w.has_him() { him = .Some((w.people[0].walker.at, w.people[0].walker.beta)) }
+        f.world = .None
+        f.said = []
+        f.moved = true
+    }
     let .Some(c) = s.cast else { return }
     let .Some(p) = s.scenes() else { return }
     if f.kits.len() != c.scripts.len() { return }
     if f.world is .None {
         let w = hqr.living.world(c.scene, c.scripts, f.kits.clone(), f.people.solids, f.codes)
+        w.has_story(s.story())
+        if him is .Some(h) { w.puts_him(h.0, h.1) }
         f.world = .Some(move w)
         f.walked = s.moved_ns / FOLK_NS
         // In a picture they have lived all the time.

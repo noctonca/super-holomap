@@ -72,7 +72,7 @@ fn him(mut s: State, how: Him) {
 
 /// The keys while somebody speaks, and with Twinsen in the room or on his way there.
 fn State.him_keys(s: State) -> Option<Vec<(str, str)>> {
-    if !s.words.is_empty() { return .Some([("Esc", if s.panel is .Some(_) { "Close" } else { "Back" }), ("Space", "Go on")]) }
+    if !s.words.is_empty() { return .Some([("Esc", if s.panel is .Some(_) || s.tale is .Some(_) { "Close" } else { "Back" }), ("Space", "Go on")]) }
     if s.placing { return .Some([("Esc", "Cancel"), ("Enter", "Way in")]) }
     if !s.him || s.panel is .Some(_) { return .None }
     .Some([("Esc", "Back"), ("W", "Away"), ("A", "Action"), ("E", "Turn"), ("Q", ""), ("S", "Script"), ("D", "Door")])
@@ -154,7 +154,8 @@ priv fn words_box(s: State, mut v: ui.View<Msg>) {
     if s.words.is_empty() { return }
     let w = s.words[0]
     let a = s.layout.words()
-    // Beside a script.
+    // Beside a script, or the story.
+    if s.tale is .Some(_) { a.x = s.layout.view().x + 8 }
     if s.panel is .Some(p) { a.x = if p.left { s.layout.view().x + s.layout.view().w - 8 - a.w } else { s.layout.view().x + 8 } }
     at(mut v, "words_box", a.x, a.y) { mut v => v.image("back", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.words_back) }
     let shown = [w.lines[i].clone() for i in w.from..std.num.min(w.from + WORDS_LINES, w.lines.len())]
@@ -172,6 +173,7 @@ priv fn corner(s: State, mut v: ui.View<Msg>) {
     if s.panel is .None && s.own_music() is .Some(_) { x += 72 }
     let some: Vec<(str, u64, str, str, Msg)> = []
     if s.folk && s.can_walk() { some.push(("walks", 96, if s.walks { "Stand still" } else { "Walk" }, if s.walks { "Put everybody back where they start" } else { "Let people live here" }, .Play)) }
+    if s.has_folk() { some.push(("story", 60, "Story", "Set how far the story is", .Story(.Open))) }
     if s.folk && s.cast is .Some(_) {
         if s.voices() is .Some(_) { some.push(("voiced", 72, if s.voiced { "Quiet" } else { "Voices" }, if s.voiced { "Hear nobody" } else { "Hear what they say" }, .Voiced)) }
         some.push(("him", 88, if s.him { "Take away" } else if s.placing { "Where?" } else { "Twinsen" }, if s.him { "Take Twinsen away" } else { "Put Twinsen somewhere in the room" }, .Him(.Ask)))
@@ -184,7 +186,7 @@ priv fn corner(s: State, mut v: ui.View<Msg>) {
     for one in some {
         let box = viewer.look.Area { x, y: a.y + 8, w: one.1, h: 26 }
         target(mut v, one.0, box, one.3, one.0 == "him" && s.placing, one.4)
-        centred(mut v, "${one.0}_words", one.2, 16.0, box, viewer.look.MENU)
+        centred(mut v, "${one.0}_words", one.2, 16.0, box, if one.0 == "story" && !s.story().is_start() { viewer.look.INK } else { viewer.look.MENU })
         x += one.1 + 8
     }
 }

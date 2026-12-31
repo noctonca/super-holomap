@@ -19,7 +19,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if noticed { s.notices[0].clone() } else if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
         // Its keys are in what the band says, and a notice needs their room.
         if s.find is .None && !noticed { legend(s, mut v) }
-        if s.exploring { panel(s, mut v) }
+        if s.exploring {
+            panel(s, mut v)
+            tale(s, mut v)
+        }
     }
     // Under the pictures' own boxes, which only take clicks.
     v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
@@ -273,6 +276,7 @@ fn State.pressed(s: State, keys: str) -> Option<Msg> {
 /// The same for Left, -1, or Right.
 fn State.sideways(s: State, by: i64) -> Option<Msg> {
     if !s.exploring { return .Some(.Move(1, by)) }
+    if s.tale is .Some(_) { return .Some(.Story(.Set(by))) }
     match s.tabs[s.tab].kind {
         .Holomap => .Some(.Tour(.Next(by))),
         .Films | .Music => .Some(.Skip(by)),

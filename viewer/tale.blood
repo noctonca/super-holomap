@@ -1,0 +1,229 @@
+/// How far the story is, for the people in a room or on an island to live by: a panel with what their scripts ask about it, each
+/// to be set to where an answer changes. It stays so from room to room.
+namespace viewer
+
+/// One thing on the panel: a line with its value, and under it who asks.
+const TALE_H: u64 = 44
+const TALE_TOP: u64 = 86
+/// The boxes at the end of a line for the value before and the next, and the room for the value between them.
+const STEP_W: u64 = 26
+const VALUE_W: u64 = 64
+const TALE_KEYS: [(str, str); 5] = [("Esc", "Close"), ("PgDn", "Next"), ("PgUp", ""), ("<>", "Set"), ("S", "Script")]
+
+/// The open panel: what the scripts ask about, who asks in words, the chosen one, and the first in view.
+pub struct Tale { pub points: Vec<hqr.story.Point>, pub who: Vec<str>, pub at: u64 = 0, pub top: u64 = 0 }
+
+@derive(Copy, Eq)
+pub enum Telling {
+    /// Opens the panel, or closes it.
+    Open
+    /// Chooses the next one, or with -1 the one before.
+    Row(i64)
+    /// Sets the chosen one, or this one, to its next value or the one before; and around to the first again.
+    Set(i64)
+    Step(u64, i64)
+    Around(u64)
+    /// All of the story is at its start again.
+    Afresh
+}
+
+priv fn State.units(s: State) -> hqr.model.Units { if s.game() == 1 { .Lba1 } else { .Lba2 } }
+
+/// How far the story of this game is.
+fn State.story(s: State) -> hqr.story.Story { s.stories[if s.game() == 1 { 0 } else { 1 }].clone() }
+
+fn State.tale_rows(s: State) -> u64 { (s.layout.panel(false).h - TALE_TOP - PANEL_EDGE) / TALE_H }
+
+fn narrate(mut s: State, how: Telling) {
+    match how {
+        .Open => {
+            if s.tale is .Some(_) {
+                s.tale = .None
+                return
+            }
+            if s.cast is .None && s.hosts.is_empty() { return }
+            s.panel = .None
+            s.placing = false
+            s.tale = .Some(s.tale_here())
+        }
+        .Row(by) => {
+            let rows = s.tale_rows()
+            let .Some(t) = s.tale.take() else { return }
+            t.at = std.num.clamp(t.at.to_i64() + by, 0, std.num.max(t.points.len().to_i64() - 1, 0)).to_u64()
+            t.top = std.num.clamp(t.top, (t.at + 1).saturating_sub(rows), t.at)
+            s.tale = .Some(move t)
+        }
+        .Set(by) => if s.tale is .Some(t) { put(mut s, t.at, by, false) }
+        .Step(i, by) => put(mut s, i, by, false),
+        .Around(i) => put(mut s, i, 1, true),
+        .Afresh => {
+            if s.story().is_start() { return }
+            s.stories[if s.game() == 1 { 0 } else { 1 }] = hqr.story.Story {}
+            s.retell()
+        }
+    }
+}
+
+priv fn put(mut s: State, i: u64, by: i64, around: bool) {
+    let .Some(t) = s.tale.take() else { return }
+    if i < t.points.len() {
+        t.at = i
+        let (units, fact) = (s.units(), t.points[i].fact)
+        let now = s.story().value(units, fact)
+        let to = t.points[i].next(now, by, around)
+        if to != now {
+            s.stories[if s.game() == 1 { 0 } else { 1 }].changes(units, fact, to)
+            s.retell()
+        }
+    }
+    s.tale = .Some(move t)
+}
+
+/// Everybody begins to live again, by the story as it is now.
+priv fn State.retell(mut s: State) {
+    s.retold = true
+    s.walks = true
+    s.folk = true
+    s.words = []
+}
+
+/// What those who are here ask about. Over an island that is everybody of all its scenes.
+priv fn State.tale_here(s: State) -> Tale {
+    let units = s.units()
+    if s.hosts.is_empty() {
+        let .Some(c) = s.cast else { return Tale { points: [], who: [] } }
+        let points = hqr.story.points(units, c.scripts)
+        let who = [asked_by([for_who(w) for w in p.who]) for p in points]
+        return Tale { points: move points, who: move who }
+    }
+    // All scripts one after the other, and whose each is.
+    let all: Vec<hqr.script.Pair> = []
+    let names: Vec<str> = []
+    for h in s.hosts {
+        for i in 0..h.cast.scripts.len() {
+            all.push(h.cast.scripts[i].clone())
+            names.push("${for_who(i)} of scene ${h.number}")
+        }
+    }
+    let points = hqr.story.points(units, all)
+    let who = [asked_by([names[w].clone() for w in p.who]) for p in points]
+    Tale { points: move points, who: move who }
+}
+
+priv fn for_who(who: u64) -> str { if who == 0 { "Twinsen" } else { "no. $who" } }
+
+/// "Asked by no. 3, no. 5 and 4 more".
+fn asked_by(who: Vec<str>) -> str {
+    if who.len() <= 4 { return "Asked by ${std.text.join(who, ", ")}" }
+    "Asked by ${std.text.join(who[..3].to_vec(), ", ")} and ${who.len() - 3} more"
+}
+
+/// What a fact is called, and its value.
+fn State.fact_name(s: State, fact: hqr.story.Fact) -> str {
+    match fact {
+        .Chapter => "Chapter",
+        .Note(n) => {
+            let thing = if s.scenes() is .Some(p) { p.teller.thing(n.to_i64()) } else { "" }
+            if thing.is_empty() { "Note $n" } else { "Twinsen has: $thing" }
+        }
+    }
+}
+
+fn State.fact_value(s: State, p: hqr.story.Point) -> str {
+    let now = s.story().value(s.units(), p.fact)
+    let thing = if p.fact is .Note(n) && s.scenes() is .Some(q) { !q.teller.thing(n.to_i64()).is_empty() } else { false }
+    if thing && p.values.all({ v => v <= 1 }) && now <= 1 { if now == 1 { "yes" } else { "no" } } else { "$now" }
+}
+
+fn tale_keys(mut v: ui.View<Msg>) {
+    let none = ui.Mods {}
+    v.key(.Up, none, .Story(.Row(-1)))
+    v.key(.Down, none, .Story(.Row(1)))
+    v.key(.Left, none, .Story(.Set(-1)))
+    v.key(.Right, none, .Story(.Set(1)))
+    v.key(.PageUp, none, .Peel(true))
+    v.key(.PageDown, none, .Peel(false))
+    v.key(.Char { ch: 's' }, none, .About(.Next(1)))
+    v.key(.Char { ch: 't' }, none, .Folk)
+    v.key(.Space, none, .Heard)
+    v.key(.Char { ch: 'w' }, none, .Him(.Ask))
+    v.key(.Char { ch: 'q' }, none, .Him(.Turn(1)))
+    v.key(.Char { ch: 'e' }, none, .Him(.Turn(-1)))
+    v.key(.Char { ch: 'a' }, none, .Him(.Act))
+}
+
+/// The panel, if it is open: at the right, where a script would be.
+priv fn tale(s: State, mut v: ui.View<Msg>) {
+    let .Some(t) = s.tale else { return }
+    let a = s.layout.panel(false)
+    at(mut v, "tale", a.x, a.y) { mut v =>
+        v.stack("box", ui.Box.fixed(a.w.to_f32(), a.h.to_f32())) { mut v =>
+            v.image("back", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.panel_back)
+            v.rect("grip", ui.Box.fixed(a.w.to_f32(), a.h.to_f32()))
+            v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
+                match ev.kind {
+                    .Wheel { dy, precise, .. } => if dy == 0.0 || precise && dy.abs() < 2.0 { .Take } else { .Send(.Story(.Row(if dy > 0.0 { 1 } else { -1 }))) }
+                    .Down { .. } | .Move => .Take
+                    _ => .Pass
+                }
+            })
+        }
+    }
+    let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
+    at(mut v, "tale_title", x, a.y + 9) { mut v => words(mut v, "words", "The story", 22.0, viewer.look.INK, 0.053) }
+    let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
+    target(mut v, "tale_close", close, "Close", false, .Leave)
+    centred(mut v, "tale_x", "Close", 16.0, close, viewer.look.MENU)
+    let changed = s.story().all().len()
+    if changed > 0 {
+        let anew = viewer.look.Area { x: close.x - 92, y: close.y, w: 86, h: 26 }
+        target(mut v, "tale_anew", anew, "Put all of the story back to its start", false, .Story(.Afresh))
+        centred(mut v, "tale_back", "Start over", 16.0, anew, viewer.look.MENU)
+    }
+    let about = if t.points.is_empty() { "Nobody here asks how far it is." } else { "What those here ask about it, to be set." }
+    at(mut v, "tale_about", x, a.y + ABOUT_TOP) { mut v => words(mut v, "words", about, 14.0, viewer.look.VOICE, 0.0) }
+    let stands = if changed == 0 { "Now it is at its start." } else if changed == 1 { "One thing is not as at its start." } else { "$changed things are not as at its start." }
+    at(mut v, "tale_stands", x, a.y + ABOUT_TOP + ABOUT_H) { mut v => words(mut v, "words", stands, 14.0, viewer.look.VOICE, 0.0) }
+    let fill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 1.0)), radius: 4.0 })
+    let rows = s.tale_rows()
+    let story = s.story()
+    for i in t.top..std.num.min(t.top + rows, t.points.len()) {
+        let p = t.points[i]
+        let row = viewer.look.Area { x: x - 4, y: a.y + TALE_TOP + (i - t.top) * TALE_H, w: right - x + 8, h: TALE_H - 4 }
+        if i == t.at { at(mut v, "tale_here", row.x, row.y) { mut v => v.rect("fill", ui.Box { w: .Fixed(row.w.to_f32()), h: .Fixed(row.h.to_f32()), style: fill }) } }
+        let (name, value) = (s.fact_name(p.fact), s.fact_value(p))
+        let steps = 2 * STEP_W + VALUE_W
+        target(mut v, "tale$i", viewer.look.Area { w: row.w - steps, ..row }, "$name: $value. ${t.who[i]}", i == t.at, .Story(.Around(i)))
+        let now = story.value(s.units(), p.fact)
+        let ink = if now == hqr.story.at_start(s.units(), p.fact) { viewer.look.INK } else { viewer.look.MENU }
+        at(mut v, "tale_name$i", x, row.y + 2) { mut v => words(mut v, "words", clipped(name, row.w - steps - 8, 16.0), 16.0, viewer.look.INK, 0.0) }
+        at(mut v, "tale_who$i", x, row.y + 21) { mut v => words(mut v, "words", clipped(t.who[i], row.w - steps - 8, 13.0), 13.0, viewer.look.VOICE, 0.0) }
+        let less = viewer.look.Area { x: row.x + row.w - steps, y: row.y, w: STEP_W, h: row.h }
+        let more = viewer.look.Area { x: row.x + row.w - STEP_W, ..less }
+        if p.next(now, -1, false) != now {
+            target(mut v, "tale_less$i", less, "$name: the value before", false, .Story(.Step(i, -1)))
+            centred(mut v, "tale_minus$i", "-", 20.0, less, viewer.look.MENU)
+        }
+        if p.next(now, 1, false) != now {
+            target(mut v, "tale_more$i", more, "$name: the next value", false, .Story(.Step(i, 1)))
+            centred(mut v, "tale_plus$i", "+", 20.0, more, viewer.look.MENU)
+        }
+        centred(mut v, "tale_value$i", value, 17.0, viewer.look.Area { x: less.x + STEP_W, w: VALUE_W, ..less }, ink)
+    }
+    if t.points.len() > rows {
+        let high = rows * TALE_H - 4
+        let thumb = std.num.max(high * rows / t.points.len(), 24)
+        let style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.FRAME_DARK, 1.0)), radius: 3.0 })
+        at(mut v, "tale_bar", right + 6, a.y + TALE_TOP + (high - thumb) * t.top / (t.points.len() - rows)) { mut v => v.rect("fill", ui.Box { w: .Fixed(BAR.to_f32()), h: .Fixed(thumb.to_f32()), style }) }
+    }
+}
+
+/// The first line of words that have room for only one.
+priv fn clipped(text: str, wide: u64, size: f64) -> str {
+    let lines = wrapped(text, wide, size)
+    if lines.is_empty() { return "" }
+    let first = lines[0].clone()
+    if lines.len() == 1 { return first }
+    if first.ends_with(",") { first = first[..first.len() - 1].clone() }
+    "$first.."
+}

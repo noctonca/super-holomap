@@ -123,7 +123,7 @@ fn silent(spoken: Vec<(str, Vec<Vec<u64>>)>, island: u64, text: u64) -> str {
 }
 
 /// The scenes, for what can't be answered without.
-priv fn Game.scenes(g: Game) -> view hqr.stage.Stage from { g } fails { Refused } {
+fn Game.scenes(g: Game) -> view hqr.stage.Stage from { g } fails { Refused } {
     if g.stage is .Some(s) { return s }
     fail Refused { text: "The scenes of this copy can't be read: ${g.why}" }
 }
@@ -189,11 +189,11 @@ pub fn Game.about(g: Game) -> str needs { std.sys.Fs } {
 }
 
 /// "LBA2 models" is "models" to whoever asks about LBA2.
-priv fn title(s: hqr.gallery.Set) -> str { if s.name.starts_with("LBA") { s.name[5..].clone() } else { s.name.clone() } }
+fn title(s: hqr.gallery.Set) -> str { if s.name.starts_with("LBA") { s.name[5..].clone() } else { s.name.clone() } }
 
-priv fn who_is(i: u64) -> str { if i == 0 { "Twinsen" } else { "no. $i" } }
+fn who_is(i: u64) -> str { if i == 0 { "Twinsen" } else { "no. $i" } }
 
-priv fn spot(at: hqr.scene.Spot) -> str { "(${at.x}, ${at.y}, ${at.z})" }
+fn spot(at: hqr.scene.Spot) -> str { "(${at.x}, ${at.y}, ${at.z})" }
 
 /// What an actor shows at the start, with the entries of the files that it comes from.
 priv fn look(l: hqr.stage.Look) -> str {
@@ -368,7 +368,7 @@ fn raw(old: bool, s: hqr.script.Step, whose: hqr.script.Whose) -> str {
     if parts.is_empty() { name } else { "$name ${std.text.join(parts, ", ")}" }
 }
 
-priv fn flag(old: bool, n: i64) -> str {
+fn flag(old: bool, n: i64) -> str {
     let name = agent.names.flag(old, whole(n))
     if name.starts_with("FLAG ") { "$n" } else { "$n $name" }
 }

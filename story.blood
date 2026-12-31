@@ -1,0 +1,92 @@
+/// How far the story is: its chapter, and the notes it keeps of what has happened and of what Twinsen carries. The scripts of a
+/// scene ask about some of it, and this finds which, and where the answers change.
+namespace hqr.story
+
+/// Questions of a life: `LF_VAR_GAME` and `LF_CHAPTER`, or LBA1's `LF_FLAG_GAME`. Both games have the same numbers.
+const Q_NOTE: u64 = 15
+const Q_CHAPTER: u64 = 21
+/// `FLAG_CHAPTER` and `FLAG_CLOVER` of LBA2, which has the chapter among its notes and begins with one box for clovers.
+const CHAPTER: u64 = 253
+const CLOVER: u64 = 251
+
+@derive(Copy, Eq, Show)
+pub enum Fact { Chapter, Note(u64) }
+
+/// Somewhere in the story. What isn't set is as it is at the start.
+@derive(Eq, Show)
+pub struct Story { set: Vec<(Fact, i64)> = [] }
+
+/// Something of the story that is asked about: the values with different answers, the lowest first, and who asks.
+@derive(Eq, Show)
+pub struct Point { pub fact: Fact, pub values: Vec<i64>, pub who: Vec<u64> }
+
+/// What a fact is when the story starts.
+pub fn at_start(units: hqr.model.Units, fact: Fact) -> i64 { if units == .Lba2 && fact == .Note(CLOVER) { 1 } else { 0 } }
+
+pub fn Story.is_start(s: Story) -> bool { s.set.is_empty() }
+
+pub fn Story.value(s: Story, units: hqr.model.Units, fact: Fact) -> i64 {
+    for one in s.set { if one.0 == fact { return one.1 } }
+    at_start(units, fact)
+}
+
+pub fn Story.changes(mut s: Story, units: hqr.model.Units, fact: Fact, value: i64) {
+    s.set.retain({ one => one.0 != fact })
+    if value != at_start(units, fact) { s.set.push((fact, value)) }
+}
+
+/// All that is otherwise than at the start.
+pub fn Story.all(s: Story) -> Vec<(Fact, i64)> { s.set.clone() }
+
+/// Which fact a question is about, if it is about the story.
+pub fn asked(units: hqr.model.Units, t: hqr.script.Test) -> Option<Fact> {
+    if t.ask == Q_CHAPTER { return .Some(.Chapter) }
+    if t.ask != Q_NOTE { return .None }
+    let .Some(of) = t.of else { return .None }
+    .Some(noted(units, of.to_u64()))
+}
+
+/// The fact that a note is. LBA2's chapter is one.
+pub fn noted(units: hqr.model.Units, n: u64) -> Fact { if units == .Lba2 && n == CHAPTER { .Chapter } else { .Note(n) } }
+
+/// The values on both sides of a comparison, and the first of all.
+priv fn sides(t: hqr.script.Test) -> [i64; 2] {
+    match t.how {
+        .Some(1) | .Some(4) => [t.than, t.than + 1]
+        .Some(2) | .Some(3) => [t.than - 1, t.than]
+        .Some(_) => [t.than, if t.than == 0 { 1 } else { 0 }]
+        // Which cases a switch has comes after it.
+        .None => [0, 0]
+    }
+}
+
+/// What the lives of a scene ask about the story: the chapter first, and then by number.
+pub fn points(units: hqr.model.Units, scripts: Vec<hqr.script.Pair>) -> Vec<Point> {
+    let out: Vec<Point> = []
+    for who in 0..scripts.len() {
+        for step in scripts[who].life {
+            let .Some(t) = step.asked else { continue }
+            let .Some(fact) = asked(units, t) else { continue }
+            let i = out.find_index({ p => p.fact == fact }) ?? out.len()
+            if i == out.len() { out.push(Point { fact, values: [at_start(units, fact)], who: [] }) }
+            for v in sides(t) { if v >= 0 && !out[i].values.contains(v) { out[i].values.push(v) } }
+            if !out[i].who.contains(who) { out[i].who.push(who) }
+        }
+    }
+    for p in mut out { p.values.sort() }
+    out.sort_by({ a, b => order(a.fact).cmp(order(b.fact)) })
+    out
+}
+
+priv fn order(f: Fact) -> u64 { match f { .Chapter => 0, .Note(n) => n + 1 } }
+
+/// The next of its values after `now`, or with -1 the one before. At either end it stays, or with `around` begins anew.
+pub fn Point.next(p: Point, now: i64, by: i64, around: bool) -> i64 {
+    if by < 0 {
+        let below: Option<i64> = .None
+        for v in p.values { if v < now { below = .Some(v) } }
+        return below ?? now
+    }
+    for v in p.values { if v > now { return v } }
+    if around { p.values[0] } else { now }
+}

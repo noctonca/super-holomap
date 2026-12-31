@@ -1,0 +1,41 @@
+namespace hqr.story
+
+priv fn life(tests: Vec<hqr.script.Test>) -> hqr.script.Pair {
+    let steps: Vec<hqr.script.Step> = []
+    for t in tests { steps.push(hqr.script.Step { at: 0, code: 12, asked: .Some(t) }) }
+    hqr.script.Pair { track: [], life: move steps }
+}
+
+priv fn note(of: i64, how: u64, than: i64) -> hqr.script.Test { hqr.script.Test { ask: 15, of: .Some(of), how: .Some(how), than } }
+
+test "of the story only what is asked about is found, with the values where an answer changes" {
+    let chapter = hqr.script.Test { ask: 21, how: .Some(3), than: 5 }
+    let other = hqr.script.Test { ask: 11, of: .Some(4), how: .Some(0), than: 1 }
+    let all = points(.Lba2, [life([]), life([note(94, 0, 1), chapter, other]), life([note(94, 1, 2), note(253, 2, 3), note(3, 5, 0)])])
+    assert all.len() == 3
+    assert all[0] == Point { fact: .Chapter, values: [0, 2, 3, 4, 5], who: [1, 2] }
+    assert all[1] == Point { fact: .Note(3), values: [0, 1], who: [2] }
+    assert all[2] == Point { fact: .Note(94), values: [0, 1, 2, 3], who: [1, 2] }
+    // In LBA1 that number is a note like any other.
+    assert points(.Lba1, [life([note(253, 2, 3)])])[0].fact == .Note(253)
+}
+
+test "a story is what differs from its start" {
+    let s = Story {}
+    assert s.is_start() && s.value(.Lba2, .Note(251)) == 1 && s.value(.Lba1, .Note(251)) == 0
+    s.changes(.Lba2, .Chapter, 4)
+    s.changes(.Lba2, .Note(251), 0)
+    s.changes(.Lba2, .Chapter, 6)
+    assert s.value(.Lba2, .Chapter) == 6 && s.value(.Lba2, .Note(251)) == 0 && s.all().len() == 2
+    s.changes(.Lba2, .Chapter, 0)
+    s.changes(.Lba2, .Note(251), 1)
+    assert s.is_start()
+}
+
+test "one goes through the values that matter, and stops at the ends or goes around" {
+    let p = Point { fact: .Chapter, values: [0, 4, 5], who: [1] }
+    assert p.next(0, 1, false) == 4 && p.next(5, 1, false) == 5 && p.next(5, 1, true) == 0
+    assert p.next(0, -1, false) == 0 && p.next(5, -1, false) == 4
+    // From one that was set for another scene.
+    assert p.next(2, 1, false) == 4 && p.next(2, -1, false) == 0
+}

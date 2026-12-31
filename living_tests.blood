@@ -132,3 +132,18 @@ test "in LBA1 whoever walks into another stops beside them too, and what carries
     w.goes()
     assert w.people[0].walker.zone == 7
 }
+
+test "somebody asks about the story, and it is where it was put" {
+    // While the chapter is at least 3, say 7. While note 94 is 1, say 8. End of the round.
+    let life: Vec<u8> = [12, 21, 3, 3, 9, 0, 25, 7, 0, 12, 15, 94, 0, 1, 0, 20, 0, 25, 8, 0, 35, 0]
+    let (w, _) = scene_of([[0], [0], life.clone()], [0, 0, 0])?
+    w.goes()
+    assert w.said.is_empty()
+    let story = hqr.story.Story {}
+    story.changes(.Lba2, .Chapter, 3)
+    story.changes(.Lba2, .Note(94), 1)
+    let (later, _) = scene_of([[0], [0], life.clone()], [0, 0, 0])?
+    later.has_story(story)
+    later.goes()
+    assert [a.text for a in later.said] == [7, 8]
+}

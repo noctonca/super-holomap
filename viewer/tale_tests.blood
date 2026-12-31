@@ -1,0 +1,60 @@
+namespace viewer
+
+/// A room of LBA2 with somebody who asks about the chapter, and about 9 notes.
+priv fn asking() -> State {
+    let s = State { tabs: [Tab { game: 2, name: "LBA2 rooms", kind: .Rooms, group: .Rooms, count: 3 }], exploring: true }
+    let steps: Vec<hqr.script.Step> = [hqr.script.Step { at: 0, code: 12, asked: .Some(hqr.script.Test { ask: 21, how: .Some(3), than: 5 }) }]
+    for n in 0..9i64 { steps.push(hqr.script.Step { at: 0, code: 12, asked: .Some(hqr.script.Test { ask: 15, of: .Some(100 + n), how: .Some(0), than: 1 }) }) }
+    let scene = hqr.scene.Scene { units: .Lba2, island: 0, square: (0, 0), over: 0, light: (0, 0), every: (0, 0) }
+    s.cast = .Some(Cast { scene: move scene, scripts: [hqr.script.Pair { track: [], life: [] }, hqr.script.Pair { track: [], life: move steps }] })
+    s
+}
+
+priv fn ask_tale(mut s: State, msg: Msg) { let _ = on(mut s, msg, ui.Cmds.new()) }
+
+test "the story is set by what those in the room ask, and stays set in the next room" {
+    let s = asking()
+    ask_tale(mut s, .Story(.Open))
+    assert s.tale is .Some(t) && t.points.len() == 10 && t.who[0] == "Asked by no. 1"
+    ask_tale(mut s, .Story(.Set(1)))
+    assert s.story().value(.Lba2, .Chapter) == 4 && s.retold && s.walks
+    ask_tale(mut s, .Story(.Step(0, 1)))
+    ask_tale(mut s, .Story(.Around(2)))
+    assert s.story().value(.Lba2, .Chapter) == 5 && s.story().value(.Lba2, .Note(101)) == 1
+    s.empty_room()
+    assert s.tale is .None && !s.retold && s.story().all().len() == 2
+    // The other game has a story of its own.
+    s.tabs[0].game = 1
+    assert s.story().is_start()
+}
+
+test "at the end of its values nobody begins anew, and all can be put back" {
+    let s = asking()
+    ask_tale(mut s, .Story(.Open))
+    ask_tale(mut s, .Story(.Set(-1)))
+    assert !s.retold && s.story().is_start()
+    ask_tale(mut s, .Story(.Set(1)))
+    s.retold = false
+    ask_tale(mut s, .Story(.Afresh))
+    assert s.retold && s.story().is_start()
+}
+
+test "the chosen one stays in view, and a script opens in place of the story" {
+    let s = asking()
+    ask_tale(mut s, .Story(.Open))
+    for _ in 0..20 { ask_tale(mut s, .Peel(false)) }
+    let rows = s.tale_rows()
+    assert s.tale is .Some(t) && t.at == 9 && t.top == 10u64.saturating_sub(rows)
+    ask_tale(mut s, .Leave)
+    assert s.tale is .None && s.exploring
+    ask_tale(mut s, .Story(.Open))
+    s.open_panel(1)
+    assert s.tale is .None && s.panel is .Some(_)
+    ask_tale(mut s, .Story(.Open))
+    assert s.tale is .Some(_) && s.panel is .None
+}
+
+test "many who ask are counted" {
+    assert asked_by(["no. 1", "no. 2"]) == "Asked by no. 1, no. 2"
+    assert asked_by(["a", "b", "c", "d", "e"]) == "Asked by a, b, c and 2 more"
+}

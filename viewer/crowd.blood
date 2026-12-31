@@ -28,6 +28,8 @@ struct Crowd {
     /// For each of `State.hosts`: everybody as they are drawn, and as they live.
     places: Vec<hqr.outdoors.Place> = []
     troops: Vec<Troop> = []
+    /// Those of them that are to live again, by another story.
+    stale: Vec<u64> = []
     /// Whom the view goes along with, and where they were.
     along: Option<(u64, u64)> = .None
     was: hqr.scene.Spot = hqr.scene.Spot { x: 0, y: 0, z: 0 }
@@ -80,6 +82,7 @@ priv fn Crowd.gathers(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, is
         if s.set_of(.Models) is .Some(i) && sets[i].cast is .Some(cast) { kits = hqr.living.kits(p.stage, scene, scripts, cast) }
         if kits.len() != scripts.len() { return }
         let world = hqr.living.world(scene, scripts, move kits, [], [])
+        world.has_story(s.story())
         world.ground.land = .Some(land)
         for _ in 0..SETTLED { world.goes() }
         // In a picture they have lived all the time.
@@ -91,6 +94,22 @@ priv fn Crowd.gathers(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, is
     c.places.push(move place)
     c.troops.push(move troop)
     s.hosts.push(move host)
+}
+
+/// Everybody of the next of the scenes that are stale begins to live again.
+priv fn Crowd.again(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>) {
+    let h = c.stale.remove(0) catch { std.NotFound { .. } => return }
+    let .Some(p) = s.scenes() else { return }
+    let .Some(i) = s.set_of(.Models) else { return }
+    let .Some(cast) = sets[i].cast else { return }
+    let of = s.hosts[h].cast.clone()
+    let world = hqr.living.world(of.scene, of.scripts, hqr.living.kits(p.stage, of.scene, of.scripts, cast), [], [])
+    world.has_story(s.story())
+    world.ground.land = c.troops[h].world.ground.land.clone()
+    for _ in 0..SETTLED { world.goes() }
+    c.troops[h].world = move world
+    c.troops[h].said = []
+    c.troops[h].fresh = true
 }
 
 /// Everybody lives up to `step`, unless they wait for somebody to have been read. Of what is said only the words of the
@@ -156,6 +175,11 @@ fn Crowd.whom(c: Crowd, s: State) -> Option<hqr.isle.Whom> {
 /// Brings everybody up to this moment, and the view to whom it is about. Whether anything beside the picture is new.
 fn Crowd.goes_on(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, isle: hqr.isle.Isle, mut view: viewer.fly.View, step: u64) -> bool needs { std.sys.Clock } {
     let until = std.sys.Clock.now() + GATHER_NS
+    if s.retold {
+        s.retold = false
+        c.stale = [h for h in 0..c.troops.len()]
+    }
+    while !c.stale.is_empty() && std.sys.Clock.now() < until { c.again(mut s, sets) }
     while !c.waiting.is_empty() && std.sys.Clock.now() < until {
         c.gathers(mut s, sets, isle, step)
         if s.saying is .Some(a) && !s.hosts.is_empty() && s.hosts[s.hosts.len() - 1].number == a.scene {
@@ -336,6 +360,10 @@ fn State.flight_words(s: State) -> Vec<(viewer.look.Area, str, str, Msg)> {
     box.x += 72
     out.push((box, if f.clear { "1997" } else { "Clear" }, if f.clear { "Leave out what is close to the eye, as the game does" } else { "Cut what is close to the eye, and see whoever you follow through what hides them" }, .Clear))
     box.x += 72
+    if s.has_folk() {
+        out.push((box, "Story", "Set how far the story is", .Story(.Open)))
+        box.x += 72
+    }
     if s.panel is .Some(_) && s.voices() is .Some(_) { out.push((box, if s.voiced { "Quiet" } else { "Voices" }, if s.voiced { "Hear nobody" } else { "Hear what they say" }, .Voiced)) }
     out
 }

@@ -98,7 +98,7 @@ An open room has its people and things in it as the scene starts, and they live 
 there unless you put him there, nor are shadows. T takes them all out and puts them back, and H adds those the game has but hides. Whoever
 stands on a layer or a row that is taken off goes with it. The picture beside the sheet shows the room alone.
 
-Each of them has a track, which is where to go, and a life, which is what to decide. Both are run, as at the beginning of a new story:
+Each of them has a track, which is where to go, and a life, which is what to decide. Both are run, as at the beginning of a new story unless you set it elsewhere:
 people choose their tracks, react when they arrive, get in each other's way, carry each other, talk and tell each other what to do.
 "Start" beside a track in the panel makes somebody walk it from where they are.
 P, or "Stand still" in the corner, puts everybody back; P again lets them live from the start. How it was left holds for the rooms after it.
@@ -108,6 +108,12 @@ same again within ten seconds. Voices are off until you ask for them with "Voice
 
 W, or "Twinsen" in the corner, puts Twinsen in a room: click the floor, or press Enter for where one comes in. Drag him somewhere else, turn him with Q and E, and press A for the
 action key, so that people near him talk to him. All have buttons too, and W again takes him away. He only stands there, but he is seen, near and in the way, and scripts ask about that.
+
+Much of what they do depends on how far the story is. Y, or "Story" in the corner, opens what the scripts of this room ask about it: the chapter, what
+Twinsen carries, and the notes the game keeps, which have only numbers in the files. The arrows or - and + set one to the next value that has another
+answer somewhere here, and everybody begins to live again by that, with Twinsen where he was. In LBA1's Citadel tavern, for example, chapter 9 has it closed down. What you set holds for
+all rooms and islands of that game until "Start over", or until the viewer is closed. It changes what the scripts ask, not the rest that would have come with
+it: the chapter alone doesn't give Twinsen what he would have by then.
 
 Some orders aren't run, and the panel says so beside them:
 
@@ -151,7 +157,7 @@ The game leaves out whatever has a corner too close to the eye, so a house you c
 close to the eye instead and draws the rest, and the camera can come lower. If you follow somebody whose script is open, what hides them is drawn
 see-through. Both are as in lba2cc's `fix_near_scenery`. C or "1997" goes back to the game's own way, in which every island opens first.
 
-People, animals, vehicles and doors are there as at the beginning of the story, and live by their scripts as in a room. T takes them away
+People, animals, vehicles and doors are there as at the beginning of the story, or as Y sets it, for all scenes of the island at once, and live by their scripts as in a room. T takes them away
 and brings them back. The games have one scene of an island at a time; here those of all its squares are there at once, each as it is
 in its own scene. Of several scenes for one place, only the first is shown. Citadel and Celebration have the same people on their later land.
 Each scene lives by itself, with its own notes, and knows nobody of another. Whoever doesn't belong to the beginning leaves at once, so nobody is near Twinsen's house then.

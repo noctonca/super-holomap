@@ -1,5 +1,4 @@
 # To do next
 
-- **Change the story.** Set the chapter and what Twinsen has done by hand, and see who is in a room and what they do
-  then. Now it is always the story's start, so most of what the scripts can do stays hidden. For both games.
 - **Twinsen on the islands.** `W` puts him in rooms only.
+- **Names for the story's notes.** `Y` shows most of them only by number; what sets each could say what it means.

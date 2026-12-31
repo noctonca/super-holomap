@@ -396,7 +396,8 @@ priv fn mood(n: i64) -> str {
     if n >= 0 && n.to_u64() < hqr.gallery.MOODS.len() { hqr.gallery.MOODS[n.to_u64()].clone() } else { "$n" }
 }
 
-priv fn Teller.thing(t: Teller, flag: i64) -> str {
+/// The thing that Twinsen carries by this flag of the story, or nothing.
+pub fn Teller.thing(t: Teller, flag: i64) -> str {
     if flag >= 0 && flag.to_u64() < t.things.len() { t.things[flag.to_u64()].clone() } else { "" }
 }
 

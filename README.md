@@ -51,6 +51,7 @@ things in it, who live there by their scripts, and its ways out lead on to the n
 | **H**, **M** | Over an island, show what the story hides, and hide the map |
 | **C** | Over an island, keep what the game leaves out close to the eye, and see whoever you follow through walls and trees |
 | **M** | In a room, go to its music |
+| **Y** | In a room or over an island, set how far the story is: the chapter, what Twinsen has, and whatever else people there ask about |
 | **B** | Light or dark behind sprites and bricks |
 | **F** | Full screen |
 
@@ -68,6 +69,7 @@ engines can look things up instead of writing a script for each question. For ex
 
 - Which scenes show a text over a full-screen picture, and what does it say?
 - What must have happened before this order in somebody's script runs, and who starts that part?
+- Who is in this scene in chapter 4, and what do they say?
 - Where does this way out lead, and what does this camera look at?
 
 It answers with the engine's own names and the numbers in the files, for both games and for each copy that you have. On a Mac with Apple silicon it keeps

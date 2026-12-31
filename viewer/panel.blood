@@ -115,6 +115,8 @@ fn State.empty_room(mut s: State) {
     s.people = []
     s.near = .None
     s.panel = .None
+    s.tale = .None
+    s.retold = false
     s.told = .None
     s.at_step = .None
     s.ran = []
@@ -195,6 +197,7 @@ fn State.open_panel(mut s: State, who: u64) {
     let left = if s.panel is .Some(p) { p.left } else { false }
     let panel = Panel { who, life, title: s.called_who(who), about: s.facts_of(who), wide: s.layout.width * 10000 + s.layout.height, left }
     panel.rows = s.rows_of(who, life)
+    s.tale = .None
     s.panel = .Some(move panel)
     s.see_who(who)
 }
