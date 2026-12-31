@@ -217,6 +217,12 @@ priv fn Game.beside(g: Game, number: u64) -> str {
     if others.is_empty() { "" } else { ", as scenes ${std.text.join(others, ", ")}" }
 }
 
+/// `LaunchAmbiance` starts the endless ones of LBA2 with the scene. The others wait for their turn, in LBA1 all of them do.
+fn noise(old: bool, n: hqr.scene.Noise) -> str {
+    let when = if n.repeat == 0 && !old { "over and over from the start" } else if n.repeat == 0 { "over and over once its turn comes" } else if n.repeat == 1 { "now and then" } else { "now and then, ${n.repeat} times" }
+    "Noise ${n.sample} $when"
+}
+
 /// Everything in a scene, or with `top` only where it is and what applies to all of it.
 pub fn Game.tell_scene(mut g: Game, number: u64, top: bool) -> str fails { Refused } {
     let s = g.known(number)?.scene
@@ -226,10 +232,10 @@ pub fn Game.tell_scene(mut g: Game, number: u64, top: bool) -> str fails { Refus
     if stage.room_of(number) is .Some(room) {
         let others: Vec<str> = []
         for n in stage.scenes_in(room) { if n != number { others.push("$n") } }
-        out.push("Scene $number of LBA${g.number}: indoors, room $room${if others.is_empty() { "" } else { ", as scenes ${std.text.join(others, ", ")}" }}, texts of island ${s.island}")
+        out.push("Scene $number of LBA${g.number}: indoors, room $room${if others.is_empty() { "" } else { ", as scenes ${std.text.join(others, ", ")}" }}${if s.maze { ", a labyrinth" } else { "" }}, texts of island ${s.island}")
     } else { out.push("Scene $number of LBA${g.number}: outdoors, square ${s.square.0}, ${s.square.1} of ${std.text.join(hqr.stage.isles_of(s), " or ")}${g.beside(number)}, texts of island ${s.island}") }
     out.push("Music ${if s.music == 255 { "none" } else { "${s.music}" }}, light ${s.light.0} and ${s.light.1}, Twinsen starts at ${spot(s.start)}")
-    for n in s.noises { if n.sample >= 0 { out.push("Noise ${n.sample} now and then") } }
+    for n in s.noises { if n.sample >= 0 { out.push(noise(g.old(), n)) } }
     if top {
         out.push("${s.actors.len()} people and things, ${s.zones.len()} zones, ${s.points.len()} points")
         return std.text.join(out, "\n")
@@ -285,7 +291,23 @@ pub fn Game.tell_script(g: Game, number: u64, who: u64, life: bool) -> str fails
         let before = if l.step is .Some(i) { "${steps[i].at}\t${raw(g.old(), steps[i], script(who, life))}" } else { "\t" }
         out.push("$before\t$pad${g.said(k.scene.island, l)}${if l.heading { ":" } else { "" }}")
     }
+    let left = quiet(steps, g.lines(k, who, life))
+    if !left.is_empty() {
+        let names: Vec<(str, Vec<u64>)> = []
+        for i in left {
+            let name = order(g.old(), steps[i].code, life)
+            if names.find_index({ n => n.0 == name }) is .Some(at) { names[at].1.push(steps[i].at) } else { names.push((name, [steps[i].at])) }
+        }
+        out.push("Not listed, as they do nothing or the lines above already show it: ${std.text.join(["${n.0} at ${std.text.join(["$b" for b in n.1], ", ")}" for n in names], "; ")}")
+    }
     std.text.join(out, "\n")
+}
+
+/// The orders that no line tells of.
+fn quiet(steps: Vec<hqr.script.Step>, lines: Vec<hqr.telling.Line>) -> Vec<u64> {
+    let told = Vec.filled<bool>(steps.len(), false)
+    for l in lines { if l.step is .Some(i) { told[i] = true } }
+    [i for i in 0..steps.len() if !told[i]]
 }
 
 /// One order of a script with what it depends on, and what starts the part that it is in.
@@ -337,13 +359,17 @@ fn whole(n: i64) -> u64 { if n < 0 { std.u64.MAX } else { n.to_u64() } }
 
 const SIGNS: [str; 6] = ["==", ">", "<", ">=", "<=", "!="]
 
+/// The one order that reads a variable of the story into something else, so its name ends otherwise.
+const TO_TRACK: str = "LM_VAR_GAME_TO_TRACK"
+
 /// What asks for a flag of the story, by the last part of its name.
 priv fn flagged(name: str) -> bool {
+    if name == TO_TRACK { return true }
     for end in ["VAR_GAME", "FLAG_GAME", "FOUND_OBJECT", "USED_INVENTORY", "USE_INVENTORY", "STATE_INVENTORY"] { if name.ends_with(end) { return true } }
     false
 }
 
-priv fn script(who: u64, life: bool) -> hqr.script.Whose { if life { .Life(who) } else { .Track(who) } }
+fn script(who: u64, life: bool) -> hqr.script.Whose { if life { .Life(who) } else { .Track(who) } }
 
 priv fn cubed(name: str) -> bool { name.ends_with("VAR_CUBE") || name.ends_with("FLAG_CUBE") }
 
@@ -374,7 +400,7 @@ fn flag(old: bool, n: i64) -> str {
 }
 
 /// The scenes to look through: all of them, or only the one that was asked for.
-priv fn Game.among(g: Game, only: Option<u64>) -> std.Range fails { Refused } {
+fn Game.among(g: Game, only: Option<u64>) -> std.Range fails { Refused } {
     let .Some(n) = only else { return 0..g.known.len() }
     if n >= g.known.len() { fail Refused { text: "LBA${g.number} has scenes 0 to ${g.known.len() - 1}" } }
     n..n + 1
@@ -470,20 +496,24 @@ pub fn Game.uses(mut g: Game, kind: str, number: i64, only: Option<u64>) -> Vec<
 
 /// Whether a step is one of those that `uses` is asked for.
 fn has(old: bool, s: hqr.script.Step, whose: hqr.script.Whose, kind: str, number: i64, film: str) -> bool {
-    let life = whose is .Life(_)
-    let name = order(old, s.code, life)
-    let first = if s.args.is_empty() { -1 } else { s.args[0] }
-    let (asks, of): (str, i64) = if s.asked is .Some(q) { (agent.names.asks(old, q.ask), q.of ?? -1) } else { ("", -1) }
-    match kind {
-        "life-order" => life && s.code.to_i64() == number
-        "track-order" => !life && s.code.to_i64() == number
-        "condition" => s.asked is .Some(q) && q.ask.to_i64() == number
-        "film" => !s.words.is_empty() && std.text.lower(s.words) == film
-        "var-game" => flagged(name) && first == number || flagged(asks) && of == number
-        "var-cube" => cubed(name) && first == number || cubed(asks) && of == number
-        _ => false
-    }
+    if kind == "film" { return !s.words.is_empty() && std.text.lower(s.words) == film }
+    worth(old, s, whose, kind) == .Some(number)
 }
+
+/// The number that a step has of a kind of `uses`: its order, its question, or the variable it reads or changes.
+fn worth(old: bool, s: hqr.script.Step, whose: hqr.script.Whose, kind: str) -> Option<i64> {
+    let life = whose is .Life(_)
+    if kind == "life-order" { return if life { .Some(s.code.to_i64()) } else { .None } }
+    if kind == "track-order" { return if life { .None } else { .Some(s.code.to_i64()) } }
+    if kind == "condition" { return if s.asked is .Some(q) { .Some(q.ask.to_i64()) } else { .None } }
+    if kind != "var-game" && kind != "var-cube" { return .None }
+    if varied(order(old, s.code, life), kind) && !s.args.is_empty() { return .Some(s.args[0]) }
+    if s.asked is .Some(q) { if varied(agent.names.asks(old, q.ask), kind) { return q.of } }
+    .None
+}
+
+/// Whether the engine's name of an order or a question is of one with a variable of the story, or of the scene.
+priv fn varied(name: str, kind: str) -> bool { if kind == "var-game" { flagged(name) } else { cubed(name) } }
 
 priv fn Game.reels(g: Game) -> hqr.reels.Reels needs { std.sys.Fs } {
     let names: Vec<str> = []
@@ -564,7 +594,7 @@ priv fn png(s: hqr.sprite.Sprite, palette: [u8]) -> Vec<u8> fails { Refused } {
 const ROW: u64 = 16
 
 /// Only the game's own archives may be read, and nothing elsewhere.
-fn own(file: str) -> bool { !file.contains("/") && !file.contains("\\") && std.text.lower(file).ends_with(".hqr") }
+pub fn own(file: str) -> bool { !file.contains("/") && !file.contains("\\") && std.text.lower(file).ends_with(".hqr") }
 
 /// The entries of a file, or the bytes of one.
 pub fn Game.entries(g: Game, file: str, entry: Option<u64>) -> Vec<str> needs { std.sys.Fs } fails { Refused } {

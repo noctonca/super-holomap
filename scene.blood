@@ -28,7 +28,8 @@ pub enum Fault {
 @derive(Copy, Eq, Show)
 pub struct Script { pub at: u64, pub len: u64 }
 
-/// One of the sounds heard now and then. LBA1 has no pitch or volume for it.
+/// One of the sounds of the place: how often it is played each time, 0 without end, and by how much its pitch varies. LBA1 has
+/// no pitch or volume for it.
 @derive(Copy, Eq, Show)
 pub struct Noise { pub sample: i64, pub repeat: i64, pub vary: i64, pub pitch: i64 = 0, pub volume: i64 = 0 }
 

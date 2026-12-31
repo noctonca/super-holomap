@@ -1,0 +1,29 @@
+namespace agent.game
+
+test "what differs between two lists is told in their order" {
+    assert changed([], []).is_empty() && changed(["a"], ["a"]).is_empty()
+    assert changed(["a", "b", "c", "d"], ["a", "c", "x", "d"]) == ["- b", "+ x"]
+    assert changed(["a", "b"], []) == ["- a", "- b"] && changed([], ["a"]) == ["+ a"]
+    assert changed(["one", "2"], ["one", "3"]) == ["- 2", "+ 3"]
+}
+
+test "a tally has each scene once, and what is indoors apart" {
+    let all: Vec<Tally> = []
+    add(mut all, 4, 0, false)
+    add(mut all, 4, 0, false)
+    add(mut all, 4, 7, true)
+    add(mut all, 9, 7, true)
+    assert all.len() == 2 && sum(all[0]) == "3, 2 indoors and 1 outdoors, 2 scenes" && all[1].scenes == [7]
+}
+
+test "a track started from a variable of the story reads it" {
+    let starts = hqr.script.Step { at: 0, code: 102, args: [40] }
+    assert has(false, starts, .Life(5), "var-game", 40, "") && !has(false, starts, .Life(5), "var-cube", 40, "")
+    assert !changes(false, starts, .Note(40)) && raw(false, starts, .Life(5)) == "LM_VAR_GAME_TO_TRACK 40 FLAG_SCAPHANDRE"
+}
+
+test "a noise without end starts with LBA2's scene, and waits for its turn in LBA1" {
+    let n = hqr.scene.Noise { sample: 477, repeat: 0, vary: 0 }
+    assert noise(false, n) == "Noise 477 over and over from the start" && noise(true, n) == "Noise 477 over and over once its turn comes"
+    assert noise(false, hqr.scene.Noise { sample: 3, repeat: 1, vary: 0 }) == "Noise 3 now and then"
+}

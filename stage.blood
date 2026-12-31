@@ -84,15 +84,21 @@ pub fn open(dir: str) -> Stage needs { std.sys.Fs } fails { Fault, std.sys.IoErr
             corners: [part(shared, CORNERS1_SLOT, dir)?], animated: [], filled: move filled,
         }
     }
-    for f in ["BODY", "SPRITES", "SPRIRAW", "ANIM3DS"] { filled.push(slots_of(archive("$dir/$f.HQR")?)) }
+    for f in ["BODY", "SPRITES", "SPRIRAW"] { filled.push(slots_of(archive("$dir/$f.HQR")?)) }
     let corners: Vec<Vec<u8>> = []
-    for slot in CORNERS2_SLOTS { corners.push(part(shared, slot, dir)?) }
+    // LBA2's demo came without animated sprites, and without their corners.
+    let moving = hqr.disc.exists("$dir/ANIM3DS.HQR")?
+    for i in 0..CORNERS2_SLOTS.len() { corners.push(if i < 2 || moving { part(shared, CORNERS2_SLOTS[i], dir)? } else { [] }) }
     // The last entry has the names.
-    let frames = archive("$dir/ANIM3DS.HQR")?
-    let last = frames.slots.len() - 1
-    if frames.slots[last] == hqr.archive.Slot.End && last > 0 { last -= 1 }
-    let names = part(frames, last, dir)?
-    filled[3][last] = false
+    let names: Vec<u8> = []
+    if moving {
+        let frames = archive("$dir/ANIM3DS.HQR")?
+        let last = frames.slots.len() - 1
+        if frames.slots[last] == hqr.archive.Slot.End && last > 0 { last -= 1 }
+        names = part(frames, last, dir)?
+        filled.push(slots_of(frames))
+        filled[3][last] = false
+    } else { filled.push([]) }
     Stage {
         units: .Lba2, scenes: archive("$dir/SCENE.HQR")?, rooms: rooms_of(archive("$dir/LBA_BKG.HQR")?, dir)?,
         people: split(part(shared, hqr.gallery.CHARACTERS_SLOT, dir)?), corners: move corners, animated: spans(names), filled: move filled,

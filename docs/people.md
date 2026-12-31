@@ -33,6 +33,10 @@ the agent should be enough to find the same thing in the viewer.
 
 What somebody was trying to do, what they asked, what came back and what was missing. The newest is first.
 
+- **Three agents, December 2026.** Checked lba2cc's docs against the files, about 40 of them. They found some 35 mistakes there and three here: `uses` missed
+  the tracks that a variable starts, `scene` said of endless noises that they come now and then, and two sound orders had their numbers mixed up in the plain words.
+  They wrote scripts of their own for totals and for what differs between two releases, so there are `count` and `compare` now. LBA2's demo couldn't be read,
+  as it has no animated sprites. Still missing: lists of the music files, the format of a sound, and how high the ground is at a place.
 - **Agent, December 2026.** Took seven past cases of lba2cc's to the new `story`. It helped with two (which notes scene 42 depends on, and from which chapter
   somebody is there), gave half of the answer in two, and was no use in three: those needed the action key, positions over time, or `script`. So it is for choosing the state
   of a test scene, not for finding bugs. In six runs of the engine itself the people drawn were the same ones. Now it also tells those who are alive with nothing to see from those who are gone,

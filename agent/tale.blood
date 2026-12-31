@@ -106,8 +106,8 @@ priv fn Game.lived(g: Game, number: u64, story: hqr.story.Story, him: bool) -> L
 
 /// Whether an order of a life changes this of the story, and doesn't only ask about it.
 fn changes(old: bool, s: hqr.script.Step, fact: hqr.story.Fact) -> bool {
-    if s.asked is .Some(_) { return false }
     let name = agent.names.life(old, s.code)
+    if s.asked is .Some(_) || name == TO_TRACK { return false }
     match fact {
         .Chapter => name == "LM_INC_CHAPTER" || !old && has(old, s, .Life(0), "var-game", 253, ""),
         .Note(n) => has(old, s, .Life(0), "var-game", n.to_i64(), ""),

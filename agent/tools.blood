@@ -28,6 +28,14 @@ struct Words { game: u64, copy: Option<str> = .None, words: str, scene: Option<u
 @std.Json(deny_unknown_fields)
 struct Use { game: u64, copy: Option<str> = .None, kind: str, number: i64, scene: Option<u64> = .None, from: u64 = 0 }
 
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Many { game: u64, copy: Option<str> = .None, kind: str, number: Option<i64> = .None, scene: Option<u64> = .None, from: u64 = 0 }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Two { game: u64, copy: Option<str> = .None, other: str, file: Option<str> = .None, scene: Option<u64> = .None, from: u64 = 0 }
+
 @derive(Copy, std.Json)
 @std.Json(deny_unknown_fields)
 struct Noted { number: u64, value: i64 }
@@ -62,6 +70,7 @@ priv fn tool(m: Made) -> mcp.Tool fails { mcp.Error } {
 
 pub fn list() -> Vec<mcp.Tool> fails { mcp.Error } {
     let scene = r#""scene":{"type":"integer","minimum":0}"#
+    let counts = "\"${std.text.join(agent.game.counted(), "\",\"")}\""
     let kinds = "\"${std.text.join(agent.game.kinds(), "\",\"")}\""
     [
         tool(Made { name: "games", title: "Games", about: "Which copies of the games are here, and of the one each game is read from by default (or of `copy`) its sets of pictures, models, sounds and so on with how many each has, and which files can't be read.", properties: "\"copy\":{\"type\":\"string\"}", required: "" })?,
@@ -70,6 +79,8 @@ pub fn list() -> Vec<mcp.Tool> fails { mcp.Error } {
         tool(Made { name: "story", title: "A scene at a point of the story", about: "Which chapter and VAR_GAME values (LBA1's FLAG_GAME) a scene depends on, to choose the state for a test scene or a savegame: what its life scripts ask, who asks, and the values where an answer changes. And who is there, where, as what, what was said and which VAR_GAME were changed after everybody has lived there for ${agent.game.ROUNDS} rounds: with all at 0, and with `chapter` and `notes` as told, with who differs. It is a simulation of the scripts, not the engine: nobody plays, Twinsen is only there with `twinsen`, and touching, the action key, choices and fights aren't played. For who sets a variable anywhere in the game ask `uses` with var-game.", properties: "$GAME,$scene,\"chapter\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"notes\":{\"type\":\"array\",\"description\":\"Values of VAR_GAME, or LBA1's FLAG_GAME, by number; the others are 0\",\"items\":{\"type\":\"object\",\"properties\":{\"number\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"value\":{\"type\":\"integer\"}},\"required\":[\"number\",\"value\"],\"additionalProperties\":false}},\"twinsen\":{\"type\":\"boolean\",\"description\":\"He stands where the scene has him start\"}", required: "\"game\",\"scene\"" })?,
         tool(Made { name: "search", title: "Search the scripts", about: "Finds words in every script of the game as `script` has them, the engine's names and the plain ones, with what is said: a sentence, an object, LM_PLAY_ACF, a film. Capitals don't matter.", properties: "$GAME,\"words\":{\"type\":\"string\",\"minLength\":1},$ONLY,$FROM", required: "\"game\",\"words\"" })?,
         tool(Made { name: "uses", title: "Where something is used", about: USES, properties: "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[$kinds]},\"number\":{\"type\":\"integer\"},$ONLY,$FROM", required: "\"game\",\"kind\",\"number\"" })?,
+        tool(Made { name: "count", title: "Totals", about: "How often something is there in all scenes, or in one, indoors and outdoors apart, before you write a script to count it. With `number` the total of that one and the scenes that have it; without it every number of the kind with its total, such as how often each LM_ order occurs. The kinds are those of `uses`, and camera: LBA2's camera zones by whether they are on at the start and hold the view.", properties: "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[$counts]},\"number\":{\"type\":\"integer\"},$ONLY,$FROM", required: "\"game\",\"kind\"" })?,
+        tool(Made { name: "compare", title: "Two copies compared", about: "What differs between two copies (releases) of the same game: in short for the game's HQR files, or the entries of one `file`, unpacked; or with `scene` the lines of that scene and its scripts, - only in `copy` and + only in `other`.", properties: "$GAME,\"other\":{\"type\":\"string\",\"description\":\"The second copy, by its name in games\"},\"file\":{\"type\":\"string\",\"description\":\"Like RESS.HQR\"},\"scene\":{\"type\":\"integer\",\"minimum\":0},$FROM", required: "\"game\",\"other\"" })?,
         tool(Made { name: "picture", title: "A picture", about: "Draws one thing of a set that `games` lists, counted from 0, or with the set 'scene' a scene's room with everybody in it as it starts.", properties: "$GAME,\"set\":{\"type\":\"string\",\"description\":\"As games lists it, like models or rooms, or scene\"},\"number\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\",\"set\",\"number\"" })?,
         tool(Made { name: "films", title: "The films", about: "Every film with its name, its place in VIDEO.HQR or on the CD, its size in bytes, and from its header the format, width, height, frames and frame time.", properties: "$GAME", required: "\"game\"" })?,
         tool(Made { name: "archive", title: "An HQR archive", about: "The entries of one of the game's HQR files with their sizes, or the unpacked bytes of one entry in hexadecimal, 16 a line.", properties: "$GAME,\"file\":{\"type\":\"string\",\"description\":\"Like SCENE.HQR\"},\"entry\":{\"type\":\"integer\",\"minimum\":0},$FROM", required: "\"game\",\"file\"" })?,
@@ -146,6 +157,24 @@ pub fn Desk.answer(mut d: Desk, call: mcp.Tool.Call) -> mcp.Tool.Result needs { 
                 let i = d.game(a.game, a.copy)?
                 let found = d.games[i].uses(a.kind, a.number, a.scene)?
                 mcp.Tool.Result.text(d.games[i].signed(some(found, a.from)))
+            }
+            "count" => {
+                let a = call.decode<Many>()?
+                let i = d.game(a.game, a.copy)?
+                let found = d.games[i].count(a.kind, a.number, a.scene)?
+                mcp.Tool.Result.text(d.games[i].signed(some(found, a.from)))
+            }
+            "compare" => {
+                let a = call.decode<Two>()?
+                let i = d.game(a.game, a.copy)?
+                let j = d.game(a.game, .Some(a.other.clone()))?
+                if i == j { fail agent.game.Refused { text: "These are the same copy" } }
+                let found = if a.scene is .Some(n) {
+                    let one = d.games[i].whole_scene(n)?
+                    let two = d.games[j].whole_scene(n)?
+                    agent.game.scenes_apart(one, two)
+                } else { agent.game.files_apart(d.games[i].dir, d.games[j].dir, a.file)? }
+                mcp.Tool.Result.text(d.games[i].signed("Compared with copy ${d.games[j].name}\n${some(found, a.from)}"))
             }
             "picture" => {
                 let a = call.decode<OfPicture>()?
