@@ -69,9 +69,12 @@ hand, puts a recorder before the browser's real speaker in Firefox: what came ou
 says how long its frames take. Given two built pages it lets them take turns, and compares every picture they upload and all they place, to the byte:
 so a change that should only be faster is known to draw the same.
 
-`scripts/browser_test.mjs` opens the real
-page in Firefox without a window and saves what it shows; Firefox is the only browser it has been run in. An
-island held about 56 frames a second there. It plays sounds without anybody hearing them.
+`scripts/browsers.mjs OUT_DIR GAME GAME_DIR` takes the real page through a tour in Firefox, Chrome and the engine of the Mac's Safari, all at the
+same time and without anybody hearing it: the globe, an island, somebody there, a room, a film and a piece of music. Each step has to change the
+picture, the sound has to go on as the clock does, and nothing may go wrong in the page. It passes in all three for both games, at the screen's own 60
+frames a second or more. Safari's engine runs in a small window of our own (`scripts/safari.swift`), behind all others, so what Safari adds around
+it isn't tried; there and in Chrome the whole folder is chosen as a user does. Full screen is tried in Chrome only. `scripts/browser_test.mjs`
+does the same with keys of your own in one of them, and saves what it shows.
 
 The page reads the toolkit's own memory to draw, by offsets, codes and units that a new version may change without a word: in
 0.0.26 the size of text went from sixteenths of a point to 64ths, and all of it was drawn four times too large. So all of them are in

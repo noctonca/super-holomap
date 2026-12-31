@@ -1,13 +1,14 @@
 // The web page in Firefox without a window, with a profile of its own that is thrown away, for
 // browser_test.mjs and film.mjs.
-import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
-import { readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
-import { join, resolve, extname, dirname } from 'node:path'
+import { readdirSync, statSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { fileURLToPath } from 'node:url'
+import { served, opened, wait } from './served.mjs'
 
-export const wait = ms => new Promise(r => setTimeout(r, ms))
+export { wait }
+
+const KEYS = { Enter: '\uE007', Escape: '\uE00C', Right: '\uE014', Left: '\uE012', Down: '\uE015', Home: '\uE011', Space: ' ', Up: '\uE013', Tab: '\uE004', PageDown: '\uE00F' }
 
 /**
  * Opens the page and runs `work` with it. GAME is a folder with one game or both; `shape` is "1100x760".
@@ -15,23 +16,15 @@ export const wait = ms => new Promise(r => setTimeout(r, ms))
  * films and the music as well. Ends the process.
  */
 export async function withPage({ game, shape, ratio = 2, limit = 50000, before, films = false }, work) {
-  const page = join(dirname(fileURLToPath(import.meta.url)), '../build/page')
-  const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.ttf': 'font/ttf' }
   const under = (dir, path = '') => readdirSync(dir).flatMap(n => statSync(join(dir, n)).isDirectory() ? under(join(dir, n), `${path}${n}/`) : [path + n])
   const names = under(game).filter(n => (films ? /\.(HQR|ILE|OBL|VOX|DOT|GOG|FLA|OGG|WAV|DAT|CUE|OPL)$/i : /^(?!.*VIDEO\.HQR$).*\.(HQR|ILE|OBL|VOX)$/i).test(n))
-  const server = createServer((q, a) => {
-    const path = decodeURIComponent(q.url.split('?')[0])
-    const from = join(page, path === '/' ? 'index.html' : path)
-    try { const data = readFileSync(from); a.writeHead(200, { 'content-type': TYPES[extname(from)] ?? 'application/octet-stream' }); a.end(data) } catch { a.writeHead(404); a.end() }
-  }).listen(0, '127.0.0.1')
-  await new Promise(r => server.once('listening', r))
-  const url = `http://127.0.0.1:${server.address().port}/`
+  const { url, close } = await served()
 
   const profile = mkdtempSync(join(tmpdir(), 'firefox-'))
   // Sounds play, but nobody hears them.
   writeFileSync(join(profile, 'user.js'), 'user_pref("media.volume_scale", "0.0");\n')
   const firefox = spawn(process.env.FIREFOX ?? '/Applications/Firefox.app/Contents/MacOS/firefox', ['--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', '0', 'about:blank'])
-  const end = code => { firefox.kill(); server.close(); setTimeout(() => { rmSync(profile, { recursive: true, force: true }); process.exit(code) }, 500) }
+  const end = code => { firefox.kill(); close(); setTimeout(() => { rmSync(profile, { recursive: true, force: true }); process.exit(code) }, 500) }
   setTimeout(() => { console.log('took too long'); end(1) }, limit)
   const address = await new Promise(r => { let all = ''; firefox.stderr.on('data', d => { all += d; const m = /listening on (ws:\S+)/.exec(all); if (m) r(m[1]) }) })
   const socket = new WebSocket(`${address}/session`)
@@ -76,11 +69,17 @@ export async function withPage({ game, shape, ratio = 2, limit = 50000, before, 
         Object.defineProperty(input, 'files', { value: files })
         input.dispatchEvent(new Event('change'))
       })()`)
-      const began = Date.now()
-      while (!(await run(`document.body.className === 'open'`)) && Date.now() - began < 20000) await wait(50)
-      console.log(`open ${Date.now() - began} ms after the files were chosen; the page says "${await run(`document.getElementById('said').textContent`)}"`)
+      await opened(run)
     }
-    await work({ ask, run, context, choose })
+    const act = (type, id, actions) => ask('input.performActions', { context, actions: [{ type, id, actions }] })
+    const press = name => { const value = KEYS[name] ?? name; return act('key', 'k', [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }
+    const picture = async () => Buffer.from((await ask('browsingContext.captureScreenshot', { context })).data, 'base64')
+    const drag = (from, to) => act('pointer', 'm', [
+      { type: 'pointerMove', x: from[0], y: from[1] }, { type: 'pointerDown', button: 0 },
+      ...Array.from({ length: 10 }, (_, i) => ({ type: 'pointerMove', duration: 16, x: Math.round(from[0] + (to[0] - from[0]) * (i + 1) / 10), y: Math.round(from[1] + (to[1] - from[1]) * (i + 1) / 10) })),
+      { type: 'pointerUp', button: 0 },
+    ])
+    await work({ ask, run, context, choose, press, picture, drag })
   } catch (x) { console.log(String(x)); end(1); await wait(1000) }
   end(0)
 }

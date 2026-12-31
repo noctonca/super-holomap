@@ -8,7 +8,7 @@ islands, open up the rooms, watch the characters move, and play the sounds, voic
 
 **[Open it in your browser](https://noctonca.github.io/super-holomap/)** and choose your game's folder, the one with
 `RESS.HQR` in it or one above it. Your files stay on your computer: the page reads them there and sends nothing. It
-has been run in Firefox so far. There are also programs [to download](#downloading-it) for macOS and Windows, or you can [build it](#building-it).
+runs in Firefox, Chrome and Safari. There are also programs [to download](#downloading-it) for macOS and Windows, or you can [build it](#building-it).
 
 No game files are included. You need either game, or both; the GOG releases and LBA2's demo work. The programs also read
 a CD's image (`.bin`, `.iso` or `.img`) as it is.
