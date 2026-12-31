@@ -80,6 +80,10 @@ The picture is where the sound is, so they stay together. LBA2's introduction ha
 the game does. LBA1's films light up out of the dark as in the game. Both games darken the last picture once a film is over; here it stays.
 LBA1's sound is four times as loud as its sound driver mixes it, which is quiet next to the rest here. The music that its films ask the game for isn't played with them.
 
+**Credits**, in the same row, are the end credits of each game, with the same keys: who made it, everybody who walks past, and the music, which begins again
+when it ends. LBA1's are a scene of the game, number 119, that no way leads to: 2:30. LBA2's have a file of their own, `LBA2.HQR`: 1:53. One of
+those who come by, a flower with a face, is in no other file of the game. The music is a piece of the CD, or MIDI for LBA1 without it, and without either they are silent.
+
 The full-screen pictures are under Pictures, as Screens. Each is in its own palette, which the facts give the slot of;
 LBA1's menu is in the game's main one. A picture has a name if the game's source has a constant for it. In LBA2 that
 leaves 22 without. Slot 2 of the GOG release says "DEMO", and is what the source calls the title. One opens like a

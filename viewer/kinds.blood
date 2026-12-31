@@ -18,7 +18,7 @@ fn Group.title(g: Group) -> str {
 fn Kind.group(k: Kind) -> Group {
     match k {
         .Rooms => .Rooms,
-        .Films => .Films,
+        .Films | .Credits => .Films,
         .Models => .Models,
         .Islands => .Islands,
         .Holomap => .Holomap,
@@ -32,6 +32,7 @@ fn Tab.one(t: Tab) -> str {
     match t.kind {
         .Rooms => "room",
         .Films => "film",
+        .Credits => "show",
         .Music => "piece",
         .Models => if t.title == "Objects" { "object" } else { "model" },
         .Islands => "island",
@@ -49,6 +50,7 @@ fn Kind.opening(k: Kind) -> Option<(str, str)> {
         .Models => .Some(("Open", "Open this model")),
         .Screens => .Some(("Open", "Open this picture")),
         .Films => .Some(("Play", "Play this film")),
+        .Credits => .Some(("Play", "Play the credits")),
         .Music => .Some(("Play", "Play this piece")),
         .Islands => .Some(("Explore", "Fly over this island")),
         .Holomap => .Some(("Open", "Go from place to place")),
@@ -63,6 +65,8 @@ fn Tab.open_legend(t: Tab) -> Vec<(str, str)> {
         .Models => if t.title == "Objects" { OBJECT_KEYS[..].to_vec() } else { TURN_KEYS[..].to_vec() },
         .Screens => SCREEN_KEYS[..].to_vec(),
         .Films => FILM_KEYS[..].to_vec(),
+        // There is no next one.
+        .Credits => FILM_KEYS[..3].to_vec(),
         .Music => MUSIC_KEYS[..].to_vec(),
         .Islands => FLY_KEYS[..].to_vec(),
         .Holomap => GLOBE_KEYS[..].to_vec(),
@@ -78,7 +82,7 @@ fn open_keys(s: State, mut v: ui.View<Msg>) {
         .Islands => isle_keys(mut v),
         .Holomap => globe_keys(mut v),
         .Screens => pan_keys(mut v, PAN),
-        .Films => film_keys(mut v),
+        .Films | .Credits => film_keys(mut v),
         .Music => music_keys(mut v),
         .Pictures | .Sounds => {}
     }
@@ -94,6 +98,7 @@ fn show_open(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g:
         .Holomap => show_globe(mut s, set, mut sh, mut g),
         .Screens => show_screen(mut s, set, mut sh, mut g),
         .Films => show_film(mut s, mut sh, mut g),
+        .Credits => show_credits(mut s, mut sh, mut g),
         .Music => show_music(mut s, mut sh, mut g),
         .Pictures | .Sounds => false,
     }
@@ -117,6 +122,7 @@ priv fn facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
         .Pictures => picture_facts(mut s, set)?,
         .Screens => screen_facts(mut s, set)?,
         .Films => film_facts(mut s, set),
+        .Credits => credits_facts(mut s, set),
         .Music => music_facts(mut s, set),
         // Theirs come with the wave.
         .Sounds => {}

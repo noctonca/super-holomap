@@ -193,11 +193,11 @@ test "every film gets a still that is light enough, the chosen one first" {
 test "the picture of an open film is in whole steps, with room for its bar" {
     for (w, h) in [(1024u64, 710u64), (1440, 900), (1920, 1200), (3000, 1000)] {
         let view = viewer.layout.Layout.of(w, h).view()
-        let (a, bar) = film_area(view)
+        let (a, bar) = film_area(view, (FILM_W, FILM_H))
         assert a.w % 160 == 0 && a.h * 8 == a.w * 5 && a.x >= view.x && a.y >= view.y
         assert a.y + a.h <= bar.y && bar.y + bar.h < view.y + view.h && bar.x == a.x && bar.w == a.w
     }
-    assert film_area(viewer.layout.Layout {}.view()).0.w == 800
+    assert film_area(viewer.layout.Layout {}.view(), (FILM_W, FILM_H)).0.w == 800
     let image = enlarged(Vec.filled<u8>(FILM_W * FILM_H, 1), [0, 0, 0, 1, 2, 3], 2)
     assert image.width == 640 && image.height == 400 && image.rgba[image.rgba.len() - 4..] == [1, 2, 3, 255]
     assert clock(65_900_000) == "1:05"
@@ -214,7 +214,7 @@ test "a click holds a film, and the bar takes it anywhere" {
     w.input_with(mut s, .Down { x: 500.0, y: 300.0 }, draw, on)
     w.input_with(mut s, .Up { x: 500.0, y: 300.0 }, draw, on)
     assert !s.playing
-    let (_, bar) = film_area(s.layout.view())
+    let (_, bar) = film_area(s.layout.view(), (FILM_W, FILM_H))
     w.input_with(mut s, .Down { x: (bar.x + bar.w / 2).to_f32(), y: (bar.y + 3).to_f32() }, draw, on)
     assert s.film is .Some(f) && f.to == .Some(5_000_000)
     w.input_with(mut s, .Key { key: .Space }, draw, on)

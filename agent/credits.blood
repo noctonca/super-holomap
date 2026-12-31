@@ -1,0 +1,35 @@
+/// The end credits, in words and as a picture.
+namespace agent.game
+
+const STEPS_A_SECOND: u64 = 1_000_000 / hqr.credits.STEP_US
+
+priv fn Game.credits(g: Game) -> hqr.credits.Show fails { Refused } {
+    for s in g.sets { if !s.credits.is_empty() { return s.credits[0].clone() } }
+    fail Refused { text: "This copy doesn't have what the end credits are made of: ${if g.old() { "scene ${hqr.credits.SCENE}, its room and its people" } else { "LBA2.HQR" }}" }
+}
+
+pub fn Game.tell_credits(g: Game) -> str fails { Refused } {
+    let show = g.credits()?
+    let where = if g.old() { "Scene ${hqr.credits.SCENE}, which no way leads to: the engine goes there after the last film, and from a main menu that is left alone. Its life scripts write the texts, which are in TEXT.HQR. Music: CD piece 8, or MIDI 9 without the CD." } else { "LBA2.HQR, which holds them alone: names, people and animations (GamePlayCredits in CREDITS.CPP). Music: piece 2." }
+    let seconds = show.long / STEPS_A_SECOND
+    "$where\n${show.long} steps of ${hqr.credits.STEP_US / 1000} ms here, $seconds seconds.\n\n${std.text.join(credit_lines(show.lines), "\n")}"
+}
+
+/// Names are under their role.
+fn credit_lines(lines: [hqr.credits.Line]) -> Vec<str> {
+    [match l.kind { .Title => "title: ${l.text.trim()}", .Role => "role: ${l.text.trim()}", .Name => "  ${l.text.trim()}" } for l in lines]
+}
+
+pub fn Game.draw_credits(g: Game, second: u64) -> Vec<u8> fails { Refused } {
+    let show = g.credits()?
+    if second > show.long / STEPS_A_SECOND { fail Refused { text: "They are over after ${show.long / STEPS_A_SECOND} seconds" } }
+    let _ = show.goes_to(second * STEPS_A_SECOND)
+    let pixels = show.picture()
+    let solid = Vec.filled<u8>(pixels.len(), 1)
+    png(hqr.sprite.Sprite { width: hqr.credits.WIDTH, height: hqr.credits.HEIGHT, hot_x: 0, hot_y: 0, pixels: move pixels, solid: move solid }, show.palette)?
+}
+
+test "names are under their role" {
+    let lines = [hqr.credits.Line { kind: .Title, text: "A Game" }, hqr.credits.Line { kind: .Role, text: "Music" }, hqr.credits.Line { kind: .Name, text: "    Somebody" }]
+    assert credit_lines(lines) == ["title: A Game", "role: Music", "  Somebody"]
+}

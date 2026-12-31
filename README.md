@@ -24,6 +24,7 @@ a CD's image (`.bin`, `.iso` or `.img`) as it is.
 | **Objects** | 28, from the inventory | 99, the inventory and more |
 | **Sprites and bricks** | all | all, and the animated ones |
 | **Films** | 23, with their sound | 34, with their sound |
+| **End credits** | the whole show, with its music | the whole show, with its music |
 | **Full-screen pictures** | 9 | 39 |
 | **Sounds** | 230 | 607 |
 | **Voices** | with the words they say | with the words they say |

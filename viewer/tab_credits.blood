@@ -1,0 +1,212 @@
+/// What is special about the end credits: playing them with their music. They are open as a film is, with its keys, bar and view.
+///
+/// `hqr.credits` has the show, and `music` the piece, which begins again whenever it ends. While they play, the moment is where
+/// the speaker is.
+namespace viewer
+
+/// The music of LBA1's on its CD, and as notes, and that of LBA2's: `PERSO.C` and lba2cc's `CREDITS.CPP`.
+const CREDITS_TRACK_1: u64 = 8
+const CREDITS_NOTES_1: u64 = 9
+const CREDITS_2: u64 = 2
+/// How far into them a picture is that is drawn to a file.
+const CREDITS_SHOT_US: u64 = 13_000_000
+
+/// The open credits, and what the speaker has of their music.
+struct Play {
+    set: u64
+    show: hqr.credits.Show
+    /// The piece that is still to be opened, and what was opened. Without one they are silent.
+    piece: Option<hqr.pieces.Piece>
+    size: Option<music.Size> = .None
+    flow: Option<speaker.Flow> = .None
+    /// The moment that the speaker counts from, and how many samples have been read since, of each channel.
+    base: u64 = 0
+    read: u64 = 0
+    /// The speaker has some from there on. Without this the music has to be sent to the moment first.
+    fed: bool = false
+    /// The time goes on, and when the speaker last said where it is. Without one the clock says it.
+    on: bool = false
+    since: u64 = 0
+    fresh: Option<(Vec<u8>, Vec<u8>)> = .None
+    /// The step that is drawn, and how far the bar is, in image pixels.
+    drawn: Option<u64> = .None
+    bar: Option<u64> = .None
+}
+
+fn State.in_credits(s: State) -> bool { s.tabs[s.tab].kind == .Credits }
+
+/// The piece that a game's credits have, if it is there.
+fn credits_piece(game: u64, pieces: [hqr.pieces.Piece]) -> Option<hqr.pieces.Piece> {
+    for p in pieces {
+        let theirs = if game == 2 { p.number == CREDITS_2 } else if p.way == .Notes { p.number == CREDITS_NOTES_1 } else { p.number == CREDITS_TRACK_1 }
+        if theirs { return .Some(p.clone()) }
+    }
+    .None
+}
+
+priv fn piece_here(s: State, sets: [hqr.gallery.Set]) -> Option<hqr.pieces.Piece> {
+    let game = s.tabs[s.tab].game
+    for i in 0..s.tabs.len() { if s.tabs[i].kind == .Music && s.tabs[i].game == game { return credits_piece(game, sets[i].music) } }
+    .None
+}
+
+/// Opens the credits that are asked for, and gets the picture for the moment they are at. True if there is more to do at once.
+fn read_credits(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage) -> bool needs { music.Music } {
+    if !s.in_credits() || !s.exploring || sets[s.tab].credits.is_empty() { return false }
+    if s.film is .None || g.credits.is_empty() || g.credits[0].set != s.tab {
+        let show = sets[s.tab].credits[0].clone()
+        let long = show.long * hqr.credits.STEP_US
+        // Nobody hears a picture.
+        let piece: Option<hqr.pieces.Piece> = if s.lively { piece_here(s, sets) } else { .None }
+        g.credits = [Play { set: s.tab, show: move show, piece }]
+        s.film = .Some(Film { us: if s.lively { 0 } else { std.num.min(CREDITS_SHOT_US, long) }, long })
+        s.playing = true
+    }
+    let .Some(f) = s.film else { return false }
+    if !f.ready {
+        if g.credits[0].piece is .Some(p) {
+            match try music.Music.open(p) {
+                .Ok(.None) => return true,
+                .Ok(.Some(size)) => if size.len > 0 { g.credits[0].size = .Some(size) },
+                // They are worth seeing without it.
+                .Err(_) => {}
+            }
+        }
+        f.ready = true
+    }
+    let step = (f.to ?? f.us) / hqr.credits.STEP_US
+    if g.credits[0].drawn != .Some(step) {
+        let _ = g.credits[0].show.goes_to(step)
+        g.credits[0].fresh = .Some((g.credits[0].show.picture(), g.credits[0].show.palette.clone()))
+        g.credits[0].drawn = .Some(step)
+        f.lit = true
+    }
+    s.film = .Some(f)
+    false
+}
+
+/// Has the speaker do what the state asks, and moves the state on with it. Once they are closed, both forget them.
+fn hear_credits(mut s: State, mut g: Stage) needs { speaker.Stream, music.Music, std.sys.Clock } {
+    if g.credits.is_empty() { return }
+    if !s.in_credits() || s.film is .None {
+        close_credits(mut g)
+        return
+    }
+    let .Some(f) = s.film else { return }
+    if !f.ready { return }
+    let now = std.sys.Clock.now()
+    for c in mut g.credits { c.goes(mut f, mut s.playing, now) }
+    s.film = .Some(f)
+}
+
+fn Play.goes(mut c: Play, mut f: Film, mut playing: bool, now: u64) needs { speaker.Stream, music.Music } {
+    if f.to is .Some(to) {
+        f.us = to
+        f.to = .None
+        if c.flow is .Some(flow) { speaker.Stream.cut(flow) }
+        c.fed = false
+        c.on = false
+    }
+    if playing && !c.on { c.begins(f.us, now) } else if !playing && c.on {
+        if c.flow is .Some(flow) { speaker.Stream.hold(flow) }
+        c.on = false
+    }
+    if !c.on { return }
+    let moment = f.us
+    if c.flow is .Some(flow) && c.size is .Some(size) {
+        if speaker.Stream.at(flow) is .Some(n) {
+            moment = c.base + n * 1_000_000 / size.rate
+            c.since = now
+        } else if now > c.since + DEAF_NS {
+            // What it played on is gone.
+            speaker.Stream.close(flow)
+            c.flow = .None
+            c.fed = false
+            c.on = false
+            return
+        }
+        c.fill(moment)
+    } else { moment = c.base + (now - c.since) / 1000 }
+    f.us = std.num.clamp(moment, f.us, f.long)
+    if f.us == f.long {
+        playing = false
+        if c.flow is .Some(flow) { speaker.Stream.hold(flow) }
+        c.on = false
+    }
+}
+
+/// Goes on from moment `us`: from where the speaker was held, or with the music from there, once enough of it is there.
+priv fn Play.begins(mut c: Play, us: u64, now: u64) needs { speaker.Stream, music.Music } {
+    let .Some(size) = c.size else {
+        c.base = us
+        c.since = now
+        c.on = true
+        return
+    }
+    if !c.fed {
+        if c.flow is .None { c.flow = speaker.Stream.open(size.rate, size.channels) }
+        c.base = us
+        c.read = 0
+        c.fed = true
+        music.Music.go(us * size.rate / 1_000_000 % size.len)
+    }
+    c.since = now
+    if c.flow is .Some(flow) {
+        c.fill(us)
+        if c.read < size.rate * ENOUGH_MS / 1000 { return }
+        if speaker.Stream.run(flow) {
+            c.on = true
+            return
+        }
+        speaker.Stream.close(flow)
+        c.flow = .None
+    }
+    // Without a speaker they go on all the same, by the clock.
+    c.size = .None
+}
+
+/// Reads until it is `AHEAD_MS` past `moment`, from the start again after the end, and gives it to the speaker.
+priv fn Play.fill(mut c: Play, moment: u64) needs { speaker.Stream, music.Music } {
+    let (.Some(size), .Some(flow)) = (c.size, c.flow) else { return }
+    let want = (moment - std.num.min(c.base, moment)) * size.rate / 1_000_000 + size.rate * AHEAD_MS / 1000
+    let new: Vec<i16> = []
+    let ended = false
+    while c.read + new.len() / size.channels < want {
+        match music.Music.more(mut new) {
+            .Got => ended = false,
+            .Later => break,
+            .End => {
+                // One with nothing in it would never be enough.
+                if ended { break }
+                ended = true
+                music.Music.go(0)
+            }
+        }
+    }
+    if new.is_empty() { return }
+    c.read += new.len() / size.channels
+    speaker.Stream.give(flow, new)
+}
+
+pub fn close_credits(mut g: Stage) needs { speaker.Stream, music.Music } {
+    if g.credits.is_empty() { return }
+    for c in g.credits { if c.flow is .Some(flow) { speaker.Stream.close(flow) } }
+    g.credits = []
+    music.Music.close()
+}
+
+/// Draws what is new of the open credits.
+priv fn show_credits(mut s: State, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost } {
+    if g.credits.is_empty() { return false }
+    let fresh = std.mem.replace(mut g.credits[0].fresh, .None)
+    show_running(mut s, mut sh, fresh, mut g.credits[0].bar, true)
+}
+
+/// What there is to say about them.
+priv fn credits_facts(mut s: State, set: hqr.gallery.Set) {
+    if set.credits.is_empty() { return }
+    let show = set.credits[0]
+    let names = 0u64
+    for l in show.lines { if l.kind == .Name { names += 1 } }
+    s.facts = [if s.tabs[s.tab].game == 2 { ("File", "LBA2.HQR") } else { ("Scene", "${hqr.credits.SCENE}") }, ("Names", "$names"), ("Length", clock(show.long * hqr.credits.STEP_US))]
+}

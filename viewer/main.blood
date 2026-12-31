@@ -48,8 +48,10 @@ pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Spe
     viewer.wave.follow(mut p.s, p.sets[p.s.heard_set()], mut p.stage.heard)
     hear_film(mut p.s, mut p.stage)
     let _ = read_films(mut p.s, p.sets, mut p.stage)
+    hear_credits(mut p.s, mut p.stage)
     hear_music(mut p.s, mut p.stage)
     let _ = read_music(mut p.s, p.sets, mut p.stage)
+    let _ = read_credits(mut p.s, p.sets, mut p.stage)
     let changed = refresh(mut p.s, p.sets, mut p.sh, mut p.stage)
     if changed || p.drawn is .None || now >= (p.drawn ?? 0) + PLASMA_NS {
         plasma(mut p.s, mut p.sh, now.to_f64() / 1e9)
@@ -77,6 +79,7 @@ pub fn Show.take(mut p: Show, ev: ui.engine.HostEvent) {
 pub fn Show.close(mut p: Show) needs { ui.WindowHost, speaker.Speaker, player.Player, speaker.Stream, music.Music } {
     viewer.wave.hush(mut p.stage.heard)
     close_film(mut p.stage)
+    close_credits(mut p.stage)
     close_music(mut p.stage)
     p.sh.close()
 }
@@ -91,7 +94,7 @@ pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<
     // Nothing moves in a picture.
     s.moved_ns = if at is .Some(_) { 0 } else { ns }
     s.lively = false
-    while read_films(mut s, sets, mut stage) || read_music(mut s, sets, mut stage) || refresh(mut s, sets, mut sh, mut stage) {}
+    while read_films(mut s, sets, mut stage) || read_music(mut s, sets, mut stage) || read_credits(mut s, sets, mut stage) || refresh(mut s, sets, mut sh, mut stage) {}
     if at is .Some((x, y)) {
         him(mut s, .Ask)
         him(mut s, .Put(x.to_f32(), y.to_f32()))

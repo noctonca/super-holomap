@@ -21,7 +21,7 @@ priv fn heard_of(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg
 
 test "a click on a key's chip does what the key does, for every kind of set" {
     let clicked: u64 = 0
-    let kinds: Vec<Kind> = [.Pictures, .Screens, .Rooms, .Models, .Sounds, .Islands, .Holomap, .Films, .Music]
+    let kinds: Vec<Kind> = [.Pictures, .Screens, .Rooms, .Models, .Sounds, .Islands, .Holomap, .Films, .Credits, .Music]
     for kind in kinds {
         // Closed, open, and open with somebody's script or the story, which have keys of their own.
         for how in 0..4u64 {

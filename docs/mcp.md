@@ -16,6 +16,7 @@ It only reads, opens no network connection, and opens no file but the games' own
 | `count` | totals over all scenes, indoors and outdoors apart: how often each order, condition, variable, sprite, kind of zone or camera and so on is there, or one of them and in which scenes |
 | `compare` | what differs between two releases of a game: which entries of its HQR files, or the lines of a scene and its scripts |
 | `films` | every film with its entry, size, frames and frame time |
+| `credits` | who made the game: titles, roles and names of its end credits, where they are kept, and a PNG of the show at any second |
 | `picture` | a PNG of anything in a set, or of a scene's room with everybody in it |
 | `archive` | the entries of an HQR file, or the bytes of one |
 

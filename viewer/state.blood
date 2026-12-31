@@ -79,7 +79,7 @@ pub enum Msg {
 }
 
 @derive(Copy, Eq)
-pub enum Kind { Pictures, Screens, Rooms, Models, Sounds, Islands, Holomap, Films, Music }
+pub enum Kind { Pictures, Screens, Rooms, Models, Sounds, Islands, Holomap, Films, Credits, Music }
 
 /// Sets that share a row, in the order of the rows.
 @derive(Copy, Eq)

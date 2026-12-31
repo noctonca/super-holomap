@@ -56,6 +56,8 @@ struct Stage {
     /// Another film has been asked for and isn't there yet.
     opening: bool = false
     stills: Stills = Stills {}
+    /// The open credits, if they are.
+    credits: Vec<Play> = []
     /// The same of music.
     music: Tunes = Tunes {}
     played: u64 = 0
@@ -109,8 +111,12 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
     if g.game != s.game() || g.layout != s.layout || g.sets != s.sets_shown() {
         // All that has been drawn has another size now.
         let was = move g
-        g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sets: s.sets_shown(), sheet: viewer.look.clear(1, 1), room: move was.room, picture: move was.picture, folk: move was.folk, isle: move was.isle, crowd: move was.crowd, ticked: was.ticked, heard: was.heard, uses: move was.uses, roll: move was.roll, opening: was.opening, stills: move was.stills, music: move was.music }
+        g = Stage { picture_behind: was.picture_behind, game: s.game(), layout: s.layout, sets: s.sets_shown(), sheet: viewer.look.clear(1, 1), room: move was.room, picture: move was.picture, folk: move was.folk, isle: move was.isle, crowd: move was.crowd, ticked: was.ticked, heard: was.heard, uses: move was.uses, roll: move was.roll, opening: was.opening, stills: move was.stills, credits: move was.credits, music: move was.music }
         if !g.roll.is_empty() { g.roll[0].bar = .None }
+        for c in mut g.credits {
+            c.bar = .None
+            c.drawn = .None
+        }
         g.stills.fresh = .None
         g.music.waved = .None
         g.music.heard = .None

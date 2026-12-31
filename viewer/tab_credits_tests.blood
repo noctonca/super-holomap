@@ -1,0 +1,54 @@
+namespace viewer
+
+priv fn piece(number: u64, way: hqr.pieces.Way) -> hqr.pieces.Piece { hqr.pieces.Piece { number, name: "$number", called: "", way, span: hqr.disc.elsewhere("", 0) } }
+
+test "each game's credits have their own piece, LBA1's another one without the CD" {
+    let disc = [piece(8, .Vorbis), piece(9, .Track), piece(12, .Notes)]
+    let notes = [piece(8, .Notes), piece(9, .Notes)]
+    assert credits_piece(1, disc) is .Some(p) && p.number == 8
+    assert credits_piece(1, notes) is .Some(p) && p.number == 9
+    assert credits_piece(2, [piece(1, .Vorbis), piece(2, .Vorbis)]) is .Some(p) && p.number == 2
+    assert credits_piece(2, []) is .None
+}
+
+priv fn silent() -> hqr.credits.Show { hqr.credits.Show { palette: [], lines: [], long: 625 } }
+
+test "the music of the credits begins again at its end, and they stop at theirs" {
+    provide { Music.Seconds, Stream.Halves } {
+        let c = Play { set: 0, show: silent(), piece: .None, size: .Some(music.Size { rate: 1000, channels: 1, len: 10_000 }) }
+        let _ = music.Music.open(piece(8, .Vorbis))?
+        let (f, playing) = (Film { long: 25_000_000, ready: true, lit: true }, true)
+        let rounds: u64 = 0
+        while playing && rounds < 200 {
+            let was = f.us
+            c.goes(mut f, mut playing, rounds * 1_000_000)
+            assert f.us >= was && f.us <= was + 500_000
+            // What was read is ahead of what is heard, past the end of the piece too.
+            if c.on { assert c.read * 1000 >= f.us }
+            rounds += 1
+        }
+        assert !playing && f.us == f.long && !c.on && c.read >= 25_000
+        // Sent back, it goes on from there.
+        f.to = .Some(12_000_000)
+        playing = true
+        c.goes(mut f, mut playing, 0)
+        assert c.on && c.base == 12_000_000 && f.us >= 12_000_000 && f.us < 13_000_000
+        playing = false
+        let held = f.us
+        c.goes(mut f, mut playing, 0)
+        c.goes(mut f, mut playing, 0)
+        assert !c.on && f.us == held
+    }
+}
+
+test "without music the clock moves them" {
+    provide { Music.Seconds, Stream.Halves } {
+        let c = Play { set: 0, show: silent(), piece: .None }
+        let (f, playing) = (Film { long: 25_000_000, ready: true, lit: true }, true)
+        c.goes(mut f, mut playing, 5_000_000_000)
+        c.goes(mut f, mut playing, 7_000_000_000)
+        assert f.us == 2_000_000 && c.on
+        c.goes(mut f, mut playing, 90_000_000_000)
+        assert f.us == f.long && !playing
+    }
+}

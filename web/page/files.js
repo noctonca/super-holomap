@@ -4,7 +4,7 @@ import { voices as onDisc } from './disc.js'
 
 const GAMES = [
   { game: 1, sign: 'LBA_GRI.HQR', files: ['LBA_GRI', 'LBA_BRK', 'LBA_BLL', 'SPRITES', 'BODY', 'ANIM', 'FILE3D', 'RESS', 'SAMPLES', 'TEXT', 'INVOBJ', 'SCENE'].map(n => `${n}.HQR`) },
-  { game: 2, sign: 'LBA_BKG.HQR', files: ['LBA_BKG', 'SPRIRAW', 'ANIM3DS', 'SPRITES', 'BODY', 'ANIM', 'RESS', 'SAMPLES', 'TEXT', 'SCREEN', 'OBJFIX', 'SCENE', 'HOLOMAP'].map(n => `${n}.HQR`) },
+  { game: 2, sign: 'LBA_BKG.HQR', files: ['LBA_BKG', 'SPRIRAW', 'ANIM3DS', 'SPRITES', 'BODY', 'ANIM', 'RESS', 'SAMPLES', 'TEXT', 'SCREEN', 'OBJFIX', 'SCENE', 'HOLOMAP', 'LBA2'].map(n => `${n}.HQR`) },
 ]
 const LANGUAGES = ['EN', 'FR', 'DE', 'SP', 'IT', 'PO']
 

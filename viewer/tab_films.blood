@@ -92,11 +92,14 @@ struct Stills {
 
 fn State.in_films(s: State) -> bool { s.tabs[s.tab].kind == .Films }
 
-/// The open film's picture and bar in its view.
-fn film_area(view: viewer.look.Area) -> (viewer.look.Area, viewer.look.Area) {
+/// How large the pictures are of what is open.
+fn State.screen(s: State) -> (u64, u64) { if s.in_credits() { (hqr.credits.WIDTH, hqr.credits.HEIGHT) } else { (FILM_W, FILM_H) } }
+
+/// The open film's picture and bar in its view, for pictures of `size`.
+fn film_area(view: viewer.look.Area, size: (u64, u64)) -> (viewer.look.Area, viewer.look.Area) {
     // Image pixels to one of the film's: a point is 2.
-    let side = std.num.max(std.num.min(view.w * viewer.look.DENSITY / FILM_W, (view.h - BAR_ROOM) * viewer.look.DENSITY / FILM_H), 1)
-    let (w, h) = (FILM_W * side / viewer.look.DENSITY, FILM_H * side / viewer.look.DENSITY)
+    let side = std.num.max(std.num.min(view.w * viewer.look.DENSITY / size.0, (view.h - BAR_ROOM) * viewer.look.DENSITY / size.1), 1)
+    let (w, h) = (size.0 * side / viewer.look.DENSITY, size.1 * side / viewer.look.DENSITY)
     let (x, y) = (view.x + (view.w - w) / 2, view.y + (view.h - BAR_ROOM - h) / 2)
     (viewer.look.Area { x, y, w, h }, viewer.look.Area { x, y: view.y + view.h - BAR_ROOM + (BAR_ROOM - BAR_H) / 2, w, h: BAR_H })
 }
@@ -276,18 +279,26 @@ fn clock(us: u64) -> str {
 /// Draws what is new of the open film.
 priv fn show_film(mut s: State, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost } {
     let coming = g.opening && s.say("${s.called()} Opening.")
-    let .Some(f) = s.film else { return coming }
     if g.roll.is_empty() { return coming }
+    let fresh = std.mem.replace(mut g.roll[0].fresh, .None)
+    // The film before goes on until the next is there.
+    show_running(mut s, mut sh, fresh, mut g.roll[0].bar, !g.opening) || coming
+}
+
+/// Draws the next picture of what runs, if there is one, and the bar, which is drawn up to `drawn`. The voice says where it is if it `says` so.
+priv fn show_running(mut s: State, mut sh: ui.Window, fresh: Option<(Vec<u8>, Vec<u8>)>, mut drawn: Option<u64>, says: bool) -> bool needs { ui.WindowHost } {
+    let .Some(f) = s.film else { return false }
     let held = if s.playing { "" } else if f.us >= f.long { " The end." } else { " Paused." }
-    let changed = coming || !g.opening && s.say(if f.ready { "${s.called()} ${clock(f.to ?? f.us)} of ${clock(f.long)}.$held" } else { "${s.called()} Opening." })
-    let (area, bar) = film_area(s.layout.view())
-    if std.mem.replace(mut g.roll[0].fresh, .None) is .Some(picture) {
-        s.room = send(mut sh, s.room, enlarged(picture.0, picture.1, area.w * viewer.look.DENSITY / FILM_W))
+    let changed = says && s.say(if f.ready { "${s.called()} ${clock(f.to ?? f.us)} of ${clock(f.long)}.$held" } else { "${s.called()} Opening." })
+    let wide = s.screen().0
+    let (area, bar) = film_area(s.layout.view(), s.screen())
+    if fresh is .Some(picture) {
+        s.room = send(mut sh, s.room, enlarged(picture.0, picture.1, area.w * viewer.look.DENSITY / wide, wide))
         changed = true
     }
     let to = bar.w * viewer.look.DENSITY * (f.to ?? f.us) / std.num.max(f.long, 1)
-    if g.roll[0].bar != .Some(to) {
-        g.roll[0].bar = .Some(to)
+    if drawn != .Some(to) {
+        drawn = .Some(to)
         let image = viewer.look.clear(bar.w, bar.h)
         viewer.look.frame(mut image, viewer.look.Area { x: 0, y: 0, w: bar.w, h: bar.h }, .Value { to, time: f.us.to_f64() / 1e6 })
         s.bar = send(mut sh, s.bar, image)
@@ -296,15 +307,16 @@ priv fn show_film(mut s: State, mut sh: ui.Window, mut g: Stage) -> bool needs {
     changed
 }
 
-/// A film's picture, each of its pixels this many squared.
-fn enlarged(pixels: [u8], palette: [u8], side: u64) -> viewer.render.Image {
-    let (width, height) = (FILM_W * side, FILM_H * side)
+/// A picture `wide` pixels wide, each of them this many squared.
+fn enlarged(pixels: [u8], palette: [u8], side: u64, wide: u64 = FILM_W) -> viewer.render.Image {
+    let high = pixels.len() / wide
+    let (width, height) = (wide * side, high * side)
     let rgba = Vec.filled<u8>(width * height * 4, 255)
-    for y in 0..FILM_H {
+    for y in 0..high {
         let line = y * side * width * 4
         let at = line
-        for x in 0..FILM_W {
-            let c = pixels[y * FILM_W + x].to_u64() * 3
+        for x in 0..wide {
+            let c = pixels[y * wide + x].to_u64() * 3
             let (red, green, blue) = (palette[c], palette[c + 1], palette[c + 2])
             for _ in 0..side {
                 rgba[at] = red
@@ -318,18 +330,18 @@ fn enlarged(pixels: [u8], palette: [u8], side: u64) -> viewer.render.Image {
     viewer.render.Image { width, height, rgba: move rgba }
 }
 
-/// The open film. A click holds it or goes on, and the bar takes it anywhere.
+/// The open film, or the credits. A click holds it or goes on, and the bar takes it anywhere.
 priv fn film(s: State, mut v: ui.View<Msg>) {
     let a = s.layout.view()
     let black = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 1.0)), radius: 4.0 })
     at(mut v, "dark", a.x + 1, a.y + 1) { mut v => v.rect("fill", ui.Box { w: .Fixed((a.w - 2).to_f32()), h: .Fixed((a.h - 2).to_f32()), style: black }) }
     let .Some(f) = s.film else { return }
-    let (picture, bar) = film_area(a)
+    let (picture, bar) = film_area(a, s.screen())
     if f.lit { at(mut v, "film", picture.x, picture.y) { mut v => v.image("image", ui.Size { w: picture.w.to_f32(), h: picture.h.to_f32() }, s.room) } }
     at(mut v, "hold", a.x, a.y) { mut v =>
         v.rect("box", ui.Box.fixed(a.w.to_f32(), (a.h - BAR_ROOM).to_f32()))
         v.on_click(.Play)
-        v.describe(0, if s.playing { "Pause the film" } else { "Play the film" })
+        v.describe(0, "${if s.playing { "Pause" } else { "Play" }} the ${if s.in_credits() { "credits" } else { "film" }}")
     }
     at(mut v, "bar", bar.x, a.y + a.h - BAR_ROOM) { mut v =>
         v.stack("box", ui.Box.fixed(bar.w.to_f32(), BAR_ROOM.to_f32())) { mut v =>

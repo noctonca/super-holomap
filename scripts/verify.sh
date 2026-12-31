@@ -271,6 +271,11 @@ lives1() {
     # Every 22nd room; all of them with 1, in about five minutes.
     uv run -q --with unicorn==2.1.4 --with capstone python scripts/lives1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE" "${LIVES1_EVERY:-22}"
 }
+credits() {
+    ./build/hqr-blood credits "$ASSETS/lba2-gog-dosbox" 1 2> /dev/null | ./build/hqr-cpp-credits "$ASSETS/lba2-gog-dosbox"
+    [ -f "$LBA1RE/l1render.py" ] && command -v uv > /dev/null || { echo "SKIPPED: LBA1's credits, no lba1-re or uv"; return 0; }
+    uv run -q --with unicorn==2.1.4 --with capstone python scripts/credits1.py build/hqr-blood "$ASSETS/lba1-gog-dosbox" "$LBA1RE"
+}
 old_films() {
     disc=$ASSETS/lba1-gog-dosbox/LBA.DOT
     for v in "hqr-blood films" hqr-cpp-films; do ./build/$v "$disc" | LC_ALL=C sort > "$tmp/disc.${v%% *}"; done
@@ -426,7 +431,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks plots lives lives1 old_films films player music midi page page_music damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks plots lives lives1 credits old_films films player music midi page page_music damage"
 if [ -n "${CLOSED:-}" ]; then
     for p in midi page page_music; do short=$(echo " $short " | sed "s/ $p / /"); done
     echo "not checked in a sandbox: LBA1's own program, MIDI music, the web page's pictures and music, and playing a stream"

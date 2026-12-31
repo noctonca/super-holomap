@@ -221,6 +221,11 @@ the check has no random numbers at a death or in water, and no zones that do mor
 Never reached there: the orders 11, 39, 40, 59, 62, 67, 74, 75 and 95 of `LIFE1`, and the questions 19 and 26.
 Of five small changes to zones, directions, carrying and running into each other, every one changes a minute there, but the 22nd rooms alone show only three.
 
+**The end credits.** Every step of both shows is the same picture, pixel for pixel: LBA2's 2,840 as lba2cc's own `GamePlayCredits` draws them (`cpp/end_credits.cpp`), and
+LBA1's 3,766 as `RELENT.EXE` does in an emulator, by its own scripts, movement, camera, texts and `AffScene` (`scripts/credits1.py`, `cpp/credits1.c`). That needed three things of the
+game that rooms don't show: how it cuts shapes at the edges of the screen, that whatever is left of the screen or above it counts as one pixel outside, and glass in front of somebody else. A step is
+40 ms, one round of the game here; there it depends on how fast the machine is. That the music starts again and leads the picture is tested with a made-up speaker (`viewer/tab_credits_tests.blood`).
+
 **Lives outdoors.** The same for LBA2's 74 scenes outdoors, on their land, with `DoAnimExt`, `ReajustPosExt` and the rest of the land's code (`cpp/lives.cpp` built with
 `OUTDOORS_MAIN`): 930 minutes, without Twinsen, with him and with the notes at random, and all is the same after every round. `verify.sh` does every third scene, `LIVES_EVERY=1` all.
 He stands where he is put, so how he himself walks, drives or slides outdoors is in neither. Extras thrown or found are left out on both sides, as in rooms.

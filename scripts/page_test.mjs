@@ -57,12 +57,12 @@ function png(path) {
 /** The sets of each group, in their order. Those a game doesn't have aren't on its screen. */
 const SETS = {
   Holomap: ['Holomap'],
-  Islands: ['Islands'], Models: ['Models', 'Objects'], Rooms: ['Rooms'], Films: ['Films'],
+  Islands: ['Islands'], Models: ['Models', 'Objects'], Rooms: ['Rooms'], Films: ['Films', 'Credits'],
   Pictures: ['Sprites', 'World', 'Animated', 'Bricks', 'Screens'], Sounds: ['Sounds', 'Voices', 'Music'],
 }
 const OPENED = ['Holomap', 'Islands', 'Models', 'Objects', 'Rooms', 'Screens']
 /** How wide these are on the screen, in points: the sheet, and an open film. */
-const SHEET = 672, FILM = 800
+const SHEET = 672, FILM = 800, CREDITS = 640
 const LONG_FILM = 8
 const ENTER = 13, ESCAPE = 27, RIGHT = 63235, UP = 63232
 /** From a globe to a plan, to a place outdoors on its island, about there, and back again; twice. Says what is wrong. */
@@ -669,6 +669,25 @@ function cinema(page, dir, group) {
   console.log(`same: the stills and an open film of ${dir.split('/').at(-1)}, "${first}"`)
 }
 
+/** The end credits 13 seconds in, by the clock, as there is no music here, and then held. Says what is wrong. */
+function finale(page, dir) {
+  const { key, said, wait, image } = page
+  const line = () => said().find(t => /\.$/.test(t)) ?? ''
+  key(49 + [...new Set(said())].filter(t => SETS[t]).indexOf('Films'))
+  if (line() !== 'Credits.') return `opened: ${line()}`
+  key(ENTER)
+  wait(0)
+  wait(0)
+  wait(13010)
+  key(32)
+  wait(1000)
+  const mine = image(CREDITS), to = join(temporary, 'credits.png')
+  if (!mine || !line().includes('0:13 of') || !line().includes('Paused')) return `${mine ? '' : 'no picture, '}${line()}`
+  execFileSync(join(root, 'build/viewer'), ['--explore', to, 'Credits', '0', dir])
+  const off = different(mine, png(to))
+  if (off) return `${off} pixels`
+  console.log(`same: the end credits of ${dir.split('/').at(-1)}, "${line()}"`)
+}
 /** In LBA1, `M` in a room whose music is on the CD, in one whose is MIDI, and in the one without any, and back. Says what is wrong. */
 function ownMusic({ key, said, wait }) {
   const line = () => said().find(t => /\.$/.test(t)) ?? ''
@@ -844,8 +863,9 @@ for (const dir of only ? [] : process.argv.slice(2)) {
     if (told() || !cut.said().length) { failed++; console.log(`DIFFERENT: ${name} is still named`) }
   }
   if (failed === before) console.log('same: whichever file is cut short, the rest opens and that file is named')
-  // Without the large files there is no row for films, and with them all else is as it was.
-  if (said().includes('Films')) { failed++; console.log('DIFFERENT: the page has films without their files') }
+  // Without the large files the row for films has the credits alone, and with them all else is as it was.
+  const shown = finale(begin(files), dir)
+  if (shown) { failed++; console.log(`DIFFERENT: the credits: ${shown}`) }
   if (picked.films.length) {
     const page = begin(files, picked.films)
     const rows = [...new Set(page.said())].filter(t => SETS[t])

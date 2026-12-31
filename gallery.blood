@@ -306,6 +306,7 @@ pub fn Fault.file(f: Fault) -> str {
         .Isle { path, .. } => last_name(path),
         .Holomap(_) => "HOLOMAP.HQR",
         .Planet(_) => "RESS.HQR",
+        .Credits(fault) => match fault { .Archive { path, .. } | .Odd(path) => last_name(path), .Model(_) => "LBA2.HQR", .Scene(_) | .None => "SCENE.HQR" },
         _ => "",
     }
 }
@@ -397,6 +398,7 @@ priv fn add_credits(dir: str, game: u64, palette: Vec<u8>, before: Vec<Set>, mut
     let .Some(cast) = before[at].cast else { return }
     let stage = hqr.stage.open(dir) catch {
         std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+        hqr.stage.Fault.Gallery(fault) => fail fault,
         f => fail Fault.Credits { fault: .Scene(f.text()) },
     }
     let n = hqr.curtain.SCENE
