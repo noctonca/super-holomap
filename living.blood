@@ -917,6 +917,14 @@ pub fn World.has_story(mut w: World, story: hqr.story.Story) {
     }
 }
 
+/// How the story is now, as their lives have left it.
+pub fn World.fact(w: World, fact: hqr.story.Fact) -> i64 {
+    match fact {
+        .Chapter => if w.ground.units == .Lba1 { w.chapter } else { w.game[CHAPTER] }
+        .Note(n) => if n < w.game.len() { w.game[n] } else { 0 }
+    }
+}
+
 /// The story somewhere in the middle: all variables are drawn from 0 to below `most`.
 pub fn World.has_any_story(mut w: World, seed: i64, most: i64) {
     let r = seed

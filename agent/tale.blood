@@ -4,18 +4,45 @@ namespace agent.game
 /// Everybody has lived for so many rounds when they are looked at.
 pub const ROUNDS: u64 = 100
 
-/// Somebody after that: whether they are there, and as what.
+/// Somebody after that. Many who can't be seen are alive all the same, and have others do things.
 @derive(Copy, Eq)
-struct Seen { there: bool, hidden: bool, sprite: bool, shown: i64, playing: i64, at: hqr.scene.Spot }
+struct Seen { state: State, sprite: bool, shown: i64, playing: i64, at: hqr.scene.Spot }
+
+@derive(Copy, Eq)
+enum State { Gone, Bodiless, Hidden, There }
+
+/// A change of the story: which fact, from what, to what, and who may have made it.
+struct Change { fact: hqr.story.Fact, from: i64, to: i64, who: Vec<u64> }
+
+/// A scene after everybody has lived in it: who is there, what was said, by whom, and what became of the story.
+struct Lived { seen: Vec<Seen>, said: Vec<(u64, i64)>, changes: Vec<Change> }
 
 priv fn hqr.living.World.sees(w: hqr.living.World, who: u64) -> Seen {
     let a: view hqr.walk.Walker = w.people[who].walker
-    Seen { there: !w.people[who].dead && a.shown() >= 0, hidden: a.is_unseen(), sprite: a.flags & hqr.scene.SPRITE != 0, shown: a.shown(), playing: a.playing(), at: a.at }
+    let state: State = if w.people[who].dead { .Gone } else if a.shown() < 0 { .Bodiless } else if a.is_unseen() { .Hidden } else { .There }
+    // Where somebody was when they left says nothing.
+    if state == .Gone { return Seen { state, sprite: false, shown: -1, playing: -1, at: hqr.scene.Spot { x: 0, y: 0, z: 0 } } }
+    Seen { state, sprite: a.flags & hqr.scene.SPRITE != 0, shown: a.shown(), playing: a.playing(), at: a.at }
 }
 
 priv fn Seen.words(s: Seen) -> str {
-    if !s.there { return "gone or nothing to see" }
-    "${if s.hidden { "hidden" } else { "there" }}, ${if s.sprite { "sprite" } else { "model" }} ${s.shown}${if s.playing >= 0 { ", animation ${s.playing}" } else { "" }}, at ${spot(s.at)}"
+    let kind = if s.sprite { "sprite" } else { "model" }
+    let act = if s.playing >= 0 { ", animation ${s.playing}" } else { "" }
+    match s.state {
+        .Gone => "gone",
+        .Bodiless => "alive with nothing to see, at ${spot(s.at)}",
+        .Hidden => "alive but not drawn, $kind ${s.shown}$act, at ${spot(s.at)}",
+        .There => "there, $kind ${s.shown}$act, at ${spot(s.at)}",
+    }
+}
+
+/// Lines about these people, with all who are gone in one.
+fn listed(all: Vec<Seen>, who: Vec<u64>) -> Vec<str> {
+    let out: Vec<str> = []
+    let gone: Vec<str> = []
+    for i in who { if all[i].state == .Gone { gone.push("$i") } else { out.push("  $i: ${all[i].words()}") } }
+    if !gone.is_empty() { out.push("  gone: ${std.text.join(gone, ", ")}") }
+    out
 }
 
 /// The scene as it is when nobody has lived yet.
@@ -48,20 +75,54 @@ priv fn Game.world(g: Game, number: u64) -> hqr.living.World fails { Refused } {
     w
 }
 
-/// Everybody after all rounds, and each text that was said, by whom.
-priv fn Game.lived(g: Game, number: u64, story: hqr.story.Story, him: bool) -> (Vec<Seen>, Vec<(u64, i64)>) fails { Refused } {
+priv fn Game.lived(g: Game, number: u64, story: hqr.story.Story, him: bool) -> Lived fails { Refused } {
+    let k = g.known(number)?
+    let units = k.scene.units
     let w = g.world(number)?
     w.has_story(story)
-    if him { w.puts_him(g.known(number)?.scene.start, 0) }
+    if him { w.puts_him(k.scene.start, 0) }
+    let facts: Vec<hqr.story.Fact> = if units == .Lba1 { [.Chapter] } else { [] }
+    for n in 0..256u64 { facts.push(hqr.story.noted(units, n)) }
+    let before = [w.fact(f) for f in facts]
+    let last = before.clone()
+    let who: Vec<Vec<u64>> = [[] for _ in facts]
     let said: Vec<(u64, i64)> = []
     for _ in 0..ROUNDS {
         w.goes()
         for s in w.said { if !said.contains((s.who, s.text)) { said.push((s.who, s.text)) } }
+        for i in 0..facts.len() {
+            let now = w.fact(facts[i])
+            if now == last[i] { continue }
+            last[i] = now
+            for p in 0..w.people.len() {
+                if !who[i].contains(p) && w.people[p].ran.any({ r => changes(g.old(), k.scripts[p].life[r.step], facts[i]) }) { who[i].push(p) }
+            }
+        }
     }
-    ([w.sees(i) for i in 0..w.people.len()], said)
+    let found: Vec<Change> = []
+    for i in 0..facts.len() { if last[i] != before[i] || !who[i].is_empty() { found.push(Change { fact: facts[i], from: before[i], to: last[i], who: who[i].clone() }) } }
+    Lived { seen: [w.sees(i) for i in 0..w.people.len()], said: move said, changes: move found }
+}
+
+/// Whether an order of a life changes this of the story, and doesn't only ask about it.
+fn changes(old: bool, s: hqr.script.Step, fact: hqr.story.Fact) -> bool {
+    if s.asked is .Some(_) { return false }
+    let name = agent.names.life(old, s.code)
+    match fact {
+        .Chapter => name == "LM_INC_CHAPTER" || !old && has(old, s, .Life(0), "var-game", 253, ""),
+        .Note(n) => has(old, s, .Life(0), "var-game", n.to_i64(), ""),
+    }
 }
 
 priv fn Game.fact(g: Game, f: hqr.story.Fact) -> str { match f { .Chapter => "chapter", .Note(n) => "note ${flag(g.old(), n.to_i64())}" } }
+
+/// What brings lba2cc to that point, typed in its console.
+fn console(number: u64, story: hqr.story.Story) -> str {
+    let out: Vec<str> = []
+    for s in story.all() { out.push("vargame ${match s.0 { .Chapter => 253, .Note(n) => n }} ${s.1}") }
+    out.push("cube $number")
+    std.text.join(out, "; ")
+}
 
 pub fn Game.tell_story(g: Game, number: u64, chapter: Option<i64>, notes: Vec<(u64, i64)>, him: bool) -> str fails { Refused } {
     let k = g.known(number)?
@@ -76,28 +137,30 @@ pub fn Game.tell_story(g: Game, number: u64, chapter: Option<i64>, notes: Vec<(u
     let points = hqr.story.points(units, k.scripts)
     out.push(if points.is_empty() { "Nobody in scene $number asks about the story." } else { "What the lives of scene $number ask about the story, with a value for each different answer:" })
     for p in points { out.push("  ${g.fact(p.fact)}: ${std.text.join(["$v" for v in p.values], ", ")}; asked by ${std.text.join([who_is(w) for w in p.who], ", ")}") }
-    let (first, words) = g.lived(number, hqr.story.Story {}, him)?
+    let first = g.lived(number, hqr.story.Story {}, him)?
     let place = if him { "with Twinsen where he starts" } else { "without Twinsen" }
-    out.push("After $ROUNDS rounds at the story's start, $place:")
-    for i in 1..first.len() { out.push("  $i: ${first[i].words()}") }
-    out.append_move(g.spoken_words(k.scene.island, words))
-    if story.is_start() { return std.text.join(out, "\n") }
-    let (then, later) = g.lived(number, story, him)?
-    out.push("After as many with ${std.text.join(["${g.fact(s.0)} at ${s.1}" for s in story.all()], ", ")}, those who are otherwise:")
-    let same = true
-    for i in 1..then.len() {
-        if then[i] == first[i] { continue }
-        same = false
-        out.push("  $i: ${then[i].words()}")
+    out.push("After $ROUNDS rounds, about 4 seconds, with chapter and notes all at the start, $place:")
+    out.append_move(listed(first.seen, [i for i in 1..first.seen.len()]))
+    out.append_move(g.came_of(k.scene.island, first))
+    if !story.is_start() {
+        let then = g.lived(number, story, him)?
+        out.push("After as many with ${std.text.join(["${g.fact(s.0)} at ${s.1}" for s in story.all()], ", ")}, those who are otherwise:")
+        let others = [i for i in 1..then.seen.len() if then.seen[i] != first.seen[i]]
+        if others.is_empty() { out.push("  nobody") }
+        out.append_move(listed(then.seen, others))
+        out.append_move(g.came_of(k.scene.island, then))
+        if !g.old() { out.push("In lba2cc's console: ${console(number, story)}") }
     }
-    if same { out.push("  nobody") }
-    out.append_move(g.spoken_words(k.scene.island, later))
+    out.push("Not played: touching, the action key, choices and fights, which much of a scene waits for. `script` has what does.")
     std.text.join(out, "\n")
 }
 
-priv fn Game.spoken_words(g: Game, island: u64, said: Vec<(u64, i64)>) -> Vec<str> {
-    if said.is_empty() { return ["Nothing was said."] }
-    let out: Vec<str> = ["Said:"]
-    for s in said { out.push("  ${who_is(s.0)}: text ${s.1} ${hqr.telling.quoted(g.teller.words(island, s.1))}") }
+/// What was said, and what of the story is otherwise after it.
+priv fn Game.came_of(g: Game, island: u64, l: Lived) -> Vec<str> {
+    let out: Vec<str> = [if l.said.is_empty() { "Nothing was said." } else { "Said:" }]
+    for s in l.said { out.push("  ${who_is(s.0)}: text ${s.1} ${hqr.telling.quoted(g.teller.words(island, s.1))}") }
+    if l.changes.is_empty() { return out }
+    out.push("Their lives changed the story:")
+    for c in l.changes { out.push("  ${g.fact(c.fact)} from ${c.from} to ${c.to}, by ${if c.who.is_empty() { "a track" } else { std.text.join([who_is(w) for w in c.who], ", ") }}") }
     out
 }

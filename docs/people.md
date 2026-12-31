@@ -45,3 +45,8 @@ What somebody was trying to do, what they asked, what came back and what was mis
 - **Agent, December 2026.** A session working on lba2cc said, before using it, that it would mostly ask who uses something, and pick rooms to test in.
   It asked for the engine's names, for the copy to be named in every answer, for films, and that nothing is cut silently. All four were built.
   Not built: scripts with malformed `SWITCH` and `CASE` (scenes 197 and 200), whether an actor reacts to hits, which enemies fly.
+
+**`story`, tried on lba2cc's past work.** An agent took seven past cases to it. It helped with two (which notes scene 42 depends on, and from which chapter
+somebody is there), gave half of the answer in two, and was no use in three: those needed the action key, positions over time, or `script`. So it is for choosing the state
+of a test scene, not for finding bugs. In six runs of the engine itself the people drawn were the same ones. Now it also tells those who are alive with nothing to see from those who are gone,
+says which notes changed, and gives the line for the console. `uses` with `var-game` is better for who shares a note.

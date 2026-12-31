@@ -2,7 +2,7 @@
 namespace agent
 
 const USAGE: str = "usage: super-holomap-mcp DIR..., where each folder holds LBA1 or LBA2 or folders with them"
-const HELP: str = "The files of Little Big Adventure 1 and 2, read only. A scene's number is the engine's: `cube N` in lba2cc's console. In a scene Twinsen is number 0 and the others count from 1. Ask here before writing a script that reads the files. Start with `games`; `search` and `uses` go through all scenes at once. Releases of a game differ, so every answer names the copy that it was read from; without `copy` that is the one with the most files. Numbers, bytes and names in capitals are what the files and the engine have. The plain words beside them are this server's reading. All of it is how the files stand before any script has run, not a running game."
+const HELP: str = "The files of Little Big Adventure 1 and 2, read only. A scene's number is the engine's: `cube N` in lba2cc's console. In a scene Twinsen is number 0 and the others count from 1. Ask here before writing a script that reads the files. Start with `games`; `search` and `uses` go through all scenes at once. Releases of a game differ, so every answer names the copy that it was read from; without `copy` that is the one with the most files. Numbers, bytes and names in capitals are what the files and the engine have. The plain words beside them are this server's reading. Only `story` runs scripts, in a simulation; all else is how the files stand before any has run. None of it is a running game."
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()

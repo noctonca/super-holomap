@@ -1,0 +1,23 @@
+namespace agent.game
+
+priv fn seen(state: State) -> Seen { Seen { state, sprite: false, shown: 7, playing: 3, at: hqr.scene.Spot { x: 1, y: 2, z: 3 } } }
+
+test "whoever is alive with nothing to see isn't taken for gone, and those who are gone share a line" {
+    let all: Vec<Seen> = [seen(.There), seen(.Gone), seen(.Bodiless), seen(.Gone), seen(.Hidden)]
+    assert listed(all, [1, 2, 3, 4]) == ["  2: alive with nothing to see, at (1, 2, 3)", "  4: alive but not drawn, model 7, animation 3, at (1, 2, 3)", "  gone: 1, 3"]
+    assert seen(.Gone) != seen(.Bodiless)
+}
+
+test "an order that sets a note changes it, and a question doesn't" {
+    let set = hqr.script.Step { at: 0, code: 36, args: [94, 1] }
+    let ask = hqr.script.Step { at: 0, code: 12, asked: .Some(hqr.script.Test { ask: 15, of: .Some(94), how: .Some(0), than: 0 }) }
+    assert changes(false, set, .Note(94)) && !changes(false, set, .Note(95)) && !changes(false, set, .Chapter) && !changes(false, ask, .Note(94))
+    assert changes(false, hqr.script.Step { at: 0, code: 45 }, .Chapter) && changes(false, hqr.script.Step { at: 0, code: 36, args: [253, 2] }, .Chapter)
+}
+
+test "a point of the story is told as lba2cc's console takes it" {
+    let s = hqr.story.Story {}
+    s.changes(.Lba2, .Chapter, 4)
+    s.changes(.Lba2, .Note(40), 1)
+    assert console(42, s) == "vargame 253 4; vargame 40 1; cube 42"
+}
