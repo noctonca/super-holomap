@@ -17,8 +17,8 @@ fn State.panel_keys(s: State) -> Vec<(str, str)> {
     out
 }
 
-/// Whether anybody is there who could go by the story.
-fn State.has_folk(s: State) -> bool { s.can_walk() || !s.hosts.is_empty() }
+/// Whether anybody is there who could go by the story. `hosts` are still those of the last island after a flight.
+fn State.has_folk(s: State) -> bool { if s.fly is .Some(_) { !s.hosts.is_empty() } else { s.can_walk() } }
 
 /// A mark's lines are no thicker than this in a room's pixels, even in a small view of it.
 const LINE_REACH: i64 = 16

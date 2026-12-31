@@ -58,3 +58,18 @@ test "many who ask are counted" {
     assert asked_by(["no. 1", "no. 2"]) == "Asked by no. 1, no. 2"
     assert asked_by(["a", "b", "c", "d", "e"]) == "Asked by a, b, c and 2 more"
 }
+
+test "after a flight over an island a room has its own questions, and the holomap has none" {
+    let s = asking()
+    let assert .Some(c) = s.cast
+    s.hosts = [Host { number: 40, square: (1, 1), cast: Cast { scene: c.scene.clone(), scripts: [hqr.script.Pair { track: [], life: [] }] } }]
+    ask_tale(mut s, .Story(.Open))
+    assert s.tale is .Some(t) && t.points.len() == 10
+    s.empty_room()
+    assert !s.has_folk()
+    ask_tale(mut s, .Story(.Open))
+    assert s.tale is .None
+    s.fly = .Some(viewer.fly.View.at((0, 0, 0)))
+    ask_tale(mut s, .Story(.Open))
+    assert s.tale is .Some(island) && island.points.is_empty()
+}

@@ -41,7 +41,7 @@ fn narrate(mut s: State, how: Telling) {
                 s.tale = .None
                 return
             }
-            if s.cast is .None && s.hosts.is_empty() { return }
+            if !s.has_folk() { return }
             s.panel = .None
             s.placing = false
             s.tale = .Some(s.tale_here())
@@ -90,7 +90,7 @@ priv fn State.retell(mut s: State) {
 /// What those who are here ask about. Over an island that is everybody of all its scenes.
 priv fn State.tale_here(s: State) -> Tale {
     let units = s.units()
-    if s.hosts.is_empty() {
+    if s.fly is .None {
         let .Some(c) = s.cast else { return Tale { points: [], who: [] } }
         let points = hqr.story.points(units, c.scripts)
         let who = [asked_by([for_who(w) for w in p.who]) for p in points]
