@@ -278,7 +278,7 @@ pub fn draw(m: Model, pose: Vec<hqr.model.Joint>, turn: i64, lens: hqr.model.Len
     }
     let radii: Vec<i64> = []
     for s in m.shapes { radii.push(radius(m, s, seen, lens)) }
-    paint(m, posed.lights, seen, radii, lens is .Room { .. })?
+    paint(m, posed.lights, seen, radii, lens is .Room { .. }, .None)?
 }
 
 /// From where the holomap is seen: a planet's middle is `distance` away.
@@ -308,12 +308,47 @@ pub fn Eye.draw(e: Eye, m: Model, at: Point, tilt: i64, turn: i64) -> hqr.sprite
     for p in posed.points { seen.push(e.see(Point { x: p.x + to.x, y: p.y + to.y, z: p.z + to.z })) }
     let radii: Vec<i64> = []
     for s in m.shapes { radii.push(if s.kind is .Ball(r) && seen[m.corners[s.first].point].ok { r * e.zoom / (seen[m.corners[s.first].point].z + EXTRA) } else { 0 }) }
-    paint(m, posed.lights, seen, radii, false)?
+    paint(m, posed.lights, seen, radii, false, .None)?
+}
+
+/// From where a scene is seen in perspective: `SetFollowCamera` and `SetProjection`.
+pub struct Stand { world: Matrix, light: Point, at: Point, zoom: i64 }
+
+/// It looks at what is `up` above the middle, from `distance` away.
+fn stand(up: i64, tilt: i64, turn: i64, distance: i64, zoom: i64) -> Stand {
+    let world = UPRIGHT.turned(tilt, turn, 0)
+    let at = world.rotate(Point { x: 0, y: up, z: 0 })
+    at.z += distance
+    Stand { world, light: world.turned(LIGHT_TILT, LIGHT_TURN, 0).rotate(Point { x: 0, y: 0, z: LIGHT }), at, zoom }
+}
+
+/// `ProjettePoint`, which doesn't turn what it is given: in words of 16 bits, and (0, 0) on the screen for what is behind.
+fn Stand.unturned(e: Stand, p: hqr.model.Point, extra: i64) -> (i64, i64) {
+    let away = hqr.model.short(e.at.z - p.z)
+    if away < 0 { return (-320, -240) }
+    let far = std.num.min(away + extra, 32767)
+    (hqr.model.short(p.x - e.at.x) * e.zoom / far, hqr.model.short(e.at.y - p.y) * e.zoom / far)
+}
+
+/// Draws a model that stands at `at`, turned by `turn` in 1024ths. The picture's hotspot is from the middle of the screen.
+fn Stand.draw(e: Stand, m: Model, pose: Vec<hqr.model.Joint>, turn: i64, at: hqr.model.Point, frame: hqr.oldcut.Frame) -> hqr.sprite.Sprite fails { hqr.model.Fault } {
+    let posed = pose_points(m, pose, e.world.turned(0, turn, 0), e.light)
+    let to = e.world.rotate(Point { x: at.x, y: at.y, z: at.z })
+    let seen: Vec<Seen> = []
+    for p in posed.points { seen.push(through_lens(p.x + to.x - e.at.x, p.y + to.y - e.at.y, e.at.z - p.z - to.z + EXTRA, e.zoom)) }
+    let radii: Vec<i64> = []
+    for s in m.shapes { radii.push(if s.kind is .Ball(r) && seen[m.corners[s.first].point].ok { r * e.zoom / (seen[m.corners[s.first].point].z + EXTRA) } else { 0 }) }
+    // The game takes every place left of the screen or above it for the one right beside it.
+    for p in mut seen {
+        p.x = std.num.max(p.x, frame.left - 1)
+        p.y = std.num.max(p.y, frame.top - 1)
+    }
+    paint(m, posed.lights, seen, radii, false, .Some(frame))?
 }
 
 /// Draws the shapes that can be seen, the furthest first. `radii` has each ball's in the picture. The picture is
-/// large enough for the `whole` model, or for what is drawn of it.
-priv fn paint(m: Model, lights: [i64], seen: Vec<Seen>, radii: [i64], whole: bool) -> hqr.sprite.Sprite fails { hqr.model.Fault } {
+/// large enough for the `whole` model, or for what is drawn of it, within the `frame` if there is one.
+priv fn paint(m: Model, lights: [i64], seen: Vec<Seen>, radii: [i64], whole: bool, frame: Option<hqr.oldcut.Frame>) -> hqr.sprite.Sprite fails { hqr.model.Fault } {
     let (x0, y0, x1, y1) = (std.i64.MAX, std.i64.MAX, std.i64.MIN, std.i64.MIN)
     if whole {
         for p in seen {
@@ -341,6 +376,13 @@ priv fn paint(m: Model, lights: [i64], seen: Vec<Seen>, radii: [i64], whole: boo
         order.push(Entry { far: furthest, shape: i })
     }
     if order.is_empty() { return hqr.sprite.Sprite { width: 0, height: 0, hot_x: 0, hot_y: 0, pixels: [], solid: [] } }
+    if frame is .Some(f) {
+        x0 = std.num.max(x0, f.left)
+        y0 = std.num.max(y0, f.top)
+        x1 = std.num.min(x1, f.right + 1)
+        y1 = std.num.min(y1, f.bottom + 1)
+        if x0 >= x1 || y0 >= y1 { return hqr.sprite.Sprite { width: 0, height: 0, hot_x: 0, hot_y: 0, pixels: [], solid: [] } }
+    }
     if x1 - x0 > SIDE_MAX || y1 - y0 > SIDE_MAX { fail hqr.model.Fault.TooLarge }
     sort(mut order)
 
@@ -353,6 +395,18 @@ priv fn paint(m: Model, lights: [i64], seen: Vec<Seen>, radii: [i64], whole: boo
             let p = seen[k.point]
             let light = if s.kind is .Lit { lights[k.normal] + s.colour } else { 0 }
             corners.push(hqr.oldfill.Corner { x: p.x - x0, y: p.y - y0, light })
+        }
+        if frame is .Some(f) {
+            let here = hqr.oldcut.Frame { left: f.left - x0, top: f.top - y0, right: f.right - x0, bottom: f.bottom - y0 }
+            if s.kind is .Ball(_) {
+                hqr.oldfill.disc_in(mut c, mut rows, here, corners[0].x, corners[0].y, radii[o.shape], s.fill, s.colour)
+                continue
+            }
+            if s.kind is .Line {
+                if hqr.oldcut.line(here, corners[0], corners[1]) is .Some(l) { hqr.oldfill.line(mut c, l.0, l.1, (s.colour & 255).to_u8()) }
+                continue
+            }
+            corners = hqr.oldcut.shape(here, corners, s.fill >= hqr.oldfill.LIT)
         }
         match s.kind {
             .Line => hqr.oldfill.line(mut c, corners[0], corners[1], (s.colour & 255).to_u8())

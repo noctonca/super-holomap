@@ -410,8 +410,9 @@ priv fn Turn.restart(mut t: Turn, now: i64) {
     t.since = now
 }
 
-/// `GetDeltaMove`
+/// `GetDeltaMove`. What is left over is kept while there is no speed.
 fn Turn.delta(mut t: Turn, now: i64) -> i64 {
+    if now == t.since && t.speed == 0 { return 0 }
     t.left += (now - t.since) * t.speed
     t.since = now
     let whole = t.left / 1000
@@ -468,6 +469,27 @@ priv fn Walker.bends(mut w: Walker, g: Ground, to: i64) {
     if g.units == .Lba1 { return w.turn_to(g, to) }
     w.turn.change(g.now, adjusted(w.speed, w.turn.cur, to))
     w.turn.end = to & 4095
+}
+
+/// They turn at this speed from here on, and are taken to face 0 before, as LBA2's credits have it (`InitBoundAngleMove`).
+fn Walker.faces_front(mut w: Walker, g: Ground, speed: i64) {
+    w.speed = speed
+    w.turn = Turn { since: g.now }
+}
+
+/// Turns towards `to` as far as there was time for.
+fn Walker.heads(mut w: Walker, g: Ground, to: i64) {
+    w.bends(g, to)
+    w.beta = w.turn.bounded(g.now)
+}
+
+/// Goes as far as the animation takes them, over anything. Whether it has come to its end.
+fn Walker.strides(mut w: Walker, g: Ground) -> bool {
+    let to = w.at
+    if w.act is .Some(i) { w.paces2(g, i, mut to) }
+    w.at = to
+    w.is_drawn()
+    w.ended
 }
 
 /// `ClearRealAngle`

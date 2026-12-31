@@ -1,0 +1,262 @@
+/// LBA2's credits, `LBA2.HQR`: one entry with the names, a palette with its fog, and 29 people, each with a body, a walk and
+/// something they do. The first two, Twinsen and Zoé, stay in the middle. The others come out of the fog, four at a time, do
+/// theirs and stay there as part of the picture, while the names go up. `GamePlayCredits` in lba2cc's `CREDITS.CPP`, as it
+/// is after the story's end.
+namespace hqr.parade
+
+const HEADER: u64 = 12
+/// A record holds room for the game to work in, then where the body and the two animations are.
+const RECORD: u64 = 420
+const BODY_AT: u64 = 408
+const LOOK_BYTES: u64 = 48
+const PALETTE: u64 = 768
+const SHADES: u64 = 65536
+/// The camera and the fog.
+const TARGET: hqr.model.Point = hqr.model.Point { x: 23552, y: 1536, z: 20480 }
+const TILT: i64 = 75
+const TURN: i64 = 2500
+const DISTANCE: i64 = 5000
+const ZOOM: i64 = 600
+const NEAREST: i64 = 1000
+const LIGHT: (i64, i64) = (600, 1500)
+const FOG: i64 = 5000
+const FAR: i64 = 14000
+/// Whoever is this far away isn't drawn.
+const HIDDEN: i64 = 12000
+/// Where the crowd gathers, and how they come there.
+const MIDDLE_X: i64 = 24000
+const MIDDLE_Z: i64 = 20320
+const FLOOR: i64 = 300
+const COME_FROM: i64 = 7000
+const AT_ONCE: u64 = 4
+const NEAR: i64 = 550
+const TURNING: i64 = 1100
+/// The first two, and the frame that Zoé begins with.
+const TWINSEN: (i64, i64, i64, i64) = (24248, 331, 20336, 2990)
+const ZOE: (i64, i64, i64, i64) = (23802, 500, 20320, 1024)
+const ZOE_FRAME: u64 = 6
+const STEP_MS: u64 = 40
+/// The names: a row goes up every 20 ms, and a line has 40.
+const ROW_MS: u64 = 20
+const LINE: i64 = 40
+const WHITE: u8 = 15
+const GOLD: u8 = 189
+
+@derive(Copy, Eq)
+enum Doing { Waits, Comes, Does, Stays }
+
+struct Member {
+    model: hqr.model.Model
+    kit: hqr.walk.Kit
+    walker: hqr.walk.Walker
+    doing: Doing = .Waits
+    to: (i64, i64)
+}
+
+pub struct Parade {
+    pub step: u64 = 0
+    pub palette: Vec<u8>
+    /// Each line as it is in the file: what it is, a space, and the text.
+    names: Vec<Vec<u8>>
+    all: Vec<Member>
+    next: u64 = 2
+    ground: hqr.walk.Ground
+    eye: hqr.standing.Eye
+    fog: hqr.depth.Fog
+    level: u64
+    haze: u8
+    skin: hqr.fill.Skin
+    /// The picture with everybody who has become part of it.
+    back: hqr.depth.Screen
+    letters: hqr.letters.Letters
+}
+
+priv fn number(data: [u8], at: u64) -> u64 fails { hqr.credits.Fault } {
+    if at + 4 > data.len() { fail hqr.credits.Fault.Odd("LBA2.HQR") }
+    std.bytes.load_u32_le(data, at).to_u64()
+}
+
+priv fn part(data: [u8], from: u64, to: u64) -> [u8] fails { hqr.credits.Fault } {
+    if from > to || to > data.len() { fail hqr.credits.Fault.Odd("LBA2.HQR") }
+    data[from..to]
+}
+
+fn new(data: [u8], page: Vec<u8>, move letters: hqr.letters.Letters) -> Parade fails { hqr.credits.Fault } {
+    let (count, names_at, look_at) = (number(data, 0)?, number(data, 4)?, number(data, 8)?)
+    if count < 3 || names_at != HEADER + count * RECORD { fail hqr.credits.Fault.Odd("LBA2.HQR") }
+    let look = part(data, look_at, look_at + LOOK_BYTES)?
+    let (palette_at, shades_at) = (look_at + number(look, 4)?, look_at + number(look, 12)?)
+    // Every offset a part can end at.
+    let ends: Vec<u64> = [data.len()]
+    for i in 0..count { for k in 0..3 { ends.push(number(data, HEADER + i * RECORD + BODY_AT + k * 4)?) } }
+    ends.sort()
+    let all: Vec<Member> = []
+    for i in 0..count {
+        let from: [u64; 3] = [0, 0, 0]
+        let to: [u64; 3] = [0, 0, 0]
+        for k in 0..3 {
+            from[k] = number(data, HEADER + i * RECORD + BODY_AT + k * 4)?
+            to[k] = ends[ends.find_index({ e => e > from[k] }) ?? 0]
+        }
+        let bytes = part(data, from[0], to[0])?
+        let model = hqr.model.parse(bytes) catch { fault => fail hqr.credits.Fault.Model(fault) }
+        let kit = hqr.walk.Kit { guises: [hqr.walk.Guise { use: 0, shown: i.to_i64(), box: [0, 0, 0, 0, 0, 0] }] }
+        for k in 1u64..3 {
+            let bytes = part(data, from[k], to[k])?
+            let moves = hqr.model.parse_moves(bytes, .Lba2) catch { fault => fail hqr.credits.Fault.Model(fault) }
+            kit.acts.push(hqr.walk.Act { use: k - 1, slot: i * 2 + k - 1, moves })
+        }
+        let walker = body(ground(), hqr.scene.Spot { x: 0, y: 0, z: 0 }, 0, kit.clone())
+        all.push(Member { model: move model, kit: move kit, walker: move walker, to: (0, 0) })
+    }
+    let light = hqr.model.turned(LIGHT.0, LIGHT.1, 0).unrotate(hqr.model.Point { x: 0, y: 0, z: hqr.isle.LIGHT })
+    let plain = hqr.model.turned(TILT, TURN, 0)
+    let from = plain.rotate(TARGET)
+    from.z += DISTANCE
+    let p = Parade {
+        palette: part(data, palette_at, palette_at + PALETTE)?.to_vec(), names: split(part(data, names_at, look_at)?), all: move all,
+        ground: ground(), eye: hqr.standing.Eye.new(TILT, TURN, plain.unrotate(from), light, ZOOM, NEAREST), fog: hqr.depth.Fog.new(FOG, FAR), level: number(look, 24)? & 15,
+        haze: (number(look, 32)? & 255).to_u8(), skin: hqr.fill.Skin { page: page.clone(), shades: part(data, shades_at, shades_at + SHADES)?.to_vec() },
+        back: hqr.depth.Screen.new(1, 1, 0), letters: move letters,
+    }
+    p.restart()
+    p
+}
+
+/// Lines end with bytes below a space.
+priv fn split(data: [u8]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    let now: Vec<u8> = []
+    for b in data {
+        if b >= 32 { now.push(b) } else if !now.is_empty() {
+            out.push(move now)
+            now = []
+        }
+        if !out.is_empty() && out[out.len() - 1][0] == '.' { break }
+    }
+    out
+}
+
+priv fn ground() -> hqr.walk.Ground { hqr.walk.Ground { units: .Lba2, compass: hqr.compass.new(.Lba2), points: [], solids: [], hero: hqr.scene.Spot { x: 0, y: 0, z: 0 } } }
+
+fn Parade.restart(mut p: Parade) {
+    p.step = 0
+    p.next = 2
+    p.ground = ground()
+    p.back = hqr.depth.Screen.new(hqr.credits.WIDTH, hqr.credits.HEIGHT, p.haze)
+    for m in mut p.all { m.doing = .Waits }
+    for (i, at) in [(0u64, TWINSEN), (1u64, ZOE)] {
+        p.all[i].walker = body(p.ground, hqr.scene.Spot { x: at.0, y: at.1, z: at.2 }, at.3, p.all[i].kit.clone())
+        p.all[i].doing = .Stays
+    }
+    p.all[1].walker.set_frame(p.ground, ZOE_FRAME)
+}
+
+/// `ObjectClear`, `ObjectInitBody` and `ObjectInitAnim`.
+priv fn body(g: hqr.walk.Ground, at: hqr.scene.Spot, beta: i64, move kit: hqr.walk.Kit) -> hqr.walk.Walker {
+    let none = hqr.scene.Script { at: 0, len: 0 }
+    let a = hqr.scene.Actor {
+        flags: 0, who: 0, look: 0, doing: 0, sprite: -1, at, hit: 0, options: 0, beta, speed: 0, mode: 0, info: [0, 0, 0, 0],
+        bonus: 0, colour: 0, playing: .None, armour: 0, points: 1, track: none, life: none,
+    }
+    g.somebody(a, [], move kit)
+}
+
+fn Parade.goes(mut p: Parade) {
+    p.step += 1
+    p.ground.tick()
+    let coming: u64 = 0
+    for m in p.all { if m.doing == .Comes || m.doing == .Does { coming += 1 } }
+    let new: Option<u64> = .None
+    if coming < AT_ONCE {
+        new = .Some(p.next)
+        p.next = if p.next + 1 < p.all.len() { p.next + 1 } else { 2 }
+    }
+    for i in 0..p.all.len() {
+        if new == .Some(i) { p.comes(i) }
+        if p.moves(i) { p.stays(i) }
+    }
+}
+
+/// Somebody sets out from a side, to a place that is further from the middle the later it is.
+priv fn Parade.comes(mut p: Parade, i: u64) {
+    let way = p.ground.below(2048) + 2600 & 4095
+    let far = 800 + (p.step * STEP_MS / ROW_MS).to_i64() + p.ground.below(1100)
+    let (x, z) = p.ground.compass.turned(0, far, way)
+    p.all[i].to = (MIDDLE_X + x, MIDDLE_Z + z)
+    let (x, z) = p.ground.compass.turned(0, COME_FROM, way)
+    p.all[i].walker = body(p.ground, hqr.scene.Spot { x: MIDDLE_X + x, y: FLOOR, z: MIDDLE_Z + z }, way, p.all[i].kit.clone())
+    p.all[i].walker.faces_front(p.ground, TURNING)
+    p.all[i].doing = .Comes
+}
+
+/// A step of somebody. Whether they have done all there is to do.
+priv fn Parade.moves(mut p: Parade, i: u64) -> bool {
+    if p.all[i].doing == .Waits { return false }
+    if p.all[i].doing == .Comes {
+        let (x, z) = (p.all[i].to.0 - p.all[i].walker.at.x, p.all[i].to.1 - p.all[i].walker.at.z)
+        p.all[i].walker.heads(p.ground, p.ground.compass.way(x, z))
+        if hqr.compass.distance(x, z) <= NEAR {
+            p.all[i].doing = .Does
+            let _ = p.all[i].walker.plays(p.ground, 1, true)
+            let _ = p.all[i].walker.strides(p.ground)
+            return false
+        }
+    }
+    p.all[i].walker.strides(p.ground) && p.all[i].doing == .Does
+}
+
+/// They become part of the picture as they stand, and can come again.
+priv fn Parade.stays(mut p: Parade, i: u64) {
+    p.all[i].doing = .Waits
+    let back = std.mem.replace(mut p.back, hqr.depth.Screen.new(1, 1, 0))
+    p.draw(mut back, i)
+    p.back = move back
+}
+
+/// How far away somebody is, if they are drawn at all.
+priv fn Parade.away(p: Parade, i: u64) -> Option<i64> {
+    let w = p.all[i].walker
+    let away = p.eye.away(hqr.model.Point { x: w.at.x, y: w.at.y, z: w.at.z })
+    if away >= NEAREST && away < HIDDEN { .Some(away) } else { .None }
+}
+
+priv fn Parade.draw(p: Parade, mut s: hqr.depth.Screen, i: u64) {
+    let .Some(away) = p.away(i) else { return }
+    let w = p.all[i].walker
+    let at = hqr.model.Point { x: w.at.x, y: w.at.y, z: w.at.z }
+    // The middle is halfway to the last pixel: (319, 239).
+    let sight = hqr.standing.sight(p.all[i].model, w.pose(), p.eye, at, hqr.model.turned(w.alpha, w.beta, 0), s.width - 1, s.height - 1)
+    if sight.shows(s.width, s.height) { hqr.standing.draw_seen(mut s, p.all[i].model, p.eye, sight, !s.frozen && !p.all[i].model.glassy, p.fog, p.fog.step(away).to_u64() * 16, p.level, p.skin) }
+}
+
+fn Parade.picture(p: Parade) -> Vec<u8> {
+    let s = p.back.clone()
+    // They don't hide each other by depth, only by who comes last.
+    s.frozen = true
+    let order: Vec<(i64, u64)> = []
+    for i in 0..p.all.len() { if p.all[i].doing != .Waits && p.away(i) is .Some(away) { order.push((away, i)) } }
+    order.sort_by { a, b => b.0.cmp(a.0).then(a.1.cmp(b.1)) }
+    for o in order { p.draw(mut s, o.1) }
+    let rows = (p.step * STEP_MS / ROW_MS).to_i64()
+    for i in 0..p.names.len() {
+        let y = hqr.credits.HEIGHT.to_i64() - rows + LINE * i.to_i64()
+        if y <= -LINE || y >= hqr.credits.HEIGHT.to_i64() || p.names[i].len() <= 2 { continue }
+        let text = p.names[i][2..]
+        p.letters.write(mut s.pixels, hqr.credits.WIDTH, hqr.credits.WIDTH.to_i64() / 2 - p.letters.width(text) / 2, y, text, if p.names[i][0] == '>' { GOLD } else { WHITE })
+    }
+    move s.pixels
+}
+
+fn Parade.lines(p: Parade) -> Vec<hqr.credits.Line> {
+    let out: Vec<hqr.credits.Line> = []
+    for n in p.names {
+        if n.len() <= 2 { continue }
+        let kind = if n[0] == '+' { hqr.credits.Kind.Title } else if n[0] == '-' { hqr.credits.Kind.Role } else { hqr.credits.Kind.Name }
+        out.push(hqr.credits.Line { kind, text: hqr.bank.plain(n[2..]) })
+    }
+    out
+}
+
+/// It ends when the line with the full stop comes up from below.
+fn Parade.long(p: Parade) -> u64 { (p.names.len() - 1) * LINE.to_u64() * ROW_MS / STEP_MS }

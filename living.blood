@@ -154,6 +154,9 @@ const PENGUIN: u64 = 1001
 const ADD_FUEL: u64 = 1002
 const SUB_FUEL: u64 = 1003
 const EXPLODE: u64 = 1004
+/// What only LBA1's credits do: they write on the screen and wipe it. These are the numbers in the scripts.
+pub const WRITES: u64 = 103
+const WIPES: u64 = 104
 
 /// What an order is in LBA2's numbers.
 priv fn meant(units: hqr.model.Units, code: u64) -> u64 {
@@ -230,7 +233,7 @@ const Q_WALL_OF: u64 = 42
 const Q_ANGLE_OF: u64 = 45
 
 /// An order in short, as each round goes through many.
-priv struct Order { code: u64, at: u64, args: [i64; 4], asked: Option<hqr.script.Test>, jump: Option<u64> }
+priv struct Order { code: u64, given: u64, at: u64, args: [i64; 4], asked: Option<hqr.script.Test>, jump: Option<u64> }
 
 /// An order that ran, with what was asked and whether it was so.
 @derive(Copy, Eq, Show)
@@ -280,6 +283,10 @@ pub struct World {
     cinema: i64 = 0
     /// What was said in the last round.
     pub said: Vec<Said> = []
+    /// Twinsen is an actor like the others, moved by his own life and track, as in LBA1's credits.
+    pub acts: bool = false
+    /// The numbers of the texts that are on the screen, which only LBA1's credits write there.
+    pub written: Vec<i64> = []
 }
 
 /// Twinsen as an actor, on his feet and as he usually is.
@@ -297,6 +304,21 @@ pub fn with_twinsen(scene: hqr.scene.Scene) -> hqr.scene.Scene {
     let all = scene.clone()
     all.actors.push(twinsen(scene, scene.start, 0))
     all
+}
+
+/// The same with what Twinsen needs where he `acts`.
+pub fn kits_with_him(stage: hqr.stage.Stage, scene: hqr.scene.Scene, scripts: Vec<hqr.script.Pair>, cast: hqr.gallery.Cast) -> Vec<hqr.walk.Kit> {
+    let out = kits(stage, scene, scripts, cast)
+    let all = with_twinsen(scene)
+    let him = hqr.walk.kit(stage, all, all.actors.len() - 1, scripts[0].track, cast)
+    for i in 0..scripts.len() {
+        for s in scripts[i].life {
+            if (s.code == ANIM || s.code == ANIM_SET) && i == 0 { him.adds_act(stage, 0, s.args[0].to_u64(), cast) }
+            if s.code == ANIM_OF && s.args[0] == 0 { him.adds_act(stage, 0, s.args[1].to_u64(), cast) }
+        }
+    }
+    out[0] = move him
+    out
 }
 
 /// What each of them, Twinsen first, needs for their track and for what anybody's life can do to them.
@@ -363,7 +385,7 @@ pub fn world(scene: hqr.scene.Scene, scripts: Vec<hqr.script.Pair>, move kits: V
 priv fn short(units: hqr.model.Units, s: hqr.script.Step) -> Order {
     let args: [i64; 4] = [0, 0, 0, 0]
     for i in 0..std.num.min(s.args.len(), 4) { args[i] = s.args[i] }
-    Order { code: meant(units, s.code), at: s.at, args, asked: s.asked, jump: if s.jump is .Some(j) { j.step } else { .None } }
+    Order { code: meant(units, s.code), given: s.code, at: s.at, args, asked: s.asked, jump: if s.jump is .Some(j) { j.step } else { .None } }
 }
 
 /// Somebody starts their track at this step.
@@ -422,7 +444,7 @@ pub fn World.goes(mut w: World) {
     for i in 0..w.people.len() {
         w.people[i].ran = []
         if w.people[i].dead { continue }
-        if i == 0 { w.stands() } else {
+        if i == 0 && !w.acts { w.stands() } else {
             if w.ground.units == .Lba2 && w.people[i].walker.mode == BY_HAND && w.people[i].walker.guise is .Some(_) && !w.people[i].walker.falling { w.action = false }
             let leader = w.leader(i)
             w.people[i].walker.steps_on(mut w.ground, leader)
@@ -431,7 +453,9 @@ pub fn World.goes(mut w: World) {
             w.people[i].walker.drowned = false
         }
         w.lives(i)
-        if i == 0 { continue }
+        if i == 0 && !w.acts { continue }
+        // Who is told to face him looks where he has gone.
+        if i == 0 { w.ground.hero = w.people[0].walker.at }
         if w.ground.units == .Lba1 && w.people[i].walker.is_in_water(w.ground) { w.people[i].points = 0 }
         w.people[i].walker.shows_to(mut w.ground)
         if w.people[i].points <= 0 {
@@ -440,6 +464,8 @@ pub fn World.goes(mut w: World) {
         }
     }
     w.ground.first = false
+    // Where he acts, whoever shows it says who is drawn: poses are kept as they were last drawn.
+    if w.acts { return }
     for p in mut w.people { if p.walker.guise is .Some(_) { p.walker.is_drawn() } }
 }
 
@@ -558,7 +584,7 @@ priv fn is_one_of(code: u64, some: [u64]) -> bool {
 /// Does an order. Whether the round goes on.
 priv fn World.does(mut w: World, i: u64, o: Order, at: u64) -> bool {
     let first = o.args[0]
-    let left_out = is_skipped(i, o.code, first)
+    let left_out = if w.acts { is_skipped(1, o.code, 1) } else { is_skipped(i, o.code, first) }
     let old = w.ground.units == .Lba1
     match o.code {
         0 | END_LIFE => {
@@ -634,6 +660,10 @@ priv fn World.does(mut w: World, i: u64, o: Order, at: u64) -> bool {
             w.cinema = first
         }
         code => {
+            if old && w.acts && code == LEFT_OUT {
+                let given = w.people[i].life[at].given
+                if given == WRITES { w.written.push(first) } else if given == WIPES { w.written = [] }
+            }
             if is_way_out(code) {
                 w.people[i].step = .None
                 w.people[i].stopped = .Some(at)

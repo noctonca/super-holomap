@@ -198,6 +198,14 @@ outdoors() {
     python3 cpp/stand_ins.py build/lives_out/stand_ins.c build/lives_out/lives.o $parts
     clang -w -c build/lives_out/stand_ins.c -o build/lives_out/stand_ins.o
     clang++ build/lives_out/lives.o build/lives_out/stand_ins.o $parts -o build/hqr-cpp-lives-outdoors
+    # The end credits, whose people are drawn as those outdoors.
+    mkdir -p build/credits
+    (cd build/credits && clang++ -c -std=c++14 -O2 -w -Wno-c++11-narrowing -ffp-contract=off -fno-strict-aliasing -DLBA_GAME -I"$lib/H" -I"$here/cpp" \
+        -I"$room" -I"$ext" -I"$here/build/empty" -DLZ_CPP="\"$lz\"" -DOUTDOORS_MAIN=outdoors_main "$here"/cpp/end_credits.cpp "$room"/CREDITS.CPP "$room"/CREDITS_PARSE.CPP "$lib"/SVGA/FONT.CPP "$lib"/SVGA/MASK.CPP)
+    parts="$(ls build/outdoors/*.o | grep -v -e '/stand_ins.o$' -e '/outdoors.o$') $(ls build/credits/*.o | grep -v '/stand_ins.o$')"
+    python3 cpp/stand_ins.py build/credits/stand_ins.c $parts
+    clang -w -c build/credits/stand_ins.c -o build/credits/stand_ins.o
+    clang++ $parts build/credits/stand_ins.o -o build/hqr-cpp-credits
 }
 # The scripts of both games, by their own DoTrack and DoLife. Those call most of a game, so whatever isn't there gets a
 # stand-in (cpp/stand_ins.py). They need clang's object files, one for each source.

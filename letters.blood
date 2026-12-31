@@ -1,0 +1,74 @@
+/// The letters that both games write on the screen with: entry 1 of `RESS.HQR` (`LbaFont`), a table with the place of each of
+/// 256 letters, then the letters as masks, which are painted in any colour. `Font` and `SizeFont` in lba2cc's `FONT.CPP`,
+/// and `AffMask_Asm` in LBA1's `MASK_A.ASM`.
+namespace hqr.letters
+
+pub const SLOT: u64 = 1
+const COUNT: u64 = 256
+const HEADER: u64 = 4
+/// How far apart letters are, and how wide a space is, as both games have it for the credits.
+const BETWEEN: i64 = 2
+const SPACE: i64 = 8
+const BLANK: u8 = 32
+
+struct Letter { width: u64, height: u64, x: i64, y: i64, solid: Vec<bool> }
+
+pub struct Letters { all: Vec<Letter> }
+
+/// A letter is a width, a height and where it goes, then for each row how many runs it has and how long each is: by turns
+/// nothing and colour. What can't be read is a letter that shows nothing.
+pub fn parse(data: [u8]) -> Letters {
+    let out = Letters { all: [] }
+    for c in 0..COUNT { out.all.push(letter(data, c) ?? Letter { width: 0, height: 0, x: 0, y: 0, solid: [] }) }
+    out
+}
+
+priv fn letter(data: [u8], c: u64) -> Option<Letter> {
+    if c * 4 + 4 > data.len() { return .None }
+    let at = std.bytes.load_u32_le(data, c * 4).to_u64()
+    if at + HEADER > data.len() { return .None }
+    let l = Letter { width: data[at].to_u64(), height: data[at + 1].to_u64(), x: data[at + 2].to_i64(), y: data[at + 3].to_i64(), solid: [] }
+    l.solid = Vec.filled<bool>(l.width * l.height, false)
+    at += HEADER
+    for row in 0..l.height {
+        if at >= data.len() { return .None }
+        let runs = data[at].to_u64()
+        at += 1
+        if at + runs > data.len() { return .None }
+        let x: u64 = 0
+        for i in 0..runs {
+            let long = data[at + i].to_u64()
+            if x + long > l.width { return .None }
+            if i % 2 == 1 { for k in x..x + long { l.solid[row * l.width + k] = true } }
+            x += long
+        }
+        at += runs
+    }
+    .Some(move l)
+}
+
+/// How wide a text is, in pixels.
+pub fn Letters.width(f: Letters, text: [u8]) -> i64 {
+    let x: i64 = 0
+    for c in text { x += f.step(c) }
+    x
+}
+
+priv fn Letters.step(f: Letters, c: u8) -> i64 { if c == BLANK { SPACE } else { f.all[c.to_u64()].width.to_i64() + BETWEEN } }
+
+/// Writes a text into a picture `width` pixels wide.
+pub fn Letters.write(f: Letters, mut pixels: Vec<u8>, width: u64, x: i64, y: i64, text: [u8], colour: u8) {
+    let at = x
+    let height = (pixels.len() / width).to_i64()
+    for c in text {
+        let l = f.all[c.to_u64()]
+        if c != BLANK {
+            for i in 0..l.solid.len() {
+                if !l.solid[i] { continue }
+                let (px, py) = (at + l.x + (i % l.width).to_i64(), y + l.y + (i / l.width).to_i64())
+                if px >= 0 && py >= 0 && px < width.to_i64() && py < height { pixels[py.to_u64() * width + px.to_u64()] = colour }
+            }
+        }
+        at += f.step(c)
+    }
+}

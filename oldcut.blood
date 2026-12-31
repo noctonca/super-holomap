@@ -1,0 +1,96 @@
+/// What is left of LBA1's shapes and lines within the screen, cut as the game does it (`ClipGauche` and the others of
+/// `S_POLY.ASM`, and `S_LINE.ASM`): where an edge is crossed is rounded, which moves the light and the grain a little.
+namespace hqr.oldcut
+
+/// The pixels that count, its edges included.
+@derive(Copy)
+pub struct Frame { pub left: i64, pub top: i64, pub right: i64, pub bottom: i64 }
+
+/// The corners within the frame: none if there is nothing to draw. Light counts for `lit` shapes only.
+pub fn shape(f: Frame, corners: [hqr.oldfill.Corner], lit: bool) -> Vec<hqr.oldfill.Corner> {
+    let out = corners.to_vec()
+    if out.is_empty() { return out }
+    let (left, right) = ends(out, true)
+    let (top, bottom) = ends(out, false)
+    if right < f.left || left > f.right || bottom < f.top || top > f.bottom { return [] }
+    let cut = false
+    for (over, edge, across, low) in [(left < f.left, f.left, true, true), (right > f.right, f.right, true, false), (top < f.top, f.top, false, true), (bottom > f.bottom, f.bottom, false, false)] {
+        if !over { continue }
+        out = kept(out, edge, across, low, lit)
+        if out.is_empty() { return out }
+        cut = true
+    }
+    // What is cut down to one row isn't drawn.
+    if cut {
+        let (first, last) = ends(out, false)
+        if first >= last { return [] }
+    }
+    out
+}
+
+priv fn along(c: hqr.oldfill.Corner, across: bool) -> i64 { if across { c.x } else { c.y } }
+
+priv fn ends(all: [hqr.oldfill.Corner], across: bool) -> (i64, i64) {
+    let (low, high) = (along(all[0], across), along(all[0], across))
+    for c in all {
+        low = std.num.min(low, along(c, across))
+        high = std.num.max(high, along(c, across))
+    }
+    (low, high)
+}
+
+/// What is on the right side of one edge.
+priv fn kept(all: [hqr.oldfill.Corner], edge: i64, across: bool, low: bool, lit: bool) -> Vec<hqr.oldfill.Corner> {
+    let out: Vec<hqr.oldfill.Corner> = []
+    for i in 0..all.len() {
+        let (a, b) = (all[i], all[if i + 1 == all.len() { 0 } else { i + 1 }])
+        let (off, next_off) = if low { (along(a, across) < edge, along(b, across) < edge) } else { (along(a, across) > edge, along(b, across) > edge) }
+        if !off { out.push(a) }
+        if off != next_off { out.push(crossing(a, b, edge, across, lit)) }
+    }
+    out
+}
+
+/// Reckoned from the end that is further right or down, so that two shapes with this side in common stay together.
+priv fn crossing(a: hqr.oldfill.Corner, b: hqr.oldfill.Corner, edge: i64, across: bool, lit: bool) -> hqr.oldfill.Corner {
+    let (from, to) = if along(b, across) < along(a, across) { (a, b) } else { (b, a) }
+    let (gone, all) = (edge - along(from, across), along(to, across) - along(from, across))
+    let light = if lit { from.light + (to.light - from.light) * gone / all } else { from.light }
+    if across { hqr.oldfill.Corner { x: edge, y: from.y + (to.y - from.y) * gone / all, light } } else { hqr.oldfill.Corner { x: from.x + (to.x - from.x) * gone / all, y: edge, light } }
+}
+
+/// The part of a line within the frame.
+pub fn line(f: Frame, from: hqr.oldfill.Corner, to: hqr.oldfill.Corner) -> Option<(hqr.oldfill.Corner, hqr.oldfill.Corner)> {
+    let (a, b) = if from.x <= to.x { (from, to) } else { (to, from) }
+    // Each time one end comes to one edge, so four times are enough but for rounding.
+    for _ in 0..8 {
+        if a.x > f.right || b.x < f.left || a.y < f.top && b.y < f.top || a.y > f.bottom && b.y > f.bottom { return .None }
+        let (wide, high) = (b.x - a.x, b.y - a.y)
+        if a.x < f.left { a = hqr.oldfill.Corner { x: f.left, y: a.y + (f.left - a.x) * high / wide } }
+        else if a.y < f.top { a = hqr.oldfill.Corner { x: a.x + (f.top - a.y) * wide / high, y: f.top } }
+        else if a.y > f.bottom { a = hqr.oldfill.Corner { x: a.x + (f.bottom - a.y) * wide / high, y: f.bottom } }
+        else if b.x > f.right { b = hqr.oldfill.Corner { x: f.right, y: a.y + (f.right - a.x) * high / wide } }
+        else if b.y < f.top { b = hqr.oldfill.Corner { x: a.x + (f.top - a.y) * wide / high, y: f.top } }
+        else if b.y > f.bottom { b = hqr.oldfill.Corner { x: a.x + (f.bottom - a.y) * wide / high, y: f.bottom } }
+        else { return .Some((a, b)) }
+    }
+    .None
+}
+
+test "a square across the left edge" {
+    let f = Frame { left: 0, top: 0, right: 9, bottom: 9 }
+    let square = [hqr.oldfill.Corner { x: -4, y: 1 }, hqr.oldfill.Corner { x: -4, y: 5 }, hqr.oldfill.Corner { x: 4, y: 5, light: 8 }, hqr.oldfill.Corner { x: 4, y: 1, light: 8 }]
+    let out = shape(f, square, true)
+    assert out.len() == 4
+    for c in out { assert c.x == 0 && c.light == 4 || c.x == 4 && c.light == 8 }
+    assert shape(Frame { left: 5, top: 0, right: 9, bottom: 9 }, square, true).is_empty()
+}
+
+test "a line across a corner" {
+    let f = Frame { left: 0, top: 0, right: 9, bottom: 9 }
+    let l = line(f, hqr.oldfill.Corner { x: 12, y: 12 }, hqr.oldfill.Corner { x: -3, y: -3 })
+    assert l is .Some(_)
+    let .Some(l) = l else { return }
+    assert l.0.x == 0 && l.0.y == 0 && l.1.x == 9 && l.1.y == 9
+    assert line(f, hqr.oldfill.Corner { x: -5, y: 3 }, hqr.oldfill.Corner { x: 3, y: -5 }) is .None
+}

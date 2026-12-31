@@ -97,6 +97,40 @@ pub fn disc(mut c: hqr.fill.Canvas, mut rows: Rows, x: i64, y: i64, radius: i64,
     paint(mut c, rows, y - radius, y + radius, fill, colour)
 }
 
+/// The same as far as it is within the screen's frame. A row that isn't there at all ends the disc on that side.
+pub fn disc_in(mut c: hqr.fill.Canvas, mut rows: Rows, f: hqr.oldcut.Frame, x: i64, y: i64, radius: i64, fill: u64, colour: i64) {
+    // The game takes a middle left of the screen or above it for one far to the right or below.
+    if x < f.left || y < f.top { return }
+    if y - radius > f.bottom || x - radius > f.right { return }
+    if y - radius >= f.top && y + radius <= f.bottom && x + radius <= f.right && x - radius >= f.left { return disc(mut c, mut rows, x, y, radius, fill, colour) }
+    let (top, bottom) = (std.num.max(y - radius, f.top), std.num.min(y + radius, f.bottom))
+    let (wide, high): (i64, i64) = (radius, 0)
+    let sum = -radius
+    while high <= wide {
+        for (by, half) in [(high, wide), (-high, wide)] { rows.cut_row(f, mut top, mut bottom, x, y, by, half) }
+        let below = sum < 0
+        sum += high
+        if below && sum >= 0 {
+            for (by, half) in [(wide, high), (-wide, high)] { rows.cut_row(f, mut top, mut bottom, x, y, by, half) }
+            wide -= 1
+            sum -= wide
+        }
+        high += 1
+    }
+    if top < bottom { paint(mut c, rows, top, bottom, fill, colour) }
+}
+
+priv fn Rows.cut_row(mut r: Rows, f: hqr.oldcut.Frame, mut top: i64, mut bottom: i64, x: i64, y: i64, by: i64, half: i64) {
+    let row = y + by
+    if row > bottom || row < top { return }
+    if x - half > f.right || x + half < f.left {
+        if by >= 0 { bottom = row - 1 } else { top = row + 1 }
+        return
+    }
+    r.left[row.to_u64()] = std.num.max(x - half, f.left)
+    r.right[row.to_u64()] = std.num.min(x + half, f.right)
+}
+
 /// Fill 0 is even, and so is any that LBA1 doesn't have.
 priv fn paint(mut c: hqr.fill.Canvas, rows: Rows, top: i64, bottom: i64, fill: u64, colour: i64) {
     match fill {

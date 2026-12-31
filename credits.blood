@@ -1,0 +1,109 @@
+/// The end credits of both games: who made them, and the show they are in. A step of it is 40 ms long, as a round of the
+/// game is here.
+///
+/// LBA1's are scene 119, which no way leads to: the engine goes there after the last film, and from a main menu that is left
+/// alone (`Credits` in `GAMEMENU.C`). LBA2's are in a file of their own, `LBA2.HQR` (`GamePlayCredits` in lba2cc's
+/// `CREDITS.CPP`).
+namespace hqr.credits
+
+pub const WIDTH: u64 = 640
+pub const HEIGHT: u64 = 480
+pub const STEP_US: u64 = 40_000
+/// No show is longer than this many steps, twenty minutes.
+const LONGEST: u64 = 30_000
+/// A moment for a still, in steps: some of them are there by then.
+const STILL: u64 = 325
+
+@derive(Copy, Eq, std.Show)
+pub enum Kind { Title, Role, Name }
+
+@derive(Eq, std.Show)
+pub struct Line { pub kind: Kind, pub text: str }
+
+pub enum Fault {
+    /// The game's files don't have them.
+    None
+    Archive { path: str, fault: hqr.archive.Fault }
+    Model { fault: hqr.model.Fault }
+    /// What is wrong with a file of them.
+    Odd { path: str }
+    /// What the scene or its people are read with couldn't.
+    Scene { text: str }
+}
+
+pub fn Fault.text(f: Fault) -> str {
+    match f {
+        .None => "no credits here",
+        .Archive { path, fault } => "$path: $fault",
+        .Model(fault) => "LBA2.HQR: $fault",
+        .Odd(path) => "$path: not what the game ships",
+        .Scene(text) => text.clone(),
+    }
+}
+
+/// The show, at one step of it.
+pub struct Show {
+    /// One of these has one in it: LBA1's, or LBA2's.
+    old: Vec<hqr.curtain.Curtain> = []
+    new: Vec<hqr.parade.Parade> = []
+    pub palette: Vec<u8>
+    pub lines: Vec<Line>
+    /// How many steps it has.
+    pub long: u64 = 0
+}
+
+/// LBA1's, by what its scene is made of. `texts` are those of `hqr.curtain.TEXTS` with their numbers.
+pub fn old(scene: hqr.scene.Scene, scripts: Vec<hqr.script.Pair>, move kits: Vec<hqr.walk.Kit>, solids: Vec<u8>, codes: Vec<u8>, cast: hqr.gallery.Cast, texts: Vec<(u64, Vec<u8>)>, letters: [u8], palette: Vec<u8>) -> Show {
+    let c = hqr.curtain.new(scene, scripts, move kits, solids, codes, cast, texts, hqr.letters.parse(letters))
+    let s = Show { palette: palette.clone(), lines: c.lines(scripts), old: [move c] }
+    while s.long < LONGEST && !s.is_over() {
+        s.goes()
+        s.long += 1
+    }
+    s.restart()
+    s
+}
+
+/// LBA2's, by what is in its file, and the textures and letters of the game.
+pub fn new(data: [u8], page: Vec<u8>, letters: [u8]) -> Show fails { Fault } {
+    let p = hqr.parade.new(data, page, hqr.letters.parse(letters))?
+    Show { palette: p.palette.clone(), lines: p.lines(), long: p.long(), new: [move p] }
+}
+
+/// The step it is at.
+pub fn Show.step(s: Show) -> u64 { if s.old.is_empty() { s.new[0].step } else { s.old[0].step } }
+
+priv fn Show.is_over(s: Show) -> bool { if s.old.is_empty() { s.new[0].step >= s.long } else { s.old[0].is_over() } }
+
+fn Show.goes(mut s: Show) {
+    for c in mut s.old { c.goes() }
+    for p in mut s.new { p.goes() }
+}
+
+fn Show.restart(mut s: Show) {
+    for c in mut s.old { c.restart() }
+    for p in mut s.new { p.restart() }
+}
+
+/// Goes to a step, from the start if it is before the one it is at. No more than `most` steps at once: whether it is there.
+pub fn Show.goes_to(mut s: Show, step: u64, most: u64 = LONGEST) -> bool {
+    let to = std.num.min(step, s.long)
+    if to < s.step() { s.restart() }
+    for _ in 0..most {
+        if s.step() >= to { return true }
+        s.goes()
+    }
+    s.step() >= to
+}
+
+/// The picture at this step: `WIDTH` by `HEIGHT` colours of the palette.
+pub fn Show.picture(s: Show) -> Vec<u8> { if s.old.is_empty() { s.new[0].picture() } else { s.old[0].picture() } }
+
+/// A picture of it for a sheet.
+pub fn Show.still(s: Show) -> hqr.sprite.Sprite {
+    let there = s.clone()
+    let _ = there.goes_to(STILL)
+    let pixels = there.picture()
+    let solid = Vec.filled<u8>(pixels.len(), 1)
+    hqr.sprite.Sprite { width: WIDTH, height: HEIGHT, hot_x: 0, hot_y: 0, pixels: move pixels, solid: move solid }
+}

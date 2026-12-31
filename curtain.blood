@@ -1,0 +1,159 @@
+/// LBA1's credits: scene 119, in which everybody comes on, bows and leaves by the scripts of the scene, and one of them who
+/// can't be seen writes the names. It is seen from in front in perspective, without its room (`LM_PROJ_3D` in `GERELIFE.C`).
+namespace hqr.curtain
+
+pub const SCENE: u64 = 119
+/// The file of texts that the names are in (`InitDial( 1 )`).
+pub const TEXTS: u64 = 1
+/// Who writes them. Names have numbers from 50 on, and what they did those below.
+const WRITER: u64 = 26
+const NAMES: i64 = 50
+/// The title is text 0 in the US and text 16 elsewhere.
+const TITLE_US: i64 = 0
+const TITLE: i64 = 16
+/// A line of text, and below which row no more are written.
+const LINE: i64 = 40
+const LAST: i64 = 440
+const WHITE: u8 = 15
+/// The camera: `SetProjection( 320,240, 128,1024,1024 )`, `SetFollowCamera( 0,1500,0, 25,-128,0, 13000 )`.
+const ZOOM: i64 = 1024
+const EXTRA: i64 = 128
+const TARGET: i64 = 1500
+const TILT: i64 = 25
+const TURN: i64 = -128
+const DISTANCE: i64 = 13000
+const MID_X: i64 = 320
+const MID_Y: i64 = 240
+/// The screen from its middle.
+const SCREEN: hqr.oldcut.Frame = hqr.oldcut.Frame { left: -320, top: -240, right: 319, bottom: 239 }
+/// Zone 0 is the scene's camera, which has the cell in the middle.
+const CELL: i64 = 512
+const STOREY: i64 = 256
+/// Whoever isn't in this part of the picture isn't drawn (`VIEW_X0` and so on).
+const SEEN: (i64, i64, i64, i64) = (-50, -30, 680, 580)
+
+pub struct Curtain {
+    begin: hqr.living.World
+    world: hqr.living.World
+    pub step: u64 = 0
+    middle: hqr.scene.Spot
+    eye: hqr.old.Stand
+    /// Every model that is worn, by its slot.
+    models: Vec<(i64, hqr.old.Model)>
+    texts: Vec<(u64, Vec<u8>)>
+    letters: hqr.letters.Letters
+}
+
+fn new(scene: hqr.scene.Scene, scripts: Vec<hqr.script.Pair>, move kits: Vec<hqr.walk.Kit>, solids: Vec<u8>, codes: Vec<u8>, cast: hqr.gallery.Cast, texts: Vec<(u64, Vec<u8>)>, move letters: hqr.letters.Letters) -> Curtain {
+    let models: Vec<(i64, hqr.old.Model)> = []
+    for k in kits {
+        for g in k.guises {
+            if models.any({ m => m.0 == g.shown }) { continue }
+            if (try cast.old_model(g.shown.to_u64())).ok() is .Some(m) { models.push((g.shown, move m)) }
+        }
+    }
+    let world = hqr.living.world(scene, scripts, move kits, solids, codes)
+    world.puts_him(scene.start, 0)
+    world.acts = true
+    let middle = hqr.scene.Spot { x: 0, y: 0, z: 0 }
+    for z in scene.zones { if z.kind == 1 { middle = hqr.scene.Spot { x: z.info[0] * CELL, y: z.info[1] * STOREY, z: z.info[2] * CELL } } }
+    Curtain { begin: world.clone(), world: move world, middle, eye: hqr.old.stand(TARGET, TILT, TURN, DISTANCE, ZOOM), models: move models, texts: texts.clone(), letters: move letters }
+}
+
+fn Curtain.restart(mut c: Curtain) {
+    c.world = c.begin.clone()
+    c.step = 0
+}
+
+fn Curtain.goes(mut c: Curtain) {
+    c.world.goes()
+    c.step += 1
+    for i in c.shown() { c.world.people[i].walker.is_drawn() }
+}
+
+/// Somebody's life has left the game.
+fn Curtain.is_over(c: Curtain) -> bool {
+    for p in c.world.people { if p.stopped is .Some(_) { return true } }
+    false
+}
+
+/// Which text the game shows for a number: outside the US the game has its other name.
+priv fn shown(text: i64) -> u64 { (if text == TITLE_US { TITLE } else { text }).to_u64() }
+
+priv fn Curtain.text(c: Curtain, number: i64) -> [u8] {
+    for t in c.texts { if t.0 == shown(number) { return t.1[..t.1.find_index({ b => b == 0 }) ?? t.1.len()] } }
+    c.texts[0].1[..0]
+}
+
+/// Every line in the order that its writer has them.
+fn Curtain.lines(c: Curtain, scripts: Vec<hqr.script.Pair>) -> Vec<hqr.credits.Line> {
+    let out: Vec<hqr.credits.Line> = []
+    if WRITER >= scripts.len() || c.texts.is_empty() { return out }
+    let all: Vec<i64> = []
+    for s in scripts[WRITER].life { if s.code == hqr.living.WRITES { all.push(s.args[0]) } }
+    for i in 0..all.len() {
+        let kind = if all[i] >= NAMES { hqr.credits.Kind.Name } else if i + 1 < all.len() && all[i + 1] >= NAMES { hqr.credits.Kind.Role } else { hqr.credits.Kind.Title }
+        out.push(hqr.credits.Line { kind, text: hqr.bank.plain(c.text(all[i])) })
+    }
+    out
+}
+
+fn Curtain.picture(c: Curtain) -> Vec<u8> {
+    let out = Vec.filled<u8>(hqr.credits.WIDTH * hqr.credits.HEIGHT, 0)
+    let y: i64 = 0
+    for n in c.world.written {
+        if y >= LAST { break }
+        if !c.texts.is_empty() { c.letters.write(mut out, hqr.credits.WIDTH, 0, y, c.text(n), WHITE) }
+        y += LINE
+    }
+    for i in c.shown() { if c.drawn(i) is .Some(s) { lay(mut out, s) } }
+    out
+}
+
+/// Everybody who is drawn, the furthest first.
+priv fn Curtain.shown(c: Curtain) -> Vec<u64> {
+    let order: Vec<(i64, u64)> = []
+    for i in 0..c.world.people.len() {
+        let w = c.world.people[i].walker
+        if c.world.people[i].dead || w.is_unseen() || w.guise is .None { continue }
+        let at = c.from_middle(w.at)
+        // The game looks for them where they would be if the camera weren't turned, and leaves some out for that.
+        let (x, y) = c.eye.unturned(at, EXTRA)
+        if x + MID_X <= SEEN.0 || y + MID_Y <= SEEN.1 || x + MID_X >= SEEN.2 || y + MID_Y >= SEEN.3 { continue }
+        order.push((at.x + at.z, i))
+    }
+    order.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+    let out: Vec<u64> = []
+    for o in order { out.push(o.1) }
+    out
+}
+
+priv fn Curtain.from_middle(c: Curtain, at: hqr.scene.Spot) -> hqr.model.Point { hqr.model.Point { x: at.x - c.middle.x, y: at.y - c.middle.y, z: at.z - c.middle.z } }
+
+/// Somebody as a picture with its place on the screen, if there is anything to see.
+priv fn Curtain.drawn(c: Curtain, i: u64) -> Option<hqr.sprite.Sprite> {
+    let w = c.world.people[i].walker
+    for m in c.models {
+        if m.0 != w.shown() { continue }
+        let .Some(s) = (try c.eye.draw(m.1, w.pose(), w.beta, c.from_middle(w.at), SCREEN)).ok() else { return .None }
+        s.hot_x += MID_X
+        s.hot_y += MID_Y
+        return .Some(move s)
+    }
+    .None
+}
+
+priv fn lay(mut to: Vec<u8>, s: hqr.sprite.Sprite) {
+    let (width, height) = (hqr.credits.WIDTH.to_i64(), hqr.credits.HEIGHT.to_i64())
+    for y in 0..s.height {
+        let ty = s.hot_y + y.to_i64()
+        if ty < 0 || ty >= height { continue }
+        for x in 0..s.width {
+            let tx = s.hot_x + x.to_i64()
+            if tx < 0 || tx >= width || s.solid[y * s.width + x] == 0 { continue }
+            let (at, colour) = ((ty * width + tx).to_u64(), s.pixels[y * s.width + x])
+            // What is behind glass keeps its shade.
+            to[at] = if s.solid[y * s.width + x] == hqr.sprite.GLASS { colour & 0xF0 | to[at] & 15 } else { colour }
+        }
+    }
+}

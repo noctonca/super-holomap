@@ -2,7 +2,7 @@
 /// Rust program shares so their output can be compared.
 namespace hqr
 
-const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | lines DIR | hurt-scripts CASES DIR | people DIR | outdoors VIEWS DIR | walks DIR [outdoors] | lives DIR EVERY [outdoors] | walked DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...]"
+const USAGE: str = "usage: hqr list FILE | extract FILE SLOT OUT | dump FILE... | bench ROUNDS FILE... | fuzz CASES FILE | pictures DIR... | rooms DIR... | models DIR | moves DIR | isles NAME VIEWS DIR | hurt-isles CASES DIR | old-models PART PARTS DIR | sounds FILE... | screens DIR... | objects DIR | old-objects PART PARTS DIR | scenes DIR | hurt-scenes CASES DIR | tell DIR SCENE | scripts DIR | lines DIR | hurt-scripts CASES DIR | people DIR | outdoors VIEWS DIR | walks DIR [outdoors] | lives DIR EVERY [outdoors] | walked DIR | holomap DIR | hurt-holomap CASES DIR | old-holomap DIR | old-globe PART PARTS DIR | texts FILE GAME | roam DIR | films IMAGE [NAME...] | credits DIR [EVERY]"
 
 /// Why a command stopped, in words.
 pub struct Refused { pub text: str }
@@ -53,6 +53,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 2 && args[0] == "lines" { return lines(args[1])? }
     if n == 3 && args[0] == "hurt-scripts" { return hurt_scripts(args[2], number(args[1])?)? }
     if n == 3 && args[0] == "hurt-scenes" { return hurt_scenes(args[2], number(args[1])?)? }
+    if n >= 2 && args[0] == "credits" { return credits(args[1], if n > 2 { std.num.parse_u64(args[2]) ?? 0 } else { 0 })? }
     if n >= 2 && args[0] == "films" { return films(args[1], args[2..])? }
     if n == 2 && args[0] == "moves" { return moves(args[1])? }
     if n == 2 && args[0] == "holomap" { return holomap(args[1])? }
@@ -1685,4 +1686,32 @@ fn posed(w: hqr.walk.Walker) -> i64 {
     if w.groups_worn() > 0 { pose.truncate(w.groups_worn() - 1) }
     for j in pose { for v in [j.x, j.y, j.z] { out = out * 31 + (v & 65535) & 0xFFFFFFFF } }
     out ^ out >> 16
+}
+
+/// The game's end credits: their lines, and with `every` the step, the length and the picture of every so many steps, for comparison
+/// with `scripts/credits1.py` and `cpp/end_credits.cpp`.
+fn credits(dir: str, every: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let sets = hqr.gallery.open(dir) catch {
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+        f => fail Refused { text: f.text() },
+    }
+    for set in sets {
+        for show in set.credits {
+            std.sys.Stdio.eprintln("${set.name}: ${show.long} steps, ${show.lines.len()} lines")
+            if every == 0 {
+                for l in show.lines { std.sys.Stdio.eprintln("${l.kind}: ${l.text}") }
+                continue
+            }
+            let s = show.clone()
+            let at = every
+            while at <= s.long {
+                let _ = s.goes_to(at)
+                let out = std.bytes.Bytes.new()
+                push_all(mut out, [at.to_i64()])
+                out.push_bytes(s.picture())
+                std.sys.Stdio.write_out(out)?
+                at += every
+            }
+        }
+    }
 }

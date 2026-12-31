@@ -100,10 +100,12 @@ pub struct Set {
     pub music: Vec<hqr.pieces.Piece> = []
     /// LBA1's holomap, which is one globe.
     pub planet: Option<hqr.oldglobe.Globe> = .None
+    /// Set to one show when it is the game's end credits.
+    pub credits: Vec<hqr.credits.Show> = []
 }
 
 /// Its pictures are the bricks that rooms are built of.
-pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() && s.atlas is .None && s.planet is .None && s.films is .None && s.music.is_empty() }
+pub fn Set.is_bricks(s: Set) -> bool { s.layout == .Brick && s.rooms is .None && s.cast is .None && s.sounds is .None && s.lands.is_empty() && s.atlas is .None && s.planet is .None && s.films is .None && s.music.is_empty() && s.credits.is_empty() }
 
 pub struct Land { pub place: Place, opened: Opened }
 
@@ -123,6 +125,7 @@ pub enum Fault {
     Screen { slot: u64, fault: hqr.screen.Fault }
     Holomap { fault: hqr.holomap.Fault }
     Planet { fault: hqr.oldmap.Fault }
+    Credits { fault: hqr.credits.Fault }
 }
 
 pub fn Fault.text(f: Fault) -> str {
@@ -138,6 +141,7 @@ pub fn Fault.text(f: Fault) -> str {
         .Screen { slot, fault } => "slot $slot: $fault",
         .Holomap(fault) => "HOLOMAP.HQR: $fault",
         .Planet(fault) => "RESS.HQR: $fault",
+        .Credits(fault) => fault.text(),
     }
 }
 
@@ -239,8 +243,8 @@ priv fn has(dir: str, files: [str]) -> bool needs { std.sys.Fs } fails { std.sys
 pub struct Lost { pub what: str, pub file: str, pub why: str, pub missing: bool = false }
 
 /// One or two sets each, in the order they are opened in. A holomap is in the colours of the islands.
-const LBA1_PARTS: [str; 9] = ["sprites", "bricks", "rooms", "models", "objects", "holomap", "screens", "sounds", "voices"]
-const LBA2_PARTS: [str; 12] = ["sprites", "world", "animated", "bricks", "rooms", "models", "objects", "screens", "islands", "holomap", "sounds", "voices"]
+const LBA1_PARTS: [str; 10] = ["sprites", "bricks", "rooms", "models", "objects", "holomap", "screens", "sounds", "voices", "credits"]
+const LBA2_PARTS: [str; 13] = ["sprites", "world", "animated", "bricks", "rooms", "models", "objects", "screens", "islands", "holomap", "sounds", "voices", "credits"]
 
 /// The sets of the game whose archives are in `dir`: those it has the files for. A demo lacks some.
 pub fn open(dir: str) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
@@ -317,6 +321,7 @@ fn last_name(path: str) -> str {
 priv fn open_part(dir: str, game: u64, part: str, palette: Vec<u8>, before: Vec<Set>) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     let out: Vec<Set> = []
     match part {
+        "credits" => add_credits(dir, game, palette, before, mut out)?,
         "sprites" => if has(dir, ["SPRITES.HQR"])? { out.push(whole("LBA$game sprites", "$dir/SPRITES.HQR", .Runs, palette)?) },
         "world" => if has(dir, ["SPRIRAW.HQR"])? { out.push(whole("LBA2 world", "$dir/SPRIRAW.HQR", .Plain, palette)?) },
         "animated" => if has(dir, ["ANIM3DS.HQR"])? { out.push(open_lba2_animated("$dir/ANIM3DS.HQR", palette)?) },
@@ -362,6 +367,48 @@ pub fn film_set(game: u64, move films: hqr.reels.Reels) -> Set fails { Fault } {
         name: "LBA$game films", archive: move archive, layout: .Plain, first: 0, count: films.list.len(), palette: [], animations: [],
         rooms: .None, cast: .None, names: move names, films: .Some(move films),
     }
+}
+
+/// The end credits, where the game has them: LBA1's need its rooms and models.
+priv fn add_credits(dir: str, game: u64, palette: Vec<u8>, before: Vec<Set>, mut out: Vec<Set>) needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let letters = read(open_archive("$dir/RESS.HQR")?, hqr.letters.SLOT, "$dir/RESS.HQR")?
+    let s = film_set(game, hqr.reels.Reels { list: [], bank: .None })?
+    s.name = "LBA$game credits"
+    s.films = .None
+    s.count = 1
+    s.names = ["Credits"]
+    if game == 2 {
+        let path = "$dir/LBA2.HQR"
+        if !has(dir, ["LBA2.HQR"])? { return }
+        let (data, page) = (read(open_archive(path)?, 0, path)?, read(open_archive("$dir/RESS.HQR")?, TEXTURE_SLOT, "$dir/RESS.HQR")?)
+        let show = hqr.credits.new(data, page, letters) catch { fault => fail Fault.Credits(fault) }
+        s.palette = show.palette.clone()
+        s.credits = [move show]
+        out.push(move s)
+        return
+    }
+    if !has(dir, ["SCENE.HQR", "TEXT.HQR"])? { return }
+    let (rooms, cast): (Option<u64>, Option<u64>) = (.None, .None)
+    for i in 0..before.len() {
+        if before[i].name == "LBA1 rooms" { rooms = .Some(i) }
+        if before[i].name == "LBA1 models" { cast = .Some(i) }
+    }
+    let (.Some(rooms), .Some(at)) = (rooms, cast) else { return }
+    let .Some(cast) = before[at].cast else { return }
+    let stage = hqr.stage.open(dir) catch {
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+        f => fail Fault.Credits { fault: .Scene(f.text()) },
+    }
+    let n = hqr.curtain.SCENE
+    let .Some(room) = stage.room_of(n) else { return }
+    let scene = stage.scene(n) catch { f => fail Fault.Credits { fault: .Scene(f.text()) } }
+    let data = stage.bytes(n) catch { f => fail Fault.Credits { fault: .Scene(f.text()) } }
+    let scripts = hqr.script.read(data, scene) catch { f => fail Fault.Credits { fault: .Scene("scene $n: $f") } }
+    let texts = hqr.bank.raw_numbered(open_archive("$dir/TEXT.HQR")?, 0, hqr.curtain.TEXTS, 1)
+    let kits = hqr.living.kits_with_him(stage, scene, scripts, cast)
+    s.credits = [hqr.credits.old(scene, scripts, move kits, before[rooms].solids(room)?, before[rooms].codes(room)?, cast, texts, letters, palette)]
+    s.palette = palette.clone()
+    out.push(move s)
 }
 
 /// The same for music.
@@ -940,6 +987,7 @@ priv fn read_animations(data: [u8], count: u64) -> Vec<Animation> {
 /// Picture `index` of the set.
 pub fn Set.picture(s: Set, index: u64) -> hqr.sprite.Sprite fails { Fault } {
     if s.rooms is .Some(_) { return s.room(index)?.draw(hqr.room.LAYERS) }
+    if index < s.credits.len() { return s.credits[index].still() }
     if index < s.lands.len() { return s.lands[index].picture()? }
     if s.cast is .Some(_) { return s.turned(index, .None, TURN, TILT, MODEL_SIDE)? }
     if s.atlas is .Some(a) { return a.picture(index) catch { fault => fail Fault.Holomap(fault) } }
