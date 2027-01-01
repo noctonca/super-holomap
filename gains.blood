@@ -1,0 +1,101 @@
+/// What comes with the steps of the campaign: the films that are shown, and the things that Twinsen gets. Each hangs on its
+/// own order, like the step itself, so the names are those that the files have. Only what clearly belongs to a step is here: what
+/// can be had at any time, such as the gems, isn't.
+namespace hqr.campaign
+
+/// An order that shows a film or gives something, and the step that it belongs to, counted from 1.
+@derive(Copy)
+pub struct Place { pub step: u64, pub scene: u64, pub who: u64, pub byte: u64 }
+
+pub enum Gain {
+    /// By its name, in capitals and without an extension.
+    Film(str)
+    /// By its number in the inventory.
+    Thing(u64)
+}
+
+const FOUND: u64 = 46
+const SHOWS: u64 = 64
+
+/// Step, scene, who and byte.
+const OLD_GAINS: [(u64, u64, u64, u64); 32] = [
+    (2, 0, 0, 996), (2, 0, 0, 1008),
+    (5, 5, 0, 141), (5, 5, 0, 155),
+    (6, 6, 2, 143), (6, 6, 0, 94),
+    (10, 7, 3, 33),
+    (12, 41, 0, 41), (12, 41, 37, 24),
+    (15, 48, 1, 157),
+    (16, 43, 0, 139), (16, 43, 0, 172),
+    (17, 21, 3, 26), (17, 21, 4, 26),
+    (18, 45, 2, 176),
+    (22, 82, 0, 23), (22, 96, 0, 76), (22, 96, 0, 183), (22, 66, 0, 34),
+    (23, 92, 0, 101), (23, 92, 0, 121),
+    (24, 36, 1, 144), (24, 36, 1, 163),
+    (26, 105, 0, 206),
+    (27, 20, 0, 24),
+    (29, 87, 1, 56), (29, 87, 5, 55),
+    (30, 90, 0, 72), (30, 84, 0, 108),
+    (31, 111, 2, 264),
+    (32, 114, 0, 25), (32, 114, 0, 41)
+]
+
+const NEW_GAINS: [(u64, u64, u64, u64); 54] = [
+    (1, 1, 0, 84), (1, 1, 0, 165), (1, 1, 0, 189),
+    (3, 48, 6, 599),
+    (7, 15, 10, 57),
+    (8, 45, 0, 86),
+    (9, 46, 0, 454),
+    (12, 27, 8, 561),
+    (13, 62, 8, 66),
+    (14, 27, 0, 322),
+    (16, 44, 3, 68),
+    (17, 27, 8, 346),
+    (18, 62, 2, 681),
+    (20, 41, 5, 65), (20, 41, 5, 73), (20, 41, 8, 65),
+    (23, 84, 0, 142),
+    (24, 92, 3, 79), (24, 92, 3, 88),
+    (25, 37, 3, 222), (25, 5, 10, 153),
+    (28, 113, 5, 89),
+    (29, 21, 0, 530),
+    (30, 35, 2, 239), (30, 9, 2, 359),
+    (31, 34, 3, 27),
+    (33, 10, 2, 176),
+    (34, 114, 0, 219), (34, 114, 0, 227), (34, 114, 0, 236),
+    (36, 53, 0, 179),
+    (40, 79, 2, 103),
+    (42, 95, 0, 534),
+    (43, 143, 17, 33), (43, 138, 2, 168),
+    (44, 98, 0, 14),
+    (45, 117, 0, 14), (45, 117, 0, 36),
+    (46, 116, 4, 122), (46, 97, 2, 327),
+    (48, 128, 20, 104),
+    (49, 103, 0, 122),
+    (51, 125, 2, 72),
+    (54, 181, 0, 66), (54, 181, 13, 121), (54, 181, 23, 32),
+    (56, 109, 0, 86), (56, 175, 0, 63), (56, 109, 0, 246),
+    (57, 80, 3, 84),
+    (58, 93, 0, 112),
+    (60, 184, 17, 63),
+    (62, 188, 0, 93),
+    (63, 188, 0, 138)
+]
+
+/// Those of a step, counted from 0, as they come.
+pub fn gains(units: hqr.model.Units, step: u64) -> Vec<Place> {
+    let all = if units == .Lba1 { OLD_GAINS[..].to_vec() } else { NEW_GAINS[..].to_vec() }
+    [Place { step: p.0, scene: p.1, who: p.2, byte: p.3 } for p in all if p.0 == step + 1]
+}
+
+/// What an order gives, if it does.
+pub fn gain(step: hqr.script.Step) -> Option<Gain> {
+    if step.code == SHOWS && !step.words.is_empty() { return .Some(.Film(hqr.reels.bare(step.words))) }
+    if step.code == FOUND && !step.args.is_empty() && step.args[0] >= 0 { return .Some(.Thing(step.args[0].to_u64())) }
+    .None
+}
+
+/// The same from everybody's scripts in its scene. None if this copy has another order there.
+pub fn Place.gain(p: Place, scripts: [hqr.script.Pair]) -> Option<Gain> {
+    if p.who >= scripts.len { return .None }
+    for s in scripts[p.who].life { if s.at == p.byte { return gain(s) } }
+    .None
+}

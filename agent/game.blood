@@ -489,7 +489,7 @@ pub fn Game.uses(mut g: Game, kind: str, number: i64, only: Option<u64>) -> Vec<
     if kind == "film" {
         let reels = g.reels().list
         if whole(number) >= reels.len() { fail Refused { text: "LBA${g.number} has ${reels.len()} films here" } }
-        film = std.text.lower(reels[number.to_u64()].name)
+        film = hqr.reels.bare(reels[number.to_u64()].name)
     }
     g.learn()?
     let stage = g.scenes()?
@@ -586,7 +586,7 @@ priv fn Game.beyond(g: Game, kind: str, number: i64) -> Option<str> {
 
 /// Whether a step is one of those that `uses` is asked for.
 fn has(old: bool, s: hqr.script.Step, whose: hqr.script.Whose, kind: str, number: i64, film: str) -> bool {
-    if kind == "film" { return !s.words.is_empty() && std.text.lower(s.words) == film }
+    if kind == "film" { return !s.words.is_empty() && hqr.reels.bare(s.words) == film }
     worth(old, s, whose, kind) == .Some(number)
 }
 

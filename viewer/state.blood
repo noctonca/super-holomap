@@ -182,6 +182,13 @@ pub struct State {
     /// Whom the view is still to be moved to, and whether the open script was asked for from the guide.
     pub guide_seeks: bool = false
     pub guide_back: bool = false
+    /// What the steps of a chapter bring, and of which game and chapter; the pictures beside the chosen one's, and of which step.
+    pub gains: Vec<Gain> = []
+    pub gains_of: Option<(u64, u64)> = .None
+    pub gain_art: ui.ImageId = ui.ImageId.none()
+    pub gain_art_of: Option<(u64, u64)> = .None
+    /// What is open was opened from the guide, and Escape goes back to that.
+    pub lent: bool = false
     /// The chosen place of the holomap is told about beside it, and what there is to tell.
     pub carded: bool = false
     pub card: Option<Card> = .None
@@ -386,6 +393,7 @@ priv fn open(mut s: State, set: u64) {
     s.picked = s.tabs[set].picked
     s.find = .None
     s.alert = false
+    s.lent = false
     stop(mut s)
     leave(mut s)
 }

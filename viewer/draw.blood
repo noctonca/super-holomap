@@ -265,6 +265,7 @@ fn State.pressed(s: State, keys: str) -> Option<Msg> {
         "T" => .Some(.Folk),
         "D" => .Some(.Way(.Next(1))),
         "S" => .Some(if s.guide { Msg.Guide(.Script) } else { Msg.About(.Next(1)) }),
+        "1" if s.guide => .Some(.Guide(.See(0))),
         "L" => .Some(.About(.Other)),
         "H" => .Some(.Reveal),
         "C" => .Some(.Clear),

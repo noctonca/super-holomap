@@ -479,6 +479,7 @@ function campaign({ key, said, wait }) {
   wait(40)
   if (!chapter()) return `G opens no guide, but: ${named()}`
   let gone = 0, chapters = 0
+  const seen = new Set()
   const began = performance.now()
   key(R)
   wait(100)
@@ -500,6 +501,17 @@ function campaign({ key, said, wait }) {
       wait(100)
       if (chapter() !== now) return `R in ${now} gave: ${named()}`
       gone++
+      const step = named()
+      // What it brings opens, and Escape leads back to the guide.
+      for (const what of said().map(t => /(?:See|Play) it with (\d)$/.exec(t)?.[1]).filter(Boolean)) {
+        key(48 + Number(what))
+        wait(100)
+        if (chapter()) return `${what} in ${now} opens nothing: ${named()}`
+        key(ESCAPE)
+        wait(100)
+        if (chapter() !== now) return `Escape from ${what} in ${now} gave: ${named()}`
+        seen.add(`${now} ${step} ${what}`)
+      }
       const before = named()
       key(DOWN)
       wait(0)
@@ -513,7 +525,36 @@ function campaign({ key, said, wait }) {
   key(ESCAPE)
   wait(5000)
   if (named() !== globe) return `Escape from the campaign gave: ${named()}, not: ${globe}`
-  console.log(`same: the campaign leads to a place at each of its steps, the first in ${Math.round(first)} ms, in ${chapters + 1} chapters, and Escape back to the holomap`)
+  console.log(`same: the campaign leads to a place at each of its steps, the first in ${Math.round(first)} ms, in ${chapters + 1} chapters, to ${seen.size} things that Twinsen gets, and Escape back to the holomap`)
+}
+
+/** From the holomap, the first film that the guide has: it plays, and Escape leads back to the guide. Says what is wrong. */
+function shownBy({ key, said, wait }) {
+  const G = 103, DOWN = 63233
+  const named = () => said().join('|')
+  key(G)
+  wait(40)
+  for (let i = 0; i < 80; i++) {
+    const what = said().map(t => /^Film\. Play it with (\d)$/.exec(t)?.[1]).find(Boolean)
+    if (!what) {
+      const before = named()
+      key(DOWN)
+      wait(0)
+      if (named() === before) { key(RIGHT); wait(0) }
+      continue
+    }
+    const step = named()
+    key(48 + Number(what))
+    for (let i = 0; i < 400 && !/ 0:0[1-9] of /.test(named()); i++) wait(50)
+    if (!/ 0:0[1-9] of /.test(named())) return `a film from the guide gave: ${named()}`
+    key(ESCAPE)
+    wait(100)
+    if (!/Play it with/.test(named())) return `Escape from a film gave: ${named()}, not: ${step}`
+    key(ESCAPE)
+    console.log(`same: the guide's film ${what} plays, and Escape leads back to its step`)
+    return
+  }
+  return `no film in the guide, but: ${named()}`
 }
 
 /** The cards of the holomap's places: each place has one, and its lines lead to somewhere that Escape comes back from. Says what is wrong. */
@@ -1002,7 +1043,7 @@ for (const dir of only ? [] : process.argv.slice(2)) {
   if (picked.films.length) {
     const page = begin(files, picked.films)
     const rows = [...new Set(page.said())].filter(t => SETS[t])
-    const bad = !rows.includes('Films') ? 'no row for them' : cinema(page, dir, rows.indexOf('Films')) ?? compare(said().includes('Islands') ? 2 : 1, dir, picked.films)
+    const bad = !rows.includes('Films') ? 'no row for them' : cinema(page, dir, rows.indexOf('Films')) ?? compare(said().includes('Islands') ? 2 : 1, dir, picked.films) ?? shownBy(begin(files, picked.films))
     if (bad) { failed++; console.log(`DIFFERENT: films: ${bad}`) }
   }
   // A game with a holomap starts with it open.

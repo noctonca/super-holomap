@@ -1,0 +1,46 @@
+namespace viewer
+
+priv fn bringing() -> State {
+    let s = State { tabs: [
+        Tab { game: 2, name: "LBA2 rooms", title: "Rooms", kind: .Rooms, group: .Rooms, count: 3 },
+        Tab { game: 2, name: "LBA2 objects", title: "Objects", kind: .Models, group: .Models, count: 5 },
+        Tab { game: 2, name: "LBA2 films", title: "Films", kind: .Films, group: .Films, count: 2, names: ["SORT", "BU"] }
+    ], exploring: true, guide: true, picked: 2 }
+    s.gains = [Gain { step: 0, film: false, name: "Umbrella", to: .Some((1, 4)) }, Gain { step: 0, film: true, name: "SORT", to: .Some((2, 0)) }, Gain { step: 0, film: true, name: "GONE", to: .None }, Gain { step: 1, film: true, name: "BU", to: .Some((2, 1)) }]
+    s
+}
+
+test "the guide opens what its step brings, and Escape goes back to where it was" {
+    let s = bringing()
+    assert s.objects() == .Some(1) && s.gains_at(0).len() == 3 && s.gains_at(1).len() == 1
+    see_gain(mut s, 0)
+    assert (s.tab, s.picked) == (1, 4) && s.exploring && s.lent && s.spinning && !s.guide
+    back_to_guide(mut s)
+    assert (s.tab, s.picked) == (0, 2) && s.exploring && !s.lent
+    s.guide = true
+    see_gain(mut s, 1)
+    assert (s.tab, s.picked) == (2, 0) && s.lent && !s.spinning
+    // Another tab is a way of one's own.
+    open(mut s, 1)
+    assert !s.lent
+}
+
+test "what isn't here can't be opened" {
+    let s = bringing()
+    for k in [2u64, 3, 9] { see_gain(mut s, k) }
+    assert (s.tab, s.picked) == (0, 2) && s.guide && !s.lent
+}
+
+test "the other steps have what they bring in a line" {
+    let s = bringing()
+    assert in_short(s.gains_at(0)[..]) == "Umbrella, film SORT, film GONE" && in_short([]) == ""
+}
+
+test "a picture is laid into another, and what sticks out is left out" {
+    let out = viewer.look.clear(4, 4)
+    let small = viewer.render.Image { width: 2, height: 2, rgba: Vec.filled<u8>(16, 9) }
+    lay(mut out, small, out.width - 1, 1)
+    let set: u64 = 0
+    for b in out.rgba { if b == 9 { set += 1 } }
+    assert set == 8 && out.rgba[(out.width * 2 - 1) * 4] == 9
+}

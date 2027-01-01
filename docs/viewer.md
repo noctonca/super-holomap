@@ -79,7 +79,8 @@ does a film's sound have to be made before it starts: half a second for the intr
 
 The picture is where the sound is, so they stay together. LBA2's introduction has voices in three languages and is played in English, as
 the game does. LBA1's films light up out of the dark as in the game. Both games darken the last picture once a film is over; here it stays.
-LBA1's sound is four times as loud as its sound driver mixes it, which is quiet next to the rest here. The music that its films ask the game for isn't played with them.
+LBA1's sound is four times as loud as its sound driver mixes it, which is quiet next to the rest here. Two of its films, `FLUTE2` and `GLASS2`, ask the game for music, piece 26 of its MIDI, the flute: it is heard with them if `MIDI_SB.HQR` and
+`SAMPLE.OPL` are there, and as loud as the piece is under Sounds.
 
 **Credits**, in the same row, are the end credits of each game, with the same keys: who made it, everybody who walks past, and the music, which begins again
 when it ends. LBA1's are a scene of the game, number 119, that no way leads to: 2:30. LBA2's have a file of their own, `LBA2.HQR`: 1:53. One of
@@ -125,6 +126,8 @@ The chosen line also says in how many other scenes a script changes it. R goes t
 G, or "Guide" in the corner, tells the campaign itself, on the holomap, in rooms and over islands: what happens and why, one chapter at a time, so that you read no further than you want to.
 Left and Right turn to another chapter. A click on a step, or R, goes to where it happens, and Escape comes back to where the guide was opened. It also sets the story to just before that step: the storm is there or over, and people are where they are by then, doing
 what they do. Whom the step is about has a frame around them, or the spot where they will appear. S opens their script at the order that the step is in, with its words to read or to hear, and Escape then comes back to the guide.
+Under a step is what it brings: the films that are shown, with a still, and the things that Twinsen gets, turning. 1 to 4, or a click, opens one in its own tab, and Escape comes back to
+the step. A film that isn't in this copy is named all the same. What can be had at any time, like the gems, isn't there.
 How the story is at each step isn't in the files: it is worked out from what the scripts ask for on the way ([how that is checked](checks.md)), so what no step needs may be otherwise in a real game. The Story panel shows it, and sets it back.
 
 On the holomap a line goes through the places so far, as far as the chosen step: bright for its chapter, darker for those before. Up and Down go on and back with it, and the globe turns along. An island's plan

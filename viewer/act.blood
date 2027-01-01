@@ -12,7 +12,8 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     if viewer.find.keys(s, mut v) { return }
     let none = ui.Mods {}
     let groups = s.groups()
-    for i in 0..groups.len() { v.key(.Char { ch: '1' + i.to_u32() }, none, .Group(groups[i])) }
+    // With the guide open the digits are for what its step brings.
+    for i in 0..(if s.guide { 0 } else { groups.len() }) { v.key(.Char { ch: '1' + i.to_u32() }, none, .Group(groups[i])) }
     if s.two_games() { v.key(.Tab, none, .Switch) }
     v.key(.Char { ch: 'f' }, none, .Full)
     if s.reopens { v.key(.Char { ch: 'o' }, none, .Elsewhere) }
@@ -159,6 +160,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Peel(up) if s.tale is .Some(_) => narrate(mut s, .Row(if up { -1 } else { 1 })),
         .Peel(up) if s.panel is .Some(_) => about(mut s, .Turn(if up { -1 } else { 1 })),
         .All(top) if s.panel is .Some(_) => about(mut s, .To(if top { 0.0 } else { 1.0 })),
+        .Leave if s.lent => back_to_guide(mut s),
         .Leave => if !rise(mut s) { go_back(mut s) },
         .Find(key) => viewer.find.press(mut s, key),
         .Full => cmds.fullscreen(),

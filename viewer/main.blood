@@ -48,6 +48,7 @@ pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Spe
     viewer.wave.follow(mut p.s, p.sets[p.s.heard_set()], mut p.stage.heard)
     hear_film(mut p.s, mut p.stage)
     let _ = read_films(mut p.s, p.sets, mut p.stage)
+    let _ = read_gains(mut p.s, p.sets, mut p.stage)
     hear_credits(mut p.s, mut p.stage)
     hear_music(mut p.s, mut p.stage)
     let _ = read_music(mut p.s, p.sets, mut p.stage)
@@ -125,7 +126,7 @@ pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<
                 s.globe = .Some(move v)
             }
         } else { goes_to_step(mut s, n) }
-        while refresh(mut s, sets, mut sh, mut stage) {}
+        while refresh(mut s, sets, mut sh, mut stage) || read_gains(mut s, sets, mut stage) {}
     }
     if beside is .Some(.Card(_)) && s.globe is .Some(_) {
         s.guide = false

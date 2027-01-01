@@ -3,7 +3,7 @@
 - Words for the story's notes that have only a number: 52 in LBA1 and 63 in LBA2. `plot` says what each needs and what waits for it.
 - On an island, what is hidden at the place under the mouse, as in a room. `scene` has it, and so has the panel for who carries something.
 - On a place's card: what of the campaign happens in rooms that have no place of their own on the holomap, and what people carry.
-- In the guide: the film that a step plays, and the thing that Twinsen gets, turning; what the story doesn't need, apart from it; a setting that shows nothing past one's own chapter; and at last a tour that flies from step to step by itself.
+- In the guide: what the story doesn't need, apart from it; a setting that shows nothing past one's own chapter; and at last a tour that flies from step to step by itself.
 - The first step that is gone to takes 0.9 s on the page with LBA2, as the story of all steps is worked out then.
 - A short card for a person who is clicked: who it is, what hurts them, what they carry, and what they say, with the scripts behind it.
 - The action key always answers, also when nobody is near enough or has anything to say.

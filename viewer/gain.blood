@@ -1,0 +1,170 @@
+/// What the chosen step of the guide brings: the films that it shows, as stills, and the things that Twinsen gets, turning. Each
+/// opens in its own tab, and Escape comes back to the guide.
+namespace viewer
+
+/// The room for one, its picture, and what is free beside that.
+const GAIN_HIGH: u64 = 50
+const GAIN_W: u64 = 72
+const GAIN_H: u64 = 45
+const GAIN_SIDE: u64 = 10
+
+pub struct Gain {
+    pub step: u64
+    pub film: bool
+    pub name: str
+    /// The set and the thing of it, if it can be opened here.
+    pub to: Option<(u64, u64)>
+}
+
+/// What has been drawn of them: for which step and which of them, those that turn, and the films that have no still yet.
+struct Gained {
+    of: Option<(u64, u64)> = .None
+    strip: viewer.render.Image
+    turning: Vec<(u64, viewer.life_models.Life)> = []
+    waiting: Vec<u64> = []
+    from: u64 = 0
+}
+
+/// Those of a step, in their order.
+fn State.gains_at(s: State, step: u64) -> Vec<Gain> { [g.clone() for g in s.gains if g.step == step] }
+
+/// Reads what comes with the steps of the chosen one's chapter, if that isn't known yet.
+fn State.fill_gains(mut s: State, sets: Vec<hqr.gallery.Set>) {
+    if !s.guide { return }
+    let steps = hqr.campaign.steps(s.units())
+    let chapter = steps[std.num.min(s.guided(), steps.len() - 1)].chapter
+    if s.gains_of == .Some((s.game(), chapter)) { return }
+    let .Some(p) = s.scenes() else { return }
+    let out: Vec<Gain> = []
+    for i in 0..steps.len() {
+        if steps[i].chapter != chapter { continue }
+        for place in hqr.campaign.gains(s.units(), i) {
+            let .Some(scripts) = p.scripts_of(place.scene) else { continue }
+            match place.gain(scripts[..]) {
+                .Some(.Film(name)) => {
+                    let to: Option<(u64, u64)> = .None
+                    if s.set_of(.Films) is .Some(set) && s.tabs[set].names.find_index({ n => hqr.reels.bare(n) == name }) is .Some(k) { to = .Some((set, k)) }
+                    out.push(Gain { step: i, film: true, name, to })
+                }
+                .Some(.Thing(n)) => {
+                    let to: Option<(u64, u64)> = .None
+                    if s.objects() is .Some(set) && set < sets.len() && sets[set].cast is .Some(c) && c.slots.find_index({ o => o == n }) is .Some(k) { to = .Some((set, k)) }
+                    let name = p.teller.thing(n.to_i64())
+                    out.push(Gain { step: i, film: false, name: if name.is_empty() { "Object $n" } else { name }, to })
+                }
+                .None => {}
+            }
+        }
+    }
+    s.gains_of = .Some((s.game(), chapter))
+    s.gains = move out
+}
+
+/// The set of what can be carried.
+fn State.objects(s: State) -> Option<u64> {
+    for i in s.shown() { if s.tabs[i].kind == .Models && s.tabs[i].title == "Objects" { return .Some(i) } }
+    .None
+}
+
+/// Opens one of what the chosen step brings.
+fn see_gain(mut s: State, which: u64) {
+    let all = s.gains_at(s.guided())
+    if which >= all.len() { return }
+    let .Some(to) = all[which].to else { return }
+    if s.globe is .Some(v) { viewer.globe.keep(mut s.toured, s.leaf(s.picked), v) }
+    step_out(mut s, to.0, to.1, .None)
+    s.spinning = !all[which].film
+    s.lent = true
+}
+
+/// Back from what the guide had opened, to the guide.
+fn back_to_guide(mut s: State) {
+    go_back(mut s)
+    s.guide = s.has_guide()
+    s.guide_seeks = s.guide
+}
+
+/// Looks for the still of a film that the chosen step shows. True if there is more to do at once.
+fn read_gains(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage) -> bool needs { player.Player, std.sys.Clock } {
+    if !s.guide || !s.has_guide() { return false }
+    let until = std.sys.Clock.now() + READ_NS
+    for one in s.gains_at(s.guided()) {
+        let .Some(to) = one.to else { continue }
+        if !one.film || g.stills.of(to.0, to.1) is .Some(_) { continue }
+        while std.sys.Clock.now() < until {
+            match look_for_still(to.0, to.1, sets[to.0], mut g.stills, until) { .Looking => {}, .Coming | .Found => break }
+        }
+        return true
+    }
+    false
+}
+
+/// Draws and uploads the pictures beside the chosen step's films and things, if they are new or have turned. True if so.
+fn show_gains(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: Stage) -> bool needs { ui.WindowHost, std.sys.Clock } {
+    if !s.guide || !s.has_guide() { return false }
+    s.fill_gains(sets)
+    let of = (s.game(), s.guided())
+    let all = s.gains_at(of.1)
+    let now = std.sys.Clock.now()
+    let changed = false
+    if g.gained.of != .Some(of) {
+        g.gained = Gained { of: .Some(of), strip: viewer.look.clear(GAIN_W, std.num.max(all.len(), 1) * GAIN_HIGH), from: now }
+        for k in 0..all.len() {
+            let .Some(to) = all[k].to else { continue }
+            if all[k].film { g.gained.waiting.push(k) } else { g.gained.turning.push((k, viewer.life_models.begin(sets[to.0], to.1))) }
+        }
+        changed = true
+    }
+    let left: Vec<u64> = []
+    for k in g.gained.waiting {
+        let .Some(to) = all[k].to else { continue }
+        let .Some(i) = g.stills.of(to.0, to.1) else {
+            left.push(k)
+            continue
+        }
+        let d = viewer.look.DENSITY
+        if !g.stills.all[i].pixels.is_empty() {
+            viewer.render.shrink_to(mut g.gained.strip, opaque(g.stills.all[i].pixels, FILM_W, FILM_H), g.stills.all[i].palette, 0, k * GAIN_HIGH * d, GAIN_W * d, GAIN_H * d)
+            changed = true
+        }
+    }
+    g.gained.waiting = move left
+    let ms = if s.lively { (now - g.gained.from) / 1_000_000 } else { 0 }
+    for t in mut g.gained.turning {
+        let .Some(to) = all[t.0].to else { continue }
+        // One that can't be read has no picture.
+        let .Some(next) = (try t.1.draw(sets[to.0], to.1, ms, GAIN_H)).ok() ?? .None else { continue }
+        lay(mut g.gained.strip, next, (GAIN_W - GAIN_H) / 2 * viewer.look.DENSITY, t.0 * GAIN_HIGH * viewer.look.DENSITY)
+        changed = true
+    }
+    if changed {
+        s.gain_art = send(mut sh, s.gain_art, g.gained.strip)
+        s.gain_art_of = .Some(of)
+    }
+    changed
+}
+
+/// Puts a picture into another, at `(left, top)`, in place of what was there.
+fn lay(mut out: viewer.render.Image, image: viewer.render.Image, left: u64, top: u64) {
+    for y in 0..std.num.min(image.height, out.height.saturating_sub(top)) {
+        for x in 0..std.num.min(image.width, out.width.saturating_sub(left)) {
+            let (from, to) = ((y * image.width + x) * 4, ((top + y) * out.width + left + x) * 4)
+            for i in 0..4u64 { out.rgba[to + i] = image.rgba[from + i] }
+        }
+    }
+}
+
+/// What another step than the chosen one brings, in a line.
+fn in_short(all: [Gain]) -> str { std.text.join([if g.film { "film ${g.name}" } else { g.name.clone() } for g in all], ", ") }
+
+/// The chosen step's, one under the other.
+fn gain_rows(s: State, mut v: ui.View<Msg>, all: [Gain], x: u64, top: u64, wide: u64) {
+    if s.gain_art_of == .Some((s.game(), s.guided())) { at(mut v, "gain_art", x, top) { mut v => v.image("image", ui.Size { w: GAIN_W.to_f32(), h: (all.len * GAIN_HIGH).to_f32() }, s.gain_art) } }
+    for k in 0..all.len {
+        let (y, left) = (top + k * GAIN_HIGH, x + GAIN_W + GAIN_SIDE)
+        let what = if all[k].film { if all[k].to is .Some(_) { "Film. Play it with ${k + 1}" } else { "Film, which isn't here" } } else if all[k].to is .Some(_) { "He gets it. See it with ${k + 1}" } else { "He gets it" }
+        if all[k].to is .Some(_) { target(mut v, "gain$k", viewer.look.Area { x: x - 2, y: y - 1, w: wide + 4, h: GAIN_H + 2 }, if all[k].film { "Play the film ${all[k].name}" } else { "See: ${all[k].name}" }, false, .Guide(.See(k))) }
+        at(mut v, "gain_name$k", left, y + 4) { mut v => words(mut v, "words", clipped(all[k].name, wide - GAIN_W - GAIN_SIDE, GUIDE_FONT.to_f64()), GUIDE_FONT, viewer.look.INK, 0.0) }
+        at(mut v, "gain_what$k", left, y + 24) { mut v => words(mut v, "words", what, 13.0, viewer.look.VOICE, 0.0) }
+    }
+}

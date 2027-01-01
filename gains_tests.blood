@@ -1,0 +1,36 @@
+namespace hqr.campaign
+
+test "what a step brings belongs to a step that there is, and comes in the steps' order" {
+    for units in [hqr.model.Units.Lba1, hqr.model.Units.Lba2] {
+        let all = if units == .Lba1 { OLD_GAINS[..].to_vec() } else { NEW_GAINS[..].to_vec() }
+        let count = steps(units).len()
+        let (last, found): (u64, u64) = (1, 0)
+        for p in all {
+            assert p.0 >= last && p.0 <= count
+            last = p.0
+        }
+        for i in 0..count {
+            let here = gains(units, i).len()
+            assert here <= 4
+            found += here
+        }
+        assert found == all.len()
+    }
+}
+
+test "an order brings a film by its bare name, or a thing" {
+    let film = hqr.script.Step { at: 7, code: SHOWS, args: [], words: "verser.fla" }
+    let thing = hqr.script.Step { at: 9, code: FOUND, args: [22] }
+    let other = hqr.script.Step { at: 12, code: 1, args: [3] }
+    assert gain(film) is .Some(.Film(name)) && name == "VERSER"
+    assert gain(thing) is .Some(.Thing(n)) && n == 22
+    assert gain(other) is .None
+    let scripts = [hqr.script.Pair { life: [film.clone(), thing.clone(), other.clone()], track: [] }]
+    assert Place { step: 1, scene: 0, who: 0, byte: 9 }.gain(scripts[..]) is .Some(.Thing(_))
+    assert Place { step: 1, scene: 0, who: 0, byte: 12 }.gain(scripts[..]) is .None && Place { step: 1, scene: 0, who: 1, byte: 9 }.gain(scripts[..]) is .None
+}
+
+test "a film has one name however a script writes it" {
+    for called in ["BATEAU.FLA", "bateau.fla", "Bateau", "BATEAU"] { assert hqr.reels.bare(called) == "BATEAU" }
+    assert hqr.reels.bare("") == ""
+}

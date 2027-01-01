@@ -26,6 +26,7 @@ pub fn Game.tell_campaign(mut g: Game, chapter: Option<u64>, upto: Option<u64>, 
         if now != .Some(s.chapter) { out.push("Chapter ${s.chapter}:") }
         now = .Some(s.chapter)
         out.push("  ${i + 1}. ${s.words} [scene ${s.scene}${called(g.places[..], s.scene)}, ${g.who_in(g.known(s.scene)?, s.who)}, life, byte ${s.byte}: ${s.order}${if g.still(s)? { "" } else { ", but this copy has another order there" }}]")
+        g.tell_gains(i, "      ", mut out)?
     }
     if out.is_empty() { return ["No step of the campaign is in that scene."] }
     if out.len() > 1 && scene is .None { out.push("Where the scripts leave the order to the player this is one way. Ask `plot` with a step's scene for what it needs, and `script` with its byte for when it runs.") }
@@ -40,13 +41,28 @@ priv fn Game.tell_moment(mut g: Game, n: u64) -> Vec<str> fails { Refused } {
     g.learn()?
     if g.moments.is_empty() { g.moments = hqr.campaign.moments(units, [k.scripts.clone() for k in g.known], [hqr.plot.doors(k.scene) for k in g.known]) }
     let (s, m) = (steps[n - 1].clone(), g.moments[n - 1].clone())
-    let out = ["Step $n of ${steps.len()}: ${s.words}", "  scene ${s.scene}${called(g.places[..], s.scene)}, ${g.who_in(g.known(s.scene)?, s.who)}, life, byte ${s.byte}: ${s.order}", "Just before it, and all else as at the start:"]
+    let out = ["Step $n of ${steps.len()}: ${s.words}", "  scene ${s.scene}${called(g.places[..], s.scene)}, ${g.who_in(g.known(s.scene)?, s.who)}, life, byte ${s.byte}: ${s.order}"]
+    g.tell_gains(n - 1, "  ", mut out)?
+    out.push("Just before it, and all else as at the start:")
     for one in m.story.in_order() {
         let guess = if m.guessed.contains(one.0) { ", which the step asks for, but no order was found that does it" } else { "" }
         out.push("  ${g.fact(one.0)}: ${one.1}$guess")
     }
     out.push("This is worked out from what the orders on the way ask for. What nobody asks for may be otherwise in a game that got here. `story` with these values says who is there.")
     out
+}
+
+/// The films that come with a step and the things that Twinsen gets, each with its order.
+priv fn Game.tell_gains(g: Game, step: u64, before: str, mut out: Vec<str>) fails { Refused } {
+    for p in hqr.campaign.gains(g.units(), step) {
+        let k = g.known(p.scene)?
+        let what = match p.gain(k.scripts[..]) {
+            .Some(.Film(name)) => "film $name"
+            .Some(.Thing(n)) => "gets object $n: ${g.teller.thing(n.to_i64())}"
+            .None => "this copy has another order there"
+        }
+        out.push("$before$what [scene ${p.scene}${called(g.places[..], p.scene)}, ${g.who_in(k, p.who)}, life, byte ${p.byte}]")
+    }
 }
 
 /// Whether this copy has a step's order where it should be.

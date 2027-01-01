@@ -14,6 +14,13 @@ for game, copies in ((1, ['lba1-gog-dosbox']), (2, ['lba2-gog-dosbox', 'lba2-gog
         assert len(steps) > 25, said
         odd = [s for s in steps if 'another order' in s[2]]
         assert not odd, (copy, odd)
+        # The films and things that come with the steps: each is at its order, a thing has a name, and a film is there to be played.
+        brings = [line.strip() for line in said.splitlines() if line.startswith('      ')]
+        films = subprocess.run([sys.executable, 'scripts/try_mcp.py', server, f'{assets}/{copy}', 'films', json.dumps({'game': game})], capture_output=True, text=True, check=True).stdout
+        for line in brings:
+            m = re.match(r'(?:film (\w+)|gets object \d+: [^\[ ][^\[]*) \[scene \d+.*, life, byte \d+\]$', line)
+            assert m and (not m[1] or 'is not' in films or re.search(rf'\b{m[1]}\b', films)), (copy, line)
+        assert len(brings) == (32 if game == 1 else 54), (copy, len(brings))
         # The step that begins a chapter is the last of the one before.
         for (now, scene, order), after in zip(steps, steps[1:] + [None]):
             begins = game == 1 and order == 'LM_INC_CHAPTER' or order.startswith('LM_SET_VAR_GAME 253,')
@@ -33,4 +40,4 @@ for game, copies in ((1, ['lba1-gog-dosbox']), (2, ['lba2-gog-dosbox', 'lba2-gog
         there = [n for n in range(len(told)) if who[n]]
         away = [n + 1 for n, one in zip(there, lives) if not re.search(rf'^  {who[n]}: there', one, re.M)]
         assert set(away) <= set(AWAY[game]), (copy, 'away', away)
-        print(f"same: {len(steps)} steps of LBA{game}'s campaign are at their orders in {copy}, and each chapter begins where the one before ends; what each asks for comes about before it")
+        print(f"same: {len(steps)} steps of LBA{game}'s campaign are at their orders in {copy}, and each chapter begins where the one before ends; what each asks for comes about before it; so are its {len(brings)} films and things")
