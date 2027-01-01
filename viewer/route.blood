@@ -1,0 +1,113 @@
+/// The way that the story takes over the holomap: from place to place as the guide's steps have it, up to the chosen one.
+namespace viewer
+
+/// So much of a dash is drawn and so much left out, in points.
+const DASH: f64 = 7.0
+const DASH_GAP: f64 = 4.0
+
+/// Where each step of the campaign is on a page: an island on LBA2's globes, a place on a plan and on LBA1's globe.
+priv fn State.stops_of(s: State, page: viewer.globe.Page) -> Vec<Option<u64>> {
+    let out: Vec<Option<u64>> = []
+    for step in hqr.campaign.steps(s.units()) {
+        let found = page.stops.find_index({ o => o.to is .Scene(n, _) && n == step.scene })
+        if found is .None && page.planet is .Some(_) && !page.old && s.scenes() is .Some(p) && (try p.stage.scene(step.scene)).ok() is .Some(scene) { found = page.stops.find_index({ o => o.place == scene.island }) }
+        out.push(found)
+    }
+    out
+}
+
+fn State.route(mut s: State, index: u64) -> Vec<Option<u64>> {
+    let key = (s.game(), index)
+    for r in s.routes { if r.0 == key { return r.1.clone() } }
+    if index >= s.tabs[s.tab].pages.len() { return [] }
+    let all = s.stops_of(s.tabs[s.tab].pages[index])
+    s.routes.push((key, all.clone()))
+    all
+}
+
+/// Which of two stops a line goes between, each pair once, and whether it is of the chosen step's chapter. Up to step `last`. What
+/// happens elsewhere ends a line on a globe. On a plan there are only those of the chapter, as its streets would be full.
+fn legs(route: [Option<u64>], chapters: [u64], last: u64, plan: bool) -> Vec<(u64, u64, bool)> {
+    let out: Vec<(u64, u64, bool)> = []
+    let from: Option<u64> = .None
+    for i in 0..std.num.min(route.len(), last + 1) {
+        let now = chapters[i] == chapters[last]
+        if plan && !now { continue }
+        let .Some(to) = route[i] else {
+            if !plan { from = .None }
+            continue
+        }
+        if from is .Some(a) && a != to {
+            if out.find_index({ l => l.0 == a && l.1 == to || l.0 == to && l.1 == a }) is .Some(k) { out[k].2 = out[k].2 || now } else { out.push((a, to, now)) }
+        }
+        from = .Some(to)
+    }
+    out
+}
+
+/// Whether the way is on the holomap: from when the guide is open there, or has been gone on with.
+fn State.has_route(s: State) -> bool { s.guide || s.guided() > 0 }
+
+/// With the guide open the holomap shows where its chosen step is: on another globe or plan if it has to.
+fn State.faces_step(mut s: State) {
+    if s.globe is .None || !s.guide { return }
+    let at = s.guided()
+    let pages = s.tabs[s.tab].pages.len()
+    let .Some(here) = s.tabs[s.tab].pages.get_view(s.picked) else { return }
+    let plan = here.planet is .None
+    let order: Vec<u64> = [s.picked]
+    for i in 0..pages { if i != s.picked && (s.tabs[s.tab].pages[i].planet is .None) == plan { order.push(i) } }
+    for i in order {
+        let route = s.route(i)
+        if at >= route.len() { return }
+        let .Some(stop) = route[at] else { continue }
+        if i != s.picked { open_page(mut s, i, if s.globe is .Some(v) && v.above is .Some(_) { .Some(s.tabs[s.tab].pages[i].above) } else { .None }, false) }
+        let .Some(was) = s.globe else { return }
+        let v = was.clone()
+        v.go(s.tabs[s.tab].pages[i], stop)
+        s.globe = .Some(move v)
+        return
+    }
+}
+
+/// Draws the lines over the page's picture, the earlier ones darker.
+fn State.draw_route(mut s: State, set: hqr.gallery.Set, page: viewer.globe.Page, v: viewer.globe.View, box: viewer.look.Area, mut out: viewer.render.Image) {
+    if !s.has_route() || v.came is .Some(_) { return }
+    let steps = hqr.campaign.steps(s.units())
+    let all = legs(s.route(s.picked), [o.chapter for o in steps], std.num.min(s.guided(), steps.len() - 1), page.planet is .None)
+    let low = viewer.globe.name_box(box).y.to_f64() - 4.0
+    for now in [false, true] {
+        for l in all {
+            if l.2 != now { continue }
+            let points = v.way(set, page, l.0, l.1, box)
+            let gone = 0.0
+            for i in 1..points.len() {
+                let (.Some(a), .Some(b)) = (points[i - 1], points[i]) else { continue }
+                if a.1 > low || b.1 > low { continue }
+                gone = dashes(mut out, a, b, gone, if now { viewer.look.INK } else { viewer.look.VOICE })
+            }
+        }
+    }
+}
+
+/// A piece of a line that has gone on for so long before. Returns how long it is then.
+priv fn dashes(mut out: viewer.render.Image, a: (f64, f64), b: (f64, f64), gone: f64, colour: u32) -> f64 {
+    let scale = viewer.look.DENSITY.to_f64()
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+    let long = std.f64.sqrt(dx * dx + dy * dy)
+    let steps = std.num.max((long * scale).to_u64(), 1)
+    for i in 0..steps {
+        let t = i.to_f64() / steps.to_f64()
+        let at = gone + long * t
+        let dash = DASH + DASH_GAP
+        if at - (at / dash).to_i64().to_f64() * dash > DASH { continue }
+        let (cx, cy) = (((a.0 + dx * t) * scale).to_i64(), ((a.1 + dy * t) * scale).to_i64())
+        for py in cy - 1..=cy + 1 {
+            for px in cx - 1..=cx + 1 {
+                if px < 0 || py < 0 || px.to_u64() >= out.width || py.to_u64() >= out.height || viewer.explore.cut(px.to_u64(), py.to_u64(), out.width, out.height) { continue }
+                viewer.look.put(mut out, px.to_u64(), py.to_u64(), colour, 255)
+            }
+        }
+    }
+    gone + long
+}

@@ -129,3 +129,19 @@ priv fn name_row(mut out: viewer.render.Image, box: viewer.look.Area) {
     viewer.look.chip(mut out, a.x + 10, a.y + 10, "<")
     viewer.look.chip(mut out, a.x + a.w - 10 - viewer.look.chip_w(">"), a.y + 10, ">")
 }
+
+/// The way between two stops in the picture that was drawn last, in points of the view: over a globe, or straight on a plan.
+pub fn View.way(v: View, set: hqr.gallery.Set, p: Page, from: u64, to: u64, box: viewer.look.Area) -> Vec<Option<(f64, f64)>> {
+    if p.planet is .None { return [v.drawn_at(p, from), v.drawn_at(p, to)] }
+    let (wide, high) = canvas(box)
+    let (a, b) = (p.stops[from].place, p.stops[to].place)
+    let all: Vec<Option<(i64, i64)>> = if set.planet is .Some(g) { g.way(a, b, v.old_seen(high), wide, high) } else if set.atlas is .Some(atlas) { atlas.map.way(a, b, v.seen(p.planet ?? 0, high), wide, high) } else { [] }
+    let k = side(box).to_f64() / viewer.look.DENSITY.to_f64()
+    [if one is .Some(at) { Option.Some((at.0.to_f64() * k, at.1.to_f64() * k)) } else { .None } for one in all]
+}
+
+/// Where a plan's place is: those at one spot share an arrow, which is a little over it.
+priv fn View.drawn_at(v: View, p: Page, i: u64) -> Option<(f64, f64)> {
+    for spot in v.spots { if p.stops[spot.0].at == p.stops[i].at { return .Some((spot.1.to_f64(), (spot.2 + UP).to_f64())) } }
+    .None
+}

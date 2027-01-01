@@ -17,6 +17,8 @@ pub struct Game {
     teller: hqr.telling.Teller
     /// Every scene, once somebody asks about all of them.
     known: Vec<Known>
+    /// The story at each step of the campaign, once it was asked for.
+    moments: Vec<hqr.plot.Moment> = []
     plot: Option<hqr.plot.Plot> = .None
     /// For each scene what the holomap calls its place, and its island.
     places: Vec<(str, str)>

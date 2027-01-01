@@ -21,3 +21,20 @@ test "the chosen step is whole, and as much before it as there is room for" {
     assert first_shown([40, 50, 60], 0, 100) == 0 && first_shown([40, 50, 60], 1, 100) == 0 && first_shown([40, 50, 60], 2, 120) == 1
     assert first_shown([40, 200], 1, 100) == 1
 }
+
+test "the way goes from stop to stop, each once, and the chosen step's chapter is told apart" {
+    let route: [Option<u64>; 6] = [.Some(0), .Some(0), .Some(2), .None, .Some(1), .Some(2)]
+    let chapters: [u64; 6] = [1, 1, 1, 2, 2, 2]
+    assert legs(route[..], chapters[..], 1, false).is_empty()
+    assert legs(route[..], chapters[..], 2, false) == [(0, 2, true)]
+    // What is elsewhere ends the line.
+    assert legs(route[..], chapters[..], 5, false) == [(0, 2, false), (1, 2, true)]
+    // A plan has only its chapter.
+    assert legs(route[..], chapters[..], 5, true) == [(1, 2, true)] && legs(route[..], chapters[..], 3, true).is_empty()
+}
+
+test "the way over a globe stays over the ground" {
+    let all = hqr.roam.arc([1000.0, 0.0, 0.0], [0.0, 1000.0, 0.0])
+    assert all.len() == hqr.roam.WAY_POINTS + 1 && all[0] == (1000, 0, 0) && all[all.len() - 1] == (0, 1000, 0)
+    for p in all { assert p.0 * p.0 + p.1 * p.1 + p.2 * p.2 >= 998 * 998 }
+}

@@ -308,6 +308,7 @@ fn State.framed(s: State) -> Vec<Met> {
     if s.under is .Some(u) { some.push(u) }
     if s.near is .Some(who) { some.push((s.host, who)) }
     if s.panel is .Some(p) { some.push((s.host, p.who)) }
+    if s.step_met() is .Some(m) { some.push(m) }
     s.met.filter({ m => some.contains((m.host, m.who)) })
 }
 

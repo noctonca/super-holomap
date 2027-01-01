@@ -90,3 +90,10 @@ pub fn Point.next(p: Point, now: i64, by: i64, around: bool) -> i64 {
     for v in p.values { if v > now { return v } }
     if around { p.values[0] } else { now }
 }
+
+/// The same, the chapter first and then by number.
+pub fn Story.in_order(s: Story) -> Vec<(Fact, i64)> {
+    let out = s.set.clone()
+    out.sort_by({ a, b => order(a.0).cmp(order(b.0)) })
+    out
+}

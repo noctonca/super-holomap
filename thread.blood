@@ -157,7 +157,7 @@ priv fn Plot.leads(p: Plot, k: Known, before: u64, mut out: Vec<u64>) -> bool {
 }
 
 /// What has to be before one can get to a scene. Whence one comes was reached before.
-priv fn Plot.gets_to(p: Plot, scene: u64, mut out: Vec<u64>) {
+fn Plot.gets_to(p: Plot, scene: u64, mut out: Vec<u64>) {
     let .Some(a) = p.arrivals[scene] else { return }
     if a.from == scene { return }
     p.gets_to(a.from, mut out)

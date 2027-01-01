@@ -14,7 +14,7 @@ pub fn page_of_old(g: hqr.oldglobe.Globe) -> Page {
     Page { planet: .Some(0), stops: move stops, first: 0, old: true }
 }
 
-priv fn View.old_seen(v: View, high: u64) -> hqr.oldglobe.View {
+fn View.old_seen(v: View, high: u64) -> hqr.oldglobe.View {
     hqr.oldglobe.View { tilt: v.tilt >> 2, turn: v.turn >> 2, distance: v.distance(0), zoom: (LENS * high / HIGH).to_i64(), raise: (RAISE * high / HIGH).to_i64() }
 }
 

@@ -108,8 +108,18 @@ pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<
         while refresh(mut s, sets, mut sh, mut stage) {}
     }
     if guide is .Some(n) {
-        s.guide = s.has_guide()
         s.guides = [n, n]
+        // On the holomap its way there, and anywhere else the place itself.
+        if s.globe is .Some(_) {
+            s.guide = s.has_guide()
+            s.faces_step()
+            // A picture shows it there, and not on its way.
+            if s.globe is .Some(was) && s.page_here() is .Some(page) {
+                let v = was.clone()
+                let _ = v.pass(page, viewer.globe.RESTED_MS)
+                s.globe = .Some(move v)
+            }
+        } else { goes_to_step(mut s, n) }
         while refresh(mut s, sets, mut sh, mut stage) {}
     }
     plasma(mut s, mut sh, 0.0)

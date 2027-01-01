@@ -8,7 +8,7 @@ const GUIDE_LINE: u64 = 19
 /// Under the words of a step: the line with its place, and what is free before the next.
 const GUIDE_PLACE: u64 = 18
 const GUIDE_GAP: u64 = 10
-const GUIDE_KEYS: [(str, str); 4] = [("Esc", "Close"), ("PgDn", "Next"), ("<>", "Turn"), ("R", "Go")]
+const GUIDE_KEYS: [(str, str); 5] = [("Esc", "Close"), ("PgDn", "Next"), ("<>", "Turn"), ("S", "Script"), ("R", "Go")]
 
 @derive(Copy, Eq)
 pub enum Guiding {
@@ -21,6 +21,8 @@ pub enum Guiding {
     /// To the place of the chosen step, or of this one.
     Go
     To(u64)
+    /// The same, and opens the script that the step is in, at its order.
+    Script
 }
 
 /// Whether there is a campaign to tell about: in rooms, on islands and on the globe of a game whose scenes are there.
@@ -44,18 +46,21 @@ fn guide(mut s: State, how: Guiding) {
                 s.panel = .None
                 s.tale = .None
                 s.placing = false
+                s.faces_step()
             }
         }
         // Not into another chapter: that is for whoever asks for it.
         .Row(by) => {
             let to = if by < 0 { at.saturating_sub(1) } else { std.num.min(at + 1, steps.len() - 1) }
             if steps[to].chapter == steps[at].chapter { s.guides[game] = to }
+            s.faces_step()
         }
         .Chapter(by) => {
             let has = hqr.campaign.chapters(s.units())
             let i = has.find_index({ c => c == steps[at].chapter }) ?? 0
             let to = if by < 0 { i.saturating_sub(1) } else { std.num.min(i + 1, has.len() - 1) }
             s.guides[game] = steps.find_index({ p => p.chapter == has[to] }) ?? 0
+            s.faces_step()
         }
         .To(i) => {
             if i >= steps.len() { return }
@@ -74,9 +79,63 @@ fn guide(mut s: State, how: Guiding) {
                 if s.guide_went || s.tab == here.set && s.picked == here.pick { s.trail = move trail } else { s.came_by(move trail, here) }
                 s.guide_went = true
                 s.guide = true
+                s.guide_seeks = true
+                s.sets_moment(at)
             }
         }
+        .Script => {
+            guide(mut s, .Go)
+            if !s.guide_went || s.guide_set != .Some(at) { return }
+            let step = steps[at].clone()
+            let .Some(p) = s.scenes() else { return }
+            let .Some(scripts) = p.scripts_of(step.scene) else { return }
+            if step.who >= scripts.len() { return }
+            let .Some(n) = scripts[step.who].life.find_index({ o => o.at == step.byte }) else { return }
+            s.saying = .Some(Saying { scene: step.scene, who: step.who, step: n })
+            s.guide_back = true
+        }
     }
+}
+
+fn goes_to_step(mut s: State, n: u64) { guide(mut s, .To(n)) }
+
+/// The scripts of everybody in a scene, if they can be read.
+fn Scenes.scripts_of(p: Scenes, scene: u64) -> Option<Vec<hqr.script.Pair>> {
+    let (.Some(data), .Some(found)) = ((try p.stage.bytes(scene)).ok(), (try p.stage.scene(scene)).ok()) else { return .None }
+    (try hqr.script.read(data, found)).ok()
+}
+
+/// Sets the story to how it is just before a step, for everybody to live by.
+priv fn State.sets_moment(mut s: State, at: u64) {
+    let game: u64 = if s.game() == 1 { 0 } else { 1 }
+    if s.moments[game].is_empty() {
+        let .Some(p) = s.scenes() else { return }
+        let scripts = [p.scripts_of(n) ?? [] for n in 0..p.stage.len()]
+        let doors: Vec<Vec<u64>> = [if (try p.stage.scene(n)).ok() is .Some(scene) { hqr.plot.doors(scene) } else { [] } for n in 0..p.stage.len()]
+        s.moments[game] = hqr.campaign.moments(s.units(), scripts, doors)
+    }
+    if at >= s.moments[game].len() { return }
+    s.stories[game] = s.moments[game][at].story.clone()
+    s.retell()
+    s.guide_set = .Some(at)
+}
+
+/// Whom the chosen step is about, if its scene is the one of the open room.
+fn State.step_who(s: State) -> Option<u64> {
+    if !s.guide || s.tabs[s.tab].kind != .Rooms { return .None }
+    let steps = hqr.campaign.steps(s.units())
+    let step = steps[std.num.min(s.guided(), steps.len() - 1)].clone()
+    let .Some(p) = s.scenes() else { return .None }
+    if p.stage.room_of(step.scene) == .Some(s.picked) && (step.who > 0 || s.him) { .Some(step.who) } else { .None }
+}
+
+/// The same over an island: which of its scenes, and who.
+fn State.step_met(s: State) -> Option<(u64, u64)> {
+    if !s.guide || s.fly is .None { return .None }
+    let steps = hqr.campaign.steps(s.units())
+    let step = steps[std.num.min(s.guided(), steps.len() - 1)].clone()
+    let .Some(h) = s.hosts.find_index({ h => h.number == step.scene }) else { return .None }
+    .Some((h, step.who))
 }
 
 /// Whether an island is as it is later in the story by then: Citadel once the storm is over, Celebration once its statue has risen.
@@ -106,6 +165,7 @@ fn guide_keys(mut v: ui.View<Msg>) {
     v.key(.Right, none, .Guide(.Chapter(1)))
     v.key(.Enter, none, .Guide(.Go))
     v.key(.Char { ch: 'r' }, none, .Guide(.Go))
+    v.key(.Char { ch: 's' }, none, .Guide(.Script))
     v.key(.Space, none, .Heard)
 }
 
@@ -160,7 +220,7 @@ priv fn guide_panel(s: State, mut v: ui.View<Msg>) {
         let place = s.scene_name(steps[i].scene, s.late(steps[i])) ?? "scene ${steps[i].scene}, which can't be opened here"
         target(mut v, "guide$i", row, "${steps[i].words} Go to: $place", i == chosen, .Guide(.To(i)))
         for n in 0..lines[k].len() { at(mut v, "guide_line${i}_$n", x, y + 3 + n * GUIDE_LINE) { mut v => words(mut v, "words", lines[k][n], GUIDE_FONT, viewer.look.INK, 0.0) } }
-        at(mut v, "guide_place$i", x, y + 3 + lines[k].len() * GUIDE_LINE) { mut v => words(mut v, "words", clipped(place, right - x, 13.0), 13.0, viewer.look.VOICE, 0.0) }
+        at(mut v, "guide_place$i", x, y + 3 + lines[k].len() * GUIDE_LINE) { mut v => words(mut v, "words", clipped(if s.guide_set == .Some(i) && i == chosen { "$place, with the story as it is then" } else { place }, right - x, 13.0), 13.0, viewer.look.VOICE, 0.0) }
         y += highs[k]
     }
 }

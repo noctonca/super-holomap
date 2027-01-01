@@ -253,6 +253,10 @@ In Node, a step of a room with everybody walking takes about 3 ms at 1024 by 710
 
 `hurt-scenes` damages every scene 100 times; each copy has to be read or refused.
 
+**The campaign.** `scripts/campaign.py` asks the MCP server for each of the 96 steps: its order is in the files, and everything that the order asks of the story has come about by orders that run before it, with nothing guessed.
+Then it lets the scene live by that story for 100 rounds: of the 54 people that steps are about, at least 43 are there to be seen. The others only come once Twinsen is near, are nothing but a script, or are left by somebody who has to be beaten first.
+This found a step that hung on an order which never runs. What no step asks for isn't checked.
+
 **The story.** `plot.blood` says what each order that changes the story, or goes to another scene, has to be preceded by. `hqr-blood plots DIR 1000` checks that by a second way through the scripts (`dice.blood`):
 every scene goes on 1,000 times for 40 rounds from a story at random, and dice answer whatever isn't about the story. Each time such an order ran it had been foreseen, and all that it is
 said to need had been so in that visit: 4.6 million times in both games and LBA2's demo. 1,669 of the 1,798 orders foreseen in the two games came up; the others may be impossible, or only rare.

@@ -68,7 +68,12 @@ pub struct Known { pub fact: hqr.story.Fact, pub values: Values }
 
 /// What an order does that matters to the story of the whole game.
 @derive(Copy, Eq, Show)
-pub enum Deed { Changes(hqr.story.Fact, Change), Leaves(u64) }
+pub enum Deed {
+    Changes(hqr.story.Fact, Change)
+    Leaves(u64)
+    /// Neither: it was only asked for.
+    Else
+}
 
 /// An order that changes the story or goes to another scene: whose life it is in, and what every way to it has asked for. That was
 /// so when it was asked; somebody else may have changed it since. What the same life has set itself
@@ -246,10 +251,11 @@ priv fn Search.answers(s: Search, all: Vec<hqr.script.Pair>, setters: Vec<Vec<(u
 }
 
 /// Every order in a scene that changes the story or leaves the scene, in the order of its people and their lives. Those that nothing leads to are left out.
-pub fn turns(units: hqr.model.Units, all: Vec<hqr.script.Pair>) -> Vec<Turn> {
+/// The orders `also`, by who has them and at which byte, are among them whatever they do.
+pub fn turns(units: hqr.model.Units, all: Vec<hqr.script.Pair>, also: Vec<(u64, u64)> = []) -> Vec<Turn> {
     let s = Search { units, abouts: [], from: [], reached: [], known: [], waiting: [], queued: [] }
     let count: u64 = 0
-    let any_turn = false
+    let any_turn = !also.is_empty()
     for p in all {
         s.from.push(count)
         count += p.life.len()
@@ -314,7 +320,7 @@ pub fn turns(units: hqr.model.Units, all: Vec<hqr.script.Pair>) -> Vec<Turn> {
             let at = s.from[who] + n
             if !s.reached[at] { continue }
             let step: view hqr.script.Step = all[who].life[n]
-            let deed: Deed = if step.code == CHANGE_CUBE { .Leaves(step.args[0].to_u64()) } else if changes(units, step) is .Some(c) { .Changes(c.0, if c.1 is .Label(_) { .Label(labels(all[who].track)) } else { c.1 }) } else { continue }
+            let deed: Deed = if step.code == CHANGE_CUBE { .Leaves(step.args[0].to_u64()) } else if changes(units, step) is .Some(c) { .Changes(c.0, if c.1 is .Label(_) { .Label(labels(all[who].track)) } else { c.1 }) } else if also.contains((who, step.at)) { .Else } else { continue }
             let known: Vec<Known> = []
             for i in 0..wide {
                 let held = s.known[at * wide + i]

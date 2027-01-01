@@ -34,7 +34,7 @@ priv fn Game.when(g: Game, units: hqr.model.Units, known: Vec<hqr.plot.Known>) -
     "needs ${std.text.join(first, "; ")}${if rest.is_empty() { "" } else { "; and $rest" }}"
 }
 
-priv fn Game.does(g: Game, d: hqr.plot.Deed) -> str { match d { .Changes(f, c) => "${g.fact(f)} ${change_words(c)}", .Leaves(n) => "goes to scene $n" } }
+priv fn Game.does(g: Game, d: hqr.plot.Deed) -> str { match d { .Changes(f, c) => "${g.fact(f)} ${change_words(c)}", .Leaves(n) => "goes to scene $n", .Else => "goes on" } }
 
 /// An order that changes the story or goes elsewhere, with what is known by then.
 priv fn Game.event(g: Game, p: hqr.plot.Plot, e: hqr.plot.Event) -> str {

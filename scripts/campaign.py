@@ -3,6 +3,7 @@
 import json, re, subprocess, sys
 
 server, assets = sys.argv[1:]
+AWAY = {1: [4, 22, 29], 2: [12, 13, 16, 17, 26, 27, 54, 57]}
 for game, copies in ((1, ['lba1-gog-dosbox']), (2, ['lba2-gog-dosbox', 'lba2-gog-classic'])):
     for copy in copies:
         said = subprocess.run([sys.executable, 'scripts/try_mcp.py', server, f'{assets}/{copy}', 'campaign', json.dumps({'game': game})], capture_output=True, text=True, check=True).stdout
@@ -20,4 +21,16 @@ for game, copies in ((1, ['lba1-gog-dosbox']), (2, ['lba2-gog-dosbox', 'lba2-gog
             if begins and not last: sys.exit(f'{copy}: a chapter begins in scene {scene}, but chapter {now} goes on')
             if last and after and not begins: sys.exit(f'{copy}: nothing in scene {scene} ends chapter {now}')
             if order.startswith('LM_SET_VAR_GAME 253,') and after: assert int(order.split(',')[1]) == after[0], order
-        print(f"same: {len(steps)} steps of LBA{game}'s campaign are at their orders in {copy}, and each chapter begins where the one before ends")
+        # What a step asks for can come about by the orders before it, and whoever it is about is in the scene then, but for these:
+        # they come once Twinsen is near, are only a script, or are left by somebody who has to be beaten first. Releases differ in some.
+        ask = [x for n in range(1, len(steps) + 1) for x in ('campaign', json.dumps({'game': game, 'step': n}))]
+        told = subprocess.run([sys.executable, 'scripts/try_mcp.py', server, f'{assets}/{copy}', *ask], capture_output=True, text=True, check=True).stdout.split('== campaign')[1:]
+        guessed = [n + 1 for n, one in enumerate(told) if 'no order was found' in one]
+        assert len(told) == len(steps) and not guessed, (copy, 'guessed', guessed)
+        who = [int(re.search(r'(?:no\. (\d+)[^,]*|Twinsen), life, byte', one)[1] or 0) for one in told]
+        ask = [x for n, one in enumerate(told) if who[n] for x in ('story', json.dumps({'game': game, 'scene': steps[n][1], 'chapter': steps[n][0], 'notes': [{'number': int(a), 'value': int(b)} for a, b in re.findall(r'^  note (\d+).*?: (\d+)', one, re.M)]}))]
+        lives = subprocess.run([sys.executable, 'scripts/try_mcp.py', server, f'{assets}/{copy}', *ask], capture_output=True, text=True, check=True).stdout.split('== story')[1:]
+        there = [n for n in range(len(told)) if who[n]]
+        away = [n + 1 for n, one in zip(there, lives) if not re.search(rf'^  {who[n]}: there', one, re.M)]
+        assert set(away) <= set(AWAY[game]), (copy, 'away', away)
+        print(f"same: {len(steps)} steps of LBA{game}'s campaign are at their orders in {copy}, and each chapter begins where the one before ends; what each asks for comes about before it")

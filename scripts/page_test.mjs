@@ -479,8 +479,21 @@ function campaign({ key, said, wait }) {
   wait(40)
   if (!chapter()) return `G opens no guide, but: ${named()}`
   let gone = 0, chapters = 0
+  const began = performance.now()
+  key(R)
+  wait(100)
+  const first = performance.now() - began
+  if (first > 4000) return `the first step takes ${Math.round(first)} ms`
   for (;; chapters++) {
     const now = chapter()
+    // The script that the step is in, and back to the guide.
+    const script = 115
+    key(script)
+    for (let i = 0; i < 100 && !said().includes('What to do'); i++) wait(50)
+    if (!said().includes('What to do')) return `S in ${now} gave: ${named()}`
+    key(ESCAPE)
+    wait(0)
+    if (chapter() !== now) return `Escape from the script in ${now} gave: ${named()}`
     for (let i = 0; i < 20; i++) {
       if (/can't be opened/.test(named())) return `a step can't be gone to in ${now}`
       key(R)
@@ -500,7 +513,7 @@ function campaign({ key, said, wait }) {
   key(ESCAPE)
   wait(5000)
   if (named() !== globe) return `Escape from the campaign gave: ${named()}, not: ${globe}`
-  console.log(`same: the campaign leads to a place at each of its steps, in ${chapters + 1} chapters, and Escape back to the holomap`)
+  console.log(`same: the campaign leads to a place at each of its steps, the first in ${Math.round(first)} ms, in ${chapters + 1} chapters, and Escape back to the holomap`)
 }
 
 /** Words that stop everybody, and are heard only once that is asked for; and Twinsen put into a room of LBA2, moved, turned, asked for and taken away. Says what is wrong. */

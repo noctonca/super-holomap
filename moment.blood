@@ -1,0 +1,89 @@
+/// How far the story is at each step of the campaign, just before it happens. The files have no such thing, so this goes from step to
+/// step and lets come about what the way to each order asks for, by the orders that the plot has for it. What nobody asks for on
+/// the way stays as it was, though in the game it may have changed by then.
+namespace hqr.plot
+
+pub struct Moment {
+    pub story: hqr.story.Story
+    /// What the step asks for and no order was found for, or what had to be set back: both are guessed.
+    pub guessed: Vec<hqr.story.Fact> = []
+}
+
+/// The same while it goes on. `busy` has the events that are being made to happen.
+priv struct Going { story: hqr.story.Story, done: Vec<bool>, busy: Vec<u64> = [] }
+
+/// The moments of these steps, each a chapter, a scene, and who has the order there at which byte. `scripts` and `doors` are all scenes'.
+pub fn moments(units: hqr.model.Units, steps: Vec<(u64, u64, u64, u64)>, scripts: Vec<Vec<hqr.script.Pair>>, doors: Vec<Vec<u64>>) -> Vec<Moment> {
+    let p = plot(units, [turns(units, scripts[n], [(s.2, s.3) for s in steps if s.1 == n]) for n in 0..scripts.len()], doors)
+    let now = Going { story: hqr.story.Story {}, done: Vec.filled<bool>(p.events.len(), false) }
+    let out: Vec<Moment> = []
+    for s in steps {
+        now.story.changes(units, .Chapter, s.0.to_i64())
+        let guessed: Vec<hqr.story.Fact> = []
+        if p.events.find_index({ e => e.scene == s.1 && e.turn.who == s.2 && e.turn.byte == s.3 }) is .Some(i) {
+            for k in p.events[i].turn.known {
+                if k.fact == .Chapter || p.meet(mut now, scripts, k) { continue }
+                guessed.push(k.fact)
+                now.story.changes(units, k.fact, k.values.least())
+            }
+            out.push(Moment { story: now.story.clone(), guessed: move guessed })
+            p.happens(mut now, scripts, i)
+        } else { out.push(Moment { story: now.story.clone() }) }
+    }
+    out
+}
+
+/// The lowest of them.
+fn Values.least(s: Values) -> i64 {
+    for v in 0..=OTHERS.to_i64() { if s.has(v) { return v } }
+    0
+}
+
+/// Lets come about what is asked for, if it isn't so. False if no order does that.
+priv fn Plot.meet(p: Plot, mut now: Going, scripts: Vec<Vec<hqr.script.Pair>>, k: Known) -> bool {
+    if k.fact == .Chapter || k.values.has(now.story.value(p.units, k.fact)) { return true }
+    if by_itself(p.units, k.fact) || !p.facts.contains(k.fact) { return false }
+    // The lowest value that is enough, as most things go up step by step, by the order that can be there first and hasn't run.
+    let best: Option<(i64, u64, u64)> = .None
+    for i in 0..p.events.len() {
+        let .Changes(fact, change) = p.events[i].turn.deed else { continue }
+        let .Some(round) = p.events[i].round else { continue }
+        if fact != k.fact || now.done[i] || now.busy.contains(i) { continue }
+        let after = change.on(only(now.story.value(p.units, fact))).both(k.values)
+        if after.is_none() { continue }
+        let one = (after.least(), round, i)
+        if best is .None || best is .Some(b) && (one.0 < b.0 || one.0 == b.0 && round < b.1) { best = .Some(one) }
+    }
+    let .Some((_, _, i)) = best else { return false }
+    now.busy.push(i)
+    for need in p.events[i].turn.known { if need.fact != k.fact { let _ = p.meet(mut now, scripts, need) } }
+    let _ = now.busy.pop() ?? 0
+    p.happens(mut now, scripts, i)
+    if k.values.has(now.story.value(p.units, k.fact)) { return true }
+    // What was added to isn't enough yet.
+    p.meet(mut now, scripts, k)
+}
+
+/// An order runs, and with it all that change the story before and after it with no question between.
+priv fn Plot.happens(p: Plot, mut now: Going, scripts: Vec<Vec<hqr.script.Pair>>, i: u64) {
+    let e: view Event = p.events[i]
+    let life: view Vec<hqr.script.Step> = scripts[e.scene][e.turn.who].life
+    let (from, to) = (e.turn.step, e.turn.step)
+    while from > 0 && goes_through(life[from - 1]) { from -= 1 }
+    while to + 1 < life.len() && goes_through(life[to]) { to += 1 }
+    for n in 0..p.events.len() {
+        let o: view Event = p.events[n]
+        if o.scene != e.scene || o.turn.who != e.turn.who || o.turn.step < from || o.turn.step > to || now.done[n] { continue }
+        now.done[n] = true
+        let .Changes(fact, change) = o.turn.deed else { continue }
+        // The steps themselves say which chapter it is.
+        if fact == .Chapter { continue }
+        let was = now.story.value(p.units, fact)
+        now.story.changes(p.units, fact, match change { .To(v) => v, .By(by) => std.num.max(was + by, 0), .Label(all) => all.least() })
+    }
+}
+
+/// Whether the order after this one always comes next.
+priv fn goes_through(s: hqr.script.Step) -> bool {
+    s.asked is .None && s.jump is .None && s.code != 0 && s.code != RETURN && s.code != END_PART && s.code != END_LIFE
+}

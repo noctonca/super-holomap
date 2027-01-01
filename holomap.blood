@@ -308,6 +308,20 @@ pub fn Holomap.spot(h: Holomap, place: u64, view: View, width: u64, height: u64)
     .Some((q.x + (width / 2).to_i64(), q.y + (height / 2).to_i64() - e.raise))
 }
 
+/// The way from one place to another in a globe's picture, point by point; none for what is on the far side.
+pub fn Holomap.way(h: Holomap, from: u64, to: u64, view: View, width: u64, height: u64) -> Vec<Option<(i64, i64)>> {
+    if from >= h.places.len() || to >= h.places.len() { return [] }
+    let e = eye(view)
+    let (a, b) = (h.places[from].around(0), h.places[to].around(0))
+    let out: Vec<Option<(i64, i64)>> = []
+    for p in hqr.roam.arc([a.x.to_f64(), a.y.to_f64(), a.z.to_f64()], [b.x.to_f64(), b.y.to_f64(), b.z.to_f64()]) {
+        let at = e.turned.rotate(hqr.model.Point { x: p.0, y: p.1, z: p.2 })
+        let q = hqr.model.through_lens(at.x, at.y, e.at.z - at.z, e.zoom)
+        out.push(if at.z <= 0 || !q.ok { .None } else { .Some((q.x + (width / 2).to_i64(), q.y + (height / 2).to_i64() - e.raise)) })
+    }
+    out
+}
+
 /// The tilt and turn that have a place nearest to the middle of the picture, in steps of 64, as the game finds them.
 pub fn Holomap.facing(h: Holomap, place: u64, view: View) -> (i64, i64) {
     let best: (i64, i64) = (0, 0)

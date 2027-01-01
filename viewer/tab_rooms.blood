@@ -87,6 +87,13 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
         s.open_line(a)
         changed = true
     }
+    if s.guide_seeks {
+        s.guide_seeks = false
+        let was = s.view.clone()
+        s.see_step()
+        // The next picture is drawn from there.
+        if s.view != was { changed = true }
+    }
     let marks = s.marks()
     // Around somebody who walks, only the old and the new mark are drawn again, unless one is over the picture's edge.
     if g.marked != marks {

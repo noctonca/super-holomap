@@ -134,3 +134,26 @@ pub fn beside(spots: [(i64, i64)], from: u64, way: Way) -> Option<u64> {
     }
     best
 }
+
+/// So many points are there on the way between two places of a globe.
+pub const WAY_POINTS: u64 = 40
+/// In its middle the way is higher than the ground by this part of how far it goes.
+const WAY_HIGH: f64 = 0.12
+
+/// The shortest way over a globe between two points, seen from its middle, from the one to the other.
+pub fn arc(a: [f64; 3], b: [f64; 3]) -> Vec<(i64, i64, i64)> {
+    let (from, to) = (length(a), length(b))
+    let far = length([a[0] - b[0], a[1] - b[1], a[2] - b[2]])
+    let out: Vec<(i64, i64, i64)> = []
+    for i in 0..=WAY_POINTS {
+        let t = i.to_f64() / WAY_POINTS.to_f64()
+        let p: [f64; 3] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+        let high = from + (to - from) * t + far * WAY_HIGH * 4.0 * t * (1.0 - t)
+        // Right through the middle there is no shortest way.
+        let k = high / std.num.max(length(p), 1.0)
+        out.push(((p[0] * k).to_i64(), (p[1] * k).to_i64(), (p[2] * k).to_i64()))
+    }
+    out
+}
+
+priv fn length(p: [f64; 3]) -> f64 { std.f64.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) }

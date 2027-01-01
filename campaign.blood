@@ -30,7 +30,7 @@ const OLD: [Step; 32] = [
     Step { chapter: 5, scene: 41, who: 37, byte: 32, order: "LM_INC_CHAPTER", words: "In the Temple of Bù in the desert he finds the Book of Bù." },
     Step { chapter: 6, scene: 36, who: 1, byte: 97, order: "LM_SET_HOLO_POS 21", words: "Who came back from there has to be the Heir. What his family left for him is below his own house." },
     Step { chapter: 6, scene: 21, who: 0, byte: 127, order: "LM_INC_CHAPTER", words: "Its secret room needs a key, and the pirate LeBorgne had stolen that. The museum on Proxima Island has his things." },
-    Step { chapter: 7, scene: 48, who: 1, byte: 135, order: "LM_SET_HOLO_POS 12", words: "A forger on Proxima Island makes him a red card for closed doors." },
+    Step { chapter: 7, scene: 48, who: 1, byte: 157, order: "LM_FOUND_OBJECT 8", words: "A forger on Proxima Island makes him a red card for closed doors." },
     Step { chapter: 7, scene: 43, who: 0, byte: 193, order: "LM_INC_CHAPTER", words: "By night he takes the pirate flag and the ancestral key from the museum." },
     Step { chapter: 9, scene: 21, who: 0, byte: 162, order: "LM_SET_HOLO_POS 45", words: "In the secret room, with the Book of Bù, he learns of three Runic Stones, and two places are marked." },
     Step { chapter: 9, scene: 45, who: 2, byte: 176, order: "LM_FOUND_OBJECT 17", words: "One stone gives him the Magic Flute." },
@@ -124,4 +124,9 @@ pub fn chapters(units: hqr.model.Units) -> Vec<u64> {
     let out: Vec<u64> = []
     for s in steps(units) { if out.is_empty() || out[out.len() - 1] != s.chapter { out.push(s.chapter) } }
     out
+}
+
+/// How far the story is just before each step, from all scenes' lives and ways out.
+pub fn moments(units: hqr.model.Units, scripts: Vec<Vec<hqr.script.Pair>>, doors: Vec<Vec<u64>>) -> Vec<hqr.plot.Moment> {
+    hqr.plot.moments(units, [(s.chapter, s.scene, s.who, s.byte) for s in steps(units)], scripts, doors)
 }

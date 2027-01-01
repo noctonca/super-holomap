@@ -123,7 +123,12 @@ it: the chapter alone doesn't give Twinsen what he would have by then.
 The chosen line also says in how many other scenes a script changes it. R goes to the next of them, where Y opens the story with the same line chosen, and Escape comes back.
 
 G, or "Guide" in the corner, tells the campaign itself, on the holomap, in rooms and over islands: what happens and why, one chapter at a time, so that you read no further than you want to.
-Left and Right turn to another chapter. A click on a step, or R, goes to where it happens, and Escape comes back to where the guide was opened. The words are this project's
+Left and Right turn to another chapter. A click on a step, or R, goes to where it happens, and Escape comes back to where the guide was opened. It also sets the story to just before that step: the storm is there or over, and people are where they are by then, doing
+what they do. Whom the step is about has a frame around them, or the spot where they will appear. S opens their script at the order that the step is in, with its words to read or to hear, and Escape then comes back to the guide.
+How the story is at each step isn't in the files: it is worked out from what the scripts ask for on the way ([how that is checked](checks.md)), so what no step needs may be otherwise in a real game. The Story panel shows it, and sets it back.
+
+On the holomap a line goes through the places so far, as far as the chosen step: bright for its chapter, darker for those before. Up and Down go on and back with it, and the globe turns along. An island's plan
+shows only the chapter's own way. The line stays when the guide is closed, until the guide is back at its first step. The words are this project's
 own, and each step is tied to the order of a script that runs at that moment; where the game leaves the order to you, it is one way through. It doesn't set the story: that is Y.
 
 Some orders aren't run, and the panel says so beside them:

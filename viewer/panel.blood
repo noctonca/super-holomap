@@ -452,7 +452,29 @@ fn State.marks(s: State) -> Vec<Vec<(f64, f64)>> {
     if s.near is .Some(who) && who < s.people.len() { out.push(s.people[who].corners.clone()) }
     if s.nook is .Some(n) && n < s.nooks.len() { out.push(s.nooks[n].corners.clone()) }
     if s.panel is .Some(p) && s.near != .Some(p.who) && p.who < s.people.len() { out.push(s.people[p.who].corners.clone()) }
+    if s.step_who() is .Some(who) && s.near != .Some(who) && who < s.people.len() && s.has_body(who) { out.push(s.people[who].corners.clone()) }
     out
+}
+
+/// Whether there is something to see of them, now or once Twinsen comes: it isn't only a script.
+priv fn State.has_body(s: State, who: u64) -> bool {
+    if s.people[who].seen || who == 0 { return s.people[who].seen }
+    let .Some(c) = s.cast else { return false }
+    let .Some(p) = s.scenes() else { return false }
+    !(p.stage.look(c.scene, who - 1) is .Nothing)
+}
+
+/// Moves the view so that whom the guide tells of is beside its panel.
+fn State.see_step(mut s: State) {
+    let .Some(who) = s.step_who() else { return }
+    let .Some(v) = s.view else { return }
+    if who >= s.people.len() || !s.has_body(who) { return }
+    let c = s.people[who].corners[6]
+    let view = s.layout.view()
+    let free = view.w.to_f64() - s.layout.panel(false).w.to_f64()
+    let (x, y) = v.over(c.0, c.1)
+    if x > 30.0 && x < free - 30.0 && y > 40.0 && y < view.h.to_f64() - 20.0 { return }
+    s.view = .Some(v.pan(x - free / 2.0, y - view.h.to_f64() / 2.0))
 }
 
 /// Moves the view so that somebody is in it, and the panel to the other side if they are still behind it.

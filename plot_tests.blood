@@ -81,3 +81,18 @@ test "one chapter more, and then one more, still rest on the chapter that was as
     assert t.len() == 2 && t[0].known == [Known { fact: .Chapter, values: only(2) }] && t[1].known == [Known { fact: .Chapter, values: only(3) }]
     assert plot(.Lba1, [t], [[]]).way(Known { fact: .Chapter, values: only(4) }) is .None
 }
+
+test "before a step the story is as the orders on the way leave it, and what none does is guessed" {
+    // No. 1: if note 5 is 1, note 6 becomes 1. That is the first step, and the same scene with note 6 at 1 the second.
+    let asks: Vec<u8> = [12, 15, 5, 0, 1, 0, 12, 0, 36, 6, 1, 0, 0]
+    let then: Vec<u8> = [12, 15, 6, 0, 1, 0, 12, 0, 36, 7, 1, 0, 0]
+    let steps: Vec<(u64, u64, u64, u64)> = [(1, 0, 1, 8), (2, 0, 2, 8)]
+    let all = scene_of(.Lba2, [[36, 5, 1, 0, 0], asks.clone(), then.clone()])?
+    let m = moments(.Lba2, steps, [all], [[]])
+    assert m.len() == 2 && m[0].guessed.is_empty() && m[1].guessed.is_empty()
+    assert m[0].story.in_order() == [(hqr.story.Fact.Chapter, 1), (hqr.story.Fact.Note(5), 1)]
+    assert m[1].story.in_order() == [(hqr.story.Fact.Chapter, 2), (hqr.story.Fact.Note(5), 1), (hqr.story.Fact.Note(6), 1)]
+    let none_does = scene_of(.Lba2, [[0], asks, then])?
+    let n = moments(.Lba2, steps, [none_does], [[]])
+    assert n[0].guessed == [hqr.story.Fact.Note(5)] && n[0].story.value(.Lba2, .Note(5)) == 1
+}

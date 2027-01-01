@@ -138,7 +138,11 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Guide(how) => guide(mut s, how),
         .Leave if s.guide => s.guide = false,
         .Peel(up) if s.guide => guide(mut s, .Row(if up { -1 } else { 1 })),
-        .Leave if s.panel is .Some(_) => s.panel = .None,
+        .Leave if s.panel is .Some(_) => {
+            s.panel = .None
+            if s.guide_back { s.guide = s.has_guide() }
+            s.guide_back = false
+        }
         .Leave if s.tale is .Some(_) => s.tale = .None,
         .Peel(up) if s.tale is .Some(_) => narrate(mut s, .Row(if up { -1 } else { 1 })),
         .Peel(up) if s.panel is .Some(_) => about(mut s, .Turn(if up { -1 } else { 1 })),

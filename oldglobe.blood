@@ -272,6 +272,24 @@ pub fn Globe.spot(g: Globe, place: u64, view: View, width: u64, height: u64, abo
     .Some((q.x + (width / 2).to_i64(), q.y + (height / 2).to_i64() - view.raise))
 }
 
+/// The way from one place to another, as `hqr.holomap.Holomap.way`.
+pub fn Globe.way(g: Globe, from: u64, to: u64, view: View, width: u64, height: u64) -> Vec<Option<(i64, i64)>> {
+    if from >= g.map.places.len() || to >= g.map.places.len() { return [] }
+    let (p, q, e) = (g.map.places[from], g.map.places[to], eye(view))
+    let (a, b) = (hqr.old.over(p.tilt, p.turn, RADIUS + p.height), hqr.old.over(q.tilt, q.turn, RADIUS + q.height))
+    let out: Vec<Option<(i64, i64)>> = []
+    for one in hqr.roam.arc([a.x.to_f64(), a.y.to_f64(), a.z.to_f64()], [b.x.to_f64(), b.y.to_f64(), b.z.to_f64()]) {
+        let at = e.turned(hqr.old.Point { x: one.0, y: one.1, z: one.2 })
+        if at.z <= 0 {
+            out.push(.None)
+            continue
+        }
+        let on = e.see(at)
+        out.push(.Some((on.x + (width / 2).to_i64(), on.y + (height / 2).to_i64() - view.raise)))
+    }
+    out
+}
+
 /// From where the planet is seen `ms` after it began to turn from one place to another.
 pub fn turned(from: (i64, i64), to: (i64, i64), ms: u64) -> (i64, i64) {
     let ticks = ms / TICK_MS

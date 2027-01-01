@@ -125,7 +125,7 @@ priv fn globe_keys(mut v: ui.View<Msg>) {
 struct Toured {
     plan: Option<(u64, hqr.holomap.Plan)> = .None
     behind: Option<viewer.render.Image> = .None
-    last: Option<(u64, (i64, i64, u64), Option<u64>, (bool, u64))> = .None
+    last: Option<((u64, u64), (i64, i64, u64), (Option<u64>, Option<u64>), (bool, u64))> = .None
 }
 
 /// The same for the globe or plan that is open, or is opening. All of it goes by the clock.
@@ -135,11 +135,12 @@ priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g:
         open_page(mut s, s.picked, if viewer.globe.left_at(s.toured, s.leaf(s.picked)) is .Some(l) { l.above } else { .None }, false)
         g.ticked = .None
         g.toured = Toured {}
+        s.faces_step()
     }
     let .Some(was) = s.globe else { return false }
     let v = was.clone()
     let index = s.picked
-    let box = s.layout.view()
+    let box = s.globe_box()
     let now = std.sys.Clock.now()
     let from = s.moved_ns / 1_000_000
     if s.lively && g.ticked is .Some(then) { s.moved_ns += now - then }
@@ -163,7 +164,8 @@ priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g:
         .None => {}
     }
     let changed = s.say(s.of_page(page, v.chosen))
-    let seen = (index, (v.tilt, v.turn, v.zoom), v.chosen, (v.hurries(), v.tick()))
+    let to: Option<u64> = if s.has_route() { .Some(s.guided()) } else { .None }
+    let seen = ((index, box.w), (v.tilt, v.turn, v.zoom), (v.chosen, to), (v.hurries(), v.tick()))
     if g.toured.last == .Some(seen) { return changed || way is .Some(_) }
     g.toured.last = .Some(seen)
     let image = draw_page(set, page, mut v, box, mut g.toured, index, s) catch {
@@ -173,9 +175,32 @@ priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g:
             return true
         }
     }
+    s.draw_route(set, page, v, box, mut image)
+    if box.w < s.layout.view().w { image = beside_panel(image, s.layout.view()) }
     s.globe = .Some(move v)
     s.room = send(mut sh, s.room, image)
     true
+}
+
+/// The room for the globe or plan: beside the guide, if that is open.
+fn State.globe_box(s: State) -> viewer.look.Area {
+    let view = s.layout.view()
+    if s.guide { viewer.look.Area { w: s.layout.panel(false).x - view.x, ..view } } else { view }
+}
+
+/// A picture that is less wide than the view, at its left, and the rest as dark as the sky.
+priv fn beside_panel(image: viewer.render.Image, view: viewer.look.Area) -> viewer.render.Image {
+    let (width, height) = (view.w * viewer.look.DENSITY, view.h * viewer.look.DENSITY)
+    let out = viewer.render.framed([0], 1, std.num.max(width, height), [0, 0, 0], width, height)
+    for y in 0..std.num.min(height, image.height) {
+        for x in 0..std.num.min(width, image.width) {
+            let (from, to) = ((y * image.width + x) * 4, (y * width + x) * 4)
+            // Its own round corners aren't the view's.
+            if image.rgba[from + 3] == 0 { continue }
+            for k in 0..3u64 { out.rgba[to + k] = image.rgba[from + k] }
+        }
+    }
+    out
 }
 
 priv fn draw_page(set: hqr.gallery.Set, page: viewer.globe.Page, mut v: viewer.globe.View, box: viewer.look.Area, mut kept: Toured, index: u64, s: State) -> viewer.render.Image fails { hqr.gallery.Fault } {
@@ -240,7 +265,7 @@ priv fn State.around(s: State, x: u64, y: u64) -> viewer.look.Area { viewer.look
 priv fn places(s: State, mut v: ui.View<Msg>) {
     let .Some(globe) = s.globe else { return }
     let .Some(page) = s.page_here() else { return }
-    let view = s.layout.view()
+    let view = s.globe_box()
     let tint = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 0.6)), radius: 5.0 })
     for spot in globe.spots {
         let (i, x, y) = spot

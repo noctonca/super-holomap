@@ -174,6 +174,15 @@ pub struct State {
     /// It has led somewhere since it was opened.
     pub guide_went: bool = false
     pub guides: Vec<u64> = [0, 0]
+    /// The story at each step of the campaign, once one was gone to. By game.
+    pub moments: Vec<Vec<hqr.plot.Moment>> = [[], []]
+    /// The step that the story was set to last, if nobody has changed it since.
+    pub guide_set: Option<u64> = .None
+    /// Whom the view is still to be moved to, and whether the open script was asked for from the guide.
+    pub guide_seeks: bool = false
+    pub guide_back: bool = false
+    /// Where each step is on a page of the holomap, once that was open, by the page and its game.
+    pub routes: Vec<((u64, u64), Vec<Option<u64>>)> = []
     /// For each game what lives change of the story and in which scenes, once that was looked for; and what of it was last
     /// gone after, and to which scene.
     pub turning: Vec<Vec<(hqr.story.Fact, Vec<u64>)>> = [[], []]
@@ -395,6 +404,8 @@ priv fn leave(mut s: State) {
     if s.exploring { stop(mut s) }
     s.exploring = false
     s.guide = false
+    s.guide_seeks = false
+    s.guide_back = false
     s.came = .None
     s.spinning = false
     s.motions = []

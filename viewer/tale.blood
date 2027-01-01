@@ -101,7 +101,8 @@ priv fn put(mut s: State, i: u64, by: i64, around: bool) {
 }
 
 /// Everybody begins to live again, by the story as it is now.
-priv fn State.retell(mut s: State) {
+fn State.retell(mut s: State) {
+    s.guide_set = .None
     s.retold = true
     s.walks = true
     s.folk = true
