@@ -12,12 +12,15 @@ jobs=
 also() { "$@" & jobs="$jobs $!"; }
 # Two builds at once in a folder of Blood's stop each other.
 blood() {
+    : > build/began
     "${BLOOD:-$HOME/.blood/bin/blood}" build hqr.main -o build/hqr-blood
     "${BLOOD:-$HOME/.blood/bin/blood}" build app.main -o build/viewer
     "${BLOOD:-$HOME/.blood/bin/blood}" build reel.main -o build/reel
     "${BLOOD:-$HOME/.blood/bin/blood}" build listen.main -o build/music
     "${BLOOD:-$HOME/.blood/bin/blood}" build agent.main -o build/super-holomap-mcp
     scripts/page.sh
+    # Blood leaves alone what a change doesn't reach. It is as new as the code was when this began, which ship.sh asks for.
+    touch -r build/began build/hqr-blood build/viewer build/reel build/music build/super-holomap-mcp build/page/viewer.wasm
 }
 rust() {
     cargo build -q --manifest-path rust/Cargo.toml --release
