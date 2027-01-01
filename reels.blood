@@ -10,6 +10,8 @@ pub struct Reel {
     pub old: bool
     pub slot: u64
     pub span: hqr.disc.Span
+    /// The music that the game has for LBA1's films that ask for some.
+    pub flute: Option<hqr.pieces.Piece> = .None
 }
 
 pub struct Reels {
@@ -25,8 +27,29 @@ const HEADER_BYTES: u64 = 10
 /// The games have 34 in LBA2.
 const FILMS_MAX: u64 = 1000
 
+/// A film's name as a list of reels has it, from what a script calls it: "verser.fla".
+pub fn bare(called: str) -> str {
+    let upper = std.text.ascii_upper_str(called)
+    if upper.ends_with(OLD) { upper[..upper.len() - OLD.len()].clone() } else { upper }
+}
+
 /// The films of a game whose files are in `dir`. `names` are those of LBA2's films. What can't be read is left out.
 pub fn find(dir: str, game: u64, names: [str]) -> Reels needs { std.sys.Fs } {
+    let out = search(dir, game, names)
+    if game == 1 && !out.list.is_empty() { out.add_flute(hqr.pieces.find(dir, 1)) }
+    out
+}
+
+/// The number of that music.
+const FLUTE: u64 = 26
+
+/// Gives the films their music, if they have none yet and it is among these.
+pub fn Reels.add_flute(mut r: Reels, pieces: Vec<hqr.pieces.Piece>) {
+    let .Some(i) = pieces.find_index({ p => p.number == FLUTE && p.way == .Notes }) else { return }
+    for one in mut r.list { if one.old && one.flute is .None { one.flute = .Some(pieces[i].clone()) } }
+}
+
+priv fn search(dir: str, game: u64, names: [str]) -> Reels needs { std.sys.Fs } {
     let none = Reels { list: [], bank: .None }
     if game == 1 && loose("$dir/FLA") is .Some(found) { return move found }
     if game == 2 {

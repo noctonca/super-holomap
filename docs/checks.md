@@ -124,6 +124,9 @@ loop starts and stops are then given to `W_SB16.DLL`, the sound driver that LBA1
 (`scripts/lba1films.py`), and what it mixes is, but for its loudness, ours: 8,722,560 moments, except 114 just after the driver
 began a new piece, where it can forget the sample before.
 
+The same loop says when a film starts the game's music and lets it fade, which two do. `scripts/lba1flute.py` adds that piece, as it is under Sounds, to the film's sound
+from then on, and has the same samples as ours. How loud the sound card played the one beside the other isn't known, so both are as they are elsewhere in the viewer.
+
 For LBA2, `cpp/player2.cpp` takes the pictures from flade's libsmacker and mixes the sound with lba2cc's own code (`PushCurrentFrameVideoAudio`).
 `verify.sh` does four films, among them the introduction with its voice; all 34 were the same by hand. A frame stays for
 the 66.66 ms that the file says; lba2cc drops the part after the point. A jump back to the start and four to random times in each film
@@ -253,7 +256,7 @@ In Node, a step of a room with everybody walking takes about 3 ms at 1024 by 710
 
 `hurt-scenes` damages every scene 100 times; each copy has to be read or refused.
 
-**The campaign.** `scripts/campaign.py` asks the MCP server for each of the 96 steps: its order is in the files, and everything that the order asks of the story has come about by orders that run before it, with nothing guessed.
+**The campaign.** `scripts/campaign.py` asks the MCP server for each of the 96 steps, and the 86 films and things that come with them (`gains.blood`), which are where the table says in all three copies: its order is in the files, and everything that the order asks of the story has come about by orders that run before it, with nothing guessed.
 Then it lets the scene live by that story for 100 rounds: of the 54 people that steps are about, at least 43 are there to be seen. The others only come once Twinsen is near, are nothing but a script, or are left by somebody who has to be beaten first.
 This found a step that hung on an order which never runs. What no step asks for isn't checked.
 

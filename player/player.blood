@@ -133,7 +133,7 @@ priv fn read(place: Place, reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>) ->
         let all = b.read() catch { fault => fail Fault.Io(fault) }
         sounds = .Some(hqr.archive.parse(move all) catch { fault => fail Fault.Bank(fault) })
     }
-    let strip = player.strip.open(reel.name, reel.old, move data, sounds) catch { fault => fail Fault.Film(fault) }
+    let strip = player.strip.open(reel.name, reel.old, move data, sounds, if place == .Whole { reel.flute.clone() } else { .None }) catch { fault => fail Fault.Film(fault) }
     (move strip, frames)
 }
 

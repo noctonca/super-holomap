@@ -123,6 +123,9 @@ def main():
         kept, theirs = {}, b''
         for line in open('%s/%s.events' % (EVENTS, name)):
             what, at, number, *how = line.split()
+            # The music isn't this driver's: see lba1flute.py.
+            if what in ('music', 'fade'):
+                continue
             at, number = int(at) * RATE // 1000000, int(number)
             theirs += driver.mix(at - len(theirs) // 4)
             if what == 'play':

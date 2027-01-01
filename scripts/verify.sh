@@ -326,6 +326,7 @@ player() {
     awk "$changes" "$at/blood.1" | cmp "$at/c" -
     [ $# = 23 ]
     echo "same: $(grep -c '^[0-9]' "$at/c") changes on the screen in $# LBA1 films, to the thousandth of a second, as the game's own loop and fades make them"
+    python3 scripts/lba1flute.py build/music "$one" "$at" "$at" "$@"
     if command -v uv > /dev/null && [ -f "$LBA1RE/hqr.py" ]; then
         uv run -q --with unicorn==2.1.4 python scripts/lba1films.py "$one" "$LBA1RE" "$at" "$at" "$@"
     else echo "SKIPPED: the sound of LBA1's films, no uv or no tools (LBA1RE)"; fi

@@ -1,0 +1,90 @@
+/// The music that LBA1's films ask the game for: piece 26 of its MIDI, a flute (`FLA_INFO` in the game's `PLAYFLA.C`).
+/// A film's own sounds go on over it.
+namespace player.flute
+
+/// It fades for a second (`FadeMusicMidi( 1 )`).
+const FADE: u64 = 1
+
+/// From which moment of a film's sound it plays, and from which it fades.
+@derive(Copy, Eq, Show)
+pub struct Turn { pub from: u64, pub fades: Option<u64> }
+
+pub struct Flute {
+    tones: hqr.notes.Tones
+    turns: Vec<Turn>
+    rate: u64
+    /// Which turn is being made, and of that the samples that are still needed: the first of them is `first`.
+    now: Option<u64> = .None
+    first: u64 = 0
+    some: Vec<i16> = []
+}
+
+/// What a film asks for, each with its moment. While it plays, asking for it again does nothing.
+pub fn turns(asks: [(hqr.film.Event, u64)], long: u64) -> Vec<Turn> {
+    let out: Vec<Turn> = []
+    for (e, at) in asks {
+        let last = if out.is_empty() { Turn { from: 0, fades: .Some(0) } } else { out[out.len() - 1] }
+        if e == .Music && (last.fades is .Some(_) || at >= last.from + long) { out.push(Turn { from: at, fades: .None }) }
+        if e == .MusicFades && last.fades is .None { out[out.len() - 1].fades = .Some(at) }
+    }
+    out
+}
+
+/// Ready to play for a film with these frames, if it asks for it and the piece is there.
+pub fn open(piece: hqr.pieces.Piece, film: hqr.film.Film, time: player.timeline.Timeline, rate: u64) -> Option<Flute> needs { std.sys.Fs } {
+    let asks: Vec<(hqr.film.Event, u64)> = []
+    for i in 0..film.frames.len() { for e in film.asks(i) { if e == .Music || e == .MusicFades { asks.push((e, time.from(i) * rate / 1_000_000)) } } }
+    if asks.is_empty() { return .None }
+    let .Some(instruments) = piece.instruments else { return .None }
+    if std.num.max(piece.span.size, instruments.size) > hqr.pieces.NOTES_MAX { return .None }
+    let (.Some(data), .Some(sounds)) = ((try piece.span.read()).ok(), (try instruments.read()).ok()) else { return .None }
+    let .Some(archive) = (try hqr.archive.parse(move data)).ok() else { return .None }
+    let .Some(tones) = (try hqr.notes.open(archive.get(piece.number) ?? [], sounds)).ok() else { return .None }
+    let all = turns(asks[..], tones.len * rate / hqr.opl3.RATE)
+    .Some(Flute { tones: move tones, turns: move all, rate })
+}
+
+/// Adds the flute to the film's sound, whose first moment here is `from`: left and right of each.
+pub fn Flute.mix(mut f: Flute, from: u64, mut sound: Vec<i16>) {
+    for i in 0..sound.len() / 2 {
+        let at = from + i
+        // The last that has begun.
+        let begun: u64 = 0
+        while begun < f.turns.len() && f.turns[begun].from <= at { begun += 1 }
+        if begun == 0 { continue }
+        let t = begun - 1
+        let turn = f.turns[t]
+        let light = loud(turn, at, f.rate)
+        if light == 0 { continue }
+        if f.now != .Some(t) {
+            f.now = .Some(t)
+            f.first = 0
+            f.some.clear()
+            f.tones.go(0)
+        }
+        // A moment of the film's sound is the mean of those of the chip that it lasts for.
+        let (a, b) = ((at - turn.from) * hqr.opl3.RATE / f.rate, (at - turn.from + 1) * hqr.opl3.RATE / f.rate)
+        while f.first + f.some.len() / 2 < b { if !f.tones.more(mut f.some) { break } }
+        for side in 0..2u64 {
+            let sum: i64 = 0
+            for k in a..b { if (k - f.first) * 2 + side < f.some.len() { sum += f.some[(k - f.first) * 2 + side].to_i64() } }
+            let all = sound[i * 2 + side].to_i64() + sum * light.to_i64() / ((b - a).to_i64() * WHOLE.to_i64())
+            sound[i * 2 + side] = std.num.clamp(all, -32_768, 32_767).to_i16()
+        }
+        if f.some.len() > KEPT && b > f.first {
+            let done = std.num.min(b - f.first, f.some.len() / 2)
+            f.some = f.some[done * 2..].to_vec()
+            f.first += done
+        }
+    }
+}
+
+/// More samples than this aren't kept once they are past.
+const KEPT: u64 = 40_000
+const WHOLE: u64 = 1000
+
+/// How loud it is then, of 1000.
+fn loud(t: Turn, at: u64, rate: u64) -> u64 {
+    let .Some(from) = t.fades else { return WHOLE }
+    WHOLE - std.num.min(at.saturating_sub(from) * WHOLE / (rate * FADE), WHOLE)
+}

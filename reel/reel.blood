@@ -155,6 +155,19 @@ fn hurt(from: u64, to: u64, path: str, slot: str) needs { std.sys.Fs, std.sys.St
     std.sys.Stdio.write_out("film $slot, ${to - from} damaged copies: $refused refused, $read read, $stopped stopped by the library\n")?
 }
 
+/// The sound of an LBA1 film with the music that it asks the game for, to OUTDIR if there is any.
+priv fn with_flute(reel: hqr.reels.Reel, bank: Option<hqr.disc.Span>, alone: Vec<u8>, to: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, player.Player } fails { Refused, std.sys.IoError } {
+    let start = std.sys.Clock.now()
+    let _ = player.Player.open(.Whole, reel, bank) catch { f => fail Refused { text: "${reel.name}: ${f.reason()}" } }
+    let sound: Option<Vec<u8>> = .None
+    while sound is .None { sound = player.Player.sound(std.sys.Clock.now() + TURN_NS) }
+    let took = (std.sys.Clock.now() - start) / 1000
+    if sound is .Some(wav) && wav != alone {
+        std.sys.Fs.write("$to/${reel.name}.flute.wav", wav)?
+        std.sys.Stdio.eprintln("${reel.name}: with its music in $took us")
+    }
+}
+
 /// Plays films with a clock that goes by thousandths of a second, as fast as it can. For each its length, and then
 /// for every change on the screen when it came, and the FNV-1a of the picture and its colours; its sound goes to
 /// OUTDIR. Then it jumps about in the film, back and forth, and what it shows there has to be what it showed before.
@@ -168,7 +181,9 @@ fn play(game: u64, dir: str, to: str, names: [str]) needs { std.sys.Fs, std.sys.
         if !names.is_empty() && !names.any({ n => n == reel.name }) { continue }
         played += 1
         let start = std.sys.Clock.now()
-        let opened_as = player.Player.open(.Whole, reel, films.bank) catch { f => fail Refused { text: "${reel.name}: ${f.reason()}" } }
+        let apart = reel.clone()
+        apart.flute = .None
+        let opened_as = player.Player.open(.Whole, apart, films.bank) catch { f => fail Refused { text: "${reel.name}: ${f.reason()}" } }
         let .Some(player.Length { us: long, .. }) = opened_as else { continue }
         let opened = std.sys.Clock.now() - start
         let sound: Option<Vec<u8>> = .None
@@ -179,6 +194,7 @@ fn play(game: u64, dir: str, to: str, names: [str]) needs { std.sys.Fs, std.sys.
         }
         let heard = std.sys.Clock.now() - start - opened
         if sound is .Some(wav) { std.sys.Fs.write("$to/${reel.name}.wav", wav)? }
+        if reel.flute is .Some(_) { with_flute(reel, films.bank, sound ?? [], to)? }
         let out = "film ${reel.name} $long"
         let seen: Vec<(u64, u64, u64)> = []
         let (all, slowest): (u64, u64) = (0, 0)

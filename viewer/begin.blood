@@ -39,6 +39,8 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>, around: Vec<str> = []) -
             // Without rooms nobody is missed in them.
             .Err(f) => if f is .Gallery(fault) && still_rooms(lost) { lost.push(hqr.gallery.Lost { what: "people in its rooms", file: fault.file(), why: fault.text() }) },
         }
+        // The films can be in another folder than the game's music.
+        films.add_flute(pieces)
         if !films.list.is_empty() { more.push(hqr.gallery.film_set(game, move films) catch { f => fail Refused { text: f.text() } }) }
         if !has_tracks(pieces) && hqr.pieces.lost(dir) is .Some(l) { lost.push(hqr.gallery.Lost { what: "music", file: l.0.clone(), why: "its tracks could not be read", missing: l.1 }) }
         if !pieces.is_empty() { more.push(hqr.gallery.music_set(game, move pieces) catch { f => fail Refused { text: f.text() } }) }

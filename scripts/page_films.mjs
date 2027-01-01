@@ -1,5 +1,5 @@
 // The films of the web page, for page_test.mjs: what reads them in WebAssembly against the desktop's own player.
-import { openSync, readSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, openSync, readSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
 import { tmpdir } from 'node:os'
@@ -67,7 +67,9 @@ export function compare(game, dir, files) {
       slowest = Math.max(slowest, performance.now() - from)
       const opened = films.open(0, game, slot)
       if (opened.state !== 1 || opened.us !== Number(us)) return `${name} gave ${JSON.stringify(opened)}, not ${us}`
-      const wav = readFileSync(join(to, `${name}.wav`))
+      // Two of LBA1's have the game's music in theirs.
+      const tune = join(to, `${name}.flute.wav`)
+      const wav = readFileSync(existsSync(tune) ? tune : join(to, `${name}.wav`))
       if (films.sound() !== (wav.length ? 1 : 2) || Buffer.compare(films.wav(), wav)) return `the sound of ${name}`
       sound += Math.max(wav.length - 44, 0) / 4
       // Forwards, and then back to one near the start.

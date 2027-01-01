@@ -29,6 +29,8 @@ pub linear struct Strip {
     shown: Option<player.timeline.Moment> = .None
     /// What LBA1's frames play, or which of the tracks of LBA2's are heard.
     tune: hqr.tune.Tune
+    /// LBA1's music, if the film asks for it: one or none.
+    flute: Vec<player.flute.Flute> = []
     tracks: Vec<u64> = []
     rate: u64
     /// The sound as far as it is made, as a WAV file, and how much more there will be.
@@ -48,7 +50,7 @@ pub enum Shown {
 }
 
 /// `bank` is what `FLASAMP.HQR` holds, for LBA1's.
-pub fn open(name: str, old: bool, move data: Vec<u8>, bank: Option<hqr.archive.Archive>) -> Strip needs { smacker.Smacker } fails { Fault } {
+pub fn open(name: str, old: bool, move data: Vec<u8>, bank: Option<hqr.archive.Archive>, piece: Option<hqr.pieces.Piece> = .None) -> Strip needs { smacker.Smacker, std.sys.Fs } fails { Fault } {
     if !old {
         let film = smacker.Smacker.open(data) catch { fault => fail Fault.New(fault) }
         if (film.width, film.height) != (WIDTH, HEIGHT) {
@@ -78,7 +80,10 @@ pub fn open(name: str, old: bool, move data: Vec<u8>, bank: Option<hqr.archive.A
             }
         }
     }
-    Strip { old: [move film], time: move time, tune: move tune, rate: if bank is .Some(_) { hqr.tune.RATE } else { 0 }, wav: std.bytes.Bytes.new(), moments: 0 }
+    let flute: Vec<player.flute.Flute> = []
+    if piece is .Some(p) { if player.flute.open(p, film, time, hqr.tune.RATE) is .Some(f) { flute.push(move f) } }
+    let sounds = bank is .Some(_) || !flute.is_empty()
+    Strip { old: [move film], time: move time, tune: move tune, flute: move flute, rate: if sounds { hqr.tune.RATE } else { 0 }, wav: std.bytes.Bytes.new(), moments: 0 }
 }
 
 pub fn close(move s: Strip) needs { smacker.Smacker } {
@@ -131,6 +136,8 @@ pub fn Strip.hear(mut s: Strip, until: u64) -> bool needs { smacker.Smacker, std
         let more: Vec<i16> = []
         if !s.old.is_empty() {
             s.tune.mix(s.moments, std.num.min(s.moments + PIECE, total), mut more)
+            let from = s.moments
+            for f in mut s.flute { f.mix(from, mut more) }
         } else if (try smacker.Smacker.step(mut s.new[0])) == .Ok(true) {
             let parts: Vec<Vec<i16>> = []
             for t in s.tracks { parts.push(smacker.Smacker.heard(s.new[0], t)) }

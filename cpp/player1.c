@@ -70,7 +70,7 @@ static void Mcga_Flip() { memcpy(Phys, Log, sizeof Phys); see(); }
 static void Mcga_Cls() { memset(Log, 0, sizeof Phys); }
 
 /* What the game's other files would supply. */
-static WORD FlagBlackPal, SamplesEnable = TRUE, Midi_Driver_Enable, NumXmi, FlaFromCD = TRUE, CDEnable, Key;
+static WORD FlagBlackPal, SamplesEnable = TRUE, Midi_Driver_Enable = TRUE, NumXmi = -1, FlaFromCD = TRUE, CDEnable, Key;
 static UBYTE *PtrXmi, *HQR_Midi, *HQR_Samples, PathFla[] = "";
 static void SetBlackPal() { memset(Colours, 0, sizeof Colours); FlagBlackPal = TRUE; }
 static LONG RegleTrois32(LONG from, LONG to, LONG steps, LONG step) { return steps <= 0 ? to : (LONG)((long long)(to - from) * step / steps) + from; }
@@ -82,11 +82,12 @@ static void HQ_StopSample() { fprintf(sounds, "stop %lld -1\n", Now); }
 static void HQ_StopOneSample(LONG number) { fprintf(sounds, "stop %lld %d\n", Now, (int)number); }
 static void ChangeBalance(WORD number, UBYTE offset, UBYTE left, UBYTE right) {}
 static void MovMem(UBYTE *from, UBYTE *to, LONG size) { memmove(to, from, size); }
-static void StopMusicMidi() {}
-static void PlayMidi(UBYTE *p) {}
+/* AMBIANCE.C has these. What plays goes on for longer than any film. */
+static void StopMusicMidi() { NumXmi = -1; }
+static void PlayMidi(UBYTE *p) { fprintf(sounds, "music %lld %d\n", Now, NumXmi); }
 static void VolumeMidi(int v) {}
-static void FadeMusicMidi(int n) {}
-static int IsMidiPlaying() { return 0; }
+static void FadeMusicMidi(int n) { if (NumXmi != -1) fprintf(sounds, "fade %lld %d\n", Now, n); NumXmi = -1; }
+static int IsMidiPlaying() { return NumXmi != -1; }
 static UBYTE *HQR_Get(UBYTE *h, int n) { return h; }
 static UBYTE *HQR_GetSample(UBYTE *h, int n) { return h; }
 static void HQR_Change_Ressource(UBYTE *h, UBYTE *name) {}
@@ -135,7 +136,7 @@ int main(int argc, char **argv) {
         if (!(sounds = fopen(path, "w"))) { perror(path); return 1; }
         printf("film %s\n", argv[i]);
         Now = 0;
-        seen_at = -1;
+        seen_at = NumXmi = -1;
         told[0] = told[1] = 0;
         PlayAnimFla(argv[i]);
         fclose(sounds);

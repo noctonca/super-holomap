@@ -54,7 +54,9 @@ export async function pick(chosen) {
     for (const [name, file] of spoken) out.push([`/${game}/VOX/${name}`, file])
     if (tunes.some(([name]) => !SHEET.test(name))) music.push(...tunes.map(([name, file]) => [`/${game}/${name}`, file]))
     // LBA2's list of their names is in RESS.HQR.
-    if (large.length) films.push(...[...large, ...(has.has('RESS.HQR') ? [['RESS.HQR', has.get('RESS.HQR')]] : [])].map(([name, file]) => [`/${game}/${name}`, file]))
+    // Some of LBA1's films ask for a piece of the game's music.
+    const flute = game === 1 ? tunes.filter(([name]) => NOTES.test(name)) : []
+    if (large.length) films.push(...[...large, ...flute, ...(has.has('RESS.HQR') ? [['RESS.HQR', has.get('RESS.HQR')]] : [])].map(([name, file]) => [`/${game}/${name}`, file]))
   }
   return Object.assign(out, { films, music })
 }

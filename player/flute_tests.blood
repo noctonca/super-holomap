@@ -1,0 +1,17 @@
+namespace player.flute
+
+test "it plays from when it is asked for, and not anew while it does" {
+    let none: [(hqr.film.Event, u64); 1] = [(.MusicFades, 5)]
+    assert turns(none[..], 1000).is_empty()
+    let asks: [(hqr.film.Event, u64); 5] = [(.Music, 10), (.Music, 20), (.MusicFades, 50), (.MusicFades, 60), (.Music, 400)]
+    assert turns(asks[..], 1000) == [Turn { from: 10, fades: .Some(50) }, Turn { from: 400, fades: .None }]
+    // Once it is over it can be asked for again.
+    let again: [(hqr.film.Event, u64); 2] = [(.Music, 0), (.Music, 1000)]
+    assert turns(again[..], 1000).len() == 2
+}
+
+test "it fades for a second" {
+    let t = Turn { from: 0, fades: .Some(500) }
+    assert loud(t, 499, 100) == 1000 && loud(t, 500, 100) == 1000 && loud(t, 550, 100) == 500 && loud(t, 600, 100) == 0 && loud(t, 9000, 100) == 0
+    assert loud(Turn { from: 0, fades: .None }, 9000, 100) == 1000
+}
