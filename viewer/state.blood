@@ -337,7 +337,12 @@ fn State.two_games(s: State) -> bool {
 /// What the chosen picture is called, as a sentence.
 fn State.called(s: State) -> str {
     let t = s.tabs[s.tab]
-    if s.picked < t.names.len() && !t.names[s.picked].is_empty() { return "${t.names[s.picked]}." }
+    if s.picked < t.names.len() && !t.names[s.picked].is_empty() {
+        let name = t.names[s.picked].clone()
+        if t.kind != .Rooms { return "$name." }
+        let number = ", room ${s.picked + 1}"
+        return "$name${if name.ends_with(number) { "" } else { number }} of ${t.count}."
+    }
     "${t.name}, ${t.one()} ${s.picked + 1} of ${t.count}."
 }
 

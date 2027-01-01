@@ -11,6 +11,7 @@ It only reads, opens no network connection, and opens no file but the games' own
 | `script` | somebody's life or track script, a line for each order: its byte, the engine's names (`LM_IF LF_VAR_GAME(13 FLAG_TICKET_FERRY) == 0`), and plain words; or one order of it, with every condition it is under and what starts its part. Orders with nothing to say, such as the end of a part, are named below with their bytes |
 | `story` | which chapter and `VAR_GAME` values a scene depends on: what its lives ask, who asks, and the values where an answer changes; and who is there after 100 rounds, about 4 seconds, with all at 0 and with values of your choice, as what, where, what was said, which notes were changed, and the line for lba2cc's console. Touching, the action key, choices and fights aren't played |
 | `plot` | how the story hangs together over all scenes: who changes a note or the chapter, what every way to that order asks for, what can only happen after it, and which scenes ask for which values; one way from the start of the game to a value, order by order; for a scene what it changes and where what it needs comes from; or all notes by how much has to come before |
+| `campaign` | the story from beginning to end in short steps, chapter by chapter, in this project's own words, each with the scene and the order of a script that runs then; one chapter, those up to one, or the steps in a scene. It gives the whole plot away |
 | `search` | words in all scripts of a game: the engine's names, the plain words, and what is said and in which kind of box, or that there is no such text; in one scene if asked |
 | `uses` | every scene with a character, model, animation, sprite, armour, kind of movement, piece of music, noise, room or kind of zone, the ways to a scene, or the uses of an order, a condition, a film, a text or a variable; in one scene if asked |
 | `count` | totals over all scenes, indoors and outdoors apart: how often each order, condition, variable, sprite, kind of zone or camera and so on is there, or one of them and in which scenes |
@@ -18,12 +19,12 @@ It only reads, opens no network connection, and opens no file but the games' own
 | `films` | every film with its entry, size, frames and frame time |
 | `credits` | who made the game: titles, roles and names of its end credits, where they are kept, and a PNG of the show at any second |
 | `picture` | a PNG of anything in a set, or of a scene's room with everybody in it |
-| `rules` | how a fight is reckoned, what hearts, magic, money, keys and clovers do, what Twinsen's behaviours change, and where LBA1 and LBA2 differ; for somebody what hurts them as the scene starts, from which magic level, and in how many hits |
+| `rules` | how a fight is reckoned, what hearts, magic, money, keys and clovers do, what Twinsen's behaviours change, and where LBA1 and LBA2 differ; for a scene what hurts everybody in it as it starts; for somebody from which magic level, and in how many hits |
 | `archive` | the entries of an HQR file, or the bytes of one |
 
 Releases of a game differ, so each answer starts with the copy that it was read from. `games` lists the copies, and `copy` chooses one; without it that is
 the one with the most files. Names in capitals, numbers and bytes are the engine's and the files'. The plain words are this project's reading of them.
-An answer of more than 200 lines is cut, and says how to get the rest.
+A list of more than 200 lines is cut, and says how to get the rest. `scene` and `script` come whole: the longest are about 280 lines.
 
 A scene's number is the engine's: `cube N` in the console of [lba2cc](https://github.com/LBALab/lba2-classic-community). Everything is as
 the files have it before a script has run, but for `story`, which simulates the scripts as the viewer does ([how that is checked](checks.md)); this isn't a running game. `story`, `count` and `uses` say what most of the notes are about; those words aren't the games', but read out of the scripts.

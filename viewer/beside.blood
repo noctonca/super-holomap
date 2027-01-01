@@ -129,9 +129,11 @@ fn State.of_room(s: State, view: viewer.explore.View) -> str {
     if s.door is .Some(d) && d < s.doors.len() { return s.fitting("To ${s.doors[d].name}.") }
     let what = "${if view.layers < view.top { "${view.layers} of ${view.top} layers, " } else { "" }}${if view.cut > 0 { "${view.cut} cut, " } else { "" }}${view.percent()}%."
     let name = if s.picked < t.names.len() { t.names[s.picked].clone() } else { "" }
-    if name.is_empty() { name = "Room ${s.picked + 1} of ${t.count}" }
+    // Several can have one name, so the number is there too, and isn't cut off.
+    let number = if name.is_empty() { "Room ${s.picked + 1} of ${t.count}" } else { ", room ${s.picked + 1}" }
+    if name.ends_with(number) { name = name[..name.len() - number.len()].clone() }
     let keys = legend_at(s.layout.band(), EXPLORE_KEYS[..], EXPLORE_KEYS.len() - 1) - s.layout.band().x
-    "${shortened(name, (keys - 32) / LETTER - what.len() - 2)}. $what"
+    "${shortened(name, ((keys - 32) / LETTER).saturating_sub(what.len() + number.len() + 2))}$number. $what"
 }
 
 /// Words that end before the keys of an open room.

@@ -1,0 +1,12 @@
+namespace agent.game
+
+test "a place is told with its island, once" {
+    let places = [("House", "Citadel Island"), ("", "Citadel Island"), ("Citadel Island", "Citadel Island"), ("", "")]
+    assert called(places[..], 0) == " (House, Citadel Island)" && called(places[..], 1) == " (Citadel Island)"
+    assert called(places[..], 2) == " (Citadel Island)" && called(places[..], 3) == "" && called(places[..], 9) == ""
+}
+
+test "an order is told by its name and first numbers" {
+    let step = hqr.script.Step { at: 4, code: 72, args: [5] }
+    assert same(false, step, "LM_SET_HOLO_POS 5") && same(false, step, "LM_SET_HOLO_POS") && !same(false, step, "LM_SET_HOLO_POS 6")
+}

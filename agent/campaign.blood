@@ -1,0 +1,48 @@
+/// The campaign of a game, step by step, as `hqr.campaign` has it, with where each step is in the files of this copy.
+namespace agent.game
+
+/// The scene's place by the game's holomap, or its island: " (House of Twinsen and Zoé)". Nothing if it says neither.
+fn called(places: [(str, str)], scene: u64) -> str {
+    if scene >= places.len { return "" }
+    let (own, island) = places[scene].clone()
+    if own.is_empty() && island.is_empty() { return "" }
+    if own.is_empty() || island.is_empty() || own.contains(island) { return " (${if own.is_empty() { island } else { own }})" }
+    " ($own, $island)"
+}
+
+/// The steps of one chapter, of all up to one, or of all, or only those in a scene.
+pub fn Game.tell_campaign(mut g: Game, chapter: Option<u64>, upto: Option<u64>, scene: Option<u64>) -> Vec<str> fails { Refused } {
+    let units = g.units()
+    let has = hqr.campaign.chapters(units)
+    if chapter is .Some(c) && !has.contains(c) { fail Refused { text: "There are steps for these chapters: ${std.text.join(["$n" for n in has], ", ")}" } }
+    if scene is .Some(n) { let _ = g.known(n)? }
+    let all = hqr.campaign.steps(units)
+    let out: Vec<str> = []
+    let now: Option<u64> = .None
+    for i in 0..all.len() {
+        let s = all[i]
+        if chapter is .Some(c) && s.chapter != c || upto is .Some(c) && s.chapter > c || scene is .Some(n) && s.scene != n { continue }
+        if now != .Some(s.chapter) { out.push("Chapter ${s.chapter}:") }
+        now = .Some(s.chapter)
+        out.push("  ${i + 1}. ${s.words} [scene ${s.scene}${called(g.places[..], s.scene)}, ${who_is(s.who)}, life, byte ${s.byte}: ${s.order}${if g.still(s)? { "" } else { ", but this copy has another order there" }}]")
+    }
+    if out.is_empty() { return ["No step of the campaign is in that scene."] }
+    if out.len() > 1 && scene is .None { out.push("Where the scripts leave the order to the player this is one way. Ask `plot` with a step's scene for what it needs, and `script` with its byte for when it runs.") }
+    out
+}
+
+/// Whether this copy has a step's order where it should be.
+priv fn Game.still(g: Game, s: hqr.campaign.Step) -> bool fails { Refused } {
+    let k = g.known(s.scene)?
+    if s.who >= k.scripts.len() { return false }
+    for step in k.scripts[s.who].life { if step.at == s.byte { return same(g.old(), step, s.order) } }
+    false
+}
+
+/// Whether an order is the one that a step names: its name and its first numbers, a note's without what it is called.
+fn same(old: bool, step: hqr.script.Step, order: str) -> bool {
+    let name = agent.names.life(old, step.code)
+    if step.args.is_empty() { return name == order }
+    for n in 1..=step.args.len() { if order == "$name ${std.text.join(["$a" for a in step.args[..n]], ", ")}" { return true } }
+    order == name
+}

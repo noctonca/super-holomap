@@ -26,7 +26,7 @@ struct Words { game: u64, copy: Option<str> = .None, words: str, scene: Option<u
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct Use { game: u64, copy: Option<str> = .None, kind: str, number: i64, scene: Option<u64> = .None, from: u64 = 0 }
+struct Use { game: u64, copy: Option<str> = .None, kind: str, number: Option<i64> = .None, name: Option<str> = .None, scene: Option<u64> = .None, from: u64 = 0 }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
@@ -64,12 +64,16 @@ struct OfCredits { game: u64, copy: Option<str> = .None, second: Option<u64> = .
 @std.Json(deny_unknown_fields)
 struct OfRules { game: u64, copy: Option<str> = .None, scene: Option<u64> = .None, who: Option<u64> = .None }
 
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct OfCampaign { game: u64, copy: Option<str> = .None, chapter: Option<u64> = .None, upto: Option<u64> = .None, scene: Option<u64> = .None }
+
 const GAME: str = r#""game":{"type":"integer","enum":[1,2],"description":"1 for LBA1, 2 for LBA2"},"copy":{"type":"string","description":"Which copy of the game, by its name in games"}"#
 const FROM: str = r#""from":{"type":"integer","minimum":0,"description":"Which line to begin with, to read on after a cut answer"}"#
 
 const ONLY: str = r#""scene":{"type":"integer","minimum":0,"description":"Look only in this scene; all of them without it"}"#
 
-const USES: str = "Every place in a game that has something, by its number, with where in the scene it is. character, model (entry of BODY.HQR), animation (entry of ANIM.HQR; as people start with, or models can do), sprite, armour and move (how somebody goes about, MOVE_): who has it. music (255 is none), noise, room: which scenes. scene: the ways out that lead there. zone: zones of a kind (0 ways out, 1 cameras, 2 for scripts, 4 givers, 5 texts, 6 ladders). life-order, track-order, condition: by the engine's number for LM_, TM_ or LF_. film: by its entry, as films lists it. text: by its number among its island's texts. var-game, var-cube: what reads or changes that variable (FLAG_GAME and FLAG_CUBE in LBA1). A var-cube is a scene's own, so give its `scene`."
+const USES: str = "Every place in a game that has something, by its number, with where in the scene it is. character, model (entry of BODY.HQR), animation (entry of ANIM.HQR; as people start with, or models can do), sprite, armour and move (how somebody goes about, MOVE_): who has it. music (255 is none), noise, room: which scenes. scene: the ways out and LM_CHANGE_CUBE orders that lead there. zone: zones of a kind (0 ways out, 1 cameras, 2 for scripts, 3 moving pieces, 4 givers, 5 texts, 6 ladders, 7 escalators, 8 that hurt, 9 rails). life-order, track-order, condition: by the engine's number for LM_, TM_ or LF_, or with `name`. film: by its entry, as films lists it. text: by its number among its island's texts. var-game, var-cube: what reads or changes that variable (FLAG_GAME and FLAG_CUBE in LBA1). A var-cube is a scene's own, so give its `scene`."
 
 priv struct Made { name: str, title: str, about: str, properties: str, required: str }
 
@@ -80,25 +84,55 @@ priv fn tool(m: Made) -> mcp.Tool fails { mcp.Error } {
         .with_annotations(mcp.Tool.Annotations { read_only_hint: .Some(true), destructive_hint: .Some(false), idempotent_hint: .Some(true), open_world_hint: .Some(false) })
 }
 
+/// The names of a tool's fields: what stands before a colon, outside of any field's own description.
+fn fields(properties: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let (depth, quoted, skip): (u64, bool, bool) = (0, false, false)
+    let (from, to): (u64, u64) = (0, 0)
+    for i in 0..properties.len() {
+        let c = properties.byte(i)
+        if skip { skip = false } else if c == 92 { skip = true } else if c == 34 {
+            if quoted { to = i } else { from = i + 1 }
+            quoted = !quoted
+        } else if quoted { continue } else if c == 123 { depth += 1 } else if c == 125 { depth -= 1 } else if c == 58 && depth == 0 { out.push(properties[from..to].clone()) }
+    }
+    out
+}
+
+/// What a tool is asked with, for whoever asked wrongly.
+fn asked_with(name: str) -> str {
+    let .Some(m) = made().find({ m => m.name == name }) else { return "" }
+    let (must, may): (Vec<str>, Vec<str>) = ([], [])
+    for f in fields(m.properties) { if m.required.contains("\"$f\"") { must.push(f.clone()) } else { may.push(f.clone()) } }
+    "`$name` ${if must.is_empty() { "takes" } else { "needs ${std.text.join(must, ", ")}${if may.is_empty() { "" } else { ", and takes" }}" }}${if may.is_empty() { "" } else { " ${std.text.join(may, ", ")}" }}"
+}
+
 pub fn list() -> Vec<mcp.Tool> fails { mcp.Error } {
+    let out: Vec<mcp.Tool> = []
+    for m in made() { out.push(tool(m)?) }
+    out
+}
+
+priv fn made() -> Vec<Made> {
     let scene = r#""scene":{"type":"integer","minimum":0}"#
     let counts = "\"${std.text.join(agent.game.counted(), "\",\"")}\""
     let kinds = "\"${std.text.join(agent.game.kinds(), "\",\"")}\""
     [
-        tool(Made { name: "games", title: "Games", about: "Which copies of the games are here, and of the one each game is read from by default (or of `copy`) its sets of pictures, models, sounds and so on with how many each has, and which files can't be read.", properties: "\"copy\":{\"type\":\"string\"}", required: "" })?,
-        tool(Made { name: "scene", title: "A scene", about: "Everything in one scene, and where it is: its room, or its island and square with the other scenes at the same place (copies of a scene, as LBA2's demo has, are found so), music and noises, where Twinsen starts, everybody and everything in it with what they look like, where they stand, their armour, life points and flags (Flags in the engine, in hexadecimal), the zones with where ways out lead, and the points people walk to.", properties: "$GAME,$scene,\"top\":{\"type\":\"boolean\",\"description\":\"Only the first lines: where it is, music, start and how many of everything\"}", required: "\"game\",\"scene\"" })?,
-        tool(Made { name: "script", title: "A script", about: "What somebody in a scene does, or with `byte` what one order depends on: what has to be true for it to run, and what starts its part. One order a line: the byte it starts at, the engine's names and numbers (LM_, TM_, LF_), and what it means in plain words. After what is said in LBA2 is how it is shown: FlagDial, the first byte of the text, with the DIAL_ names of COMMON.H; MESSAGE.CPP reads bits 5 and 6 differently at times.", properties: "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"0 is Twinsen\"},\"script\":{\"type\":\"string\",\"enum\":[\"life\",\"track\"],\"description\":\"life by default\"},\"byte\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"Only the order at this byte, as search and uses give it: every condition it is under, its part, and which orders start that part. An earlier order that ends or leaves the part isn't told.\"}", required: "\"game\",\"scene\",\"who\"" })?,
-        tool(Made { name: "story", title: "A scene at a point of the story", about: "Which chapter and VAR_GAME values (LBA1's FLAG_GAME) a scene depends on, to choose the state for a test scene or a savegame: what its life scripts ask, who asks, and the values where an answer changes. And who is there, where, as what, what was said and which VAR_GAME were changed after everybody has lived there for ${agent.game.ROUNDS} rounds: with all at 0, and with `chapter` and `notes` as told, with who differs. It is a simulation of the scripts, not the engine: nobody plays, Twinsen is only there with `twinsen`, and touching, the action key, choices and fights aren't played. For who sets a variable anywhere in the game ask `uses` with var-game.", properties: "$GAME,$scene,\"chapter\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"notes\":{\"type\":\"array\",\"description\":\"Values of VAR_GAME, or LBA1's FLAG_GAME, by number; the others are 0\",\"items\":{\"type\":\"object\",\"properties\":{\"number\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"value\":{\"type\":\"integer\"}},\"required\":[\"number\",\"value\"],\"additionalProperties\":false}},\"twinsen\":{\"type\":\"boolean\",\"description\":\"He stands where the scene has him start\"}", required: "\"game\",\"scene\"" })?,
-        tool(Made { name: "plot", title: "How the story hangs together", about: "Which orders of all life scripts change the story, VAR_GAME (LBA1's FLAG_GAME) and the chapter, what is known to be so when each runs, and what waits for it. With `note` or `chapter`: who changes it, what else changes only after that, and which scenes ask for which values. With `value` too: one way there from the start of the game, order by order. With `scene`: what that scene changes, where what it needs comes from, and where it goes on. Without any: everything by how much has to come before. Worked out from the scripts without playing them: what an order needs is what every way to it asks for, also through VAR_CUBE and through whoever starts a part of a life. It doesn't tell what Twinsen has to do (touch, hit, choose, carry), nor whether one can get to the scene; `script` with `byte` does the first.", properties: "$GAME,\"note\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255,\"description\":\"Number of the VAR_GAME or FLAG_GAME\"},\"chapter\":{\"type\":\"boolean\",\"description\":\"The chapter instead of a note\"},\"value\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":254,\"description\":\"A value to get to\"},\"scene\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"This scene; with a note only its changes\"},$FROM", required: "\"game\"" })?,
-        tool(Made { name: "search", title: "Search the scripts", about: "Finds words in every script of the game as `script` has them, the engine's names and the plain ones, with what is said: a sentence, an object, LM_PLAY_ACF, a film. Capitals don't matter.", properties: "$GAME,\"words\":{\"type\":\"string\",\"minLength\":1},$ONLY,$FROM", required: "\"game\",\"words\"" })?,
-        tool(Made { name: "uses", title: "Where something is used", about: USES, properties: "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[$kinds]},\"number\":{\"type\":\"integer\"},$ONLY,$FROM", required: "\"game\",\"kind\",\"number\"" })?,
-        tool(Made { name: "count", title: "Totals", about: "How often something is there in all scenes, or in one, indoors and outdoors apart, before you write a script to count it. With `number` the total of that one and the scenes that have it; without it every number of the kind with its total, such as how often each LM_ order occurs. The kinds are those of `uses`, and camera: LBA2's camera zones by whether they are on at the start and hold the view.", properties: "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[$counts]},\"number\":{\"type\":\"integer\"},$ONLY,$FROM", required: "\"game\",\"kind\"" })?,
-        tool(Made { name: "compare", title: "Two copies compared", about: "What differs between two copies (releases) of the same game: in short for the game's HQR files, or the entries of one `file`, unpacked; or with `scene` the lines of that scene and its scripts, - only in `copy` and + only in `other`.", properties: "$GAME,\"other\":{\"type\":\"string\",\"description\":\"The second copy, by its name in games\"},\"file\":{\"type\":\"string\",\"description\":\"Like RESS.HQR\"},\"scene\":{\"type\":\"integer\",\"minimum\":0},$FROM", required: "\"game\",\"other\"" })?,
-        tool(Made { name: "picture", title: "A picture", about: "Draws one thing of a set that `games` lists, counted from 0, or with the set 'scene' a scene's room with everybody in it as it starts.", properties: "$GAME,\"set\":{\"type\":\"string\",\"description\":\"As games lists it, like models or rooms, or scene\"},\"number\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\",\"set\",\"number\"" })?,
-        tool(Made { name: "films", title: "The films", about: "Every film with its name, its place in VIDEO.HQR or on the CD, its size in bytes, and from its header the format, width, height, frames and frame time.", properties: "$GAME", required: "\"game\"" })?,
-        tool(Made { name: "credits", title: "The end credits", about: "Who made the game, as its own end credits have it: titles, roles and the names under each, with where they are kept, how long they run and their music. With `second` also the picture of the show at that time, as the game draws it.", properties: "$GAME,\"second\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\"" })?,
-        tool(Made { name: "rules", title: "The rules of play", about: "How a fight is reckoned: what armour does to a hit, how hard each of Twinsen's weapons hits at each magic level, what hearts, magic, money, keys and clovers do and how a bonus is chosen, what the action key and the ball do in each of Twinsen's behaviours, who sees him, and where LBA1 and LBA2 differ. With `scene` and `who` whether somebody can be hurt or killed as the scene starts, by what, from which magic level, and in how many hits.", properties: "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":1}", required: "\"game\"" })?,
-        tool(Made { name: "archive", title: "An HQR archive", about: "The entries of one of the game's HQR files with their sizes, or the unpacked bytes of one entry in hexadecimal, 16 a line.", properties: "$GAME,\"file\":{\"type\":\"string\",\"description\":\"Like SCENE.HQR\"},\"entry\":{\"type\":\"integer\",\"minimum\":0},$FROM", required: "\"game\",\"file\"" })?,
+        Made { name: "games", title: "Games", about: "Which copies of the games are here, and of the one each game is read from by default (or of `copy`) its sets of pictures, models, sounds and so on with how many each has, and which files can't be read.", properties: "\"copy\":{\"type\":\"string\"}", required: "" },
+        Made { name: "scene", title: "A scene", about: "Everything in one scene, and where it is: its room, or its island and square with the other scenes at the same place (copies of a scene, as LBA2's demo has, are found so), music and noises, where Twinsen starts, everybody and everything in it with what they look like, where they stand, their armour, life points and flags (Flags in the engine, in hexadecimal), the zones with where ways out lead, and the points people walk to.", properties: "$GAME,$scene,\"top\":{\"type\":\"boolean\",\"description\":\"Only the first lines: where it is, music, start and how many of everything\"}", required: "\"game\",\"scene\"" },
+        Made { name: "script", title: "A script", about: "What somebody in a scene does, or with `byte` what one order depends on: what has to be true for it to run, and what starts its part. One order a line: the byte it starts at, the engine's names and numbers (LM_, TM_, LF_), and what it means in plain words. After what is said in LBA2 is how it is shown: FlagDial, the first byte of the text, with the DIAL_ names of COMMON.H; MESSAGE.CPP reads bits 5 and 6 differently at times.", properties: "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"0 is Twinsen\"},\"script\":{\"type\":\"string\",\"enum\":[\"life\",\"track\"],\"description\":\"life by default\"},\"byte\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"Only the order at this byte, as search and uses give it: every condition it is under, its part, and which orders start that part. An earlier order that ends or leaves the part isn't told.\"}", required: "\"game\",\"scene\",\"who\"" },
+        Made { name: "story", title: "A scene at a point of the story", about: "Which chapter and VAR_GAME values (LBA1's FLAG_GAME) a scene depends on, to choose the state for a test scene or a savegame: what its life scripts ask, who asks, and the values where an answer changes. And who is there, where, as what, what was said and which VAR_GAME were changed after everybody has lived there for ${agent.game.ROUNDS} rounds: with all at 0, and with `chapter` and `notes` as told, with who differs. It is a simulation of the scripts, not the engine: nobody plays, Twinsen is only there with `twinsen`, and touching, the action key, choices and fights aren't played. For who sets a variable anywhere in the game ask `uses` with var-game.", properties: "$GAME,$scene,\"chapter\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"notes\":{\"type\":\"array\",\"description\":\"Values of VAR_GAME, or LBA1's FLAG_GAME, by number; the others are 0\",\"items\":{\"type\":\"object\",\"properties\":{\"number\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"value\":{\"type\":\"integer\"}},\"required\":[\"number\",\"value\"],\"additionalProperties\":false}},\"twinsen\":{\"type\":\"boolean\",\"description\":\"He stands where the scene has him start\"}", required: "\"game\",\"scene\"" },
+        Made { name: "plot", title: "How the story hangs together", about: "Which orders of all life scripts change the story, VAR_GAME (LBA1's FLAG_GAME) and the chapter, what is known to be so when each runs, and what waits for it. With `note` or `chapter`: who changes it, what else changes only after that, and which scenes ask for which values. With `value` too: one way there from the start of the game, order by order. With `scene`: what that scene changes, where what it needs comes from, and where it goes on. Without any: everything by how much has to come before. Worked out from the scripts without playing them: what an order needs is what every way to it asks for, also through VAR_CUBE and through whoever starts a part of a life. It doesn't tell what Twinsen has to do (touch, hit, choose, carry), nor whether one can get to the scene; `script` with `byte` does the first.", properties: "$GAME,\"note\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255,\"description\":\"Number of the VAR_GAME or FLAG_GAME\"},\"chapter\":{\"type\":\"boolean\",\"description\":\"The chapter instead of a note\"},\"value\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":254,\"description\":\"A value to get to\"},\"scene\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"This scene; with a note only its changes\"},$FROM", required: "\"game\"" },
+        Made { name: "campaign", title: "The campaign", about: "The story of the game from beginning to end in short steps, chapter by chapter: what happens and why, and for each step the scene and the order of a life script that runs then. Ask this first to know where in the game a scene belongs. All of it, or one `chapter`, or the chapters up to one with `upto`, or the steps in one `scene`. It gives the whole plot away.", properties: "$GAME,\"chapter\":{\"type\":\"integer\",\"minimum\":0},\"upto\":{\"type\":\"integer\",\"minimum\":0},$ONLY", required: "\"game\"" },
+        Made { name: "search", title: "Search the scripts", about: "Finds words in every script of the game as `script` has them, the engine's names and the plain ones, with what is said: a sentence, an object, LM_PLAY_ACF, a film. Capitals don't matter.", properties: "$GAME,\"words\":{\"type\":\"string\",\"minLength\":1},$ONLY,$FROM", required: "\"game\",\"words\"" },
+        Made { name: "uses", title: "Where something is used", about: USES, properties: "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[$kinds]},\"number\":{\"type\":\"integer\"},\"name\":{\"type\":\"string\",\"description\":\"Instead of number the engine's name: LM_SET_DIR_OBJ, LF_CHAPTER, MOVE_FOLLOW, FLAG_GANT\"},$ONLY,$FROM", required: "\"game\",\"kind\"" },
+        Made { name: "count", title: "Totals", about: "How often something is there in all scenes, or in one, indoors and outdoors apart, before you write a script to count it. With `number` the total of that one and the scenes that have it; without it every number of the kind with its total, such as how often each LM_ order occurs. The kinds are those of `uses`, and camera: LBA2's camera zones by whether they are on at the start and hold the view.", properties: "$GAME,\"kind\":{\"type\":\"string\",\"enum\":[$counts]},\"number\":{\"type\":\"integer\"},$ONLY,$FROM", required: "\"game\",\"kind\"" },
+        Made { name: "compare", title: "Two copies compared", about: "What differs between two copies (releases) of the same game: in short for the game's HQR files, or the entries of one `file`, unpacked; or with `scene` the lines of that scene and its scripts, - only in `copy` and + only in `other`.", properties: "$GAME,\"other\":{\"type\":\"string\",\"description\":\"The second copy, by its name in games\"},\"file\":{\"type\":\"string\",\"description\":\"Like RESS.HQR\"},\"scene\":{\"type\":\"integer\",\"minimum\":0},$FROM", required: "\"game\",\"other\"" },
+        Made { name: "picture", title: "A picture", about: "Draws one thing of a set that `games` lists, counted from 0, or with the set 'scene' a scene's room with everybody in it as it starts.", properties: "$GAME,\"set\":{\"type\":\"string\",\"description\":\"As games lists it, like models or rooms, or scene\"},\"number\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\",\"set\",\"number\"" },
+        Made { name: "films", title: "The films", about: "Every film with its name, its place in VIDEO.HQR or on the CD, its size in bytes, and from its header the format, width, height, frames and frame time.", properties: "$GAME", required: "\"game\"" },
+        Made { name: "credits", title: "The end credits", about: "Who made the game, as its own end credits have it: titles, roles and the names under each, with where they are kept, how long they run and their music. With `second` also the picture of the show at that time, as the game draws it.", properties: "$GAME,\"second\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\"" },
+        Made { name: "rules", title: "The rules of play", about: "How a fight is reckoned: what armour does to a hit, how hard each of Twinsen's weapons hits at each magic level, what hearts, magic, money, keys and clovers do and how a bonus is chosen, what the action key and the ball do in each of Twinsen's behaviours, who sees him, and where LBA1 and LBA2 differ. With `scene` what hurts everybody in it, and with `who` too whether somebody can be hurt or killed as the scene starts, by what, from which magic level, and in how many hits.", properties: "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":1}", required: "\"game\"" },
+        Made { name: "archive", title: "An HQR archive", about: "The entries of one of the game's HQR files with their sizes, or the unpacked bytes of one entry in hexadecimal, 16 a line.", properties: "$GAME,\"file\":{\"type\":\"string\",\"description\":\"Like SCENE.HQR\"},\"entry\":{\"type\":\"integer\",\"minimum\":0},$FROM", required: "\"game\",\"file\"" },
     ]
 }
 
@@ -122,7 +156,7 @@ fn Desk.which(d: Desk, number: u64, copy: Option<str>) -> u64 fails { agent.game
         } else if best is .None || d.copies[i].1 > d.copies[best ?? i].1 { best = .Some(i) }
     }
     if best is .Some(i) { return i }
-    fail agent.game.Refused { text: if copy is .Some(name) { "There is no copy $name of LBA$number; `games` has them" } else { "There is no LBA$number here" } }
+    fail agent.game.Refused { text: if copy is .Some(name) { "There is no copy $name of LBA$number; `games` has them" } else { "There is no LBA$number here; `games` lists what is" } }
 }
 
 /// Where that copy is in `games`, opened if it wasn't.
@@ -170,7 +204,8 @@ pub fn Desk.answer(mut d: Desk, call: mcp.Tool.Call) -> mcp.Tool.Result needs { 
             "uses" => {
                 let a = call.decode<Use>()?
                 let i = d.game(a.game, a.copy)?
-                let found = d.games[i].uses(a.kind, a.number, a.scene)?
+                let number = if a.number is .Some(n) { n } else if a.name is .Some(name) { d.games[i].number(a.kind, name)? } else { fail agent.game.Refused { text: "Which ${a.kind}? Give its number, or for what has an engine's name its name" } }
+                let found = d.games[i].uses(a.kind, number, a.scene)?
                 mcp.Tool.Result.text(d.games[i].signed(some(found, a.from)))
             }
             "count" => {
@@ -203,6 +238,12 @@ pub fn Desk.answer(mut d: Desk, call: mcp.Tool.Call) -> mcp.Tool.Result needs { 
                 let (png, words) = d.games[i].draw(a.set, a.number)?
                 mcp.Tool.Result { content: [.Text { text: d.games[i].signed(words) }, .Image { data_base64: base64(png), mime_type: "image/png" }] }
             }
+            "campaign" => {
+                let a = call.decode<OfCampaign>()?
+                let i = d.game(a.game, a.copy)?
+                let told = d.games[i].tell_campaign(a.chapter, a.upto, a.scene)?
+                mcp.Tool.Result.text(d.games[i].signed(std.text.join(told, "\n")))
+            }
             "films" => {
                 let a = call.decode<OfFilms>()?
                 let i = d.game(a.game, a.copy)?
@@ -231,7 +272,7 @@ pub fn Desk.answer(mut d: Desk, call: mcp.Tool.Call) -> mcp.Tool.Result needs { 
         }
     } catch {
         agent.game.Refused { text } => mcp.Tool.Result.error(text)
-        bad => mcp.Tool.Result.error(bad.format())
+        bad => mcp.Tool.Result.error("${asked_with(call.name)}. ${bad.format()}")
     }
 }
 

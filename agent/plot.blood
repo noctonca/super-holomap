@@ -10,7 +10,7 @@ fn Game.learn_plot(mut g: Game) fails { Refused } {
     g.plot = .Some(hqr.plot.plot(units, all, [hqr.plot.doors(k.scene) for k in g.known]))
 }
 
-priv fn Game.units(g: Game) -> hqr.model.Units { if g.old() { .Lba1 } else { .Lba2 } }
+fn Game.units(g: Game) -> hqr.model.Units { if g.old() { .Lba1 } else { .Lba2 } }
 
 /// What an order does to a note: "at 1", "3 more", "2 less".
 fn change_words(c: hqr.plot.Change) -> str {

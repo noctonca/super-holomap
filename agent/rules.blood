@@ -9,8 +9,19 @@ pub fn Game.tell_rules(g: Game, scene: Option<u64>, who: Option<u64>) -> str fai
         out.append_cloned(rules(units))
         return std.text.join(out, "\n")
     }
-    let (Some(n), Some(i)) = (scene, who) else { fail Refused { text: "Somebody needs both scene and who" } }
+    let .Some(n) = scene else { fail Refused { text: "Somebody needs their scene too" } }
     let k = g.known(n)?
+    let .Some(i) = who else {
+        out.push("Scene $n, what hurts everybody in it as it starts; with who also how many hits:")
+        for i in 1..=k.scene.actors.len() {
+            let a = k.scene.actors[i - 1]
+            let changes = hqr.fight.changes(units, k.scripts, i)
+            let told = hqr.fight.told(units, a, changes)
+            let asks = k.scripts[i].life.any({ s => s.asked is .Some(q) && agent.names.asks(g.old(), q.ask) == "LF_HIT_BY" })
+            out.push("  no. $i: armour ${a.armour}, life points ${a.points}, ${if !told.is_empty() { told } else if hqr.fight.is_penguin(units, a) { "Twinsen's own Meca-Penguin" } else { "Nothing hurts this one" }}${if asks { "; its life asks LF_HIT_BY" } else { "" }}")
+        }
+        return std.text.join(out, "\n")
+    }
     if i == 0 || i > k.scene.actors.len() { fail Refused { text: "Scene $n has no. 1 to ${k.scene.actors.len()}" } }
     let a = k.scene.actors[i - 1]
     let changes = hqr.fight.changes(units, k.scripts, i)
@@ -35,6 +46,11 @@ fn table(units: hqr.model.Units, of: Option<(u64, u64)>) -> Vec<str> {
         }
         let same = cells.all({ c => c == cells[0] })
         out.push("  ${a.name}: ${if same { "${cells[0]} at any level" } else { std.text.join(cells, ", ") }}")
+    }
+    if of is .Some((armour, points)) && units == .Lba2 {
+        for o in hqr.fight.others(armour, points) {
+            out.push("  ${o.0}: ${std.text.join([if lost == 0 { "0" } else if o.0 == "lightning" { "all (1)" } else { "$lost (${(points + lost - 1) / lost})" } for lost in o.1], ", ")}")
+        }
     }
     out
 }
@@ -76,7 +92,7 @@ const OLD_RULES: [str; 20] = [
     "  A clover more than there are boxes is lost. In LBA2 it fills life and magic.",
     "Behaviours (Comportement, LF_COMPORTEMENT_HERO), and what the action key does:",
     "  0 Normal: LF_ACTION is 1, so he talks, searches and pulls. 1 Sporty: jumps. 2 Aggressive: hits. 3 Discreet: hides.",
-    "  LF_CONE_VIEW on Twinsen is his distance whichever way somebody looks. Only in Discreet do they have to face him, within 45 degrees to either side.",
+    "  LF_CONE_VIEW on Twinsen is his distance whichever way somebody looks, or 32000 if he is 1500 or more above or below. Only in Discreet do they have to face him, within 45 degrees to either side.",
     "  The Magic Ball leaves at 10.5 degrees in Normal, 7 in Sporty, 3.5 in Aggressive and 50 in Discreet, with speed 100, 105, 110 and 100 and weight 16, 14, 12 and 35. The same in LBA2.",
     "  4 is the protopack.",
     "  LBA2 has more of them: suits, conch, jetpack and buggy.",
@@ -99,7 +115,7 @@ const NEW_RULES: [str; 20] = [
     "  A clover more than there are boxes fills life and magic. In LBA1 it is lost.",
     "Behaviours (Comportement, LF_COMPORTEMENT_HERO), and what the action key does:",
     "  0 Normal: LF_ACTION is 1, so he talks, searches and pulls. 1 Sporty: jumps. 2 Aggressive: hits. 3 Discreet: hides. A key of its own (W at first) is the action of Normal in any of them.",
-    "  LF_CONE_VIEW on Twinsen is his distance whichever way somebody looks. Only in Discreet do they have to face him, within 45 degrees to either side.",
+    "  LF_CONE_VIEW on Twinsen is his distance whichever way somebody looks, or 32000 if he is 1500 or more above or below. Only in Discreet do they have to face him, within 45 degrees to either side.",
     "  The Magic Ball leaves at 10.5 degrees in Normal, 7 in Sporty, 3.5 in Aggressive and 50 in Discreet, with speed 100, 105, 110 and 100 and weight 16, 14, 12 and 35. The same in LBA1.",
     "  4 protopack, 5 with Zoe, 6 conch, 7 and 9 to 11 suits (Normal and Sporty, indoors and out), 8 jetpack, 12 buggy, 13 skeleton.",
     "  In LBA1 there is only the protopack besides the four.",

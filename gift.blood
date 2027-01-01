@@ -4,7 +4,11 @@ namespace hqr.gift
 
 /// `EXTRA_GIVE_MONEY` and the four after it, one and more.
 const FIRST: i64 = 16
-const NAMES: [(str, str); 5] = [("coin", "coins"), ("heart", "hearts"), ("flask of magic", "flasks of magic"), ("key", "keys"), ("clover", "clovers")]
+const NAMES: [(str, str); 5] = [("coin", "coins"), ("heart", "hearts"), ("magic flask", "magic flasks"), ("key", "keys"), ("clover", "clovers")]
+/// Orders of both games' lives: `LM_GIVE_BONUS`, `LM_SET_LIFE_POINT_OBJ` and `LM_SUB_LIFE_POINT_OBJ`.
+const GIVE_BONUS: u64 = 51
+const SET_LIFE_OF: u64 = 61
+const SUB_LIFE_OF: u64 = 62
 /// The zone that gives something when Twinsen searches there.
 pub const PLACE: i64 = 4
 
@@ -22,7 +26,27 @@ pub fn told(units: hqr.model.Units, bits: i64, count: i64) -> str {
     "$many ${std.text.join(kinds, ", ")} or $last, ${if units == .Lba1 { "at random" } else { "what Twinsen needs most" }}"
 }
 
-pub fn carried(units: hqr.model.Units, a: hqr.scene.Actor) -> str { told(units, a.options, a.bonus) }
+/// LBA2's own penguin has a bonus in the files and never leaves it: `ExplodeMecaPingouin`.
+pub fn carried(units: hqr.model.Units, a: hqr.scene.Actor) -> str { if hqr.fight.is_penguin(units, a) { "" } else { told(units, a.options, a.bonus) } }
+
+/// Whether somebody may leave what they carry: they can be killed, or an order makes them leave it. Who is taken away by `LM_SUICIDE` or
+/// `LM_KILL_OBJ` leaves nothing. Falling into water, which also makes them leave it, isn't thought of.
+pub fn is_left(units: hqr.model.Units, a: hqr.scene.Actor, scripts: Vec<hqr.script.Pair>, who: u64) -> bool {
+    if !hqr.fight.is_proof(units, a) || hqr.fight.changes(units, scripts, who) { return true }
+    for i in 0..scripts.len() {
+        for s in scripts[i].life {
+            if i == who && s.code == GIVE_BONUS { return true }
+            if (s.code == SET_LIFE_OF || s.code == SUB_LIFE_OF) && !s.args.is_empty() && s.args[0] == who.to_i64() { return true }
+        }
+    }
+    false
+}
 
 /// What is hidden in a zone; empty for zones of any other kind.
 pub fn hidden(units: hqr.model.Units, z: hqr.scene.Zone) -> str { if z.kind == PLACE { told(units, z.info[0], z.info[1]) } else { "" } }
+
+/// The same without how one of several is chosen, for where there is little room.
+pub fn short(told: str) -> str {
+    for end in [", at random", ", what Twinsen needs most"] { if told.ends_with(end) { return told[..told.len() - end.len()].clone() } }
+    told.clone()
+}

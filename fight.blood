@@ -28,6 +28,18 @@ const NEW: [Arm; 7] = [
 
 pub fn arms(units: hqr.model.Units) -> Vec<Arm> { if units == .Lba1 { [a.clone() for a in OLD] } else { [a.clone() for a in NEW] } }
 
+/// What else of LBA2 does damage, at each magic level: the Meca-Penguin takes three times what the ball would (`ExplodeMecaPingouin`),
+/// and lightning kills whoever's armour isn't over the ball's force (`InvoqueFoudre`).
+pub fn others(armour: u64, points: u64) -> Vec<(str, [u64; 5])> {
+    let (penguin, lightning): ([u64; 5], [u64; 5]) = ([0; 5], [0; 5])
+    for level in 0..5u64 {
+        let force = NEW[1].force[level]
+        penguin[level] = loss(.Lba2, armour, force) * 3
+        if armour < PROOF && armour <= force { lightning[level] = points }
+    }
+    [("Meca-Penguin", penguin), ("lightning", lightning)]
+}
+
 /// The life points that a hit takes. In LBA1 armour only decides whether it gets through; in LBA2 it also takes off its own.
 pub fn loss(units: hqr.model.Units, armour: u64, force: u64) -> u64 {
     if units == .Lba1 { return if armour <= force { force } else { 0 } }
@@ -40,12 +52,14 @@ pub fn Arm.from(a: Arm, units: hqr.model.Units, armour: u64) -> Option<u64> {
     .None
 }
 
+pub fn is_penguin(units: hqr.model.Units, a: hqr.scene.Actor) -> bool { units == .Lba2 && a.mode == PENGUIN }
+
 /// Whether somebody can't be hit as the scene starts.
 pub fn is_proof(units: hqr.model.Units, a: hqr.scene.Actor) -> bool { a.armour >= PROOF || units == .Lba2 && a.flags & UNTOUCHED != 0 }
 
 /// Whether any of Twinsen's weapons takes something off them as the scene starts.
 pub fn is_open(units: hqr.model.Units, a: hqr.scene.Actor) -> bool {
-    !is_proof(units, a) && !(units == .Lba2 && a.mode == PENGUIN) && arms(units).any({ w => w.from(units, a.armour) is .Some(_) })
+    !is_proof(units, a) && !is_penguin(units, a) && arms(units).any({ w => w.from(units, a.armour) is .Some(_) })
 }
 
 /// Whether an order of the scene changes that for number `who`.
@@ -62,7 +76,7 @@ pub fn changes(units: hqr.model.Units, scripts: Vec<hqr.script.Pair>, who: u64) 
 
 /// What hurts somebody, in one sentence. Empty for what nobody would hit: a door, or Twinsen's own penguin.
 pub fn told(units: hqr.model.Units, a: hqr.scene.Actor, changes: bool) -> str {
-    if units == .Lba2 && a.mode == PENGUIN { return "" }
+    if is_penguin(units, a) { return "" }
     if is_proof(units, a) { return if a.is_sprite() && !changes { "" } else if changes { "At first nothing hurts this one" } else { "Nothing hurts this one" } }
     let all = arms(units)
     let (fists, ball) = (all[0].from(units, a.armour), all[1].from(units, a.armour))

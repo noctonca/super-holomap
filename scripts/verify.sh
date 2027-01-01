@@ -68,7 +68,7 @@ drawn() {
     # lba2cc's side is the slow one, and is shared out over PROGRAMS programs.
     at=$tmp/$1; programs=$3
     mkdir "$at"
-    ./build/hqr-blood "$1" "$ASSETS/lba2-gog-dosbox" > "$at/blood" 2> "$at/names"
+    ./build/hqr-blood "$1" "$ASSETS/lba2-gog-dosbox" > "$at/blood" 2> "$at/names" || { tail -5 "$at/names"; df -h "$tmp" | tail -1; return 1; }
     sed 's/.*://' "$at/names" | tr ' ' '\n' | grep , > "$at/slots"
     split -l $((($(wc -l < "$at/slots") + programs - 1) / programs)) "$at/slots" "$at/slots."
     jobs=
@@ -441,6 +441,9 @@ fights() {
     for f in "$LBA1SRC/SOURCES/FICHE.C" "$LBA2CC/SOURCES/FICHE.CPP"; do [ -f "$f" ] || { echo "SKIPPED: how hard weapons hit, no $f"; return 0; }; done
     python3 scripts/fights.py build/super-holomap-mcp "$ASSETS" "$LBA1SRC/SOURCES" "$LBA2CC/SOURCES"
 }
+campaign() {
+    python3 scripts/campaign.py build/super-holomap-mcp "$ASSETS"
+}
 damage() {
     # Small archives, so that many damaged copies fit in a few seconds.
     for f in lba1-gog-dosbox/INVOBJ lba1-gog-dosbox/MIDI_MI lba1-gog-dosbox/TEXT lba2-gog-dosbox/OBJFIX; do
@@ -466,7 +469,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks plots lives lives1 credits old_films films player music midi page page_music copies fights damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks plots lives lives1 credits old_films films player music midi page page_music copies fights campaign damage"
 if [ -n "${CLOSED:-}" ]; then
     for p in midi page page_music copies; do short=$(echo " $short " | sed "s/ $p / /"); done
     echo "not checked in a sandbox: LBA1's own program, MIDI music, the web page's pictures and music, and playing a stream"

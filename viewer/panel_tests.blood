@@ -232,3 +232,10 @@ test "a place that hides something is meant where nobody and no way out is" {
     way(mut s, .Gone)
     assert s.nook is .None
 }
+
+test "S passes over whoever isn't to be seen" {
+    let s = peopled()
+    s.people[1].seen = false
+    about(mut s, .Next(1))
+    assert s.panel is .Some(p) && p.who == 2
+}

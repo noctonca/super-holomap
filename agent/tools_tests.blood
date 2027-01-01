@@ -16,7 +16,7 @@ test "pictures are sent as base64" {
 
 test "every tool only reads, and says so" {
     let all = list()?
-    assert all.len() == 14
+    assert all.len() == 15
     for t in all { assert t.annotations is .Some(a) && a.read_only_hint == .Some(true) }
 }
 
@@ -28,4 +28,10 @@ test "without a name the copy with the most files is read, and a name chooses" {
         ""
     } catch { agent.game.Refused { text } => text }
     assert said == "There is no copy demo of LBA1; `games` has them"
+}
+
+test "who asks wrongly hears what the tool is asked with" {
+    assert fields("\"a\":{\"type\":\"x\",\"b\":{\"c\":1}},\"d\":{\"description\":\"like {e: 1}\"}") == ["a", "d"]
+    assert asked_with("rules") == "`rules` needs game, and takes copy, scene, who"
+    assert asked_with("games") == "`games` takes copy"
 }

@@ -56,8 +56,9 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>, around: Vec<str> = []) -
         // "LBA2 bricks" is "Bricks" under its game's title.
         let title = "${std.text.ascii_upper_str(set.name[5..6].clone())}${set.name[6..]}"
         let tab = Tab { game, title, name: set.name.clone(), count: set.count, kind, group: kind.group(), animated: !set.animations.is_empty() }
-        if kind == .Rooms && tab.name.starts_with("LBA2") {
-            for i in 0..set.count { tab.names.push(name_of(scenes, set.scene(i))) }
+        if kind == .Rooms {
+            let places = hqr.gallery.places(sets, game)
+            for i in 0..set.count { tab.names.push(room_name(places, set.scene(i), i, if game == 2 { name_of(scenes, set.scene(i)) } else { "" })) }
         }
         for name in set.names { tab.names.push(name.clone()) }
         for land in set.lands { tab.names.push(land.place.name.clone()) }
@@ -70,7 +71,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>, around: Vec<str> = []) -
         }
         if set.atlas is .Some(a) {
             let called: Vec<str> = []
-            for i in 0..a.names.len() { called.push(place_name(a.names[i], i, scenes)) }
+            for i in 0..a.names.len() { called.push(place_name(a.names[i], i, scenes, stages, game)) }
             for i in 0..set.count { tab.pages.push(viewer.globe.page_of(a, i, called)) }
         }
         if set.planet is .Some(g) { tab.pages.push(viewer.globe.page_of_old(g)) }
@@ -129,11 +130,20 @@ priv fn name_of(scenes: Vec<(u64, str)>, scene: Option<u64>) -> str {
 }
 
 /// What a place on the holomap is called: by the game, or else as its scene, or by the scene's number.
-fn place_name(own: str, place: u64, scenes: Vec<(u64, str)>) -> str {
+fn place_name(own: str, place: u64, scenes: Vec<(u64, str)>, stages: [Scenes] = [], game: u64 = 2) -> str {
     if !own.is_empty() || place < hqr.holomap.SCENES { return own.clone() }
     let scene = place - hqr.holomap.SCENES
     let name = name_of(scenes, .Some(scene))
-    if name.is_empty() { "Scene $scene." } else { "$name." }
+    if !name.is_empty() { return "$name." }
+    for p in stages { if p.game == game && p.stage.room_of(scene) is .Some(room) { return "Room ${room + 1}." } }
+    "Scene $scene."
+}
+
+/// What room `index` is called: by the game's holomap for its scene, or `other`, or else by its island and its number.
+fn room_name(places: [(str, str)], scene: Option<u64>, index: u64, other: str) -> str {
+    let .Some(n) = scene else { return other.clone() }
+    let (own, island) = if n < places.len { places[n].clone() } else { ("", "") }
+    if !own.is_empty() { own } else if !other.is_empty() { other.clone() } else if !island.is_empty() { "$island, room ${index + 1}" } else { "" }
 }
 
 /// The first menu picture any of the folders has. One that can't be read is as good as none.

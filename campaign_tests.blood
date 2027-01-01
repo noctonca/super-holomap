@@ -1,0 +1,10 @@
+namespace hqr.campaign
+
+test "the chapters go up, and every step has its words" {
+    for units in [hqr.model.Units.Lba1, hqr.model.Units.Lba2] {
+        let has = chapters(units)
+        for i in 1..has.len() { assert has[i] > has[i - 1] }
+        for s in steps(units) { assert s.words.ends_with(".") && s.order.starts_with("LM_") }
+    }
+    assert chapters(.Lba2) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] && chapters(.Lba1).len() == 12
+}

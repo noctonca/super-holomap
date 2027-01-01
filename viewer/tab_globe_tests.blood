@@ -128,3 +128,9 @@ test "a click takes the nearest arrow, also where they crowd, and a drag from on
         assert s.globe is .Some(v) && v.chosen == .Some(stop) && !v.enters
     }
 }
+
+test "a room is called by the holomap, or else by its island and its number" {
+    let places: Vec<(str, str)> = [("House", "Citadel Island"), ("", "Citadel Island"), ("", "")]
+    assert room_name(places, .Some(0), 4, "Cellar") == "House" && room_name(places, .Some(1), 4, "Cellar") == "Cellar"
+    assert room_name(places, .Some(1), 4, "") == "Citadel Island, room 5" && room_name(places, .Some(2), 4, "") == "" && room_name(places, .None, 4, "") == ""
+}

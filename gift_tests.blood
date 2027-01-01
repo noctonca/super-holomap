@@ -2,8 +2,8 @@ namespace hqr.gift
 
 test "what is given is told with how many, and how one of several is chosen" {
     assert told(.Lba1, 32, 3) == "3 hearts" && told(.Lba2, 256, 1) == "1 clover" && told(.Lba2, 128, 0) == "1 key"
-    assert told(.Lba1, 112, 1) == "1 coin, heart or flask of magic, at random"
-    assert told(.Lba2, 96, 5) == "5 hearts or flasks of magic, what Twinsen needs most"
+    assert told(.Lba1, 112, 1) == "1 coin, heart or magic flask, at random"
+    assert told(.Lba2, 96, 5) == "5 hearts or magic flasks, what Twinsen needs most"
 }
 
 test "other bits give nothing" {
@@ -16,4 +16,19 @@ test "only the zones that are searched hide something" {
     assert hidden(.Lba2, z) == "2 coins"
     z.kind = 5
     assert hidden(.Lba2, z) == ""
+}
+
+test "who can't be hurt keeps what they have, unless an order makes them leave it" {
+    let none = hqr.scene.Script { at: 0, len: 0 }
+    let a = hqr.scene.Actor {
+        flags: 0, who: 0, look: 0, doing: 0, sprite: 0, at: hqr.scene.Spot { x: 0, y: 0, z: 0 }, hit: 0, options: 256, beta: 0, speed: 0, mode: 0, info: [0, 0, 0, 0],
+        bonus: 1, colour: 0, playing: .None, armour: 51, points: 50, track: none, life: none,
+    }
+    let quiet = hqr.script.Pair { track: [], life: [] }
+    let gives = hqr.script.Pair { track: [], life: [hqr.script.Step { at: 0, code: GIVE_BONUS, args: [0] }] }
+    assert !is_left(.Lba2, a, [quiet.clone(), quiet.clone()], 1) && is_left(.Lba2, a, [quiet.clone(), gives.clone()], 1) && !is_left(.Lba2, a, [gives.clone(), quiet.clone()], 1)
+    a.armour = 10
+    assert is_left(.Lba2, a, [quiet.clone(), quiet.clone()], 1)
+    a.mode = 7
+    assert carried(.Lba2, a) == "" && carried(.Lba1, a) == "1 clover"
 }

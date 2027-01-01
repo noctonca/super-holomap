@@ -1170,3 +1170,21 @@ pub fn menu_picture(dir: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { Fa
     }
     .Some(move out)
 }
+
+/// For each scene what the game's holomap calls its place, and its island.
+pub fn places(sets: [Set], game: u64) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for set in sets {
+        if set.name.starts_with("LBA1") != (game == 1) { continue }
+        if set.planet is .Some(g) { for n in g.names { out.push((unstopped(n), "")) } }
+        if set.atlas is .Some(a) {
+            for i in hqr.holomap.SCENES..a.names.len() {
+                let island: Option<u64> = if a.map.places[i].is_filled() { a.map.places[i].island } else { .None }
+                out.push((unstopped(a.names[i]), if island is .Some(n) && n < a.names.len() { unstopped(a.names[n]) } else { "" }))
+            }
+        }
+    }
+    out
+}
+
+priv fn unstopped(name: str) -> str { if name.ends_with(".") { name[..name.len() - 1].clone() } else { name.clone() } }

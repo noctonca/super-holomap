@@ -118,13 +118,13 @@ function visit({ key, said, wait }) {
   wait(LONG)
   const seen = new Set()
   for (let i = 0; i < 30; i++) {
-    const room = /Room (\d+)/.exec(line())?.[1]
+    const room = /[Rr]oom (\d+)/.exec(line())?.[1]
     if (!room) return `place ${i} says: ${line()}`
     seen.add(room)
     const globe = named()
     key(ENTER)
     wait(100)
-    if (!line().includes(`Room ${room} of`)) return `room ${room} gave: ${line()}`
+    if (!line().toLowerCase().includes(`room ${room}.`)) return `room ${room} gave: ${line()}`
     key(ESCAPE)
     wait(LONG)
     if (named() !== globe) return `Escape from a room gave: ${named()}, not: ${globe}`
@@ -253,7 +253,7 @@ function walk({ key, said, wait, view }, group, outdoors) {
 /** From voices to where they are said, that line of the script, and back. It has to have the same sound there. Says what is wrong. */
 function speak({ key, said, wait, view, sounds }, group) {
   const R = 114, V = 118, P = 112, S = 115
-  const line = () => said().find(t => /^LBA\d voices, voice|^Room \d+ of|^To |of scene \d+\.$/.test(t)), press = code => { key(code); wait(16) }
+  const line = () => said().find(t => /^LBA\d voices, voice|[Rr]oom \d+( of \d+)?\. \d+%\.$|^To |of scene \d+\.$/.test(t)), press = code => { key(code); wait(16) }
   press(49 + group)
   press(49 + group)
   if (!line()) return `no voices: ${said().join('|')}`
@@ -273,7 +273,7 @@ function speak({ key, said, wait, view, sounds }, group) {
     const wav = sounds.given()
     if (!wav) return `P plays nothing at: ${here}`
     press(R)
-    if (!(isle ? /of scene/ : /^Room/).test(line()) || !said().includes('What to do') || sounds.given()) return `R from ${here} gave: ${said().join('|')}`
+    if (!(isle ? /of scene/ : /[Rr]oom \d+/).test(line()) || !said().includes('What to do') || sounds.given()) return `R from ${here} gave: ${said().join('|')}`
     if (!said().includes('Play') || said().includes('Stop')) return `nothing to play in the script from: ${here}`
     press(V)
     if (!sounds.given() || Buffer.compare(Buffer.from(sounds.given()), Buffer.from(wav))) return `another sound in the room than at: ${here}`
@@ -713,7 +713,7 @@ function ownMusic({ key, said, wait }) {
     key(ENTER)
     wait(100)
     const here = line()
-    if (!here.startsWith(`Room ${room + 1} of`)) return `not room ${room + 1}: ${here}`
+    if (!here.toLowerCase().includes(`room ${room + 1}`)) return `not room ${room + 1}: ${here}`
     if (said().includes('Music') !== (piece !== '')) return `room ${room + 1} ${piece ? 'has no' : 'has'} music`
     key(109)
     for (let i = 0; i < 10; i++) wait(50)

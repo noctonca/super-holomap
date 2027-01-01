@@ -61,7 +61,7 @@ pub fn keys(s: viewer.State, mut v: ui.View<viewer.Msg>) -> bool {
     let (none, shift) = (ui.Mods {}, ui.Mods { shift: true })
     if s.find is .None {
         // Where `/` is on a 7 or so, it comes with shift.
-        for mods in [none, shift] { if s.findable() { v.key(.Char { ch: '/' }, mods, .Find(.Begin)) } }
+        for mods in [none, shift] { if !s.exploring { v.key(.Char { ch: '/' }, mods, .Find(.Begin)) } }
         return false
     }
     for mods in [none, shift] {
@@ -91,7 +91,10 @@ pub fn viewer.State.findable(s: viewer.State) -> bool {
 /// Takes one key.
 pub fn press(mut s: viewer.State, key: Key) {
     if key == .Begin {
-        if !s.findable() { return }
+        if !s.findable() {
+            s.voice = "Nothing here has a name to find."
+            return
+        }
         let words: Vec<str> = []
         for w in s.tabs[s.tab].words { words.push(if w.is_empty() { "" } else { fold(w) }) }
         s.find = .Some(Find { words: move words, from: s.picked })

@@ -42,7 +42,7 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
     let .Some(room) = g.room else { return false }
     let changed = s.refit()
     let near_him = ""
-    if s.placing { near_him = "Click on the floor." } else if s.nook is .Some(n) && n < s.nooks.len() { near_him = "Hidden here: ${s.nooks[n].hides}." }
+    if s.placing { near_him = "Click on the floor." } else if s.nook is .Some(n) && n < s.nooks.len() { near_him = "Hidden here: ${hqr.gift.short(s.nooks[n].hides)}." }
     let near = if s.near is .Some(who) { s.called_who(who) } else { "" }
     if s.say(if !near_him.is_empty() { s.fitting(near_him) } else if near.is_empty() { s.of_room(view) } else { s.fitting("$near.") }) { changed = true }
     let now = std.sys.Clock.now()

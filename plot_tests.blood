@@ -74,3 +74,10 @@ test "lives run by dice do only what was foreseen" {
     let found = check(.Lba2, all, 1, 50, 3)
     assert found.wrong.is_empty() && found.met == 3 && found.foreseen == 3 && found.ran > 50
 }
+
+test "one chapter more, and then one more, still rest on the chapter that was asked for" {
+    // If the chapter is 2, the next begins, and then the one after it.
+    let t = turns(.Lba1, scene_of(.Lba1, [[12, 21, 0, 2, 8, 0, 45, 45, 0]])?)
+    assert t.len() == 2 && t[0].known == [Known { fact: .Chapter, values: only(2) }] && t[1].known == [Known { fact: .Chapter, values: only(3) }]
+    assert plot(.Lba1, [t], [[]]).way(Known { fact: .Chapter, values: only(4) }) is .None
+}

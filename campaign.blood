@@ -1,0 +1,127 @@
+/// The story of both games in short, in this project's own words. Each step hangs on an order of a life script that is run when it
+/// happens, so the files themselves say where it is, and `scripts/campaign.py` whether it is still there. What the scripts don't settle
+/// is the order of some steps: where a player may choose, this is one way.
+namespace hqr.campaign
+
+pub struct Step {
+    /// The chapter that the story is in when it happens.
+    pub chapter: u64
+    /// Whose life has the order, and at which byte.
+    pub scene: u64
+    pub who: u64
+    pub byte: u64
+    /// The order as the engine has it, without a note's name.
+    pub order: str
+    pub words: str
+}
+
+const OLD: [Step; 32] = [
+    Step { chapter: 0, scene: 0, who: 1, byte: 61, order: "LM_MESSAGE 18", words: "Twinsen is locked up on Citadel Island, because he has dreams that tell the future." },
+    Step { chapter: 0, scene: 0, who: 0, byte: 1010, order: "LM_SET_HOLO_POS 5", words: "He gets out of his cell, and has his card and his holomap back." },
+    Step { chapter: 0, scene: 1, who: 0, byte: 45, order: "LM_INC_CHAPTER", words: "He slips out of the building." },
+    Step { chapter: 1, scene: 5, who: 3, byte: 147, order: "LM_INC_CHAPTER", words: "At home Zoé hides him, and is arrested herself." },
+    Step { chapter: 2, scene: 5, who: 0, byte: 163, order: "LM_INC_CHAPTER", words: "He takes his tunic and the Magic Ball, which he had hidden in the house." },
+    Step { chapter: 3, scene: 6, who: 0, byte: 86, order: "LM_INC_CHAPTER", words: "Zoé was taken away by sea, so he leaves with the ferry." },
+    Step { chapter: 4, scene: 13, who: 18, byte: 172, order: "LM_MESSAGE 33", words: "On Principal Island people talk only to somebody who has beaten one of FunFrock's clones." },
+    Step { chapter: 4, scene: 29, who: 1, byte: 157, order: "LM_INC_CHAPTER", words: "The Astronomer thinks that the forbidden Legend is the key to it all." },
+    Step { chapter: 5, scene: 30, who: 2, byte: 207, order: "LM_SET_HOLO_POS 38", words: "The water tower is where the town's water can be made to taste better." },
+    Step { chapter: 5, scene: 38, who: 0, byte: 102, order: "LM_CLR_HOLO_POS 38", words: "Syrup in the water, and the librarian becomes talkative." },
+    Step { chapter: 5, scene: 10, who: 0, byte: 24, order: "LM_SET_HOLO_POS 36", words: "He lets Twinsen read the Legend: an Heir will bring the tyrant down. It points to the White Leaf Desert." },
+    Step { chapter: 5, scene: 41, who: 37, byte: 32, order: "LM_INC_CHAPTER", words: "In the Temple of Bù in the desert he finds the Book of Bù." },
+    Step { chapter: 6, scene: 36, who: 1, byte: 97, order: "LM_SET_HOLO_POS 21", words: "Who came back from there has to be the Heir. What his family left for him is below his own house." },
+    Step { chapter: 6, scene: 21, who: 0, byte: 127, order: "LM_INC_CHAPTER", words: "Its secret room needs a key, and the pirate LeBorgne had stolen that. The museum on Proxima Island has his things." },
+    Step { chapter: 7, scene: 48, who: 1, byte: 135, order: "LM_SET_HOLO_POS 12", words: "A forger on Proxima Island makes him a red card for closed doors." },
+    Step { chapter: 7, scene: 43, who: 0, byte: 193, order: "LM_INC_CHAPTER", words: "By night he takes the pirate flag and the ancestral key from the museum." },
+    Step { chapter: 9, scene: 21, who: 0, byte: 162, order: "LM_SET_HOLO_POS 45", words: "In the secret room, with the Book of Bù, he learns of three Runic Stones, and two places are marked." },
+    Step { chapter: 9, scene: 45, who: 2, byte: 176, order: "LM_FOUND_OBJECT 17", words: "One stone gives him the Magic Flute." },
+    Step { chapter: 9, scene: 46, who: 1, byte: 108, order: "LM_CLR_HOLO_POS 46", words: "The other one is on Proxima Island too." },
+    Step { chapter: 9, scene: 59, who: 0, byte: 85, order: "LM_CLR_HOLO_POS 59", words: "The pirate flag lets his boat land on Rebellion Island." },
+    Step { chapter: 9, scene: 64, who: 0, byte: 131, order: "LM_MESSAGE_OBJ 5, 6", words: "He frees the rebels' colonel from the fort." },
+    Step { chapter: 9, scene: 15, who: 2, byte: 107, order: "LM_BIG_MESSAGE 4", words: "Beyond the mountains the rabbibunnies want the mutant factory sabotaged, and then open a door for him." },
+    Step { chapter: 9, scene: 92, who: 0, byte: 121, order: "LM_FOUND_OBJECT 7", words: "The flute opens the Clear Water Lake, and he fills the flask." },
+    Step { chapter: 9, scene: 80, who: 1, byte: 88, order: "LM_SET_HOLO_POS 36", words: "In Funky-Town a band needs a guitar. For it he gets to the way to Fortress Island in the bar's basement." },
+    Step { chapter: 9, scene: 100, who: 3, byte: 221, order: "LM_INC_CHAPTER", words: "Rebels there will dig a tunnel under FunFrock's fortress, once the Teleportation Center is gone." },
+    Step { chapter: 13, scene: 105, who: 0, byte: 188, order: "LM_INC_CHAPTER", words: "In FunFrock's headquarters he finds the Magic Saber, and a letter from the Center's architect." },
+    Step { chapter: 14, scene: 20, who: 0, byte: 34, order: "LM_INC_CHAPTER", words: "The architect gives him his pass." },
+    Step { chapter: 15, scene: 99, who: 0, byte: 196, order: "LM_CLR_HOLO_POS 99", words: "On Brundle Island he destroys the Teleportation Center." },
+    Step { chapter: 15, scene: 87, who: 5, byte: 35, order: "LM_BIG_MESSAGE 0", words: "In the fortress he finds Zoé, but it is a clone, and a trap of FunFrock's." },
+    Step { chapter: 15, scene: 90, who: 0, byte: 47, order: "LM_SET_HOLO_POS 111", words: "The third stone stands in the fortress. The Well of Sendell is on the peak of Polar Island." },
+    Step { chapter: 15, scene: 111, who: 2, byte: 207, order: "LM_BIG_MESSAGE 1", words: "There FunFrock has the real Zoé, and wants Twinsen to break the seal of the Well." },
+    Step { chapter: 15, scene: 114, who: 0, byte: 40, order: "LM_MESSAGE_SENDELL", words: "After the last fight Sendell explains his dreams: a being is growing inside the planet, and they guard it." },
+]
+
+const NEW: [Step; 64] = [
+    Step { chapter: 1, scene: 0, who: 4, byte: 123, order: "LM_SET_HOLO_POS 22", words: "The Dino-Fly has crashed in the garden in the storm and is hurt. Zoé sends Twinsen to the pharmacy in town for a cure." },
+    Step { chapter: 1, scene: 22, who: 3, byte: 154, order: "LM_MESSAGE 253", words: "The pharmacist has nothing for a Dino-Fly, but a customer knows somebody who can help, if she gets her umbrella back." },
+    Step { chapter: 1, scene: 48, who: 6, byte: 599, order: "LM_FOUND_OBJECT 20", words: "A man in the street had taken the umbrella by mistake." },
+    Step { chapter: 1, scene: 48, who: 8, byte: 231, order: "LM_MESSAGE 256", words: "For it she names the healer Ker'aooc, on Desert Island. But no ferry sails in this storm." },
+    Step { chapter: 1, scene: 46, who: 6, byte: 97, order: "LM_MESSAGE 249", words: "The Weather Wizard could end the storm from the lighthouse. It is shut, and its keeper Raph is missing." },
+    Step { chapter: 1, scene: 2, who: 2, byte: 384, order: "LM_SET_HOLO_POS 15", words: "Raph is the prisoner of a monster, the Tralü, in a cave in the cliffs. He asks Twinsen to come back with his tunic and the Magic Ball." },
+    Step { chapter: 1, scene: 15, who: 10, byte: 57, order: "LM_FOUND_OBJECT 4", words: "Twinsen takes his tunic and medallion back from the museum." },
+    Step { chapter: 1, scene: 2, who: 2, byte: 529, order: "LM_MESSAGE 25", words: "He beats the Tralü, and Raph is free." },
+    Step { chapter: 1, scene: 46, who: 0, byte: 450, order: "LM_SET_VAR_GAME 253, 2", words: "At the lighthouse the Weather Wizard ends the storm." },
+    Step { chapter: 2, scene: 42, who: 6, byte: 67, order: "LM_MESSAGE 384", words: "With the sky clear the Esmers land, from the planet Zeelich. They say that they come in peace." },
+    Step { chapter: 2, scene: 35, who: 2, byte: 115, order: "LM_CLR_HOLO_POS 35", words: "On Desert Island the healer isn't at home. His house sends Twinsen on to the School of Magic." },
+    Step { chapter: 2, scene: 27, who: 8, byte: 193, order: "LM_ASK_CHOICE 14", words: "The school takes him in for 120 kashes. Three tests make a wizard, and the order is his choice: the blowgun is one." },
+    Step { chapter: 2, scene: 62, who: 8, byte: 66, order: "LM_FOUND_OBJECT 27", words: "Another is to bring garden balsam from the desert." },
+    Step { chapter: 2, scene: 27, who: 0, byte: 322, order: "LM_FOUND_OBJECT 22", words: "For the balsam he gets the Horn of the Blue Triton, which heals." },
+    Step { chapter: 2, scene: 49, who: 3, byte: 447, order: "LM_CLR_HOLO_POS 22", words: "The horn heals the Dino-Fly, who can carry him again." },
+    Step { chapter: 2, scene: 44, who: 3, byte: 68, order: "LM_FOUND_OBJECT 28", words: "The last test is on the Dome of the Slate, which only the Dino-Fly reaches. He gets the Magic Slate." },
+    Step { chapter: 2, scene: 27, who: 8, byte: 361, order: "LM_SET_VAR_GAME 81, 1", words: "He is a wizard now. Nearly all other wizards have disappeared, and he promises to find them." },
+    Step { chapter: 2, scene: 62, who: 2, byte: 651, order: "LM_ASK_CHOICE 72", words: "A peddler in the desert sells him a wizard's robe." },
+    Step { chapter: 2, scene: 29, who: 0, byte: 57, order: "LM_MESSAGE_OBJ 3, 10", words: "Dressed like that he is invited by an Esmer, as the others were: an exchange with their planet, and secret. He accepts." },
+    Step { chapter: 2, scene: 41, who: 0, byte: 6, order: "LM_SET_VAR_GAME 253, 3", words: "A shuttle takes him to Zeelich." },
+    Step { chapter: 3, scene: 86, who: 8, byte: 53, order: "LM_MESSAGE 220", words: "At the spaceport there he is recognised and arrested." },
+    Step { chapter: 3, scene: 84, who: 4, byte: 180, order: "LM_SET_HOLO_POS 41", words: "In prison Joe the Elf tells him that the emperor holds the wizards, and that the Esmers are off to take Twinsun's children." },
+    Step { chapter: 3, scene: 41, who: 0, byte: 586, order: "LM_CLR_HOLO_POS 41", words: "He breaks out and steals a shuttle." },
+    Step { chapter: 3, scene: 47, who: 0, byte: 52, order: "LM_SET_VAR_GAME 253, 4", words: "It crashes on Citadel Island, close to home." },
+    Step { chapter: 4, scene: 0, who: 4, byte: 305, order: "LM_SET_HOLO_POS 5", words: "The children are gone already. Baldino has left for Emerald Moon, where something is wrong, and his Proto-Pack waits in town." },
+    Step { chapter: 4, scene: 27, who: 8, byte: 789, order: "LM_CLR_HOLO_POS 28", words: "Only Sendell's Ball can make Twinsen strong enough for the Esmers, says the school. It is hidden on Citadel Island in a cage of ice, which takes lightning to open." },
+    Step { chapter: 4, scene: 27, who: 8, byte: 847, order: "LM_SET_HOLO_POS 113", words: "For his lightning spell the Weather Wizard needs an incandescent pearl. A giant clam in a cave near Port-Ludo has one." },
+    Step { chapter: 4, scene: 113, who: 5, byte: 89, order: "LM_FOUND_OBJECT 5", words: "The Proto-Pack gets him to the clam, and he has the pearl." },
+    Step { chapter: 4, scene: 21, who: 0, byte: 530, order: "LM_FOUND_OBJECT 19", words: "The pearl becomes the Ring of Lightning." },
+    Step { chapter: 4, scene: 9, who: 2, byte: 399, order: "LM_MESSAGE 406", words: "Gallic acid brings out hidden writing on an old man's map, and he gives Twinsen the key that looks like a pyramid." },
+    Step { chapter: 4, scene: 34, who: 0, byte: 44, order: "LM_CLR_HOLO_POS 28", words: "Behind the door that it opens is the Ball of Sendell." },
+    Step { chapter: 4, scene: 17, who: 0, byte: 573, order: "LM_SET_HOLO_POS 114", words: "Baldino calls from Emerald Moon: Twinsun is in danger, and the Esmers have a base on Desert Island with shuttles to steal." },
+    Step { chapter: 4, scene: 12, who: 0, byte: 346, order: "LM_MESSAGE 117", words: "The base is under the Temple of Bù. A notice there has the password for the moon, for whoever has the translator." },
+    Step { chapter: 4, scene: 114, who: 0, byte: 203, order: "LM_SET_VAR_GAME 253, 5", words: "He takes a shuttle." },
+    Step { chapter: 5, scene: 54, who: 7, byte: 38, order: "LM_CLR_HOLO_POS 54", words: "On the moon he frees Baldino. Reactors are to push the moon into Twinsun, and they are steered from Island CX on Zeelich. The Esmers have been deceived by Dark Monk, their god who came back." },
+    Step { chapter: 5, scene: 53, who: 0, byte: 198, order: "LM_SET_VAR_GAME 253, 6", words: "They leave in Baldino's ship, and crash on Zeelich." },
+    Step { chapter: 6, scene: 138, who: 2, byte: 209, order: "LM_MESSAGE 190", words: "Baldino needs gazogem for the ship. Twinsen looks for a way to Island CX." },
+    Step { chapter: 6, scene: 95, who: 5, byte: 65, order: "LM_SET_HOLO_POS 136", words: "Somebody on Celebration Island has seen the fortress there. Only Rick, who has a bar by the harbour, would dare to go near." },
+    Step { chapter: 6, scene: 137, who: 0, byte: 254, order: "LM_SET_HOLO_POS 81", words: "Rick can't take him, but knows of people who are against the emperor." },
+    Step { chapter: 6, scene: 79, who: 2, byte: 97, order: "LM_SET_HOLO_POS 147", words: "In a hotel Johnny Rocket gives him the Dissidents' Ring, by which they know each other." },
+    Step { chapter: 6, scene: 148, who: 4, byte: 45, order: "LM_SET_HOLO_POS 120", words: "The dissidents meet below the souvenir shop. A passage leads to Island CX from the village of the Mosquibees, in the Undergas below the clouds, and a lift goes down there." },
+    Step { chapter: 6, scene: 95, who: 0, byte: 534, order: "LM_FOUND_OBJECT 9", words: "The laser pistol that they give him needs a crystal, from the volcano of Celebration Island." },
+    Step { chapter: 6, scene: 143, who: 17, byte: 33, order: "LM_FOUND_OBJECT 15", words: "He finds gazogem at the refinery. With it Baldino also turns the Proto-Pack into a jetpack." },
+    Step { chapter: 6, scene: 98, who: 0, byte: 56, order: "LM_SET_VAR_GAME 253, 7", words: "He takes the lift down to the Undergas." },
+    Step { chapter: 7, scene: 117, who: 0, byte: 36, order: "LM_FOUND_OBJECT 34", words: "In the Wannies' temple is a fragment of the key to the statue. All four together will open it." },
+    Step { chapter: 7, scene: 116, who: 4, byte: 122, order: "LM_FOUND_OBJECT 18", words: "The Ferryman's Song gets him across the lava, for a few gems." },
+    Step { chapter: 7, scene: 104, who: 2, byte: 84, order: "LM_MESSAGE_OBJ 5, 610", words: "The Mosquibees trust the ring, but he has to pass a test before their queen helps." },
+    Step { chapter: 7, scene: 128, who: 2, byte: 87, order: "LM_MESSAGE 606", words: "He passes, and has the blowtron." },
+    Step { chapter: 7, scene: 103, who: 0, byte: 122, order: "LM_FOUND_OBJECT 33", words: "Soldiers attack the village. He gets the Mosquibees' fragment." },
+    Step { chapter: 7, scene: 129, who: 0, byte: 85, order: "LM_SET_HOLO_POS 125", words: "The queen has been captured. She has the key to the passage." },
+    Step { chapter: 7, scene: 125, who: 2, byte: 72, order: "LM_FOUND_OBJECT 35", words: "He finds her in her cell. She stays to face the emperor, and gives him the key." },
+    Step { chapter: 7, scene: 176, who: 0, byte: 6, order: "LM_SET_VAR_GAME 253, 8", words: "The passage takes him to Island CX." },
+    Step { chapter: 8, scene: 181, who: 13, byte: 58, order: "LM_MESSAGE 502", words: "He finds the emperor, who tells him the plan: Dark Monk's statue is made to take Twinsun's magic." },
+    Step { chapter: 8, scene: 181, who: 23, byte: 49, order: "LM_SET_HOLO_POS 93", words: "The emperor is beaten, but the moon is moving already. Sendell needs Twinsen in the temple on Celebration Island, with the four fragments." },
+    Step { chapter: 8, scene: 182, who: 0, byte: 217, order: "LM_SET_VAR_GAME 253, 9", words: "He leaves in the emperor's own shuttle." },
+    Step { chapter: 9, scene: 109, who: 0, byte: 246, order: "LM_FOUND_OBJECT 31", words: "The Francos' fragment is buried. Their burgermaster's key and notes say where." },
+    Step { chapter: 9, scene: 80, who: 3, byte: 84, order: "LM_FOUND_OBJECT 32", words: "The Sups' fragment is in the emperor's palace." },
+    Step { chapter: 9, scene: 93, who: 0, byte: 127, order: "LM_SET_VAR_GAME 253, 10", words: "The four fragments make one key, and the statue rises." },
+    Step { chapter: 10, scene: 95, who: 14, byte: 137, order: "LM_SET_HOLO_POS 188", words: "Dark Monk shows who he is: FunFrock, whom Twinsen beat in the first game. The statue is an antenna for the magic." },
+    Step { chapter: 10, scene: 185, who: 5, byte: 73, order: "LM_MESSAGE_OBJ 0, 18", words: "Inside the statue Twinsen frees the wizards, and they open the way up." },
+    Step { chapter: 10, scene: 186, who: 4, byte: 37, order: "LM_MESSAGE 258", words: "In its head FunFrock has the children." },
+    Step { chapter: 10, scene: 188, who: 0, byte: 84, order: "LM_CLR_HOLO_POS 188", words: "Twinsen beats him." },
+    Step { chapter: 10, scene: 188, who: 0, byte: 130, order: "LM_PCX_MESS_OBJ 34, 0, 0, 203", words: "The Esmers themselves have destroyed the reactor, and the moon is back on its way." },
+    Step { chapter: 10, scene: 48, who: 0, byte: 870, order: "LM_MESSAGE 546", words: "At home there is peace, and Zoé is expecting a child." },
+]
+
+pub fn steps(units: hqr.model.Units) -> Vec<Step> { if units == .Lba1 { [s.clone() for s in OLD] } else { [s.clone() for s in NEW] } }
+
+/// The chapters that have steps, in their order. LBA1 counts some of its chapters several at a time.
+pub fn chapters(units: hqr.model.Units) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for s in steps(units) { if out.is_empty() || out[out.len() - 1] != s.chapter { out.push(s.chapter) } }
+    out
+}

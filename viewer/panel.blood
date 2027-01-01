@@ -146,8 +146,13 @@ fn about(mut s: State, how: About) {
         .Line(by) => next_line(mut s, by),
         .Next(by) => {
             // Twinsen, whom the picture doesn't have, comes last.
-            let from = if s.panel is .Some(p) { p.who.to_i64() } else if by > 0 { 0 } else { 1 }
-            s.open_panel(((from + by + count.to_i64()) % count.to_i64()).to_u64())
+            let at = if s.panel is .Some(p) { p.who.to_i64() } else if by > 0 { 0 } else { 1 }
+            // Whoever isn't to be seen would only be an empty place, unless nobody is.
+            for _ in 0..count {
+                at = (at + by + count.to_i64()) % count.to_i64()
+                if at == 0 || s.people.len() <= at.to_u64() || s.people[at.to_u64()].seen || !s.people.any({ p => p.seen && p.who > 0 }) { break }
+            }
+            s.open_panel(at.to_u64())
         }
         .Point(whom) => s.near = if whom is .Some(who) && who < count { .Some(who) } else { .None },
         .Walk(step) => {
@@ -257,7 +262,7 @@ priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
         let hurts = hqr.fight.told(c.scene.units, a, hqr.fight.changes(c.scene.units, c.scripts, who))
         if !hurts.is_empty() { all.push(move hurts) }
         let carries = hqr.gift.carried(c.scene.units, a)
-        if !carries.is_empty() { all.push("Carries $carries") }
+        if !carries.is_empty() && hqr.gift.is_left(c.scene.units, a, c.scripts, who) { all.push("Carries $carries") }
     }
     let out: Vec<str> = []
     for text in all { for line in wrapped(text, s.panel_w(), 14.0) { out.push(line.clone()) } }

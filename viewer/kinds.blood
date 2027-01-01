@@ -142,6 +142,7 @@ fn State.legend(s: State) -> Vec<(str, str)> {
     if s.tabs[s.tab].animated || s.in_sounds() { out.push(("P", "Play")) }
     if s.said_where() is .Some(word) { out.push(("R", word)) }
     if s.in_pictures() { out.push(("B", if s.light { "Dark" } else { "Light" })) }
+    if s.findable() { out.push(("/", "Find")) }
     out.push(("PgDn", "Page"))
     out.push(("PgUp", ""))
     out.push(("<>", "Move"))

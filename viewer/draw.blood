@@ -245,6 +245,7 @@ fn State.pressed(s: State, keys: str) -> Option<Msg> {
     let page = s.layout.per_page()
     match keys {
         "Esc" => .Some(.Leave),
+        "/" => .Some(.Find(.Begin)),
         "Enter" if s.placing => .Some(.Him(.Start)),
         "Enter" => .Some(.Explore),
         "Space" => .Some(.Heard),

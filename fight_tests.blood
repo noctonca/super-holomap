@@ -43,3 +43,10 @@ test "an order that changes somebody's armour is found, their own or another's" 
     assert !changes(.Lba2, pairs, 0) && changes(.Lba2, pairs, 1) && changes(.Lba2, pairs, 2) && !changes(.Lba1, pairs, 1)
     assert told(.Lba2, somebody(51, 0, 0), true) == "At first nothing hurts this one"
 }
+
+test "the penguin takes three times what the ball would, and lightning all there is" {
+    let o = others(10, 60)
+    assert o[0].1 == [0, 0, 30, 60, 90] && o[1].1 == [60; 5]
+    assert others(39, 255)[0].1 == [0, 0, 0, 0, 3] && others(39, 255)[1].1 == [0, 0, 0, 0, 255]
+    assert others(51, 9)[1].1 == [0; 5]
+}

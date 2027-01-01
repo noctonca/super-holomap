@@ -18,6 +18,8 @@ pub struct Game {
     /// Every scene, once somebody asks about all of them.
     known: Vec<Known>
     plot: Option<hqr.plot.Plot> = .None
+    /// For each scene what the holomap calls its place, and its island.
+    places: Vec<(str, str)>
     /// For each language that has texts, the numbers of those of each island.
     spoken: Vec<(str, Vec<Vec<u64>>)>
     /// How each text of each island is shown, for each language. LBA1 has no such thing.
@@ -49,7 +51,8 @@ pub fn open(dir: str, name: str) -> Game needs { std.sys.Fs } fails { Refused } 
         }
     }
     let teller = hqr.telling.open(dir, if number == 1 { .Lba1 } else { .Lba2 })
-    Game { number, dir: dir.clone(), name: name.clone(), stage: move stage, why: move why, sets: move sets, lost: move lost, teller: move teller, known: [], spoken: spoken(dir, number), styles: styles(dir, number) }
+    let places = hqr.gallery.places(sets, number)
+    Game { number, dir: dir.clone(), name: name.clone(), places: move places, stage: move stage, why: move why, sets: move sets, lost: move lost, teller: move teller, known: [], spoken: spoken(dir, number), styles: styles(dir, number) }
 }
 
 priv fn spoken(dir: str, number: u64) -> Vec<(str, Vec<Vec<u64>>)> needs { std.sys.Fs } {
@@ -226,15 +229,16 @@ fn noise(old: bool, n: hqr.scene.Noise) -> str {
 
 /// Everything in a scene, or with `top` only where it is and what applies to all of it.
 pub fn Game.tell_scene(mut g: Game, number: u64, top: bool) -> str fails { Refused } {
-    let s = g.known(number)?.scene
+    let k = g.known(number)?
+    let s = k.scene
     g.learn()?
     let stage = g.scenes()?
     let out: Vec<str> = []
     if stage.room_of(number) is .Some(room) {
         let others: Vec<str> = []
         for n in stage.scenes_in(room) { if n != number { others.push("$n") } }
-        out.push("Scene $number of LBA${g.number}: indoors, room $room${if others.is_empty() { "" } else { ", as scenes ${std.text.join(others, ", ")}" }}${if s.maze { ", a labyrinth" } else { "" }}, texts of island ${s.island}")
-    } else { out.push("Scene $number of LBA${g.number}: outdoors, square ${s.square.0}, ${s.square.1} of ${std.text.join(hqr.stage.isles_of(s), " or ")}${g.beside(number)}, texts of island ${s.island}") }
+        out.push("Scene $number of LBA${g.number}${called(g.places[..], number)}: indoors, room $room${if others.is_empty() { "" } else { ", as scenes ${std.text.join(others, ", ")}" }}${if s.maze { ", a labyrinth" } else { "" }}, texts of island ${s.island}")
+    } else { out.push("Scene $number of LBA${g.number}${called(g.places[..], number)}: outdoors, square ${s.square.0}, ${s.square.1} of ${std.text.join(hqr.stage.isles_of(s), " or ")}${g.beside(number)}, texts of island ${s.island}") }
     out.push("Music ${if s.music == 255 { "none" } else { "${s.music}" }}, light ${s.light.0} and ${s.light.1}, Twinsen starts at ${spot(s.start)}")
     for n in s.noises { if n.sample >= 0 { out.push(noise(g.old(), n)) } }
     if top {
@@ -244,7 +248,9 @@ pub fn Game.tell_scene(mut g: Game, number: u64, top: bool) -> str fails { Refus
     out.push("${s.actors.len()} people and things:")
     for i in 0..s.actors.len() {
         let a = s.actors[i]
-        out.push("  ${i + 1}: ${if a.is_sprite() { "" } else { "character ${a.who}, " }}${look(stage.look(s, i))}, at ${spot(a.at)}, ${agent.names.mode(g.old(), whole(a.mode))}: ${hqr.telling.manner(s.units, i + 1, a)}, armour ${a.armour}, life points ${a.points}${if hqr.gift.carried(s.units, a).is_empty() { "" } else { ", carries ${hqr.gift.carried(s.units, a)}" }}, flags ${bits(a.flags)}${if a.is_hidden() { ", not drawn" } else { "" }}, track of ${a.track.len} bytes, life of ${a.life.len}")
+        let has = hqr.gift.carried(s.units, a)
+        let carries = if has.is_empty() { "" } else if hqr.gift.is_left(s.units, a, k.scripts, i + 1) { ", carries $has" } else { ", has $has that nothing here makes it leave" }
+        out.push("  ${i + 1}: ${if a.is_sprite() { "" } else { "character ${a.who}, " }}${look(stage.look(s, i))}, at ${spot(a.at)}, ${agent.names.mode(g.old(), whole(a.mode))}: ${hqr.telling.manner(s.units, i + 1, a)}, armour ${a.armour}, life points ${a.points}${carries}, flags ${bits(a.flags)}${if a.is_hidden() { ", not drawn" } else { "" }}, track of ${a.track.len} bytes, life of ${a.life.len}")
     }
     out.push("${s.zones.len()} zones, from their lowest corner to their highest:")
     for i in 0..s.zones.len() {
@@ -271,6 +277,11 @@ fn zone(old: bool, z: hqr.scene.Zone) -> str {
         if old { return aim }
         let word = (i[7] & 0xFFFF_FFFF).to_u64()
         return "$aim, angles alpha ${i[3]}, beta ${i[4]}, gamma ${i[5]}, distance ${i[6]}, ${if i[7] & HOLDS != 0 { "holds the view" } else { "aims once" }}, ${if i[7] & ON_AT_START != 0 { "on" } else { "off" }} at the start, flags ${bits(word % 16)}${if word > 15 { " (raw ${bits(word)})" } else { "" }}"
+    }
+    if z.kind == 0 {
+        // The engine finds them by `Info4`, and not by their place in the list: `LM_SET_CHANGE_CUBE`.
+        start = "$start, leads to ${spot(hqr.scene.Spot { x: i[0], y: i[1], z: i[2] })} there"
+        if !old { start = "way out no. ${i[4]} to scene ${z.number}, leads to ${spot(hqr.scene.Spot { x: i[0], y: i[1], z: i[2] })} there, ${if i[7] & ON_AT_START != 0 { "open" } else { "closed" }} at the start" }
     }
     let has: Vec<str> = []
     for n in i[..if old { 4 } else { 8 }] { has.push("$n") }
@@ -317,7 +328,11 @@ pub fn Game.tell_order(g: Game, number: u64, who: u64, life: bool, byte: u64) ->
     let k = g.known(number)?
     if who >= k.scripts.len() { fail Refused { text: "Scene $number has nobody with that number; the last is ${k.scripts.len() - 1}" } }
     let steps = if life { k.scripts[who].life.clone() } else { k.scripts[who].track.clone() }
-    let .Some(step) = steps.find_index({ s => s.at == byte }) else { fail Refused { text: "No order starts at byte $byte there" } }
+    let .Some(step) = steps.find_index({ s => s.at == byte }) else {
+        let (before, after): (str, str) = ("", "")
+        for s in steps { if s.at < byte { before = "${s.at}" } else if after.is_empty() { after = "${s.at}" } }
+        fail Refused { text: "No order starts at byte $byte there; the nearest start at ${std.text.join([t.clone() for t in [before, after] if !t.is_empty()], " and ")}" }
+    }
     let whose = script(who, life)
     let lines = g.lines(k, who, life)
     let starts: Vec<u64> = [0]
@@ -436,7 +451,7 @@ const KINDS: [str; 18] = ["character", "model", "animation", "sprite", "armour",
 pub fn kinds() -> Vec<str> { KINDS[..].to_vec() }
 
 pub fn Game.uses(mut g: Game, kind: str, number: i64, only: Option<u64>) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
-    if !KINDS[..].any({ k => k == kind }) { fail Refused { text: "There is no kind $kind" } }
+    if !KINDS[..].any({ k => k == kind }) { fail Refused { text: "There is no kind $kind; there are ${std.text.join(kinds(), ", ")}" } }
     let film = ""
     if kind == "film" {
         let reels = g.reels().list
@@ -481,7 +496,8 @@ pub fn Game.uses(mut g: Game, kind: str, number: i64, only: Option<u64>) -> Vec<
                     continue
                 }
                 for step in if life { k.scripts[who].life[..] } else { k.scripts[who].track[..] } {
-                    if has(g.old(), step, script(who, life), kind, number, film) { out.push("${place(n, who, life)}, byte ${step.at}: ${raw(g.old(), step, script(who, life))}") }
+                    let goes = kind == "scene" && life && step.code == CHANGE_CUBE && !step.args.is_empty() && step.args[0] == number
+                    if goes || has(g.old(), step, script(who, life), kind, number, film) { out.push("${place(n, who, life)}, byte ${step.at}: ${raw(g.old(), step, script(who, life))}") }
                 }
             }
         }
@@ -498,7 +514,41 @@ pub fn Game.uses(mut g: Game, kind: str, number: i64, only: Option<u64>) -> Vec<
         first.append_move(out)
         return first
     }
+    if out.is_empty() && g.beyond(kind, number) is .Some(why) { return [why] }
     out
+}
+
+/// `LM_CHANGE_CUBE` of both games.
+const CHANGE_CUBE: u64 = 52
+
+/// The number that the engine's name of an order, a condition, a variable or a way to go about stands for.
+pub fn Game.number(g: Game, kind: str, name: str) -> i64 fails { Refused } {
+    let wanted = name.trim()
+    for n in 0..256u64 {
+        let called = match kind {
+            "life-order" => agent.names.life(g.old(), n)
+            "track-order" => agent.names.track(g.old(), n)
+            "condition" => agent.names.asks(g.old(), n)
+            "move" => agent.names.mode(g.old(), n)
+            "var-game" => agent.names.flag(g.old(), n)
+            _ => fail Refused { text: "Only life-order, track-order, condition, move and var-game have names; give a number for $kind" }
+        }
+        if called == wanted { return n.to_i64() }
+    }
+    fail Refused { text: "LBA${g.number} has no $kind called $wanted; `count` lists those that are used" }
+}
+
+/// Why nothing was found, if there can't be any.
+priv fn Game.beyond(g: Game, kind: str, number: i64) -> Option<str> {
+    if number < 0 { return .None }
+    let n = number.to_u64()
+    let bare = match kind { "life-order" => agent.names.life(g.old(), n) == "LM $n", "track-order" => agent.names.track(g.old(), n) == "TM $n", "condition" => agent.names.asks(g.old(), n) == "LF $n", _ => false }
+    if bare { return .Some("LBA${g.number} has no $kind $n.") }
+    for s in g.sets {
+        if "${title(s)}" == "${kind}s" && kind != "scene" && n >= s.count { return .Some("LBA${g.number} has ${s.count} ${title(s)}, 0 to ${s.count - 1}.") }
+    }
+    if kind == "scene" && g.stage is .Some(s) && n >= s.len() { return .Some("LBA${g.number} has ${s.len()} scenes, 0 to ${s.len() - 1}.") }
+    .None
 }
 
 /// Whether a step is one of those that `uses` is asked for.

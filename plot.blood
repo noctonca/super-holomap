@@ -71,7 +71,8 @@ pub struct Known { pub fact: hqr.story.Fact, pub values: Values }
 pub enum Deed { Changes(hqr.story.Fact, Change), Leaves(u64) }
 
 /// An order that changes the story or goes to another scene: whose life it is in, and what every way to it has asked for. That was
-/// so when it was asked; somebody else may have changed it since. What the same life has set itself isn't told.
+/// so when it was asked; somebody else may have changed it since. What the same life has set itself
+/// isn't told, but what it has only added to still rests on what was asked.
 @derive(Eq, Show)
 pub struct Turn { pub who: u64, pub step: u64, pub byte: u64, pub deed: Deed, pub known: Vec<Known> }
 
@@ -358,7 +359,7 @@ priv fn Search.goes_on(mut s: Search, all: Vec<hqr.script.Pair>, setters: Vec<Ve
         }
         return
     }
-    if changed(s.units, step) is .Some(c) && s.index(c.0) is .Some(i) { state[i] = Held { values: c.1.on(state[i].values) } }
+    if changed(s.units, step) is .Some(c) && s.index(c.0) is .Some(i) { state[i] = Held { values: c.1.on(state[i].values), asked: state[i].asked && c.1 is .By(_) } }
     match step.code {
         OFFSET | ELSE | BREAK => if to is .Some(target) { s.comes(base + target, state) }
         0 | END_LIFE => {}
