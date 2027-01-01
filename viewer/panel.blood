@@ -206,6 +206,7 @@ fn State.open_panel(mut s: State, who: u64) {
     let panel = Panel { who, life, title: s.called_who(who), about: s.facts_of(who), wide: s.layout.width * 10000 + s.layout.height, left }
     panel.rows = s.rows_of(who, life)
     s.tale = .None
+    s.guide = false
     s.panel = .Some(move panel)
     s.see_who(who)
 }

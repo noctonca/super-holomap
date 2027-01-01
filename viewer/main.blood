@@ -85,7 +85,7 @@ pub fn Show.close(mut p: Show) needs { ui.WindowHost, speaker.Speaker, player.Pl
 }
 
 /// Draws one frame to the file `path`, without a window.
-pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str, font: str, who: Option<u64>, ns: u64, at: Option<(u64, u64)>, life: bool) needs { ui.WindowHost, std.sys.Clock, player.Player, music.Music, std.tasks.Tasks } fails { Refused } {
+pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str, font: str, who: Option<u64>, ns: u64, at: Option<(u64, u64)>, life: bool, guide: Option<u64>) needs { ui.WindowHost, std.sys.Clock, player.Player, music.Music, std.tasks.Tasks } fails { Refused } {
     let sh = ui.Window.open(s.layout.width.to_f32(), s.layout.height.to_f32(), "Super Holomap", .Dark, .Headless {})
     if !sh.is_open() { fail Refused { text: "no GPU surface could be opened" } }
     let _ = sh.font(FONT, font, 3)
@@ -105,6 +105,11 @@ pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<
     if who is .Some(n) {
         about(mut s, .Pick(n))
         if life && s.panel is .Some(p) && !p.life { about(mut s, .Other) }
+        while refresh(mut s, sets, mut sh, mut stage) {}
+    }
+    if guide is .Some(n) {
+        s.guide = s.has_guide()
+        s.guides = [n, n]
         while refresh(mut s, sets, mut sh, mut stage) {}
     }
     plasma(mut s, mut sh, 0.0)

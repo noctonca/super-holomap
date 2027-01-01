@@ -15,6 +15,10 @@ others=$(git log origin/main..HEAD --format='%ae%n%ce' | sort -u | grep -v 'user
 [ -z "$others" ] || { echo "a commit has an address in it that isn't GitHub's no-reply" >&2; exit 1; }
 data=$(git log origin/main..HEAD --name-only --format= | grep -iE '\.(hqr|smk|fla|wav|ogg|voc|obl|ile|dot|exe)$' || :)
 [ -z "$data" ] || { echo "these may be the games' files: $data" >&2; exit 1; }
+# The checks run what was built last.
+for made in hqr-blood viewer super-holomap-mcp page/viewer.wasm; do
+    [ -z "$(find . -name '*.blood' -newer "build/$made" -print -quit)" ] || { echo "build/$made is older than the code: run scripts/build.sh first" >&2; exit 1; }
+done
 scripts/verify.sh
 clean && [ "$(git rev-parse HEAD)" = "$head" ] || { echo "something changed during the checks" >&2; exit 1; }
 git push origin main

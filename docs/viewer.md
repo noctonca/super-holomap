@@ -122,6 +122,10 @@ it: the chapter alone doesn't give Twinsen what he would have by then.
 
 The chosen line also says in how many other scenes a script changes it. R goes to the next of them, where Y opens the story with the same line chosen, and Escape comes back.
 
+G, or "Guide" in the corner, tells the campaign itself, on the holomap, in rooms and over islands: what happens and why, one chapter at a time, so that you read no further than you want to.
+Left and Right turn to another chapter. A click on a step, or R, goes to where it happens, and Escape comes back to where the guide was opened. The words are this project's
+own, and each step is tied to the order of a script that runs at that moment; where the game leaves the order to you, it is one way through. It doesn't set the story: that is Y.
+
 Some orders aren't run, and the panel says so beside them:
 
 - Whoever comes to one of these stops living there, since what follows depends on you or happens elsewhere: a question with a choice, another scene, the end of the game.

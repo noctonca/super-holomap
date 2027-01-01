@@ -29,7 +29,7 @@ pub enum Telling {
     Place
 }
 
-priv fn State.units(s: State) -> hqr.model.Units { if s.game() == 1 { .Lba1 } else { .Lba2 } }
+fn State.units(s: State) -> hqr.model.Units { if s.game() == 1 { .Lba1 } else { .Lba2 } }
 
 /// How far the story of this game is.
 fn State.story(s: State) -> hqr.story.Story { s.stories[if s.game() == 1 { 0 } else { 1 }].clone() }
@@ -45,6 +45,7 @@ fn narrate(mut s: State, how: Telling) {
             }
             if !s.has_folk() { return }
             s.panel = .None
+            s.guide = false
             s.placing = false
             s.learn_turning()
             let t = s.tale_here()
@@ -294,7 +295,7 @@ priv fn tale(s: State, mut v: ui.View<Msg>) {
 }
 
 /// The first line of words that have room for only one.
-priv fn clipped(text: str, wide: u64, size: f64) -> str {
+fn clipped(text: str, wide: u64, size: f64) -> str {
     let lines = wrapped(text, wide, size)
     if lines.is_empty() { return "" }
     let first = lines[0].clone()

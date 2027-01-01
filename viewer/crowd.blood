@@ -366,7 +366,7 @@ fn State.flight_words(s: State) -> Vec<(viewer.look.Area, str, str, Msg)> {
     let left = if s.panel is .Some(p) && p.left { s.layout.panel(true).x + s.layout.panel(true).w + 8 - s.layout.view().x } else { 8 }
     let box = viewer.look.Area { x: left, y: 8, w: 68, h: 26 }
     // Up to a script, or the story, at the right.
-    let end = if s.tale is .Some(_) || s.panel is .Some(p) && !p.left { s.layout.panel(false).x - s.layout.view().x } else { s.layout.view().w }
+    let end = if s.tale is .Some(_) || s.guide || s.panel is .Some(p) && !p.left { s.layout.panel(false).x - s.layout.view().x } else { s.layout.view().w }
     out.push((box, if f.circles { "Stop" } else { "Circle" }, "Fly around by itself, or stop", .Play))
     box.x += 72
     out.push((box, if f.secrets { "Hide" } else { "Hidden" }, "Show what the story hides, or not", .Reveal))
@@ -375,6 +375,10 @@ fn State.flight_words(s: State) -> Vec<(viewer.look.Area, str, str, Msg)> {
     box.x += 72
     if s.has_folk() {
         out.push((box, "Story", "Set how far the story is", .Story(.Open)))
+        box.x += 72
+    }
+    if s.has_guide() {
+        out.push((box, "Guide", "Read what happens in the campaign, and go there", .Guide(.Open)))
         box.x += 72
     }
     if (s.panel is .Some(_) || s.him) && s.voices() is .Some(_) {

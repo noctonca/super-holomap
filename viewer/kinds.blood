@@ -130,6 +130,7 @@ priv fn facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
 }
 
 fn State.legend(s: State) -> Vec<(str, str)> {
+    if s.exploring && s.guide && s.words.is_empty() { return GUIDE_KEYS[..].to_vec() }
     // A plan has other keys than a globe, and LBA1's is the only one.
     if s.exploring && s.page_here() is .Some(p) && (p.planet is .None || p.old) { return if p.old { OLD_KEYS[..].to_vec() } else { PLAN_KEYS[..].to_vec() } }
     if s.exploring && s.tale is .Some(_) && s.words.is_empty() && !s.placing { return TALE_KEYS[..].to_vec() }

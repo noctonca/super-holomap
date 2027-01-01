@@ -1,0 +1,174 @@
+/// The campaign, for somebody who wants to see where in the games the story takes place: a panel with one chapter of it at a
+/// time, as `hqr.campaign` tells it, so that nobody reads further than they mean to. Each step leads to its place.
+namespace viewer
+
+const GUIDE_TOP: u64 = 66
+const GUIDE_FONT: f32 = 15.0
+const GUIDE_LINE: u64 = 19
+/// Under the words of a step: the line with its place, and what is free before the next.
+const GUIDE_PLACE: u64 = 18
+const GUIDE_GAP: u64 = 10
+const GUIDE_KEYS: [(str, str); 4] = [("Esc", "Close"), ("PgDn", "Next"), ("<>", "Turn"), ("R", "Go")]
+
+@derive(Copy, Eq)
+pub enum Guiding {
+    /// Opens the panel, or closes it.
+    Open
+    /// Chooses the next step, or with -1 the one before.
+    Row(i64)
+    /// Turns to the next chapter, or with -1 to the one before.
+    Chapter(i64)
+    /// To the place of the chosen step, or of this one.
+    Go
+    To(u64)
+}
+
+/// Whether there is a campaign to tell about: in rooms, on islands and on the globe of a game whose scenes are there.
+fn State.has_guide(s: State) -> bool {
+    if !s.exploring || s.scenes() is .None { return false }
+    match s.tabs[s.tab].kind { .Rooms | .Islands | .Holomap => true, _ => false }
+}
+
+/// The step that was chosen last in this game.
+fn State.guided(s: State) -> u64 { s.guides[if s.game() == 1 { 0 } else { 1 }] }
+
+fn guide(mut s: State, how: Guiding) {
+    let game = if s.game() == 1 { 0u64 } else { 1 }
+    let steps = hqr.campaign.steps(s.units())
+    let at = std.num.min(s.guides[game], steps.len() - 1)
+    match how {
+        .Open => {
+            s.guide = !s.guide && s.has_guide()
+            s.guide_went = false
+            if s.guide {
+                s.panel = .None
+                s.tale = .None
+                s.placing = false
+            }
+        }
+        // Not into another chapter: that is for whoever asks for it.
+        .Row(by) => {
+            let to = if by < 0 { at.saturating_sub(1) } else { std.num.min(at + 1, steps.len() - 1) }
+            if steps[to].chapter == steps[at].chapter { s.guides[game] = to }
+        }
+        .Chapter(by) => {
+            let has = hqr.campaign.chapters(s.units())
+            let i = has.find_index({ c => c == steps[at].chapter }) ?? 0
+            let to = if by < 0 { i.saturating_sub(1) } else { std.num.min(i + 1, has.len() - 1) }
+            s.guides[game] = steps.find_index({ p => p.chapter == has[to] }) ?? 0
+        }
+        .To(i) => {
+            if i >= steps.len() { return }
+            s.guides[game] = i
+            guide(mut s, .Go)
+        }
+        .Go => {
+            let step = steps[at].clone()
+            let spot: Option<hqr.scene.Spot> = .None
+            if s.scenes() is .Some(p) && (try p.stage.scene(step.scene)).ok() is .Some(scene) {
+                if step.who > 0 && step.who <= scene.actors.len() { spot = .Some(scene.actors[step.who - 1].at) }
+            }
+            let (trail, here) = (s.trail.clone(), Step { set: s.tab, pick: s.picked, at: .None })
+            if visit_scene(mut s, step.scene, spot, s.late(step)) {
+                // Escape leads back to where the guide was opened, not through each step that was looked at.
+                if s.guide_went || s.tab == here.set && s.picked == here.pick { s.trail = move trail } else { s.came_by(move trail, here) }
+                s.guide_went = true
+                s.guide = true
+            }
+        }
+    }
+}
+
+/// Whether an island is as it is later in the story by then: Citadel once the storm is over, Celebration once its statue has risen.
+fn State.late(s: State, step: hqr.campaign.Step) -> bool {
+    let .Some(p) = s.scenes() else { return false }
+    let .Some(scene) = (try p.stage.scene(step.scene)).ok() else { return false }
+    match scene.island { 0 => step.chapter >= 2, 5 => step.chapter >= 10, _ => false }
+}
+
+/// The first step to show, so that the chosen one is whole in a panel with this much room.
+fn first_shown(highs: [u64], chosen: u64, room: u64) -> u64 {
+    let (from, used) = (chosen, highs[chosen])
+    while from > 0 && used + highs[from - 1] <= room {
+        from -= 1
+        used += highs[from]
+    }
+    from
+}
+
+fn guide_keys(mut v: ui.View<Msg>) {
+    let none = ui.Mods {}
+    v.key(.Up, none, .Guide(.Row(-1)))
+    v.key(.Down, none, .Guide(.Row(1)))
+    v.key(.PageUp, none, .Guide(.Row(-1)))
+    v.key(.PageDown, none, .Guide(.Row(1)))
+    v.key(.Left, none, .Guide(.Chapter(-1)))
+    v.key(.Right, none, .Guide(.Chapter(1)))
+    v.key(.Enter, none, .Guide(.Go))
+    v.key(.Char { ch: 'r' }, none, .Guide(.Go))
+    v.key(.Space, none, .Heard)
+}
+
+/// The panel, if it is open: at the right, where a script would be.
+priv fn guide_panel(s: State, mut v: ui.View<Msg>) {
+    if !s.guide || !s.has_guide() { return }
+    let a = s.layout.panel(false)
+    at(mut v, "guide", a.x, a.y) { mut v =>
+        v.stack("box", ui.Box.fixed(a.w.to_f32(), a.h.to_f32())) { mut v =>
+            v.image("back", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.panel_back)
+            v.rect("grip", ui.Box.fixed(a.w.to_f32(), a.h.to_f32()))
+            v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
+                match ev.kind {
+                    .Wheel { dy, precise, .. } => if dy == 0.0 || precise && dy.abs() < 2.0 { .Take } else { .Send(.Guide(.Row(if dy > 0.0 { 1 } else { -1 }))) }
+                    .Down { .. } | .Move => .Take
+                    _ => .Pass
+                }
+            })
+        }
+    }
+    let steps = hqr.campaign.steps(s.units())
+    let chosen = std.num.min(s.guided(), steps.len() - 1)
+    let has = hqr.campaign.chapters(s.units())
+    let (chapter, last) = (steps[chosen].chapter, has[has.len() - 1])
+    let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
+    at(mut v, "guide_title", x, a.y + 9) { mut v => words(mut v, "words", "The campaign", 22.0, viewer.look.INK, 0.053) }
+    let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
+    target(mut v, "guide_close", close, "Close", false, .Leave)
+    centred(mut v, "guide_x", "Close", 16.0, close, viewer.look.MENU)
+    at(mut v, "guide_chapter", x, a.y + 40) { mut v => words(mut v, "words", "Chapter $chapter of $last", 16.0, viewer.look.VOICE, 0.0) }
+    let next = viewer.look.Area { x: right - 54, y: a.y + 36, w: 58, h: 26 }
+    if chapter != last {
+        target(mut v, "guide_next", next, "The next chapter, which tells how it goes on", false, .Guide(.Chapter(1)))
+        centred(mut v, "guide_on", "Next", 16.0, next, viewer.look.MENU)
+    }
+    if chapter != has[0] {
+        let before = viewer.look.Area { x: next.x - 76, w: 70, ..next }
+        target(mut v, "guide_before", before, "The chapter before", false, .Guide(.Chapter(-1)))
+        centred(mut v, "guide_back", "Before", 16.0, before, viewer.look.MENU)
+    }
+    let shown = [i for i in 0..steps.len() if steps[i].chapter == chapter]
+    let lines = [wrapped(steps[i].words, right - x, GUIDE_FONT.to_f64()) for i in shown]
+    let highs = [l.len() * GUIDE_LINE + GUIDE_PLACE + GUIDE_GAP for l in lines]
+    let room = a.h - GUIDE_TOP - PANEL_EDGE
+    let fill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 1.0)), radius: 4.0 })
+    let y = a.y + GUIDE_TOP
+    for k in first_shown(highs[..], chosen - shown[0], room)..shown.len() {
+        if y + highs[k] > a.y + GUIDE_TOP + room { break }
+        let i = shown[k]
+        let row = viewer.look.Area { x: x - 4, y, w: right - x + 8, h: highs[k] - 4 }
+        if i == chosen { at(mut v, "guide_here", row.x, row.y) { mut v => v.rect("fill", ui.Box { w: .Fixed(row.w.to_f32()), h: .Fixed(row.h.to_f32()), style: fill }) } }
+        let place = s.scene_name(steps[i].scene, s.late(steps[i])) ?? "scene ${steps[i].scene}, which can't be opened here"
+        target(mut v, "guide$i", row, "${steps[i].words} Go to: $place", i == chosen, .Guide(.To(i)))
+        for n in 0..lines[k].len() { at(mut v, "guide_line${i}_$n", x, y + 3 + n * GUIDE_LINE) { mut v => words(mut v, "words", lines[k][n], GUIDE_FONT, viewer.look.INK, 0.0) } }
+        at(mut v, "guide_place$i", x, y + 3 + lines[k].len() * GUIDE_LINE) { mut v => words(mut v, "words", clipped(place, right - x, 13.0), 13.0, viewer.look.VOICE, 0.0) }
+        y += highs[k]
+    }
+}
+
+/// The word on the globe that opens it, which rooms and islands have among theirs.
+priv fn guide_word(s: State, mut v: ui.View<Msg>) {
+    if s.globe is .None || !s.has_guide() { return }
+    let box = viewer.look.Area { x: s.layout.view().x + 8, y: s.layout.view().y + 8, w: 62, h: 26 }
+    target(mut v, "campaign", box, "Read what happens in the campaign, and go there", s.guide, .Guide(.Open))
+    centred(mut v, "campaign_words", "Guide", 16.0, box, viewer.look.MENU)
+}

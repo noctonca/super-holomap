@@ -76,6 +76,7 @@ pub enum Msg {
     Said
     /// About how far the story is.
     Story(Telling)
+    Guide(Guiding)
 }
 
 @derive(Copy, Eq)
@@ -166,6 +167,11 @@ pub struct State {
     /// How far the story is in each game, what is open about it, and whether everybody is to begin anew by it.
     pub stories: Vec<hqr.story.Story> = [hqr.story.Story {}, hqr.story.Story {}]
     pub tale: Option<Tale> = .None
+    /// The campaign is open, and the step of it that was chosen last in each game.
+    pub guide: bool = false
+    /// It has led somewhere since it was opened.
+    pub guide_went: bool = false
+    pub guides: Vec<u64> = [0, 0]
     /// For each game what lives change of the story and in which scenes, once that was looked for; and what of it was last
     /// gone after, and to which scene.
     pub turning: Vec<Vec<(hqr.story.Fact, Vec<u64>)>> = [[], []]
@@ -386,6 +392,7 @@ fn go_back(mut s: State) {
 priv fn leave(mut s: State) {
     if s.exploring { stop(mut s) }
     s.exploring = false
+    s.guide = false
     s.came = .None
     s.spinning = false
     s.motions = []

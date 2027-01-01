@@ -467,6 +467,42 @@ function follow({ key, said, wait }, group) {
   console.log(`same: from ${gone} rooms R goes to where something of the story is changed, and Escape comes back`)
 }
 
+/** The campaign, from the holomap: every step of every chapter leads to a place that opens, and Escape leads back to the holomap at once. Says what is wrong. */
+function campaign({ key, said, wait }) {
+  const G = 103, R = 114, DOWN = 63233
+  const chapter = () => said().find(t => /^Chapter \d+ of \d+$/.test(t))
+  const named = () => said().join('|')
+  // The name of the place is spelled at first.
+  wait(5000)
+  const globe = named()
+  key(G)
+  wait(40)
+  if (!chapter()) return `G opens no guide, but: ${named()}`
+  let gone = 0, chapters = 0
+  for (;; chapters++) {
+    const now = chapter()
+    for (let i = 0; i < 20; i++) {
+      if (/can't be opened/.test(named())) return `a step can't be gone to in ${now}`
+      key(R)
+      wait(100)
+      if (chapter() !== now) return `R in ${now} gave: ${named()}`
+      gone++
+      const before = named()
+      key(DOWN)
+      wait(0)
+      if (named() === before && i) break
+    }
+    key(RIGHT)
+    wait(0)
+    if (chapter() === now) break
+  }
+  key(ESCAPE)
+  key(ESCAPE)
+  wait(5000)
+  if (named() !== globe) return `Escape from the campaign gave: ${named()}, not: ${globe}`
+  console.log(`same: the campaign leads to a place at each of its steps, in ${chapters + 1} chapters, and Escape back to the holomap`)
+}
+
 /** Words that stop everybody, and are heard only once that is asked for; and Twinsen put into a room of LBA2, moved, turned, asked for and taken away. Says what is wrong. */
 function live({ key, said, wait, view, drag, point, sounds }, group, old) {
   const NEXT = 46, SPACE = 32, A = 97, L = 108, P = 112, Q = 113, S = 115, V = 118, W = 119
@@ -843,6 +879,8 @@ for (const dir of process.argv[2] === '--lives' ? process.argv.slice(3) : []) {
   if (bad) { failed++; console.log(`DIFFERENT: lives in rooms: ${bad}`) }
   const lost = follow(begin(await read(await pick(under(dir)), () => {})), groups.indexOf('Rooms'))
   if (lost) { failed++; console.log(`DIFFERENT: the story from room to room: ${lost}`) }
+  const far = campaign(begin(await read(await pick(under(dir)), () => {})))
+  if (far) { failed++; console.log(`DIFFERENT: the campaign: ${far}`) }
   const worse = groups.includes('Islands') && listen(begin(await read(await pick(under(dir)), () => {})), groups.indexOf('Islands'))
   if (worse) { failed++; console.log(`DIFFERENT: lives on islands: ${worse}`) }
 }
