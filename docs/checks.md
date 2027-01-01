@@ -51,6 +51,9 @@ found a bug in lba2cc: its textured fill lost a carry that the game's assembly k
 in 10 of the views. lba2cc has fixed it since. `MOON.ILE` has a layout of its own, which lba2cc has no reader for: it is given to it in
 the other islands' layout. That checks the drawing and not that reading, but all
 31,233 of its textured triangles have the texels of the same triangle in `EMERAUDE.ILE`, to within one.
+`scripts/fights.py` compares how hard each of Twinsen's weapons hits, and the clovers he starts with, with both games' sources and with his
+animations in the files. What a hit then takes off was read in `HitObj` and isn't run.
+
 `hurt-isles` draws islands with damaged files, which have to be drawn or refused.
 
 LBA1's 132 models are compared with **the game itself**: `scripts/lba1.py` runs the drawing routine of the

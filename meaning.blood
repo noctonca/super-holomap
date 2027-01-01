@@ -206,7 +206,7 @@ priv fn second(n: u64) -> str {
         244 => "Clover box taken, scenes 129 and 180"
         245 => "Clover box taken, outside Baldino's cell"
         246 => "Clover box taken, across from the Hacienda"
-        251 => "Clover boxes"
+        251 => "Clovers"
         254 => "On the Esmers' planet"
         _ => ""
     }

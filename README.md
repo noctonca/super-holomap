@@ -134,6 +134,7 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 (`FLADE`) beside this one.
 
 - [Using the viewer](docs/viewer.md)
+- [The rules of play](docs/rules.md), and what changed between the games
 - [How it was checked, and how fast it is](docs/checks.md)
 - [How the web page works](docs/web.md)
 - [The server for AI agents](docs/mcp.md)

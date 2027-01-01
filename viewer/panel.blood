@@ -18,7 +18,7 @@ const ANSWER_W: u64 = 84
 /// The words about them, over the scripts.
 const ABOUT_TOP: u64 = 42
 const ABOUT_H: u64 = 18
-const ABOUT: u64 = 3
+const ABOUT: u64 = 4
 const CHOICE_H: u64 = 28
 const BAR: u64 = 6
 /// A wheel goes on by this many lines at a time.
@@ -250,6 +250,8 @@ priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
         let hidden = if a.is_hidden() { ", hidden at the start" } else { "" }
         all.push("$what$slides$hidden")
         all.push("At first it is to ${hqr.telling.manner(c.scene.units, who, a)}")
+        let hurts = hqr.fight.told(c.scene.units, a, hqr.fight.changes(c.scene.units, c.scripts, who))
+        if !hurts.is_empty() { all.push(move hurts) }
     }
     let out: Vec<str> = []
     for text in all { for line in wrapped(text, s.panel_w(), 14.0) { out.push(line.clone()) } }

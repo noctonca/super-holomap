@@ -25,7 +25,7 @@ pub struct Plot {
     arrivals: Vec<Option<Arrival>>
 }
 
-/// Notes that the game changes by itself: darts, the Meca-Penguin, clover boxes, money, films seen, and a scene that was cut short.
+/// Notes that the game changes by itself: darts, the Meca-Penguin, clovers, money, films seen, and a scene that was cut short.
 /// `FLAG_` in both `COMMON.H`.
 const ITSELF1: [u64; 2] = [14, 27]
 const ITSELF2: [u64; 8] = [2, 8, 14, 235, 236, 237, 249, 251]

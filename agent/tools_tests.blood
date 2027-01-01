@@ -16,7 +16,7 @@ test "pictures are sent as base64" {
 
 test "every tool only reads, and says so" {
     let all = list()?
-    assert all.len() == 13
+    assert all.len() == 14
     for t in all { assert t.annotations is .Some(a) && a.read_only_hint == .Some(true) }
 }
 

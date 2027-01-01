@@ -1,0 +1,45 @@
+namespace hqr.fight
+
+priv fn somebody(armour: u64, flags: u64, mode: i64) -> hqr.scene.Actor {
+    let none = hqr.scene.Script { at: 0, len: 0 }
+    hqr.scene.Actor {
+        flags, who: 0, look: 0, doing: 0, sprite: 0, at: hqr.scene.Spot { x: 0, y: 0, z: 0 }, hit: 0, options: 0, beta: 0, speed: 0, mode, info: [0, 0, 0, 0],
+        bonus: 0, colour: 0, playing: .None, armour, points: 50, track: none, life: none,
+    }
+}
+
+test "LBA1 takes the whole hit once it gets through, LBA2 what is over the armour" {
+    assert loss(.Lba1, 4, 4) == 4 && loss(.Lba1, 4, 10) == 10 && loss(.Lba1, 6, 4) == 0
+    assert loss(.Lba2, 11, 18) == 7 && loss(.Lba2, 10, 10) == 0 && loss(.Lba2, 21, 20) == 0
+    assert loss(.Lba2, 50, 60) == 10 && loss(.Lba2, 51, 60) == 0
+}
+
+test "what hurts somebody is told with the magic level it takes" {
+    assert told(.Lba1, somebody(1, 0, 0), false) == "Any hit hurts this one"
+    assert told(.Lba1, somebody(3, 0, 0), false) == "Hurt by fists from magic level 1, the Magic Ball or the Magic Saber"
+    assert told(.Lba1, somebody(20, 0, 0), false) == "Hurt by the Magic Saber"
+    assert told(.Lba2, somebody(0, 0, 0), false) == "Any hit hurts this one"
+    assert told(.Lba2, somebody(11, 0, 0), false) == "Hurt by fists or the Magic Ball from magic level 2, the blowpipe, the Blowtron, the laser pistol or the Emperor's Sword"
+    assert told(.Lba2, somebody(39, 0, 0), false) == "Hurt by the Magic Ball from magic level 4"
+    assert told(.Lba2, somebody(50, 0, 0), false) == "None of Twinsen's weapons hurts this one"
+}
+
+test "who can't be hit is told too, but for doors and the penguin" {
+    assert told(.Lba2, somebody(51, 0, 0), false) == "Nothing hurts this one" && told(.Lba2, somebody(0, UNTOUCHED, 0), false) == "Nothing hurts this one"
+    assert told(.Lba1, somebody(0, UNTOUCHED, 0), false) == "Any hit hurts this one"
+    assert told(.Lba2, somebody(51, 1024, 0), false) == "" && told(.Lba2, somebody(0, 0, 7), false) == "" && told(.Lba1, somebody(1, 0, 7), false) != ""
+}
+
+test "only who loses something to a weapon is open to one" {
+    assert is_open(.Lba2, somebody(39, 0, 0)) && !is_open(.Lba2, somebody(40, 0, 0)) && !is_open(.Lba2, somebody(0, 0, 7))
+    assert is_open(.Lba1, somebody(20, 0, 0)) && !is_open(.Lba1, somebody(21, 0, 0))
+}
+
+test "an order that changes somebody's armour is found, their own or another's" {
+    let pairs: Vec<hqr.script.Pair> = []
+    for _ in 0..3 { pairs.push(hqr.script.Pair { track: [], life: [] }) }
+    pairs[1].life.push(hqr.script.Step { at: 0, code: SET_ARMOUR, args: [51] })
+    pairs[1].life.push(hqr.script.Step { at: 2, code: SET_ARMOUR_OF, args: [2, 0] })
+    assert !changes(.Lba2, pairs, 0) && changes(.Lba2, pairs, 1) && changes(.Lba2, pairs, 2) && !changes(.Lba1, pairs, 1)
+    assert told(.Lba2, somebody(51, 0, 0), true) == "At first nothing hurts this one"
+}

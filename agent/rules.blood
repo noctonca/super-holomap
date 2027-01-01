@@ -1,0 +1,63 @@
+/// The rules of play that the numbers in the files are for, as the engines have them, and how the two games differ.
+namespace agent.game
+
+/// Without somebody the rules; with them what each weapon does to them as the scene starts.
+pub fn Game.tell_rules(g: Game, scene: Option<u64>, who: Option<u64>) -> str fails { Refused } {
+    let units: hqr.model.Units = if g.old() { .Lba1 } else { .Lba2 }
+    let out: Vec<str> = []
+    if scene is .None && who is .None {
+        out.append_cloned(rules(units))
+        return std.text.join(out, "\n")
+    }
+    let (Some(n), Some(i)) = (scene, who) else { fail Refused { text: "Somebody needs both scene and who" } }
+    let k = g.known(n)?
+    if i == 0 || i > k.scene.actors.len() { fail Refused { text: "Scene $n has no. 1 to ${k.scene.actors.len()}" } }
+    let a = k.scene.actors[i - 1]
+    let changes = hqr.fight.changes(units, k.scripts, i)
+    out.push("Scene $n, no. $i: armour ${a.armour}, life points ${a.points}, flags ${bits(a.flags)}")
+    let told = hqr.fight.told(units, a, changes)
+    out.push(if told.is_empty() { if hqr.fight.is_proof(units, a) { "Nothing hurts this one" } else { "Twinsen's own Meca-Penguin" } } else { told })
+    if changes { out.push("A life script of the scene changes its armour or whether it can be hit: search LM_SET_ARMURE and LM_NO_CHOC") }
+    if hqr.fight.is_open(units, a) { out.append_cloned(table(units, .Some((a.armour, a.points)))) }
+    std.text.join(out, "\n")
+}
+
+/// Each weapon at each magic level: how hard it hits, or for somebody's armour and life points what it takes and how many hits kill.
+fn table(units: hqr.model.Units, of: Option<(u64, u64)>) -> Vec<str> {
+    let out: Vec<str> = [if of is .Some(_) { "Life points a hit takes, and hits until dead, at magic level 0, 1, 2, 3, 4:" } else { "Force at magic level 0, 1, 2, 3, 4:" }]
+    for a in hqr.fight.arms(units) {
+        let cells: Vec<str> = []
+        for force in a.force {
+            cells.push(if of is .Some((armour, points)) {
+                let lost = hqr.fight.loss(units, armour, force)
+                if lost == 0 { "0" } else { "$lost (${(points + lost - 1) / lost})" }
+            } else { "$force" })
+        }
+        let same = cells.all({ c => c == cells[0] })
+        out.push("  ${a.name}: ${if same { "${cells[0]} at any level" } else { std.text.join(cells, ", ") }}")
+    }
+    out
+}
+
+priv fn rules(units: hqr.model.Units) -> Vec<str> {
+    let old = units == .Lba1
+    let out: Vec<str> = ["Fighting (HitObj in ${if old { "OBJECT.C" } else { "OBJECT.CPP" }}):"]
+    if old {
+        out.push("  A hit gets through if its force is at least the armour, and then takes its whole force. Armour 51 is how the files say that nothing does.")
+    } else {
+        out.push("  A hit takes its force less the armour. With a force equal to the armour it is felt and takes nothing. Armour 51 and more lets nothing through.")
+        out.push("  Who has the flag NO_CHOC (0x020000) isn't hit at all. LM_SET_ARMURE, LM_SET_ARMURE_OBJ and LM_NO_CHOC change it in the game.")
+        out.push("  The Meca-Penguin has the ball's force, and takes three times what the ball would. Lightning kills whoever's armour isn't over the ball's force.")
+        out.push("  With the jetpack or protopack the blowpipe has 10. What the glove sends back isn't in the table. COMMON.H's DEGATS_ for the blowpipe, Blowtron and laser pistol aren't used: the files have the forces below.")
+    }
+    out.append_cloned(table(units, .None))
+    out.push("In the other game:")
+    out.push(if old { "  LBA2 takes the armour off every hit, so a strong weapon counts for more against thick armour. It has four more weapons, and orders that change armour." } else {
+        "  LBA1 takes the whole force once it is at least the armour, has no NO_CHOC and no order that changes armour, and only fists, ball and saber, with smaller numbers: 2 to 8, 4 to 10, and 20."
+    })
+    out.push("Clovers:")
+    out.push(if old { "  Twinsen starts with 2 clovers and 2 boxes for them. LBA2 starts with 1 clover and 2 boxes. No more than 10 boxes in either." } else {
+        "  Twinsen starts with 1 clover and 2 boxes for them. VAR_GAME 251 is the clovers; the boxes are NbCloverBox, in no variable. LBA1 starts with 2 clovers and 2 boxes. No more than 10 boxes in either."
+    })
+    out
+}

@@ -10,6 +10,8 @@ set -o pipefail
 . "$(dirname "$0")/common.sh"
 CASES=${CASES:-2000}
 LBA1RE=${LBA1RE:-../lba1-re/tools}
+LBA1SRC=${LBA1SRC:-../lba1-classic}
+LBA2CC=${LBA2CC:-../lba2-classic-community}
 [ -z "${CLOSED:-}" ] || LBA1RE=/nowhere
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/holomap.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
 games="$ASSETS/lba1-gog-dosbox $ASSETS/lba2-gog-dosbox"
@@ -435,6 +437,10 @@ midi() {
     [ "$(grep -c Notes "$tmp/with") $(grep -c Track "$tmp/with") $(grep -c Notes "$tmp/without") $(grep -c . "$tmp/without")" = "24 9 33 33" ]
     echo "same: 60 jumps in each of 5 MIDI pieces give the sound that is there; with the CD 24 pieces are MIDI, and 33 without it"
 }
+fights() {
+    for f in "$LBA1SRC/SOURCES/FICHE.C" "$LBA2CC/SOURCES/FICHE.CPP"; do [ -f "$f" ] || { echo "SKIPPED: how hard weapons hit, no $f"; return 0; }; done
+    python3 scripts/fights.py build/super-holomap-mcp "$ASSETS" "$LBA1SRC/SOURCES" "$LBA2CC/SOURCES"
+}
 damage() {
     # Small archives, so that many damaged copies fit in a few seconds.
     for f in lba1-gog-dosbox/INVOBJ lba1-gog-dosbox/MIDI_MI lba1-gog-dosbox/TEXT lba2-gog-dosbox/OBJFIX; do
@@ -460,7 +466,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks plots lives lives1 credits old_films films player music midi page page_music copies damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks plots lives lives1 credits old_films films player music midi page page_music copies fights damage"
 if [ -n "${CLOSED:-}" ]; then
     for p in midi page page_music copies; do short=$(echo " $short " | sed "s/ $p / /"); done
     echo "not checked in a sandbox: LBA1's own program, MIDI music, the web page's pictures and music, and playing a stream"

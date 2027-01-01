@@ -1,0 +1,83 @@
+/// What Twinsen's weapons do to somebody, as `HitObj` in both games' `OBJECT.C` has it. How hard his fists and the Magic Ball
+/// hit is in the engines (`MagicHitForce` in `FICHE.C`, and with it the ball's); the other weapons are in the files, with his
+/// animations. `scripts/fights.py` compares all of them.
+namespace hqr.fight
+
+/// From this armour on LBA2 lets no hit through. LBA1 has no such rule, but nothing there hits that hard either.
+pub const PROOF: u64 = 51
+/// `NO_CHOC`: who has it isn't hit at all. Only LBA2 has it.
+pub const UNTOUCHED: u64 = 1 << 17
+/// `MOVE_PINGOUIN` of LBA2: Twinsen's own Meca-Penguin.
+const PENGUIN: i64 = 7
+/// Orders of LBA2's lives that change what hurts somebody: `LM_NO_CHOC`, `LM_SET_ARMURE` and `LM_SET_ARMURE_OBJ`.
+const NO_CHOC: u64 = 90
+const SET_ARMOUR: u64 = 108
+const SET_ARMOUR_OF: u64 = 109
+
+/// A weapon, and how hard it hits at each magic level from 0 to 4.
+pub struct Arm { pub name: str, pub force: [u64; 5] }
+
+const OLD: [Arm; 3] = [
+    Arm { name: "fists", force: [2, 3, 4, 6, 8] }, Arm { name: "Magic Ball", force: [4, 4, 6, 8, 10] }, Arm { name: "Magic Saber", force: [20; 5] },
+]
+const NEW: [Arm; 7] = [
+    Arm { name: "fists", force: [5, 8, 18, 28, 38] }, Arm { name: "Magic Ball", force: [10, 10, 20, 30, 40] }, Arm { name: "darts", force: [8; 5] },
+    Arm { name: "blowpipe", force: [15; 5] }, Arm { name: "Blowtron", force: [23; 5] }, Arm { name: "laser pistol", force: [30; 5] },
+    Arm { name: "Emperor's Sword", force: [35; 5] },
+]
+
+pub fn arms(units: hqr.model.Units) -> Vec<Arm> { if units == .Lba1 { [a.clone() for a in OLD] } else { [a.clone() for a in NEW] } }
+
+/// The life points that a hit takes. In LBA1 armour only decides whether it gets through; in LBA2 it also takes off its own.
+pub fn loss(units: hqr.model.Units, armour: u64, force: u64) -> u64 {
+    if units == .Lba1 { return if armour <= force { force } else { 0 } }
+    if armour >= PROOF { 0 } else { force.saturating_sub(armour) }
+}
+
+/// The first magic level at which a weapon takes something off.
+pub fn Arm.from(a: Arm, units: hqr.model.Units, armour: u64) -> Option<u64> {
+    for level in 0..5u64 { if loss(units, armour, a.force[level]) > 0 { return .Some(level) } }
+    .None
+}
+
+/// Whether somebody can't be hit as the scene starts.
+pub fn is_proof(units: hqr.model.Units, a: hqr.scene.Actor) -> bool { a.armour >= PROOF || units == .Lba2 && a.flags & UNTOUCHED != 0 }
+
+/// Whether any of Twinsen's weapons takes something off them as the scene starts.
+pub fn is_open(units: hqr.model.Units, a: hqr.scene.Actor) -> bool {
+    !is_proof(units, a) && !(units == .Lba2 && a.mode == PENGUIN) && arms(units).any({ w => w.from(units, a.armour) is .Some(_) })
+}
+
+/// Whether an order of the scene changes that for number `who`.
+pub fn changes(units: hqr.model.Units, scripts: Vec<hqr.script.Pair>, who: u64) -> bool {
+    if units == .Lba1 { return false }
+    for i in 0..scripts.len() {
+        for s in scripts[i].life {
+            if i == who && (s.code == NO_CHOC || s.code == SET_ARMOUR) { return true }
+            if s.code == SET_ARMOUR_OF && !s.args.is_empty() && s.args[0] == who.to_i64() { return true }
+        }
+    }
+    false
+}
+
+/// What hurts somebody, in one sentence. Empty for what nobody would hit: a door, or Twinsen's own penguin.
+pub fn told(units: hqr.model.Units, a: hqr.scene.Actor, changes: bool) -> str {
+    if units == .Lba2 && a.mode == PENGUIN { return "" }
+    if is_proof(units, a) { return if a.is_sprite() && !changes { "" } else if changes { "At first nothing hurts this one" } else { "Nothing hurts this one" } }
+    let all = arms(units)
+    let (fists, ball) = (all[0].from(units, a.armour), all[1].from(units, a.armour))
+    let others: Vec<str> = []
+    for i in 2..all.len() { if all[i].from(units, a.armour) is .Some(_) { others.push(all[i].name.clone()) } }
+    if fists == .Some(0) && others.len() == all.len() - 2 { return if changes { "At first any hit hurts this one" } else { "Any hit hurts this one" } }
+    let ways: Vec<str> = []
+    if fists == ball && fists is .Some(n) { ways.push("fists or the Magic Ball${from_level(n)}") } else {
+        if fists is .Some(n) { ways.push("fists${from_level(n)}") }
+        if ball is .Some(n) { ways.push("the Magic Ball${from_level(n)}") }
+    }
+    for o in others { ways.push(if o == "darts" { o.clone() } else { "the $o" }) }
+    if ways.is_empty() { return if changes { "At first none of Twinsen's weapons hurts this one" } else { "None of Twinsen's weapons hurts this one" } }
+    let last = ways.pop() ?? ""
+    "${if changes { "At first hurt" } else { "Hurt" }} by ${if ways.is_empty() { last } else { "${std.text.join(ways, ", ")} or $last" }}"
+}
+
+priv fn from_level(n: u64) -> str { if n == 0 { "" } else { " from magic level $n" } }

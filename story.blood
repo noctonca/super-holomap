@@ -5,7 +5,7 @@ namespace hqr.story
 /// Questions of a life: `LF_VAR_GAME` and `LF_CHAPTER`, or LBA1's `LF_FLAG_GAME`. Both games have the same numbers.
 const Q_NOTE: u64 = 15
 const Q_CHAPTER: u64 = 21
-/// `FLAG_CHAPTER` and `FLAG_CLOVER` of LBA2, which has the chapter among its notes and begins with one box for clovers.
+/// `FLAG_CHAPTER` and `FLAG_CLOVER` of LBA2, which has the chapter among its notes and begins with one clover.
 const CHAPTER: u64 = 253
 const CLOVER: u64 = 251
 

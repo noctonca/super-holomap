@@ -134,7 +134,7 @@ the one before, and Enter goes through. Escape goes back one way out at a time, 
 sheet. Every way out in the files is there, also those the game only opens later in the story.
 
 Click somebody or something in a room, or press S for the next one, and a panel opens over the room with their two
-scripts in words: where to go, and what to do. L or a click changes between them; a wheel, Page Up and Page Down go through a long one,
+scripts in words: where to go, and what to do. Over them is what hurts them: which of Twinsen's weapons, and from which magic level ([the rules](rules.md)). L or a click changes between them; a wheel, Page Up and Page Down go through a long one,
 and Escape closes it. The files have no names for anybody but Twinsen, only numbers. Point at a line that names one, and it is
 marked in the room; click the line to read theirs. "Its model" opens the model, and Escape comes back.
 What ran in the last round is lit: the step of a track they are at, or the orders of a life, with a short answer beside each question, such as "no, 2 400" for how far somebody is.

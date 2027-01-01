@@ -60,6 +60,10 @@ struct OfArchive { game: u64, copy: Option<str> = .None, file: str, entry: Optio
 @std.Json(deny_unknown_fields)
 struct OfCredits { game: u64, copy: Option<str> = .None, second: Option<u64> = .None }
 
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct OfRules { game: u64, copy: Option<str> = .None, scene: Option<u64> = .None, who: Option<u64> = .None }
+
 const GAME: str = r#""game":{"type":"integer","enum":[1,2],"description":"1 for LBA1, 2 for LBA2"},"copy":{"type":"string","description":"Which copy of the game, by its name in games"}"#
 const FROM: str = r#""from":{"type":"integer","minimum":0,"description":"Which line to begin with, to read on after a cut answer"}"#
 
@@ -93,6 +97,7 @@ pub fn list() -> Vec<mcp.Tool> fails { mcp.Error } {
         tool(Made { name: "picture", title: "A picture", about: "Draws one thing of a set that `games` lists, counted from 0, or with the set 'scene' a scene's room with everybody in it as it starts.", properties: "$GAME,\"set\":{\"type\":\"string\",\"description\":\"As games lists it, like models or rooms, or scene\"},\"number\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\",\"set\",\"number\"" })?,
         tool(Made { name: "films", title: "The films", about: "Every film with its name, its place in VIDEO.HQR or on the CD, its size in bytes, and from its header the format, width, height, frames and frame time.", properties: "$GAME", required: "\"game\"" })?,
         tool(Made { name: "credits", title: "The end credits", about: "Who made the game, as its own end credits have it: titles, roles and the names under each, with where they are kept, how long they run and their music. With `second` also the picture of the show at that time, as the game draws it.", properties: "$GAME,\"second\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\"" })?,
+        tool(Made { name: "rules", title: "The rules of play", about: "How a fight is reckoned: what armour does to a hit, how hard each of Twinsen's weapons hits at each magic level, clovers, and where LBA1 and LBA2 differ. With `scene` and `who` whether somebody can be hurt or killed as the scene starts, by what, from which magic level, and in how many hits.", properties: "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":1}", required: "\"game\"" })?,
         tool(Made { name: "archive", title: "An HQR archive", about: "The entries of one of the game's HQR files with their sizes, or the unpacked bytes of one entry in hexadecimal, 16 a line.", properties: "$GAME,\"file\":{\"type\":\"string\",\"description\":\"Like SCENE.HQR\"},\"entry\":{\"type\":\"integer\",\"minimum\":0},$FROM", required: "\"game\",\"file\"" })?,
     ]
 }
@@ -210,6 +215,12 @@ pub fn Desk.answer(mut d: Desk, call: mcp.Tool.Call) -> mcp.Tool.Result needs { 
                 let .Some(second) = a.second else { return mcp.Tool.Result.text(told) }
                 let png = d.games[i].draw_credits(second)?
                 mcp.Tool.Result { content: [.Text { text: told }, .Image { data_base64: base64(png), mime_type: "image/png" }] }
+            }
+            "rules" => {
+                let a = call.decode<OfRules>()?
+                let i = d.game(a.game, a.copy)?
+                let told = d.games[i].tell_rules(a.scene, a.who)?
+                mcp.Tool.Result.text(d.games[i].signed(told))
             }
             "archive" => {
                 let a = call.decode<OfArchive>()?
