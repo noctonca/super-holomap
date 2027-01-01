@@ -25,6 +25,12 @@ const FAILED: i32 = 5
 
 priv fn wrong(kind: std.sys.IoKind, path: str) -> std.sys.IoError { std.sys.IoError { kind, path: path.clone() } }
 
+/// Which of the layer's files an open one is.
+priv fn number_of(fd: std.os.Fd) -> u64 fails { std.sys.IoError } {
+    let .Some(number) = fd.borrow().virtual_id() else { fail wrong(.Other { code: FAILED }, "") }
+    number.to_u64()
+}
+
 /// The files that the user gave the page, of which any part can be read. An open file is its number in `paths`.
 pub layer Files.Desk: std.sys.Fs needs { std.sys.Fs, Desk } {
     let paths: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
@@ -51,14 +57,16 @@ pub layer Files.Desk: std.sys.Fs needs { std.sys.Fs, Desk } {
             if was is .None { all.push(path.clone()) }
             was ?? all.len() - 1
         }
-        std.os.from_raw(number.to_i32())
+        std.os.Fd.virtual(number.to_u32()) ?? fail wrong(.Other { code: FAILED }, path)
     }
     fn size(fd: std.os.Fd) -> u64 fails { std.sys.IoError } {
-        let path = paths.with { mut all => all[fd.borrow().raw_fd().to_u64()].clone() }
+        let number = number_of(fd)?
+        let path = paths.with { mut all => all[number].clone() }
         Desk.size(path[..]).to_u64()
     }
     fn read_at(fd: std.os.Fd, at: u64, len: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
-        let path = paths.with { mut all => all[fd.borrow().raw_fd().to_u64()].clone() }
+        let number = number_of(fd)?
+        let path = paths.with { mut all => all[number].clone() }
         let count = std.num.min(len, Desk.size(path[..]).to_u64().saturating_sub(at))
         let some = Vec.filled<u8>(std.num.min(count, PIECE_BYTES), 0)
         let was = into.len()

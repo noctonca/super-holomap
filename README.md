@@ -97,9 +97,9 @@ If you would rather not, the [web page](https://noctonca.github.io/super-holomap
 
 ## Building it
 
-It is written in [Blood](https://github.com/anomalyco/blood) 0.0.28, a young language, and began as a test of
+It is written in [Blood](https://github.com/anomalyco/blood) 0.0.30, a young language, and began as a test of
 that language's claims. The program needs macOS with Xcode, or 64-bit Windows 10 or 11 with LLVM's Clang and Visual Studio's
-build tools for C++ ([more](https://github.com/anomalyco/blood/blob/v0.0.28/docs/windows-bootstrap.md#what-you-need)). From a checkout, with Blood installed:
+build tools for C++ ([more](https://github.com/anomalyco/blood/blob/v0.0.30/docs/windows-bootstrap.md#what-you-need)). From a checkout, with Blood installed:
 
 ```sh
 mkdir -p build/fonts && cp viewer/fonts/ZillaSlab-Bold.ttf build/fonts/
