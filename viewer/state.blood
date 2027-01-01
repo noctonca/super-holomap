@@ -156,6 +156,8 @@ pub struct State {
     /// The places in it where something is hidden, and the one under the mouse.
     pub nooks: Vec<Nook> = []
     pub nook: Option<u64> = .None
+    /// Where the mouse is in a room, as people move and the view does under it.
+    pub mouse: Option<(f32, f32)> = .None
     pub panel: Option<Panel> = .None
     /// They follow their tracks. Whom one has told to start one, and at which step of it, until they do. And the step that
     /// the one on the panel is at.

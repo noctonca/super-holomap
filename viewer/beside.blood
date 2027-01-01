@@ -138,14 +138,24 @@ fn State.of_room(s: State, view: viewer.explore.View) -> str {
 
 /// Words that end before the keys of an open room.
 fn State.fitting(s: State, text: str) -> str {
-    let keys = legend_at(s.layout.band(), EXPLORE_KEYS[..], EXPLORE_KEYS.len() - 1) - s.layout.band().x
-    shortened(text, (keys - 32) / LETTER)
+    let legend = s.legend()
+    let keys = legend_at(s.layout.band(), legend, legend.len() - 1) - s.layout.band().x
+    shortened_who(text, (keys - 32) / LETTER)
 }
 
 /// An open island's name, cut off in the same way.
 fn State.of_isle(s: State) -> str {
     let keys = legend_at(s.layout.band(), FLY_KEYS[..], FLY_KEYS.len() - 1) - s.layout.band().x
     shortened(s.called(), (keys - 32) / LETTER)
+}
+
+/// What somebody is called, cut off in the same way but never their number: "Ker'aooc's servant.. (no. 6) of scene 9."
+fn shortened_who(text: str, most: u64) -> str {
+    let number: Option<u64> = (try text.find(" (no. ")).ok()
+    let .Some(at) = number else { return shortened(text, most) }
+    if text.len() <= most { return text.clone() }
+    let tail = text[at..].clone()
+    "${shortened(text[..at].clone(), most.saturating_sub(tail.len()))}$tail"
 }
 
 fn shortened(name: str, most: u64) -> str {

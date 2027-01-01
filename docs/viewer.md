@@ -139,7 +139,8 @@ sheet. Every way out in the files is there, also those the game only opens later
 
 Click somebody or something in a room, or press S for the next one, and a panel opens over the room with their two
 scripts in words: where to go, and what to do. Over them is what hurts them: which of Twinsen's weapons, and from which magic level ([the rules](rules.md)), and what they carry. L or a click changes between them; a wheel, Page Up and Page Down go through a long one,
-and Escape closes it. The files have no names for anybody but Twinsen, only numbers. Point at a line that names one, and it is
+and Escape closes it. The files have only numbers for everybody but Twinsen. What people and things are called here, as in "Zoé (no. 4)", is this project's own: a name
+where the game tells it, else what one sees, such as "Grobo in a red beret". It goes by the model that somebody starts with. Scripts go by the numbers. Point at a line that names one, and it is
 marked in the room; click the line to read theirs. "Its model" opens the model, and Escape comes back.
 What ran in the last round is lit: the step of a track they are at, or the orders of a life, with a short answer beside each question, such as "no, 2 400" for how far somebody is.
 Point at a cupboard, a plant or a bin where something is hidden, and the band says what, and in what number. Of several kinds Twinsen gets only one.
@@ -195,6 +196,8 @@ what for, up to its number 47 (24 in LBA1); past that they have only their numbe
 games have a character for each way Twinsen can behave, so "Walking, Sporty" is his walk in that one; one that he
 has in several says none. A model that several characters share has the animations of all of them. It stays in place: the steps that an animation takes through
 the world, and turns of the whole body, are left out. Seen whole, a model whose pose reaches out of view is followed.
+
+Under the sheet is what a model is, and / finds one by it: "rabbibunny", "tank". A few have only their number, where it isn't clear what they are.
 
 All 469 of LBA2's models are here. Coloured glass tints what is behind it; with nothing behind, it is
 drawn as over a black screen, so it comes out nearly black. LBA1's 132 have

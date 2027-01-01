@@ -32,11 +32,12 @@ priv fn actor(flags: u64, look: u64, doing: u64, sprite: i64) -> hqr.scene.Actor
     }
 }
 
-/// In a scene where another comes first.
-priv fn seen(s: Stage, a: hqr.scene.Actor) -> Look {
-    let scene = hqr.scene.Scene { units: s.units, island: 0, square: (0, 0), light: (0, 0), every: (0, 0), actors: [actor(0, 0, 0, 0), a.clone()] }
-    s.look(scene, 1)
+/// A scene where another comes first.
+priv fn scene(units: hqr.model.Units, a: hqr.scene.Actor) -> hqr.scene.Scene {
+    hqr.scene.Scene { units, island: 0, square: (0, 0), light: (0, 0), every: (0, 0), actors: [actor(0, 0, 0, 0), a.clone()] }
 }
+
+priv fn seen(s: Stage, a: hqr.scene.Actor) -> Look { s.look(scene(s.units, a), 1) }
 
 test "a character's records give its model and animation" {
     let s = stage(.Lba2)?
@@ -55,6 +56,14 @@ test "actor 1 of LBA2 is the penguin, which isn't there yet" {
     let scene = hqr.scene.Scene { units: .Lba2, island: 0, square: (0, 0), light: (0, 0), every: (0, 0), actors: [actor(0, 0, 0, 0)] }
     assert stage(.Lba2)?.look(scene, 0) == .Nothing
     assert stage(.Lba1)?.look(scene, 0) == .Model { slot: 40, moves: .Some(50) }
+}
+
+test "somebody is called by the model they start with, or by their first one" {
+    let (old, new) = (stage(.Lba1)?, stage(.Lba2)?)
+    assert old.named(scene(.Lba1, actor(0, 0, 0, 0)), 1) == hqr.called.model(.Lba1, 40) && new.named(scene(.Lba2, actor(0, 7, 0, 0)), 1) == hqr.called.model(.Lba2, 41)
+    // Nothing is seen of them yet.
+    assert new.named(scene(.Lba2, actor(0, hqr.scene.NO_LOOK, 0, 0)), 1) == hqr.called.model(.Lba2, 40)
+    assert new.named(scene(.Lba2, actor(0, 0, 0, 0)), 9) == ""
 }
 
 test "sprites come from the archive that their number says" {

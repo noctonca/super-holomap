@@ -18,7 +18,7 @@ const ANSWER_W: u64 = 84
 /// The words about them, over the scripts.
 const ABOUT_TOP: u64 = 42
 const ABOUT_H: u64 = 18
-const ABOUT: u64 = 5
+const ABOUT: u64 = 6
 const CHOICE_H: u64 = 28
 const BAR: u64 = 6
 /// A wheel goes on by this many lines at a time.
@@ -116,6 +116,7 @@ fn State.empty_room(mut s: State) {
     s.near = .None
     s.nooks = []
     s.nook = .None
+    s.mouse = .None
     s.panel = .None
     s.tale = .None
     s.retold = false
@@ -230,7 +231,15 @@ fn State.refit(mut s: State) -> bool {
 }
 
 /// What one of them is called. The files have no names for anybody.
-fn State.called_who(s: State, who: u64) -> str { if who == 0 { "Twinsen" } else { "No. $who" } }
+fn State.called_who(s: State, who: u64) -> str { if s.cast is .Some(c) && who > 0 { s.called_in(c.scene, who) } else if who == 0 { "Twinsen" } else { "No. $who" } }
+
+/// The same for somebody of a scene that isn't the chosen one: "Zoé (no. 4)", or "No. 4" for who has no name.
+fn State.called_in(s: State, scene: hqr.scene.Scene, who: u64) -> str {
+    if who == 0 { return "Twinsen" }
+    let .Some(p) = s.scenes() else { return "No. $who" }
+    let name = p.stage.named(scene, who - 1)
+    if name.is_empty() { "No. $who" } else { "$name (no. $who)" }
+}
 
 /// Which model one of them has at the start, if any.
 priv fn State.model_of(s: State, who: u64) -> Option<u64> {
@@ -260,10 +269,11 @@ priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
         let hidden = if a.is_hidden() { ", hidden at the start" } else { "" }
         all.push("$what$slides$hidden")
         all.push("At first it is to ${hqr.telling.manner(c.scene.units, who, a)}")
-        let hurts = hqr.fight.told(c.scene.units, a, hqr.fight.changes(c.scene.units, c.scripts, who))
-        if !hurts.is_empty() { all.push(move hurts) }
+        // First, as there may not be room for all.
         let carries = hqr.gift.carried(c.scene.units, a)
         if !carries.is_empty() && hqr.gift.is_left(c.scene.units, a, c.scripts, who) { all.push("Carries $carries") }
+        let hurts = hqr.fight.told(c.scene.units, a, hqr.fight.changes(c.scene.units, c.scripts, who))
+        if !hurts.is_empty() { all.push(move hurts) }
     }
     let out: Vec<str> = []
     for text in all { for line in wrapped(text, s.panel_w(), 14.0) { out.push(line.clone()) } }
@@ -356,6 +366,13 @@ const WIDTHS: [u16; 95] = [
 ]
 /// Of any other letter.
 const WIDTH: u64 = 560
+
+/// A title beside "Close". A long name loses its last words, and never its number.
+fn title_within(title: str, wide: u64) -> str {
+    let all = width(title) * 22 / 1000
+    if all <= wide { return title.clone() }
+    shortened_who(title, title.len() * wide / all)
+}
 
 /// How wide words are, in thousandths of the font's size.
 priv fn width(text: str) -> u64 {
@@ -487,7 +504,7 @@ priv fn panel(s: State, mut v: ui.View<Msg>) {
         }
     }
     let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
-    at(mut v, "panel_title", x, a.y + 9) { mut v => words(mut v, "words", p.title, 22.0, viewer.look.INK, 0.053) }
+    at(mut v, "panel_title", x, a.y + 9) { mut v => words(mut v, "words", title_within(p.title, a.w.saturating_sub(2 * PANEL_EDGE + 70)), 22.0, viewer.look.INK, 0.053) }
     let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
     target(mut v, "panel_close", close, "Close", false, .Leave)
     centred(mut v, "panel_x", "Close", 16.0, close, viewer.look.MENU)

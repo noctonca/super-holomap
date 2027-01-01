@@ -197,6 +197,14 @@ fn title(s: hqr.gallery.Set) -> str { if s.name.starts_with("LBA") { s.name[5..]
 
 fn who_is(i: u64) -> str { if i == 0 { "Twinsen" } else { "no. $i" } }
 
+/// The same with what they are called in `hqr.called`, if they are there: "no. 4 (Zoé)".
+fn Game.who_in(g: Game, k: Known, i: u64) -> str {
+    let name = if i == 0 { "" } else if g.stage is .Some(s) { s.named(k.scene, i - 1) } else { "" }
+    "${who_is(i)}${in_brackets(name)}"
+}
+
+priv fn in_brackets(name: str) -> str { if name.is_empty() { "" } else { " ($name)" } }
+
 fn spot(at: hqr.scene.Spot) -> str { "(${at.x}, ${at.y}, ${at.z})" }
 
 /// What an actor shows at the start, with the entries of the files that it comes from.
@@ -250,7 +258,7 @@ pub fn Game.tell_scene(mut g: Game, number: u64, top: bool) -> str fails { Refus
         let a = s.actors[i]
         let has = hqr.gift.carried(s.units, a)
         let carries = if has.is_empty() { "" } else if hqr.gift.is_left(s.units, a, k.scripts, i + 1) { ", carries $has" } else { ", has $has that nothing here makes it leave" }
-        out.push("  ${i + 1}: ${if a.is_sprite() { "" } else { "character ${a.who}, " }}${look(stage.look(s, i))}, at ${spot(a.at)}, ${agent.names.mode(g.old(), whole(a.mode))}: ${hqr.telling.manner(s.units, i + 1, a)}, armour ${a.armour}, life points ${a.points}${carries}, flags ${bits(a.flags)}${if a.is_hidden() { ", not drawn" } else { "" }}, track of ${a.track.len} bytes, life of ${a.life.len}")
+        out.push("  ${i + 1}: ${if a.is_sprite() { "" } else { "character ${a.who}${in_brackets(stage.named(s, i))}, " }}${look(stage.look(s, i))}, at ${spot(a.at)}, ${agent.names.mode(g.old(), whole(a.mode))}: ${hqr.telling.manner(s.units, i + 1, a)}, armour ${a.armour}, life points ${a.points}${carries}, flags ${bits(a.flags)}${if a.is_hidden() { ", not drawn" } else { "" }}, track of ${a.track.len} bytes, life of ${a.life.len}")
     }
     out.push("${s.zones.len()} zones, from their lowest corner to their highest:")
     for i in 0..s.zones.len() {
@@ -298,7 +306,7 @@ pub fn Game.tell_script(g: Game, number: u64, who: u64, life: bool) -> str fails
     let k = g.known(number)?
     if who >= k.scripts.len() { fail Refused { text: "Scene $number has nobody with that number; the last is ${k.scripts.len() - 1}" } }
     let steps = if life { k.scripts[who].life.clone() } else { k.scripts[who].track.clone() }
-    let out: Vec<str> = ["${if life { "Life" } else { "Track" }} of ${who_is(who)} in scene $number of LBA${g.number}: byte, order, plain words"]
+    let out: Vec<str> = ["${if life { "Life" } else { "Track" }} of ${g.who_in(k, who)} in scene $number of LBA${g.number}: byte, order, plain words"]
     for l in g.lines(k, who, life) {
         let pad = " ".repeat(l.depth * 2)
         let before = if l.step is .Some(i) { "${steps[i].at}\t${raw(g.old(), steps[i], script(who, life))}" } else { "\t" }
@@ -423,14 +431,37 @@ fn Game.among(g: Game, only: Option<u64>) -> std.Range fails { Refused } {
     n..n + 1
 }
 
+@derive(Copy, std.Eq)
+enum Found { Begins, Inside, Nowhere }
+
+/// A letter or a digit; the bytes of letters such as é count too.
+priv fn in_word(b: u8) -> bool { (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b >= 128 }
+
+/// Whether `wanted` is in the text, and a word begins there: "rick" is inside "brick", and begins "rick's" and "lm_rick".
+fn found_in(text: str, wanted: str) -> Found {
+    let (from, found) = (0u64, Found.Nowhere)
+    while from + wanted.len() <= text.len() {
+        let next: Option<u64> = (try text[from..].find(wanted)).ok()
+        let .Some(on) = next else { return found }
+        let at = from + on
+        if at == 0 || !in_word(text.byte(at - 1)) { return .Begins }
+        found = .Inside
+        from = at + wanted.len()
+    }
+    found
+}
+
 pub fn Game.search(mut g: Game, words: str, only: Option<u64>) -> Vec<str> fails { Refused } {
     let wanted = std.text.lower(words.trim())
     if wanted.is_empty() { fail Refused { text: "Which words?" } }
     g.learn()?
-    let out: Vec<str> = []
+    // Where a word begins with them, and where they are only inside one: that is for when there is nothing else.
+    let (out, inside): (Vec<str>, Vec<str>) = ([], [])
     for n in g.among(only)? {
         let k = g.known[n]
         for who in 0..k.scripts.len() {
+            let name = if who > 0 && g.stage is .Some(s) { s.named(k.scene, who - 1) } else { "" }
+            match found_in(std.text.lower(name), wanted) { .Begins => out.push("scene $n, ${who_is(who)}: $name"), .Inside => inside.push("scene $n, ${who_is(who)}: $name"), .Nowhere => {} }
             for life in [true, false] {
                 for l in g.lines(k, who, life) {
                     let (at, engine) = if l.step is .Some(i) {
@@ -438,12 +469,12 @@ pub fn Game.search(mut g: Game, words: str, only: Option<u64>) -> Vec<str> fails
                         (", byte ${s.at}", raw(g.old(), s, script(who, life)))
                     } else { ("", "") }
                     let line = "$engine | ${g.said(k.scene.island, l)}"
-                    if std.text.lower(line).contains(wanted) { out.push("${place(n, who, life)}$at: $line") }
+                    match found_in(std.text.lower(line), wanted) { .Begins => out.push("${place(n, who, life)}$at: $line"), .Inside => inside.push("${place(n, who, life)}$at: $line"), .Nowhere => {} }
                 }
             }
         }
     }
-    out
+    if out.is_empty() { inside } else { out }
 }
 
 const KINDS: [str; 18] = ["character", "model", "animation", "sprite", "armour", "move", "music", "noise", "room", "scene", "zone", "life-order", "track-order", "condition", "film", "text", "var-game", "var-cube"]

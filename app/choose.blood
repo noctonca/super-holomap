@@ -67,7 +67,6 @@ fn Search.next(mut p: Search) -> Option<(Vec<str>, str)> needs { std.sys.Fs, std
                 p.dirs = []
                 continue
             }
-            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }
         }
         p.title = ASK
         let kept = if chosen && p.place is .Some(at) { app.memory.keep(at, p.dirs[0]) } else { false }

@@ -24,7 +24,7 @@ pub fn Game.tell_campaign(mut g: Game, chapter: Option<u64>, upto: Option<u64>, 
         if chapter is .Some(c) && s.chapter != c || upto is .Some(c) && s.chapter > c || scene is .Some(n) && s.scene != n { continue }
         if now != .Some(s.chapter) { out.push("Chapter ${s.chapter}:") }
         now = .Some(s.chapter)
-        out.push("  ${i + 1}. ${s.words} [scene ${s.scene}${called(g.places[..], s.scene)}, ${who_is(s.who)}, life, byte ${s.byte}: ${s.order}${if g.still(s)? { "" } else { ", but this copy has another order there" }}]")
+        out.push("  ${i + 1}. ${s.words} [scene ${s.scene}${called(g.places[..], s.scene)}, ${g.who_in(g.known(s.scene)?, s.who)}, life, byte ${s.byte}: ${s.order}${if g.still(s)? { "" } else { ", but this copy has another order there" }}]")
     }
     if out.is_empty() { return ["No step of the campaign is in that scene."] }
     if out.len() > 1 && scene is .None { out.push("Where the scripts leave the order to the player this is one way. Ask `plot` with a step's scene for what it needs, and `script` with its byte for when it runs.") }

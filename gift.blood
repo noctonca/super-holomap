@@ -32,11 +32,13 @@ pub fn carried(units: hqr.model.Units, a: hqr.scene.Actor) -> str { if hqr.fight
 /// Whether somebody may leave what they carry: they can be killed, or an order makes them leave it. Who is taken away by `LM_SUICIDE` or
 /// `LM_KILL_OBJ` leaves nothing. Falling into water, which also makes them leave it, isn't thought of.
 pub fn is_left(units: hqr.model.Units, a: hqr.scene.Actor, scripts: Vec<hqr.script.Pair>, who: u64) -> bool {
-    if !hqr.fight.is_proof(units, a) || hqr.fight.changes(units, scripts, who) { return true }
+    // `EXTRA_GIVE_NOTHING`: then only an order does.
+    let dies = a.options & 1 == 0
+    if dies && (!hqr.fight.is_proof(units, a) || hqr.fight.changes(units, scripts, who)) { return true }
     for i in 0..scripts.len() {
         for s in scripts[i].life {
             if i == who && s.code == GIVE_BONUS { return true }
-            if (s.code == SET_LIFE_OF || s.code == SUB_LIFE_OF) && !s.args.is_empty() && s.args[0] == who.to_i64() { return true }
+            if dies && (s.code == SET_LIFE_OF || s.code == SUB_LIFE_OF) && !s.args.is_empty() && s.args[0] == who.to_i64() { return true }
         }
     }
     false

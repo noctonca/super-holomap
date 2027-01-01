@@ -184,13 +184,15 @@ const DEEP: u64 = 2
 
 /// Every copy of a game in `dirs` or their folders, a CD's image being one: which game, how many of its files, and its folder. Unless `all` is
 /// wanted, those further down don't count once there is one.
-pub fn copies(dirs: Vec<str>, all: bool) -> Vec<(u64, u64, str)> needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn copies(dirs: Vec<str>, all: bool) -> Vec<(u64, u64, str)> needs { std.sys.Fs } {
     let out: Vec<(u64, u64, str)> = []
     let level = dirs.clone()
     for _ in 0..=DEEP {
         let below: Vec<str> = []
         for dir in level {
-            if game_in(dir)? is .Some(found) {
+            // Who may not look into a folder still sees what is beside it.
+            let there: Option<(u64, u64)> = (try game_in(dir)).ok() ?? .None
+            if there is .Some(found) {
                 out.push((found.0, found.1, dir.clone()))
                 continue
             }
@@ -216,9 +218,9 @@ priv fn stem(name: str) -> str { name[..name.len() - 4].clone() }
 
 /// The folder of each game in `dirs` or their folders. Of several copies of a game, the one with the
 /// most of its files is taken, so a demo loses to the whole game.
-pub fn find(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn find(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
     let best: Vec<(u64, u64, str)> = []
-    for c in copies(dirs, false)? { keep(mut best, c.0, c.1, c.2) }
+    for c in copies(dirs, false) { keep(mut best, c.0, c.1, c.2) }
     let out: Vec<str> = []
     for b in best { out.push(b.2.clone()) }
     out
@@ -226,9 +228,9 @@ pub fn find(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoE
 
 /// The other copies in `around` of the game that is opened from `dir`, those with the most of its files first: they can have its
 /// films, its music and its voices where that has none, as when a game is installed and its CD's image is in a folder beside it.
-pub fn others(around: Vec<str>, game: u64, dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn others(around: Vec<str>, game: u64, dir: str) -> Vec<str> needs { std.sys.Fs } {
     let more: Vec<(u64, str)> = []
-    for c in copies(around, true)? { if c.0 == game && c.2 != dir { more.push((c.1, c.2.clone())) } }
+    for c in copies(around, true) { if c.0 == game && c.2 != dir { more.push((c.1, c.2.clone())) } }
     more.sort_by { a, b => b.0.cmp(a.0) }
     let out: Vec<str> = []
     for m in more { out.push(m.1.clone()) }
@@ -742,6 +744,7 @@ priv fn open_lba1_models(dir: str, palette: Vec<u8>) -> Set needs { std.sys.Fs }
     let s = whole("LBA1 models", "$dir/BODY.HQR", .Brick, palette)?
     let cast = open_lba1_cast(dir)?
     s.count = cast.slots.len()
+    for slot in cast.slots { s.names.push(hqr.called.model(cast.units, slot)) }
     if s.count == 0 { fail Fault.Odd("$dir/BODY.HQR") }
     s.cast = .Some(move cast)
     s
@@ -781,6 +784,7 @@ priv fn open_lba2_models(dir: str) -> Set needs { std.sys.Fs } fails { Fault, st
     let s = whole("LBA2 models", "$dir/BODY.HQR", .Brick, read_room_palette(dir)?)?
     let cast = open_models(dir)?
     s.count = cast.slots.len()
+    for slot in cast.slots { s.names.push(hqr.called.model(cast.units, slot)) }
     if s.count == 0 { fail Fault.Odd("$dir/BODY.HQR") }
     s.cast = .Some(move cast)
     s

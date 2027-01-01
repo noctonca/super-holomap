@@ -260,6 +260,16 @@ pub fn Stage.look_as(s: Stage, scene: hqr.scene.Scene, index: u64, look: u64, sp
     .Model { slot, moves }
 }
 
+/// What actor `index` is called by the model it starts with, or else by the first one that its character has. Nothing for a picture,
+/// and for who has no name in `hqr.called`.
+pub fn Stage.named(s: Stage, scene: hqr.scene.Scene, index: u64) -> str {
+    if index >= scene.actors.len() { return "" }
+    let a = scene.actors[index]
+    if a.is_sprite() || a.who < 0 || a.who.to_u64() >= s.people.len() { return "" }
+    if s.look(scene, index) is .Model { slot, .. } { return hqr.called.model(s.units, slot) }
+    if record(s.people[a.who.to_u64()][..], LOOK, 0, s.units) is .Some(slot) { hqr.called.model(s.units, slot) } else { "" }
+}
+
 /// The slot of a character's animation for `use`.
 pub fn Stage.motion(s: Stage, who: i64, use: u64) -> Option<u64> {
     if who < 0 || who.to_u64() >= s.people.len() { .None } else { record(s.people[who.to_u64()], MOTION, use, s.units) }

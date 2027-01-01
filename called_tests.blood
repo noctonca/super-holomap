@@ -1,0 +1,6 @@
+namespace hqr.called
+
+test "a model is called by its slot, and one that isn't clear by nothing" {
+    assert model(.Lba2, 26) == "Zoé" && model(.Lba1, 48) == "Zoé" && model(.Lba2, 25) == "Meca-Penguin" && model(.Lba2, 425) == "Rick"
+    assert model(.Lba2, 28) == "" && model(.Lba1, 14) == "" && model(.Lba2, 469) == "" && model(.Lba1, 132) == ""
+}

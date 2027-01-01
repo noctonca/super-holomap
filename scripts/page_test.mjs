@@ -206,7 +206,7 @@ function walk({ key, said, wait, view }, group, outdoors) {
       const drawn = view().rgba.slice()
       press(ZOOM, 0)
       press(UNZOOM, 0)
-      if (!same(view().rgba, drawn)) return `not all that changed was drawn again beside ${said().find(t => /^No\.|^Twinsen/.test(t))} in: ${here}`
+      if (!same(view().rgba, drawn)) return `not all that changed was drawn again beside ${said().find(t => /^No\.|\(no\. \d+\)|^Twinsen/.test(t))} in: ${here}`
       press(L)
       if (said().join('|') === about) same_scripts++
       told++
@@ -408,8 +408,8 @@ function listen({ key, said, wait, sounds }, group) {
     wait(0)
     key(H)
     const first = (key(S), who())
-    for (let n = 0; n < 300 && !/\b4 of scene 92\.$/.test(who()); n++) { key(S); wait(0); if (who() === first) break }
-    if (!/\b4 of scene 92\.$/.test(who())) { if (who()) key(ESCAPE); continue }
+    for (let n = 0; n < 300 && !/\b4\)? of scene 92\.$/.test(who()); n++) { key(S); wait(0); if (who() === first) break }
+    if (!/\b4\)? of scene 92\.$/.test(who())) { if (who()) key(ESCAPE); continue }
     if (!said().includes('Part 1')) key(L)
     let spoke = 0, answered = false
     for (let i = 0; i < 100; i++) {

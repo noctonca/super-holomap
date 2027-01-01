@@ -41,6 +41,7 @@ priv fn explore(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut
     s.view = .Some(view.clone())
     let .Some(room) = g.room else { return false }
     let changed = s.refit()
+    if s.mouse is .Some(m) { way(mut s, .Under(m.0, m.1)) }
     let near_him = ""
     if s.placing { near_him = "Click on the floor." } else if s.nook is .Some(n) && n < s.nooks.len() { near_him = "Hidden here: ${hqr.gift.short(s.nooks[n].hides)}." }
     let near = if s.near is .Some(who) { s.called_who(who) } else { "" }

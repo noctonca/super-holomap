@@ -116,9 +116,14 @@ fn way(mut s: State, how: Way) {
             let to = if s.door is .Some(d) { (d.to_i64() + by + count.to_i64()) % count.to_i64() } else if by > 0 { 0 } else { count.to_i64() - 1 }
             s.door = .Some(to.to_u64())
             s.see_door(to.to_u64())
+            // It counts until the mouse moves again.
+            s.near = .None
+            s.nook = .None
+            s.mouse = .None
         }
         .Under(x, y) if s.fly is .Some(_) => s.under = s.met_at(x.to_f64(), y.to_f64()),
         .Under(x, y) => {
+            s.mouse = .Some((x, y))
             let (door, near) = s.meant(x.to_f64(), y.to_f64())
             s.door = door
             s.near = near
@@ -129,6 +134,7 @@ fn way(mut s: State, how: Way) {
             s.near = .None
             s.nook = .None
             s.under = .None
+            s.mouse = .None
         }
         .Click(x, y) if s.press is .None => {}
         .Click(x, y) if s.placing => him(mut s, .Put(x, y)),

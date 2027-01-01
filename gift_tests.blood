@@ -29,6 +29,9 @@ test "who can't be hurt keeps what they have, unless an order makes them leave i
     assert !is_left(.Lba2, a, [quiet.clone(), quiet.clone()], 1) && is_left(.Lba2, a, [quiet.clone(), gives.clone()], 1) && !is_left(.Lba2, a, [gives.clone(), quiet.clone()], 1)
     a.armour = 10
     assert is_left(.Lba2, a, [quiet.clone(), quiet.clone()], 1)
+    a.options = 257
+    assert !is_left(.Lba2, a, [quiet.clone(), quiet.clone()], 1) && is_left(.Lba2, a, [quiet.clone(), gives.clone()], 1)
+    a.options = 256
     a.mode = 7
     assert carried(.Lba2, a) == "" && carried(.Lba1, a) == "1 clover"
 }

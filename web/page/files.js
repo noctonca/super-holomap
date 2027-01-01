@@ -91,7 +91,8 @@ export async function read(picked, progress) {
   const out = new Map()
   let done = 0
   for (const [path, file] of picked) {
-    out.set(path, new Uint8Array(await file.arrayBuffer()))
+    // One that can't be read is as if it were empty: its name is said, and the rest opens.
+    out.set(path, await file.arrayBuffer().then(all => new Uint8Array(all), () => new Uint8Array()))
     done += file.size
     progress(done / all)
   }

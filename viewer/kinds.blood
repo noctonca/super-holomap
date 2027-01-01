@@ -134,6 +134,11 @@ fn State.legend(s: State) -> Vec<(str, str)> {
     // A plan has other keys than a globe, and LBA1's is the only one.
     if s.exploring && s.page_here() is .Some(p) && (p.planet is .None || p.old) { return if p.old { OLD_KEYS[..].to_vec() } else { PLAN_KEYS[..].to_vec() } }
     if s.exploring && s.tale is .Some(_) && s.words.is_empty() && !s.placing { return TALE_KEYS[..].to_vec() }
+    // What is under the mouse needs the room.
+    if s.exploring && s.view is .Some(_) && s.panel is .None && !s.him && !s.placing {
+        if s.nook is .Some(_) { return [("Esc", "Back")] }
+        if s.near is .Some(_) { return [("Esc", "Back"), ("S", "Script")] }
+    }
     if s.exploring && s.him_keys() is .Some(keys) { return keys }
     if s.exploring && s.panel is .Some(_) { return if s.fly is .Some(_) { s.met_keys() } else { s.panel_keys() } }
     if s.exploring { return s.tabs[s.tab].open_legend() }

@@ -15,7 +15,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
             std.sys.Stdio.write_out("${hqr.VERSION}\n")?
             return 0
         }
-        let copies = hqr.gallery.copies(args, true)?
+        let copies = hqr.gallery.copies(args, true)
         if copies.is_empty() { "No archives of Little Big Adventure 1 or 2 in ${args[0]}" } else {
             serve(copies)?
             ""

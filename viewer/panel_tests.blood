@@ -239,3 +239,11 @@ test "S passes over whoever isn't to be seen" {
     about(mut s, .Next(1))
     assert s.panel is .Some(p) && p.who == 2
 }
+
+test "a long name is cut off before its number" {
+    let long = "Ker'aooc's servant with a vacuum cleaner (no. 6)"
+    assert title_within(long, 2000) == long
+    let cut = title_within(long, 300)
+    assert cut.starts_with("Ker'aooc's") && cut.ends_with(".. (no. 6)") && width(cut) * 22 / 1000 <= 310
+    assert shortened_who("Zoé (no. 4) of scene 2.", 10).ends_with(" (no. 4) of scene 2.")
+}

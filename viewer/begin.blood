@@ -2,8 +2,8 @@
 namespace viewer
 
 /// The folder of each game in `dirs` or their folders, as `hqr.gallery.find` has them.
-pub fn find_games(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
-    let found = hqr.gallery.find(dirs)?
+pub fn find_games(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
+    let found = hqr.gallery.find(dirs)
     if found.is_empty() { fail Refused { text: "$NOTHING ${dirs[0]}" } }
     found
 }
@@ -24,7 +24,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>, around: Vec<str> = []) -
         let pieces = music.Music.find(dir, game)
         let silent = !more.any({ set => set.name.ends_with("voices") }) && !lost.any({ l => l.what == "voices" })
         if !around.is_empty() && (silent || films.list.is_empty() || !has_tracks(pieces)) {
-            for other in hqr.gallery.others(around, game, dir) ?? [] {
+            for other in hqr.gallery.others(around, game, dir) {
                 if films.list.is_empty() { films = player.Player.find(other, game) }
                 if !has_tracks(pieces) { pieces = with_tracks(pieces, music.Music.find(other, game)) }
                 if silent {

@@ -379,6 +379,13 @@ copies() {
         grep -q "isn't complete" "$tmp/said"
         echo "same: LBA2's demo opens without a holomap"
     fi
+    # A folder that nobody may look into is no reason not to open the game beside it.
+    mkdir -p "$tmp/shut/closed"; ln -s "$(cd "$ASSETS/lba1-gog-dosbox" && pwd)" "$tmp/shut/game"
+    chmod 000 "$tmp/shut/closed"
+    ./build/viewer --shot "$tmp/shut.png" Models 1 "$tmp/shut" && shut=0 || shut=1
+    chmod 700 "$tmp/shut/closed"
+    [ $shut = 0 ]
+    echo "same: a folder that can't be read is passed over"
 }
 music() {
     for of in "1 lba1-gog-dosbox/LBA.DOT" "2 lba2-gog-dosbox/LBA2.OGG" "2 lba2-gog-classic/Common/Music/track1.ogg"; do

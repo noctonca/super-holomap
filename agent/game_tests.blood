@@ -59,3 +59,8 @@ test "a text shown otherwise in another language says so" {
     assert shown(styles, 0, 407) == " [FlagDial 5 DIAL_DEF DIAL_FUL; 1 in FR]"
     assert shown(styles, 0, 3) == " [FlagDial 1 DIAL_DEF]" && shown(styles, 0, 9) == "" && shown([], 0, 3) == ""
 }
+
+test "what is looked for is found where a word begins, and apart from that inside one" {
+    assert found_in("rick's man", "rick") == .Begins && found_in("lm_brick_col", "rick") == .Inside && found_in("a brick, rick", "rick") == .Begins
+    assert found_in("lm_play_acf", "play") == .Begins && found_in("éa", "a") == .Inside && found_in("", "a") == .Nowhere
+}
