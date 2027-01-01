@@ -107,6 +107,9 @@ before the library sees it, and nothing it let through crashed: 1,000 copies in 
 an address sanitizer in the C too. Evidence, not proof. A film whose pictures alone are damaged is let through and shows what it can.
 The web page reads them with the same C in WebAssembly, which `scripts/page_test.mjs` compares with the desktop's ([more](web.md#the-films)).
 
+**A game and its CD in two folders.** `verify.sh`'s part `copies` puts each game's CD image in a folder beside the rest of its files. The pages of films,
+voices and music are then the same as with all in one folder, and the web page finds the same files. It also opens LBA2's demo, whose holomap isn't complete.
+
 **How films are played.** `reel play` runs whole films through the part that the viewer plays them with (`player/`), on a clock it is given, and
 writes the picture and colours for every thousandth of a second, and the sound. For LBA1 that is compared with the game's own loop,
 its fades and its drawing (`PLAYFLA.C`, `AMBIANCE.C`, `ADFLI_A.C`), compiled into `cpp/player1.c` on a clock that moves only when the game waits: all 6,186 changes on

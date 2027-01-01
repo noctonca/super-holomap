@@ -224,6 +224,24 @@ pub fn find(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoE
     out
 }
 
+/// The other copies in `around` of the game that is opened from `dir`, those with the most of its files first: they can have its
+/// films, its music and its voices where that has none, as when a game is installed and its CD's image is in a folder beside it.
+pub fn others(around: Vec<str>, game: u64, dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let more: Vec<(u64, str)> = []
+    for c in copies(around, true)? { if c.0 == game && c.2 != dir { more.push((c.1, c.2.clone())) } }
+    more.sort_by { a, b => b.0.cmp(a.0) }
+    let out: Vec<str> = []
+    for m in more { out.push(m.1.clone()) }
+    out
+}
+
+/// The voices of the game in `dir`, as a set, if it has any.
+pub fn voices(dir: str, game: u64) -> Vec<Set> needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let out: Vec<Set> = []
+    add_voices(dir, game, Vec.filled<u8>(PALETTE_BYTES, 0), mut out)?
+    out
+}
+
 priv fn keep(mut best: Vec<(u64, u64, str)>, game: u64, count: u64, dir: str) {
     for i in 0..best.len() {
         if best[i].0 == game {
@@ -240,7 +258,8 @@ priv fn has(dir: str, files: [str]) -> bool needs { std.sys.Fs } fails { std.sys
 }
 
 /// A set that isn't there, though its files are: what it would have been, the file that is to blame, and what is wrong.
-pub struct Lost { pub what: str, pub file: str, pub why: str, pub missing: bool = false }
+/// The file can be `missing`, or only `partial`: nothing is wrong with what is in it, but the game it is of has less.
+pub struct Lost { pub what: str, pub file: str, pub why: str, pub missing: bool = false, pub partial: bool = false }
 
 /// One or two sets each, in the order they are opened in. A holomap is in the colours of the islands.
 const LBA1_PARTS: [str; 10] = ["sprites", "bricks", "rooms", "models", "objects", "holomap", "screens", "sounds", "voices", "credits"]
@@ -287,7 +306,7 @@ pub fn open_most(dir: str) -> (Vec<Set>, Vec<Lost>) needs { std.sys.Fs } fails {
                 []
             }
             f => {
-                lost.push(Lost { what: part.clone(), file: f.file(), why: f.text() })
+                lost.push(Lost { what: part.clone(), file: f.file(), why: f.text(), partial: f.is_partial() })
                 []
             }
         }
@@ -297,6 +316,14 @@ pub fn open_most(dir: str) -> (Vec<Set>, Vec<Lost>) needs { std.sys.Fs } fails {
 }
 
 priv fn parts(game: u64) -> Vec<str> { if game == 1 { LBA1_PARTS[..].to_vec() } else { LBA2_PARTS[..].to_vec() } }
+
+/// Whether the holomap's file leaves out a planet, as the one of LBA2's demo does.
+priv fn Fault.is_partial(f: Fault) -> bool {
+    match f {
+        .Holomap(.Archive { fault: .NoEntry { .. } }) => true,
+        _ => false,
+    }
+}
 
 /// The file that a fault is in, without its folder.
 pub fn Fault.file(f: Fault) -> str {

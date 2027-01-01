@@ -1,5 +1,5 @@
 // Runs the web page's program without a browser and compares it with the desktop viewer: the open island,
-// model, object, room, film and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR... With --music in front it does only the music, with --lines what people say, and with --lives who lives in a room.
+// model, object, room, film and full-screen picture of each game have to be the same to the pixel. Usage: page_test.mjs DIR... With --music in front it does only the music, with --lines what people say, with --lives who lives in a room, and with --copies what it finds in two folders.
 import { readFileSync, readdirSync, statSync, mkdtempSync, mkdirSync, symlinkSync, rmSync, openSync, readSync, closeSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { inflateSync } from 'node:zlib'
@@ -661,6 +661,7 @@ function cinema(page, dir, group) {
   key(ESCAPE)
   wait(16)
   if (sounds.given()) return 'Escape left the sound on'
+  if (said().some(t => / of \d+:\d\d\./.test(t))) return `closed, it still says: ${line()}`
   // Gone before it is there.
   key(ENTER)
   key(ESCAPE)
@@ -686,7 +687,11 @@ function finale(page, dir) {
   execFileSync(join(root, 'build/viewer'), ['--explore', to, 'Credits', '0', dir])
   const off = different(mine, png(to))
   if (off) return `${off} pixels`
-  console.log(`same: the end credits of ${dir.split('/').at(-1)}, "${line()}"`)
+  const held = line()
+  key(ESCAPE)
+  wait(16)
+  if (line() !== 'Credits.') return `closed: ${line()}`
+  console.log(`same: the end credits of ${dir.split('/').at(-1)}, "${held}"`)
 }
 /** In LBA1, `M` in a room whose music is on the CD, in one whose is MIDI, and in the one without any, and back. Says what is wrong. */
 function ownMusic({ key, said, wait }) {
@@ -817,7 +822,7 @@ function concert(page, dir, game, theirs, first = READ[game][0]) {
   console.log(`same: ${drawn ? 'the waves' : 'the wave of one'} of the ${names.length} pieces of ${dir.split('/').at(-1)}${drawn ? ' and of an open one' : ''}, and what the speaker is given as it plays, without a gap: from its start, after a jump, and back from a room${aside ? ', and from its music to that' : ''}; "${before}"`)
 }
 
-const only = ['--music', '--lines', '--lives'].includes(process.argv[2])
+const only = ['--music', '--lines', '--lives', '--copies'].includes(process.argv[2])
 for (const dir of process.argv[2] === '--lines' ? process.argv.slice(3) : []) {
   const page = begin(await read(await pick(under(dir)), () => {})), groups = [...new Set(page.said())].filter(t => SETS[t])
   const bad = speak(page, groups.indexOf('Sounds'))
@@ -831,6 +836,14 @@ for (const dir of process.argv[2] === '--lives' ? process.argv.slice(3) : []) {
   if (lost) { failed++; console.log(`DIFFERENT: the story from room to room: ${lost}`) }
   const worse = groups.includes('Islands') && listen(begin(await read(await pick(under(dir)), () => {})), groups.indexOf('Islands'))
   if (worse) { failed++; console.log(`DIFFERENT: lives on islands: ${worse}`) }
+}
+// Two folders with the same game, in the second with its CD in a folder of its own: the page finds as much in both.
+if (process.argv[2] === '--copies') {
+  const [whole, apart] = await Promise.all(process.argv.slice(3).map(dir => pick(under(dir))))
+  const listed = picked => ['voices', 'films', 'music'].map(what => (what === 'voices' ? picked.filter(([p]) => p.includes('/VOX/')) : picked[what]).map(([path, { size }]) => `${path} ${size}`).sort())
+  const [all, found] = [listed(whole), listed(apart)]
+  const bad = ['voices', 'films', 'music'].filter((_, i) => !all[i].length || all[i].join() !== found[i].join())
+  if (bad.length) { failed++; console.log(`DIFFERENT: with the CD in another folder: ${bad.join(', ')}`) } else console.log(`same: ${all.map(l => l.length).join(', ')} files with voices, films and music on the web page, with the CD in another folder`)
 }
 for (const dir of process.argv[2] === '--music' ? process.argv.slice(3) : []) {
   const picked = await pick(under(dir)), files = await read(picked, () => {}), game = picked.music[0]?.[0][1] === '1' ? 1 : 2

@@ -1,4 +1,4 @@
-// Finds the voices on a CD's image, as `disc.blood` does for the desktop: only the folders are read, and then the files asked for.
+// Finds the files on a CD's image, as `disc.blood` does for the desktop: only the folders are read, and then the files asked for.
 
 const SECTOR = 2048, VOLUME = 16
 /** The two ways a sector is stored: its whole size, and where the 2048 bytes start in it. */
@@ -19,8 +19,11 @@ async function bytes(file, [whole, skip], sector, size) {
 
 const number = (data, at) => new DataView(data.buffer, data.byteOffset).getUint32(at, true)
 
-/** The files of the folders `VOX` in the image, as [name, file], where a file has what `read` in files.js needs of one. Empty if it is no image. */
-export async function voices(image) {
+/** The voices in the folders `VOX` of the image, as [name, file]. */
+export const voices = async image => (await files(image)).filter(([folder, name]) => folder === 'VOX' && name.endsWith('.VOX')).map(([, name, file]) => [name, file])
+
+/** All files of the image, as [folder, name, file], where a file has what `read` in files.js needs of one. Empty if it is no image. */
+export async function files(image) {
   const out = []
   try {
     for (const layout of LAYOUTS) {
@@ -42,7 +45,7 @@ export async function voices(image) {
           const start = number(data, at + 2), length = number(data, at + 10)
           // A folder's first two entries, with a name of one byte, are itself and the one it is in.
           if (chars > 1 && data[at + 25] & 2) folders.push([name, start, length])
-          else if (chars > 1 && folder === 'VOX' && name.endsWith('.VOX')) out.push([name, { size: length, arrayBuffer: async () => (await bytes(image, layout, start, length)).slice().buffer }])
+          else if (chars > 1) out.push([folder, name, { size: length, arrayBuffer: async () => (await bytes(image, layout, start, length)).slice().buffer }])
           at += len
         }
       }

@@ -1,6 +1,6 @@
 // Finds the games in the files that the user chose, and reads what the viewer needs of them.
 
-import { voices as onDisc } from './disc.js'
+import { voices as onDisc, files as allOn } from './disc.js'
 
 const GAMES = [
   { game: 1, sign: 'LBA_GRI.HQR', files: ['LBA_GRI', 'LBA_BRK', 'LBA_BLL', 'SPRITES', 'BODY', 'ANIM', 'FILE3D', 'RESS', 'SAMPLES', 'TEXT', 'INVOBJ', 'SCENE'].map(n => `${n}.HQR`) },
@@ -18,6 +18,9 @@ const IMAGE = /\.(DOT|GOG|BIN|ISO|IMG)$/
 const MUSIC = [null, /^[^/]+\.(DOT|BIN|IMG|CUE|DAT)$|^(MIDI_SB\.HQR|SAMPLE\.OPL)$/, /^([^/]+\.(GOG|DOT|BIN|ISO|IMG|CUE|DAT|OGG)|MUSIC\/[^/]+\.(OGG|WAV))$/]
 /** A cue sheet or instruments alone are no music, and other files end in the same way. */
 const SHEET = /\.(CUE|DAT|OPL)$/
+/** LBA1's notes and their instruments, which are there without its CD. */
+const NOTES = /^(MIDI_SB\.HQR|SAMPLE\.OPL)$/
+const isTrack = ([name]) => !SHEET.test(name) && !NOTES.test(name)
 
 /**
  * `chosen` is a list of { path, file }. Gives the files to read, as [path for the program, file], and as `films` and `music`
@@ -33,29 +36,53 @@ export async function pick(chosen) {
   const out = [], films = [], music = []
   for (const { game, sign, files } of GAMES) {
     // Of several copies of a game, the one with the most of its files, and then with voices.
-    let best = null, most = 0
-    for (const [dir, has] of dirs) {
-      if (!has.has(sign)) continue
-      const count = files.filter(f => has.has(f)).length * 2 + (dirs.has(`${dir}VOX/`) ? 1 : 0)
-      if (count > most) { best = dir; most = count }
-    }
-    if (best === null) continue
-    const has = dirs.get(best), voices = new Map()
+    const worth = dir => files.filter(f => dirs.get(dir).has(f)).length * 2 + (dirs.has(`${dir}VOX/`) ? 1 : 0)
+    const [best, ...others] = [...dirs.keys()].filter(dir => dirs.get(dir).has(sign)).sort((a, b) => worth(b) - worth(a))
+    if (best === undefined) continue
+    const has = dirs.get(best)
     for (const [name, file] of has) if (files.includes(name) || /\.(ILE|OBL)$/.test(name)) out.push([`/${game}/${name}`, file])
-    // The voices of the first language there is, as the program chooses it. Those in the folder go before those on the CD.
-    for (const [name, file] of has) if (IMAGE.test(name) && !voices.size) for (const [voice, part] of await onDisc(file)) voices.set(voice, part)
-    for (const [name, file] of dirs.get(`${best}VOX/`) ?? []) voices.set(name, file)
-    const spoken = [...voices].filter(([name]) => name.endsWith('.VOX'))
-    const language = LANGUAGES.find(l => spoken.some(([name]) => name.startsWith(`${l}_`)))
-    for (const [name, file] of spoken) if (language && name.startsWith(`${language}_`)) out.push([`/${game}/VOX/${name}`, file])
-    const under = subs => subs.flatMap(sub => [...dirs.get(best + sub) ?? []].map(([name, file]) => [sub + name, file]))
-    const large = under(['', 'FLA/', 'VIDEO/']).filter(([name]) => FILMS[game].test(name))
-    const tunes = under(['', 'MUSIC/']).filter(([name]) => MUSIC[game].test(name))
+    let { spoken, large, tunes } = await extras(dirs, best, game)
+    // What it lacks of these can be in another copy, as when a game is installed and its CD's image is in a folder beside it.
+    if (!spoken.length || !large.length || !tunes.some(isTrack)) {
+      for (const dir of [...others, ...await withImage(dirs, sign)]) {
+        const more = await extras(dirs, dir, game)
+        if (!spoken.length) spoken = more.spoken
+        if (!large.length) large = more.large
+        if (!tunes.some(isTrack) && more.tunes.some(isTrack)) tunes = [...more.tunes, ...tunes.filter(([name]) => NOTES.test(name) && !more.tunes.some(([n]) => n === name))]
+      }
+    }
+    for (const [name, file] of spoken) out.push([`/${game}/VOX/${name}`, file])
     if (tunes.some(([name]) => !SHEET.test(name))) music.push(...tunes.map(([name, file]) => [`/${game}/${name}`, file]))
     // LBA2's list of their names is in RESS.HQR.
     if (large.length) films.push(...[...large, ...(has.has('RESS.HQR') ? [['RESS.HQR', has.get('RESS.HQR')]] : [])].map(([name, file]) => [`/${game}/${name}`, file]))
   }
   return Object.assign(out, { films, music })
+}
+
+/** The voices of a copy, and what can have films and music in it, as [name, file]. */
+async function extras(dirs, dir, game) {
+  const voices = new Map()
+  // The voices of the first language there is, as the program chooses it. Those in the folder go before those on the CD.
+  for (const [name, file] of dirs.get(dir)) if (IMAGE.test(name) && !voices.size) for (const [voice, part] of await onDisc(file)) voices.set(voice, part)
+  for (const [name, file] of dirs.get(`${dir}VOX/`) ?? []) voices.set(name, file)
+  const all = [...voices].filter(([name]) => name.endsWith('.VOX'))
+  const language = LANGUAGES.find(l => all.some(([name]) => name.startsWith(`${l}_`)))
+  const under = subs => subs.flatMap(sub => [...dirs.get(dir + sub) ?? []].map(([name, file]) => [sub + name, file]))
+  return {
+    spoken: all.filter(([name]) => language && name.startsWith(`${language}_`)),
+    large: under(['', 'FLA/', 'VIDEO/']).filter(([name]) => FILMS[game].test(name)),
+    tunes: under(['', 'MUSIC/']).filter(([name]) => MUSIC[game].test(name)),
+  }
+}
+
+/** The folders without a game that have the image of a CD with this one. */
+async function withImage(dirs, sign) {
+  const out = []
+  for (const [dir, has] of dirs) {
+    if (GAMES.some(g => has.has(g.sign))) continue
+    for (const [name, file] of has) if (IMAGE.test(name) && (await allOn(file)).some(([, n]) => n === sign)) { out.push(dir); break }
+  }
+  return out
 }
 
 /** Reads them all, saying how far it is, from 0 to 1. */

@@ -30,3 +30,19 @@ test "a notice is said until something is done, and then the next one" {
     let _ = after.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert after.rect_of(ui.key("root").child("legend0")) is .Some(_)
 }
+
+test "a file with less in it than the whole game's isn't called damaged" {
+    let s = State { tabs: [] }
+    tell_lost(mut s, 2, [hqr.gallery.Lost { what: "holomap", file: "HOLOMAP.HQR", why: "", partial: true }], [])
+    assert s.notices == ["HOLOMAP.HQR isn't complete, so LBA2 has no holomap."]
+}
+
+priv fn of(number: u64, way: hqr.pieces.Way) -> hqr.pieces.Piece { hqr.pieces.Piece { number, name: "$number", called: "", way, span: hqr.disc.elsewhere("", 0) } }
+
+test "the tracks of another copy's CD go before notes, which stay where it has none" {
+    let notes: Vec<hqr.pieces.Piece> = [of(1, .Notes), of(2, .Notes), of(12, .Notes)]
+    let out = with_tracks(notes, [of(2, .Track)])
+    assert out.len() == 3 && out[0].way == .Notes && out[1].way == .Track && out[2].number == 12
+    // One without tracks has nothing to add.
+    assert with_tracks(notes, [of(3, .Notes)]).len() == 3 && !has_tracks(with_tracks(notes, [of(3, .Notes)]))
+}

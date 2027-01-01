@@ -8,8 +8,9 @@ pub fn find_games(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Refus
     found
 }
 
-/// The sets of the games in these folders. `scenes` has names for LBA2's rooms.
-pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs, player.Player, music.Music } fails { Refused, std.sys.IoError } {
+/// The sets of the games in these folders. `scenes` has names for LBA2's rooms. What one lacks of its films, its music and its
+/// voices can come from another copy in `around`, the folders that the user chose.
+pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>, around: Vec<str> = []) -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs, player.Player, music.Music } fails { Refused, std.sys.IoError } {
     let sets: Vec<hqr.gallery.Set> = []
     let stages: Vec<Scenes> = []
     let told = State { tabs: [] }
@@ -19,15 +20,27 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
             f => fail Refused { text: f.text() },
         }
         let game: u64 = if hqr.gallery.game_in(dir)? is .Some(g) { g.0 } else { 2 }
+        let films = player.Player.find(dir, game)
+        let pieces = music.Music.find(dir, game)
+        let silent = !more.any({ set => set.name.ends_with("voices") }) && !lost.any({ l => l.what == "voices" })
+        if !around.is_empty() && (silent || films.list.is_empty() || !has_tracks(pieces)) {
+            for other in hqr.gallery.others(around, game, dir) ?? [] {
+                if films.list.is_empty() { films = player.Player.find(other, game) }
+                if !has_tracks(pieces) { pieces = with_tracks(pieces, music.Music.find(other, game)) }
+                if silent {
+                    let found = hqr.gallery.voices(other, game) ?? []
+                    silent = found.is_empty()
+                    more.append_move(move found)
+                }
+            }
+        }
         match try open_scenes(dir, more) {
             .Ok(found) => if found is .Some(there) { stages.push(move there) },
             // Without rooms nobody is missed in them.
             .Err(f) => if f is .Gallery(fault) && still_rooms(lost) { lost.push(hqr.gallery.Lost { what: "people in its rooms", file: fault.file(), why: fault.text() }) },
         }
-        let films = player.Player.find(dir, game)
         if !films.list.is_empty() { more.push(hqr.gallery.film_set(game, move films) catch { f => fail Refused { text: f.text() } }) }
-        let pieces = music.Music.find(dir, game)
-        if !pieces.any({ p => p.way != .Notes }) && hqr.pieces.lost(dir) is .Some(l) { lost.push(hqr.gallery.Lost { what: "music", file: l.0.clone(), why: "its tracks could not be read", missing: l.1 }) }
+        if !has_tracks(pieces) && hqr.pieces.lost(dir) is .Some(l) { lost.push(hqr.gallery.Lost { what: "music", file: l.0.clone(), why: "its tracks could not be read", missing: l.1 }) }
         if !pieces.is_empty() { more.push(hqr.gallery.music_set(game, move pieces) catch { f => fail Refused { text: f.text() } }) }
         tell_lost(mut told, game, lost, more)
         sets.append_move(move more)
@@ -73,6 +86,18 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>) -> (State, Vec<hqr.galle
     s.split()
     begin_at_holomap(mut s)
     (move s, move sets)
+}
+
+/// Whether any of them are more than notes.
+priv fn has_tracks(pieces: Vec<hqr.pieces.Piece>) -> bool { pieces.any({ p => p.way != .Notes }) }
+
+/// The pieces of another copy, if it has more than notes, and those of `own` that it lacks.
+fn with_tracks(own: Vec<hqr.pieces.Piece>, theirs: Vec<hqr.pieces.Piece>) -> Vec<hqr.pieces.Piece> {
+    if !has_tracks(theirs) { return own.clone() }
+    let out = theirs.clone()
+    for p in own { if !theirs.any({ t => t.number == p.number }) { out.push(p.clone()) } }
+    out.sort_by { p, q => p.number.cmp(q.number) }
+    out
 }
 
 priv fn still_rooms(lost: Vec<hqr.gallery.Lost>) -> bool {

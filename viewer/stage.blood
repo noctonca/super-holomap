@@ -61,6 +61,8 @@ struct Stage {
     /// The same of music.
     music: Tunes = Tunes {}
     played: u64 = 0
+    /// Something was open when it was last drawn.
+    opened: bool = false
     heard: Option<viewer.wave.Heard> = .None
 }
 
@@ -128,7 +130,13 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
         g.open_leaf = move leaf
         s.open_chips = send(mut sh, s.open_chips, chips(s.layout.band(), s.legend()))
     }
-    if s.exploring { return show_open(mut s, sets, mut sh, mut g) }
+    if s.exploring {
+        g.opened = true
+        return show_open(mut s, sets, mut sh, mut g)
+    }
+    // The voice was saying something about it, such as where a film was. Why it couldn't be opened stays.
+    if g.opened && !s.alert { g.picked = .None }
+    g.opened = false
     if g.room is .Some(_) || g.picture is .Some(_) || g.turned is .Some(_) || !g.isle.is_empty() || g.toured.last is .Some(_) {
         // Back from a room or model: the voice was saying something about it.
         g.room = .None

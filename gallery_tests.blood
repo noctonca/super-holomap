@@ -32,3 +32,13 @@ test "any bytes at all make a table" (seed: u64, mut t: std.Tape) {
     }
     assert read_motions(data, seed % 9).len() == seed % 9
 }
+
+test "the other copies of a game are found beside it, the one with the most first, and never another game" {
+    provide { std.sys.MemFs } {
+        for dir in ["/g/LBA", "/g/old", "/g/more/one", "/g/two", "/g/cd"] { std.sys.Fs.make_dir_all(dir)? }
+        for file in ["LBA/LBA_GRI", "LBA/RESS", "LBA/BODY", "old/LBA_GRI", "more/one/LBA_GRI", "more/one/RESS", "two/LBA_BKG"] { std.sys.Fs.write("/g/$file.HQR", [0])? }
+        std.sys.Fs.write("/g/cd/LBA.BIN", hqr.disc.pressed("LBA", [("LBA_GRI.HQR;1", [0]), ("RESS.HQR;1", [0]), ("ANIM.HQR;1", [0])]))?
+        assert others(["/g"], 1, "/g/LBA")? == ["/g/cd/LBA.BIN", "/g/more/one", "/g/old"]
+        assert others(["/g/LBA"], 1, "/g/LBA")?.is_empty() && others(["/g"], 2, "/g/two")?.is_empty()
+    }
+}

@@ -1,8 +1,9 @@
 # Using the viewer
 
 Give it the folder of either game, both, or one that holds them, up to two folders down; with none, it
-asks. The image of a CD (`.bin`, `.iso`, `.img`) in such a folder counts as a copy too, and nothing is unpacked. Of several copies of a game it takes the one with the most of its files. A set whose files aren't
-there is left out, so LBA2's demo opens too, without its animated sprites. One whose file is damaged is left out as well,
+asks. The image of a CD (`.bin`, `.iso`, `.img`) in such a folder counts as a copy too, and nothing is unpacked. Of several copies of a game it takes the one with the most of its files. If that one has no films, music or voices,
+they come from another copy in the folder, such as the CD's image beside an installed game. A set whose files aren't
+there is left out, so LBA2's demo opens too, without its animated sprites or a holomap, of which it has only a part. One whose file is damaged is left out as well,
 and the band first says which file that is, until you do something: "BODY.HQR can't be read, so LBA2 has no models or
 people in its rooms." What exactly is wrong is printed in the terminal.
 

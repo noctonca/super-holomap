@@ -349,6 +349,35 @@ page_music() {
     node scripts/page_test.mjs --music "$ASSETS/lba2-gog-dosbox"
     wait "$one"
 }
+copies() {
+    # A game that is installed, with its CD's image in a folder beside it, has the same films, music and voices as with both in one.
+    # LBA1's voices are beside the game in this release, and LBA2's are on the CD.
+    for g in lba1 lba2; do
+        from=$(cd "$ASSETS/$g-gog-dosbox" && pwd); apart="$tmp/$g"
+        mkdir -p "$apart/game" "$apart/cd"
+        for f in "$from"/*; do
+            case ${f##*/} in
+                *.DOT|*.GOG|*.OGG|LBA.DAT|LBA2.DAT) ln -s "$f" "$apart/cd/";;
+                *) ln -s "$f" "$apart/game/";;
+            esac
+        done
+        jobs=
+        for set in Films Voices Music; do
+            ./build/viewer --shot "$tmp/$g.$set.whole.png" $set 1 "$from" & jobs="$jobs $!"
+            ./build/viewer --shot "$tmp/$g.$set.apart.png" $set 1 "$apart" & jobs="$jobs $!"
+        done
+        for j in $jobs; do wait "$j"; done
+        for set in Films Voices Music; do cmp "$tmp/$g.$set.whole.png" "$tmp/$g.$set.apart.png"; done
+        echo "same: the films, voices and music of $g, with its CD in another folder"
+        if [ -f build/page/viewer.wasm ]; then node scripts/page_test.mjs --copies "$from" "$apart"; fi
+    done
+    # A demo's holomap lacks planets, and nothing is wrong with it.
+    if [ -d "$ASSETS/lba2-demo" ]; then
+        ./build/viewer --shot "$tmp/demo.png" Islands 0 "$ASSETS/lba2-demo" 2> "$tmp/said"
+        grep -q "isn't complete" "$tmp/said"
+        echo "same: LBA2's demo opens without a holomap"
+    fi
+}
 music() {
     for of in "1 lba1-gog-dosbox/LBA.DOT" "2 lba2-gog-dosbox/LBA2.OGG" "2 lba2-gog-classic/Common/Music/track1.ogg"; do
         at=$ASSETS/${of#* }
@@ -431,9 +460,9 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks plots lives lives1 credits old_films films player music midi page page_music damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks plots lives lives1 credits old_films films player music midi page page_music copies damage"
 if [ -n "${CLOSED:-}" ]; then
-    for p in midi page page_music; do short=$(echo " $short " | sed "s/ $p / /"); done
+    for p in midi page page_music copies; do short=$(echo " $short " | sed "s/ $p / /"); done
     echo "not checked in a sandbox: LBA1's own program, MIDI music, the web page's pictures and music, and playing a stream"
 fi
 if [ -n "${ONLY:-}" ]; then

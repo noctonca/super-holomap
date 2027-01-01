@@ -43,7 +43,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
         }
         if args.len() >= 5 && (args[0] == "--shot" || args[0] == "--explore") {
             let dirs = viewer.find_games(args[4..].to_vec())?
-            let s = provide { player.Player.Live, smacker.Library, smacker.Smacker.Live, music.Music.Live } { viewer.open_state(dirs, viewer.read_names("${beside()}/names/lba2-scenes.txt"))? }
+            let s = provide { player.Player.Live, smacker.Library, smacker.Smacker.Live, music.Music.Live } { viewer.open_state(dirs, viewer.read_names("${beside()}/names/lba2-scenes.txt"), args[4..].to_vec())? }
             explain(mut s.0)
             s.0.layout = layout
             let picture = viewer.menu_picture(dirs)
@@ -82,7 +82,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
 priv fn open(given: Vec<str>, layout: viewer.layout.Layout) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, music.Music, player.Player, speaker.Speaker, speaker.Stream, std.tasks.Tasks, Chooser } fails { viewer.Refused, std.sys.IoError } {
     let search = Search { given: given.clone(), place: app.memory.place() }
     while search.next()? is .Some((dirs, notice)) {
-        let (s, sets) = viewer.open_state(dirs, viewer.read_names("${beside()}/names/lba2-scenes.txt")) catch {
+        let (s, sets) = viewer.open_state(dirs, viewer.read_names("${beside()}/names/lba2-scenes.txt"), search.dirs) catch {
             viewer.Refused { text } => {
                 search.refuse(text)?
                 continue

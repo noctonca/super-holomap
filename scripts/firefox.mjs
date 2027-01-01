@@ -17,7 +17,7 @@ const KEYS = { Enter: '\uE007', Escape: '\uE00C', Right: '\uE014', Left: '\uE012
  */
 export async function withPage({ game, shape, ratio = 2, limit = 50000, before, films = false }, work) {
   const under = (dir, path = '') => readdirSync(dir).flatMap(n => statSync(join(dir, n)).isDirectory() ? under(join(dir, n), `${path}${n}/`) : [path + n])
-  const names = under(game).filter(n => (films ? /\.(HQR|ILE|OBL|VOX|DOT|GOG|FLA|OGG|WAV|DAT|CUE|OPL)$/i : /^(?!.*VIDEO\.HQR$).*\.(HQR|ILE|OBL|VOX)$/i).test(n))
+  const names = under(game).filter(n => (films ? /\.(HQR|ILE|OBL|VOX|DOT|GOG|FLA|OGG|WAV|DAT|CUE|OPL|BIN|ISO|IMG)$/i : /^(?!.*VIDEO\.HQR$).*\.(HQR|ILE|OBL|VOX)$/i).test(n))
   const { url, close } = await served()
 
   const profile = mkdtempSync(join(tmpdir(), 'firefox-'))
