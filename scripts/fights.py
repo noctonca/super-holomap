@@ -59,7 +59,7 @@ def numbers(pattern, source): return [int(n) for n in re.search(pattern, source,
 # LBA1: fists and ball in FICHE.C, the saber in FILE3D.HQR with all four behaviours.
 fiche = text(old + '/FICHE.C')
 ball = [int(n) for n in re.findall(r'force = (\d+) ;', fiche[fiche.index('ThrowMagicBall('):fiche.index('MagicBallType =')])]
-people = list(unpack(assets + '/lba1-gog-dosbox/FILE3D.HQR'))[:4]
+people = old_people = list(unpack(assets + '/lba1-gog-dosbox/FILE3D.HQR'))[:4]
 want = {1: {'fists': numbers(r'MagicHitForce\[\] = \{([^}]*)\}', fiche), 'Magic Ball': ball[:1] + ball, 'Magic Saber': one(set().union(*[forces(p, False, 23) for p in people]))}}
 first = {1: (int(re.search(r'NbFourLeafClover = (\d+)', text(old + '/PERSO.C')).group(1)), int(re.search(r'NbCloverBox = (\d+)', text(old + '/PERSO.C')).group(1)))}
 # LBA2: named in COMMON.H, the rest with the characters in RESS.HQR.
@@ -81,4 +81,30 @@ for game, folder in ((1, 'lba1-gog-dosbox'), (2, 'lba2-gog-dosbox')):
         got[name] = [int(cells.split()[0])] * 5 if 'any' in cells else [int(n) for n in cells.split(',')]
     assert got == want[game], (game, got, want[game])
     assert re.search(r'starts with %d clovers? and %d boxes' % first[game], said), (game, first[game])
+def flights(person, wide):
+    """Angle, speed and weight of the ball as it leaves (`throw_magic`)."""
+    at = 0
+    while person[at] != 255:
+        w = 1 if wide and person[at] == 3 else 0
+        number, length = person[at + 1] + (person[at + 2] << 8 if w else 0), at + 2 + w
+        if person[at] == 3 and number == 15:
+            a, i = person[length + 3:length + person[length]], 1
+            for _ in range(a[0]):
+                if a[i] == 9:
+                    _, angle, speed, weight = struct.unpack_from('<hhhB', a, i + 2)
+                    return round(angle * 360 / (4096 if wide else 1024) * 2) / 2, speed, weight
+                i += 2 + (SIZES if wide else {**SIZES, 10: 4, 11: 6})[a[i]]
+        at = length + person[length]
+
+
+one_, two = [flights(p, False) for p in old_people], [flights(p, True) for p in people]
+assert one_ == two and [f[1] for f in two] == [100, 105, 110, 100] and [f[2] for f in two] == [16, 14, 12, 35], (one_, two)
+assert [f[0] for f in two] == [10.5, 7, 3.5, 50.5] or [f[0] for f in two] == [10.5, 7, 3.5, 50], two
+for path, patterns in ((old + '/EXTRA.C', [r'LifePoint \+= ptrextra->Divers +;', r'LifePoint > 50 ', r'MagicPoint \+= ptrextra->Divers\*2 ', r'TimeOut = 50 \* 20']),
+                       (old + '/OBJECT.C', [r'>= 8 \* SIZE_BRICK_Y', r'>= 16 \* SIZE_BRICK_Y']),
+                       (new + '/EXTRA.CPP', [r'LifePoint \+= ptrextra->Divers\*5', r'MagicPoint \+= ptrextra->Divers\*2 ', r'TimeOut = 1000 \* 20']),
+                       (new + '/OBJECT.CPP', [r'>= 8 \* SIZE_BRICK_Y', r'>= 16 \* SIZE_BRICK_Y', r'LifePoint -= 5;']),
+                       (new + '/COMMON.H', [r'MAX_LIFE_POINTS\s+255'])):
+    for p in patterns: assert re.search(p, text(path)), (path, p)
+print("same: what hearts, flasks and falls do in both sources, and how the ball leaves in each behaviour, which is the same in both games")
 print("same: how hard each of Twinsen's weapons hits at each magic level, %d in LBA1 and %d in LBA2, and his first clovers, as the games' sources and files have them" % (len(want[1]), len(want[2])))

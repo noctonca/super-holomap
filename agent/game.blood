@@ -244,12 +244,13 @@ pub fn Game.tell_scene(mut g: Game, number: u64, top: bool) -> str fails { Refus
     out.push("${s.actors.len()} people and things:")
     for i in 0..s.actors.len() {
         let a = s.actors[i]
-        out.push("  ${i + 1}: ${if a.is_sprite() { "" } else { "character ${a.who}, " }}${look(stage.look(s, i))}, at ${spot(a.at)}, ${agent.names.mode(g.old(), whole(a.mode))}: ${hqr.telling.manner(s.units, i + 1, a)}, armour ${a.armour}, life points ${a.points}, flags ${bits(a.flags)}${if a.is_hidden() { ", not drawn" } else { "" }}, track of ${a.track.len} bytes, life of ${a.life.len}")
+        out.push("  ${i + 1}: ${if a.is_sprite() { "" } else { "character ${a.who}, " }}${look(stage.look(s, i))}, at ${spot(a.at)}, ${agent.names.mode(g.old(), whole(a.mode))}: ${hqr.telling.manner(s.units, i + 1, a)}, armour ${a.armour}, life points ${a.points}${if hqr.gift.carried(s.units, a).is_empty() { "" } else { ", carries ${hqr.gift.carried(s.units, a)}" }}, flags ${bits(a.flags)}${if a.is_hidden() { ", not drawn" } else { "" }}, track of ${a.track.len} bytes, life of ${a.life.len}")
     }
     out.push("${s.zones.len()} zones, from their lowest corner to their highest:")
     for i in 0..s.zones.len() {
         let z = s.zones[i]
-        out.push("  $i: ${zone(g.old(), z)}, ${spot(z.low)} to ${spot(z.high)}")
+        let hides = hqr.gift.hidden(s.units, z)
+        out.push("  $i: ${zone(g.old(), z)}${if hides.is_empty() { "" } else { ", hides $hides" }}, ${spot(z.low)} to ${spot(z.high)}")
     }
     out.push("${s.points.len()} points:")
     for i in 0..s.points.len() { out.push("  $i: ${spot(s.points[i])}") }

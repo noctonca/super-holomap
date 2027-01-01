@@ -1,0 +1,28 @@
+/// What somebody carries and what is hidden in a place: money, hearts, magic, keys and clovers, as `GiveExtraBonus` and
+/// `ZoneGiveExtraBonus` in both games' `EXTRA` give them.
+namespace hqr.gift
+
+/// `EXTRA_GIVE_MONEY` and the four after it, one and more.
+const FIRST: i64 = 16
+const NAMES: [(str, str); 5] = [("coin", "coins"), ("heart", "hearts"), ("flask of magic", "flasks of magic"), ("key", "keys"), ("clover", "clovers")]
+/// The zone that gives something when Twinsen searches there.
+pub const PLACE: i64 = 4
+
+/// Of `bits` and a count, in words; empty if there is nothing. Of several kinds only one is given: LBA1 draws lots, LBA2 takes the
+/// one that Twinsen has least of (`WhichBonus`).
+pub fn told(units: hqr.model.Units, bits: i64, count: i64) -> str {
+    // `ExtraBonus` of LBA2 takes none for one.
+    if count == 0 && units == .Lba1 { return "" }
+    let many = if count == 0 { 1 } else { count }
+    let kinds: Vec<str> = []
+    for i in 0..5u64 { if bits & (FIRST << i.to_i64()) != 0 { kinds.push(if many == 1 { NAMES[i].0.clone() } else { NAMES[i].1.clone() }) } }
+    if kinds.is_empty() { return "" }
+    let last = kinds.pop() ?? ""
+    if kinds.is_empty() { return "$many $last" }
+    "$many ${std.text.join(kinds, ", ")} or $last, ${if units == .Lba1 { "at random" } else { "what Twinsen needs most" }}"
+}
+
+pub fn carried(units: hqr.model.Units, a: hqr.scene.Actor) -> str { told(units, a.options, a.bonus) }
+
+/// What is hidden in a zone; empty for zones of any other kind.
+pub fn hidden(units: hqr.model.Units, z: hqr.scene.Zone) -> str { if z.kind == PLACE { told(units, z.info[0], z.info[1]) } else { "" } }

@@ -215,3 +215,20 @@ test "P lets people walk only where somebody is, and the band says what it would
     ask_panel(mut s, .Play)
     assert s.walks
 }
+
+test "a place that hides something is meant where nobody and no way out is" {
+    let s = peopled()
+    s.nooks = [Nook { hides: "3 hearts", corners: hexagon(300.0, 200.0, 20.0) }, Nook { hides: "1 clover", corners: hexagon(200.0, 150.0, 200.0) }]
+    let .Some(v) = s.view else {
+        assert false
+        return
+    }
+    let (a, b) = v.over(300.0, 200.0)
+    way(mut s, .Under(a.to_f32(), b.to_f32()))
+    assert s.nook == .Some(0) && s.marks().len() == 1
+    let (c, d) = v.over(190.0, 150.0)
+    way(mut s, .Under(c.to_f32(), d.to_f32()))
+    assert s.nook is .None && s.near == .Some(1)
+    way(mut s, .Gone)
+    assert s.nook is .None
+}

@@ -1,0 +1,19 @@
+namespace hqr.gift
+
+test "what is given is told with how many, and how one of several is chosen" {
+    assert told(.Lba1, 32, 3) == "3 hearts" && told(.Lba2, 256, 1) == "1 clover" && told(.Lba2, 128, 0) == "1 key"
+    assert told(.Lba1, 112, 1) == "1 coin, heart or flask of magic, at random"
+    assert told(.Lba2, 96, 5) == "5 hearts or flasks of magic, what Twinsen needs most"
+}
+
+test "other bits give nothing" {
+    assert told(.Lba1, 1, 5) == "" && told(.Lba2, 0, 5) == "" && told(.Lba1, 32, 0) == "" && told(.Lba1, 12336, 1) == "1 coin or heart, at random"
+}
+
+test "only the zones that are searched hide something" {
+    let corner = hqr.scene.Spot { x: 0, y: 0, z: 0 }
+    let z = hqr.scene.Zone { kind: 4, number: 0, low: corner, high: corner, info: [16, 2, 0, 0, 0, 0, 0, 0] }
+    assert hidden(.Lba2, z) == "2 coins"
+    z.kind = 5
+    assert hidden(.Lba2, z) == ""
+}

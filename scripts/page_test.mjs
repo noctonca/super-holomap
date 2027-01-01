@@ -468,13 +468,21 @@ function follow({ key, said, wait }, group) {
 }
 
 /** Words that stop everybody, and are heard only once that is asked for; and Twinsen put into a room of LBA2, moved, turned, asked for and taken away. Says what is wrong. */
-function live({ key, said, wait, view, drag, sounds }, group, old) {
+function live({ key, said, wait, view, drag, point, sounds }, group, old) {
   const NEXT = 46, SPACE = 32, A = 97, L = 108, P = 112, Q = 113, S = 115, V = 118, W = 119
   const line = () => said().find(t => /\.$/.test(t)), speaking = () => said().includes('Go on')
   const same = (a, b) => a.length === b.length && a.every((n, i) => n === b[i])
   const now = () => view().rgba.slice()
   key(49 + group)
   key(ENTER)
+  // The cupboards and chests of his house in LBA2.
+  const hidden = new Set()
+  if (!old) {
+    for (let y = 120; y < 700; y += 12) for (let x = 40; x < 1000; x += 16) { point(x, y); const t = said().find(t => t.startsWith('Hidden here: ')); if (t) hidden.add(t) }
+    if (!hidden.has('Hidden here: 15 coins.') || !hidden.has('Hidden here: 1 key.')) return `under the mouse is hidden: ${[...hidden].join('|')}`
+    console.log(`same: ${hidden.size} things hidden in Twinsen's house are told under the mouse`)
+    point(5, 5)
+  }
   // Beside a chair in Twinsen's house, or on the floor of LBA1's prison.
   const [spot, other] = old ? [[250, 230], [310, 260]] : [[460, 283], [560, 340]]
   let before = now()
@@ -589,6 +597,7 @@ function begin(files, large = [], music = []) {
       viewer.post(EVENT.up, 0, ...points.at(-1).map(n => n * EVENT_UNITS))
       frame()
     },
+    point(x, y) { viewer.post(EVENT.move, 0, x * EVENT_UNITS, y * EVENT_UNITS); frame() },
     key(code) { viewer.post(EVENT.key, 0, code, code); frame() },
     resize(width, height) { shape = { width, height, scale: 2 }; frame(); frame() },
     said: () => shown.filter(t => t.kind === 'text').map(t => t.text),

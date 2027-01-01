@@ -53,6 +53,8 @@ the other islands' layout. That checks the drawing and not that reading, but all
 31,233 of its textured triangles have the texels of the same triangle in `EMERAUDE.ILE`, to within one.
 `scripts/fights.py` compares how hard each of Twinsen's weapons hits, and the clovers he starts with, with both games' sources and with his
 animations in the files. What a hit then takes off was read in `HitObj` and isn't run.
+It also looks up hearts, flasks and falls in the sources, and compares how the Magic Ball leaves in each behaviour in both games' files. Which bonus
+is chosen, and who sees Twinsen, was only read. The page's test points at everything in Twinsen's house and has to find what is hidden there.
 
 `hurt-isles` draws islands with damaged files, which have to be drawn or refused.
 

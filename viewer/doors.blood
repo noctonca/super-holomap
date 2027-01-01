@@ -19,6 +19,13 @@ pub struct Door {
     pub corners: Vec<(f64, f64)>
 }
 
+/// A place where Twinsen finds something when he searches.
+pub struct Nook {
+    pub hides: str
+    /// Its box, as a door's.
+    pub corners: Vec<(f64, f64)>
+}
+
 @derive(Copy, Eq)
 pub enum Way {
     /// The next one, or with -1 the one before.
@@ -50,6 +57,29 @@ fn State.doors_of(s: State, scene: hqr.scene.Scene, corner: (i64, i64)) -> Vec<D
         })
     }
     out
+}
+
+/// The places of a scene that hide something.
+fn nooks_of(scene: hqr.scene.Scene, corner: (i64, i64)) -> Vec<Nook> {
+    let out: Vec<Nook> = []
+    for z in scene.zones {
+        let hides = hqr.gift.hidden(scene.units, z)
+        if !hides.is_empty() { out.push(Nook { hides: move hides, corners: corners_of(scene.units, z.low, z.high, corner) }) }
+    }
+    out
+}
+
+/// The one at a point of the view, the smallest of several. Ways out and people go first.
+fn State.nook_at(s: State, x: f64, y: f64) -> Option<u64> {
+    let .Some(v) = s.view else { return .None }
+    let (best, least): (Option<u64>, f64) = (.None, std.f64.MAX)
+    for i in 0..s.nooks.len() {
+        let c = s.nooks[i].corners
+        if !inside(c, v.under(x, y)) || extent(c) >= least { continue }
+        least = extent(c)
+        best = .Some(i)
+    }
+    best
 }
 
 /// A box of the scene in the picture that starts at `corner`: around it from the back, and last the corner in the middle.
@@ -92,10 +122,12 @@ fn way(mut s: State, how: Way) {
             let (door, near) = s.meant(x.to_f64(), y.to_f64())
             s.door = door
             s.near = near
+            s.nook = if door is .None && near is .None && !s.placing { s.nook_at(x.to_f64(), y.to_f64()) } else { .None }
         }
         .Gone => {
             s.door = .None
             s.near = .None
+            s.nook = .None
             s.under = .None
         }
         .Click(x, y) if s.press is .None => {}

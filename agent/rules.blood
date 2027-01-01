@@ -55,9 +55,52 @@ priv fn rules(units: hqr.model.Units) -> Vec<str> {
     out.push(if old { "  LBA2 takes the armour off every hit, so a strong weapon counts for more against thick armour. It has four more weapons, and orders that change armour." } else {
         "  LBA1 takes the whole force once it is at least the armour, has no NO_CHOC and no order that changes armour, and only fists, ball and saber, with smaller numbers: 2 to 8, 4 to 10, and 20."
     })
-    out.push("Clovers:")
-    out.push(if old { "  Twinsen starts with 2 clovers and 2 boxes for them. LBA2 starts with 1 clover and 2 boxes. No more than 10 boxes in either." } else {
-        "  Twinsen starts with 1 clover and 2 boxes for them. VAR_GAME 251 is the clovers; the boxes are NbCloverBox, in no variable. LBA1 starts with 2 clovers and 2 boxes. No more than 10 boxes in either."
-    })
+    out.append_cloned(if old { [l.clone() for l in OLD_RULES] } else { [l.clone() for l in NEW_RULES] })
     out
 }
+
+const OLD_RULES: [str; 20] = [
+    "Life and magic:",
+    "  Life is 50 at most. A heart gives 1, a flask of magic 2. Magic is 20 for each magic level; with level 0 flasks give nothing, and hearts come instead.",
+    "  A fall of 8 bricks costs 1, of 16 kills. Running into a wall in Sporty costs 1. LBA2: 5 for the fall, nothing for the wall.",
+    "  LBA2 has 255 life and a heart gives 5, so a heart is the same share of the bar, about a fiftieth.",
+    "Bonuses:",
+    "  Somebody with EXTRA_GIVE_ bits in OptionFlags leaves a bonus when they die, or at LM_GIVE_BONUS; a zone of kind 4 gives one, once, when Twinsen searches in it. `scene` has both.",
+    "  Of several kinds one is drawn at random. LBA2 takes what Twinsen has least of.",
+    "  A bonus lies there for 20 seconds, a key for good. What he can't use is taken all the same; in LBA2 hearts and magic bounce off and stay.",
+    "  Money is 999 at most. Keys are gone on leaving the scene. The Magic Ball fetches a key.",
+    "Clovers:",
+    "  Twinsen starts with 2 clovers and 2 boxes for them, 10 boxes at most. LBA2: 1 clover.",
+    "  A clover is used by itself when he dies: full life and magic, at the start of the scene. LBA2: where he is, or at the last place that was safe.",
+    "  With none left the game goes on from the scene that `Scene.GameOver` names, with half of life, magic and boxes filled. In LBA2 the game is over.",
+    "  A clover more than there are boxes is lost. In LBA2 it fills life and magic.",
+    "Behaviours (Comportement, LF_COMPORTEMENT_HERO), and what the action key does:",
+    "  0 Normal: LF_ACTION is 1, so he talks, searches and pulls. 1 Sporty: jumps. 2 Aggressive: hits. 3 Discreet: hides.",
+    "  LF_CONE_VIEW on Twinsen is his distance whichever way somebody looks. Only in Discreet do they have to face him, within 45 degrees to either side.",
+    "  The Magic Ball leaves at 10.5 degrees in Normal, 7 in Sporty, 3.5 in Aggressive and 50 in Discreet, with speed 100, 105, 110 and 100 and weight 16, 14, 12 and 35. The same in LBA2.",
+    "  4 is the protopack.",
+    "  LBA2 has more of them: suits, conch, jetpack and buggy.",
+]
+
+const NEW_RULES: [str; 20] = [
+    "Life and magic:",
+    "  Life is 255 at most. A heart gives 5, a flask of magic 2. Magic is 20 for each magic level; with level 0 flasks bounce off.",
+    "  A fall of 8 bricks costs 5, of 16 kills. Running into a wall costs nothing. LBA1: 1 for the fall, and 1 for the wall in Sporty.",
+    "  LBA1 has 50 life and a heart gives 1, so a heart is the same share of the bar, about a fiftieth.",
+    "Bonuses:",
+    "  Somebody with EXTRA_GIVE_ bits in OptionFlags leaves a bonus when they die, or at LM_GIVE_BONUS; a zone of kind 4 gives one, once, when Twinsen searches in it. `scene` has both.",
+    "  Of several kinds he gets what he has least of (WhichBonus): life and magic by how full they are, money against NecessaryChapterMoney; at random if nothing is short. LBA1 always draws lots.",
+    "  A bonus lies there for 20 seconds, a key for good. Hearts and magic that he has no room for bounce off and stay; in LBA1 they are taken all the same.",
+    "  Money is 999 at most, kashes and zlitos apart. Keys are gone on leaving the scene. The Magic Ball fetches a key.",
+    "Clovers:",
+    "  Twinsen starts with 1 clover and 2 boxes for them, 10 boxes at most. LBA1: 2 clovers. VAR_GAME 251 is the clovers; the boxes are NbCloverBox, in no variable.",
+    "  A clover is used by itself when he dies: full life and magic, where he is, or at the last place that was safe if he fell into water or the like. LBA1: at the start of the scene.",
+    "  With none left the game is over. LBA1 goes on from a scene that the files name, with half of life, magic and boxes filled.",
+    "  A clover more than there are boxes fills life and magic. In LBA1 it is lost.",
+    "Behaviours (Comportement, LF_COMPORTEMENT_HERO), and what the action key does:",
+    "  0 Normal: LF_ACTION is 1, so he talks, searches and pulls. 1 Sporty: jumps. 2 Aggressive: hits. 3 Discreet: hides. A key of its own (W at first) is the action of Normal in any of them.",
+    "  LF_CONE_VIEW on Twinsen is his distance whichever way somebody looks. Only in Discreet do they have to face him, within 45 degrees to either side.",
+    "  The Magic Ball leaves at 10.5 degrees in Normal, 7 in Sporty, 3.5 in Aggressive and 50 in Discreet, with speed 100, 105, 110 and 100 and weight 16, 14, 12 and 35. The same in LBA1.",
+    "  4 protopack, 5 with Zoe, 6 conch, 7 and 9 to 11 suits (Normal and Sporty, indoors and out), 8 jetpack, 12 buggy, 13 skeleton.",
+    "  In LBA1 there is only the protopack besides the four.",
+]

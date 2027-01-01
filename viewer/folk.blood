@@ -46,6 +46,7 @@ fn people_in(mut s: State, sets: Vec<hqr.gallery.Set>) -> Vec<Folk> {
         people.reaches(hqr.walk.spots(scene, [step.clone() for step in p.life if step.code == POS_POINT]))
     }
     s.doors = s.doors_of(scene, (people.bounds.left, people.bounds.top))
+    s.nooks = nooks_of(scene, (people.bounds.left, people.bounds.top))
     let kits: Vec<hqr.walk.Kit> = []
     if s.scenes() is .Some(p) && s.set_of(.Models) is .Some(i) && sets[i].cast is .Some(cast) { kits = hqr.living.kits(p.stage, scene, scripts, cast) }
     let codes = (try sets[s.tab].codes(s.picked)).ok() ?? []

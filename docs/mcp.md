@@ -18,7 +18,7 @@ It only reads, opens no network connection, and opens no file but the games' own
 | `films` | every film with its entry, size, frames and frame time |
 | `credits` | who made the game: titles, roles and names of its end credits, where they are kept, and a PNG of the show at any second |
 | `picture` | a PNG of anything in a set, or of a scene's room with everybody in it |
-| `rules` | how a fight is reckoned, and where LBA1 and LBA2 differ; for somebody what hurts them as the scene starts, from which magic level, and in how many hits |
+| `rules` | how a fight is reckoned, what hearts, magic, money, keys and clovers do, what Twinsen's behaviours change, and where LBA1 and LBA2 differ; for somebody what hurts them as the scene starts, from which magic level, and in how many hits |
 | `archive` | the entries of an HQR file, or the bytes of one |
 
 Releases of a game differ, so each answer starts with the copy that it was read from. `games` lists the copies, and `copy` chooses one; without it that is

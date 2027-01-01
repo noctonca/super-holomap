@@ -152,6 +152,9 @@ pub struct State {
     pub people: Vec<Somebody> = []
     /// Whoever is under the mouse, and what is open about one of them.
     pub near: Option<u64> = .None
+    /// The places in it where something is hidden, and the one under the mouse.
+    pub nooks: Vec<Nook> = []
+    pub nook: Option<u64> = .None
     pub panel: Option<Panel> = .None
     /// They follow their tracks. Whom one has told to start one, and at which step of it, until they do. And the step that
     /// the one on the panel is at.

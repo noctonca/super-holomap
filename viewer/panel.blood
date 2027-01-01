@@ -18,7 +18,7 @@ const ANSWER_W: u64 = 84
 /// The words about them, over the scripts.
 const ABOUT_TOP: u64 = 42
 const ABOUT_H: u64 = 18
-const ABOUT: u64 = 4
+const ABOUT: u64 = 5
 const CHOICE_H: u64 = 28
 const BAR: u64 = 6
 /// A wheel goes on by this many lines at a time.
@@ -114,6 +114,8 @@ fn State.empty_room(mut s: State) {
     s.cast = .None
     s.people = []
     s.near = .None
+    s.nooks = []
+    s.nook = .None
     s.panel = .None
     s.tale = .None
     s.retold = false
@@ -237,7 +239,9 @@ priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
     let .Some(c) = s.cast else { return [] }
     let .Some(p) = s.scenes() else { return [] }
     let all: Vec<str> = []
-    if who == 0 { all.push("Nobody plays him. ${if s.fly is .Some(_) && s.him && s.him_host != s.host { "He is in another scene now." } else if s.fly is .Some(_) && !s.him { "W puts him on the island." } else if s.him { "He only stands there." } else { "W puts him in the room." }}${if walks(c.scripts[0]) { " The story starts these tracks." } else { "" }}") } else {
+    if who == 0 { all.push("Nobody plays him. ${if s.fly is .Some(_) && s.him && s.him_host != s.host { "He is in another scene now." } else if s.fly is .Some(_) && !s.him { "W puts him on the island." } else if s.him { "He only stands there." } else { "W puts him in the room." }}${if walks(c.scripts[0]) { " The story starts these tracks." } else { "" }}")
+        all.push("The action key: Normal talks and searches, Sporty jumps, Aggressive fights, Discreet hides${if c.scene.units == .Lba1 { ". Sporty is hurt by running into walls" } else { "" }}")
+    } else {
         let a = c.scene.actors[who - 1]
         let what = match p.stage.look(c.scene, who - 1) {
             .Model { slot, .. } => "Model ${slot + 1}",
@@ -252,6 +256,8 @@ priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
         all.push("At first it is to ${hqr.telling.manner(c.scene.units, who, a)}")
         let hurts = hqr.fight.told(c.scene.units, a, hqr.fight.changes(c.scene.units, c.scripts, who))
         if !hurts.is_empty() { all.push(move hurts) }
+        let carries = hqr.gift.carried(c.scene.units, a)
+        if !carries.is_empty() { all.push("Carries $carries") }
     }
     let out: Vec<str> = []
     for text in all { for line in wrapped(text, s.panel_w(), 14.0) { out.push(line.clone()) } }
@@ -421,6 +427,7 @@ fn State.marks(s: State) -> Vec<Vec<(f64, f64)>> {
     let out: Vec<Vec<(f64, f64)>> = []
     if s.door is .Some(d) && d < s.doors.len() { out.push(s.doors[d].corners.clone()) }
     if s.near is .Some(who) && who < s.people.len() { out.push(s.people[who].corners.clone()) }
+    if s.nook is .Some(n) && n < s.nooks.len() { out.push(s.nooks[n].corners.clone()) }
     if s.panel is .Some(p) && s.near != .Some(p.who) && p.who < s.people.len() { out.push(s.people[p.who].corners.clone()) }
     out
 }
