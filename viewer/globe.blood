@@ -222,6 +222,9 @@ pub fn View.step(mut v: View, closer: bool) {
     v.touched = v.now
 }
 
+/// It doesn't turn by itself now.
+pub fn View.stays(mut v: View) { v.touched = std.num.max(v.touched, v.now.saturating_sub(SOON_MS)) }
+
 /// From how far a globe is seen once it is there.
 fn View.distance(v: View, planet: u64) -> i64 { (if v.old { hqr.oldglobe.DISTANCE } else { hqr.atlas.distance(planet) }) * DISTANCES[v.zoom] / 16 }
 

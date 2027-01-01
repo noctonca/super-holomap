@@ -1,0 +1,61 @@
+namespace viewer
+
+priv fn told() -> Card {
+    Card { of: (0, 0, 0, 0), title: "Harbor", about: "", rows: [
+        Fact { text: "Music", head: true },
+        Fact { text: "Track 2", to: .Some(.Tune(1, 2)) },
+        Fact { text: "Hidden", head: true },
+        Fact { text: "1 key" },
+        Fact { text: "Ways out", head: true },
+        Fact { text: "Cellar", to: .Some(.Tune(1, 3)) },
+    ] }
+}
+
+test "only what leads somewhere is chosen on a card, and before the first nothing is" {
+    let c = told()
+    assert c.beside(1) == .Some(1) && c.beside(-1) is .None
+    c.at = .Some(1)
+    assert c.beside(1) == .Some(5) && c.beside(-1) is .None
+    c.at = .Some(5)
+    assert c.beside(1) == .Some(5) && c.beside(-1) == .Some(1)
+    c.rows = []
+    assert c.beside(1) is .None
+}
+
+test "what is there several times is told once, and leads to the first" {
+    assert alike(["", "Rat", "Zoé", "Rat"]) == [("Rat", 1, 2), ("Zoé", 2, 1)]
+    assert counted("Rat", 2) == "Rat (2)" && counted("Zoé", 1) == "Zoé"
+    assert unstopped("Harbor.") == "Harbor" && unstopped("") == ""
+}
+
+test "the card is there on the holomap alone, gives way to the guide, and Escape closes it" {
+    let s = State { tabs: [Tab { name: "LBA2 holomap", game: 2, kind: .Holomap, group: .Holomap, count: 1, pages: [viewer.globe.round()] }], exploring: true }
+    card(mut s, .Open)
+    assert !s.has_card()
+    open_page(mut s, 0, .None, false)
+    card(mut s, .Open)
+    s.fill_card()
+    assert s.has_card() && s.legend() == CARD_KEYS[..].to_vec()
+    let first: u64 = 99
+    if s.card is .Some(c) { first = c.of.2 }
+    say(mut s, .Tour(.Next(1)))
+    s.fill_card()
+    assert s.card is .Some(c) && c.of.2 != first
+    s.guide = true
+    assert !s.has_card()
+    s.guide = false
+    say(mut s, .Leave)
+    assert !s.has_card() && s.globe is .Some(_)
+}
+
+test "Escape from a place that an island's card led to comes back to that card" {
+    let s = State { tabs: [Tab { name: "LBA2 holomap", game: 2, kind: .Holomap, group: .Holomap, count: 2, pages: [viewer.globe.round(), viewer.globe.flat()] }], exploring: true }
+    open_page(mut s, 0, .None, false)
+    say(mut s, .Card(.Open))
+    follow(mut s, .Stop(1, 2))
+    assert s.picked == 1 && s.has_card() && s.globe is .Some(v) && v.chosen == .Some(2)
+    say(mut s, .Leave)
+    assert s.picked == 0 && s.has_card()
+    say(mut s, .Leave)
+    assert !s.has_card() && s.globe is .Some(_)
+}

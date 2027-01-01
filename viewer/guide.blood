@@ -224,11 +224,3 @@ priv fn guide_panel(s: State, mut v: ui.View<Msg>) {
         y += highs[k]
     }
 }
-
-/// The word on the globe that opens it, which rooms and islands have among theirs.
-priv fn guide_word(s: State, mut v: ui.View<Msg>) {
-    if s.globe is .None || !s.has_guide() { return }
-    let box = viewer.look.Area { x: s.layout.view().x + 8, y: s.layout.view().y + 8, w: 62, h: 26 }
-    target(mut v, "campaign", box, "Read what happens in the campaign, and go there", s.guide, .Guide(.Open))
-    centred(mut v, "campaign_words", "Guide", 16.0, box, viewer.look.MENU)
-}

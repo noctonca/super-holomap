@@ -134,3 +134,16 @@ test "a plan is drawn in a window that is higher than it is wide" {
 test "the first place is one that is there" {
     assert first_of(round().stops) == 1 && first_of(round().stops[..1]) == 0 && first_of([]) == 0
 }
+
+test "a globe that somebody reads beside doesn't turn by itself, and is at rest" {
+    let p = round()
+    let v = View.of(p)
+    for _ in 0..40 {
+        v.stays()
+        let _ = v.pass(p, 1000)
+    }
+    let was = v.turn
+    v.stays()
+    let _ = v.pass(p, 1000)
+    assert v.turn == was && !v.hurries()
+}

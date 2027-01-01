@@ -131,6 +131,11 @@ On the holomap a line goes through the places so far, as far as the chosen step:
 shows only the chapter's own way. The line stays when the guide is closed, until the guide is back at its first step. The words are this project's
 own, and each step is tied to the order of a script that runs at that moment; where the game leaves the order to you, it is one way through. It doesn't set the story: that is Y.
 
+I, or "About" in the corner of the holomap, tells about the chosen place beside it: what of the campaign happens there, who is there by name, what is hidden, its music and its ways out. An island's card has its places. Of the
+campaign it tells no more than the chapter that the guide is at, and only that there is more. Each line leads to what it names: a step with the story as it is then, somebody to their script, a piece of music to its sound.
+Up and Down choose a line, Enter or a click follows it, and Escape comes back to the card. With no line chosen Enter goes to the place itself. Left and Right go from place to place. The people are those of the scene's file: some are only
+there at some time in the story, and those without a name here are only counted.
+
 Some orders aren't run, and the panel says so beside them:
 
 - Whoever comes to one of these stops living there, since what follows depends on you or happens elsewhere: a question with a choice, another scene, the end of the game.

@@ -147,6 +147,8 @@ priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g:
     g.ticked = .Some(now)
     let ms = if s.lively { s.moved_ns / 1_000_000 - from } else { viewer.globe.RESTED_MS.saturating_sub(v.now) }
     let page = s.tabs[s.tab].pages[index].clone()
+    // Nobody has the place that they read about turned away.
+    if s.guide || s.has_card() { v.stays() }
     let way = v.pass(page, ms)
     if set.atlas is .Some(atlas) { v.find(atlas, page, box) } else if set.planet is .Some(planet) { v.find_old(planet, page, box) }
     s.globe = .Some(v.clone())
@@ -163,6 +165,7 @@ priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g:
         }
         .None => {}
     }
+    s.fill_card()
     let changed = s.say(s.of_page(page, v.chosen))
     let to: Option<u64> = if s.has_route() { .Some(s.guided()) } else { .None }
     let seen = ((index, box.w), (v.tilt, v.turn, v.zoom), (v.chosen, to), (v.hurries(), v.tick()))
@@ -182,10 +185,10 @@ priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g:
     true
 }
 
-/// The room for the globe or plan: beside the guide, if that is open.
+/// The room for the globe or plan: beside the guide or the card, if one is open.
 fn State.globe_box(s: State) -> viewer.look.Area {
     let view = s.layout.view()
-    if s.guide { viewer.look.Area { w: s.layout.panel(false).x - view.x, ..view } } else { view }
+    if s.guide || s.has_card() { viewer.look.Area { w: s.layout.panel(false).x - view.x, ..view } } else { view }
 }
 
 /// A picture that is less wide than the view, at its left, and the rest as dark as the sky.

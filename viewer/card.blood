@@ -1,0 +1,296 @@
+/// What there is to know about the chosen place of the holomap: who is there, what of the campaign happens there, what is hidden,
+/// its music and its ways out. Each line leads to what it is about, and Escape from there comes back to the card.
+namespace viewer
+
+const CARD_TOP: u64 = 72
+const CARD_FONT: f32 = 15.0
+const CARD_LINE: u64 = 19
+/// What is free under a line, and over a heading.
+const CARD_GAP: u64 = 6
+const CARD_KEYS: [(str, str); 5] = [("Esc", "Close"), ("PgDn", "Line"), ("PgUp", ""), ("<>", "Next"), ("Enter", "Go")]
+
+@derive(Copy, Eq)
+pub enum Carding {
+    /// Opens the card, or closes it.
+    Open
+    /// Chooses the next line that leads somewhere, or with -1 the one before.
+    Row(i64)
+    /// To where the chosen line leads, or this one; with none chosen into the place itself.
+    Go
+    To(u64)
+}
+
+/// Where a line leads.
+@derive(Copy, Eq)
+pub enum Lead {
+    /// A step of the campaign.
+    Step(u64)
+    /// Somebody's script, where they are.
+    Who(u64, u64)
+    /// A scene, where one comes in.
+    Scene(u64, hqr.scene.Spot)
+    /// A piece of music, by its set and its place there.
+    Tune(u64, u64)
+    /// A place on another page of the holomap.
+    Stop(u64, u64)
+}
+
+pub struct Fact {
+    pub text: str
+    pub to: Option<Lead> = .None
+    /// It names what the next ones are.
+    pub head: bool = false
+}
+
+/// The card of a place: the set, page and stop that it is of, and the chapter that it tells up to.
+pub struct Card {
+    pub of: (u64, u64, u64, u64)
+    pub title: str
+    pub about: str
+    pub rows: Vec<Fact>
+    pub at: Option<u64> = .None
+}
+
+/// Whether the card is there: on the holomap, where the guide has the same room.
+fn State.has_card(s: State) -> bool { s.carded && s.globe is .Some(_) && !s.guide }
+
+fn card(mut s: State, how: Carding) {
+    match how {
+        .Open => {
+            s.carded = !s.has_card() && s.globe is .Some(_)
+            s.card_above = false
+            s.guide = false
+        }
+        .Row(by) => {
+            let .Some(c) = s.card.take() else { return }
+            c.at = c.beside(by)
+            s.card = .Some(move c)
+        }
+        .Go => {
+            let at: Option<u64> = if s.card is .Some(c) { c.at } else { .None }
+            if at is .Some(i) { card(mut s, .To(i)) } else { enter_place(mut s) }
+        }
+        .To(i) => {
+            let .Some(c) = s.card.take() else { return }
+            let to: Option<Lead> = if i < c.rows.len() { c.rows[i].to } else { .None }
+            if to is .Some(_) { c.at = .Some(i) }
+            s.card = .Some(move c)
+            if to is .Some(l) { follow(mut s, l) }
+        }
+    }
+}
+
+/// The line that leads somewhere after the chosen one, or before. Before the first none is.
+fn Card.beside(c: Card, by: i64) -> Option<u64> {
+    let leads = [i for i in 0..c.rows.len() if c.rows[i].to is .Some(_)]
+    if leads.is_empty() { return .None }
+    let now: i64 = if c.at is .Some(i) { (leads.find_index({ l => l == i }) ?? 0).to_i64() } else { -1 }
+    let to = std.num.min(now + by, leads.len().to_i64() - 1)
+    if to < 0 { .None } else { .Some(leads[to.to_u64()]) }
+}
+
+priv fn follow(mut s: State, to: Lead) {
+    let (trail, here) = (s.trail.clone(), Step { set: s.tab, pick: s.picked, at: .None })
+    match to {
+        .Step(i) => {
+            s.guide_went = false
+            goes_to_step(mut s, i)
+        }
+        .Who(scene, who) => {
+            let spot: Option<hqr.scene.Spot> = .None
+            if s.scenes() is .Some(p) && (try p.stage.scene(scene)).ok() is .Some(found) && who > 0 && who <= found.actors.len() { spot = .Some(found.actors[who - 1].at) }
+            if !visit_scene(mut s, scene, spot, s.card_late()) { return }
+            s.came_by(move trail, here)
+            s.saying = .Some(Saying { scene, who, step: 0 })
+        }
+        .Scene(scene, spot) => if visit_scene(mut s, scene, .Some(spot), s.card_late()) {
+            s.came_by(move trail, here)
+            s.arrive = .Some(spot)
+        },
+        .Tune(set, index) => step_out(mut s, set, index, .None),
+        .Stop(page, stop) => {
+            open_page(mut s, page, .Some(s.picked), false)
+            s.card_above = true
+            let .Some(was) = s.globe else { return }
+            let v = was.clone()
+            if s.page_here() is .Some(p) { v.go(p, stop) }
+            s.globe = .Some(move v)
+        }
+    }
+}
+
+/// Whether the chosen place is on an island as it is later in the story.
+priv fn State.card_late(s: State) -> bool {
+    let .Some(p) = s.page_here() else { return false }
+    let .Some(v) = s.globe else { return false }
+    if v.chosen is .Some(c) && c < p.stops.len() && p.stops[c].to is .Scene(_, later) { later } else { false }
+}
+
+/// Makes the card of the chosen place, if it isn't that already. With none chosen the last one stays.
+fn State.fill_card(mut s: State) {
+    if !s.has_card() { return }
+    let .Some(v) = s.globe else { return }
+    let .Some(chosen) = v.chosen else { return }
+    let steps = hqr.campaign.steps(s.units())
+    let chapter = steps[std.num.min(s.guided(), steps.len() - 1)].chapter
+    let of = (s.tab, s.picked, chosen, chapter)
+    if s.card is .Some(c) && c.of == of { return }
+    let route = s.route(s.picked)
+    let .Some(page) = s.page_here() else { return }
+    if chosen >= page.stops.len() { return }
+    let stop = page.stops[chosen].clone()
+    let rows: Vec<Fact> = []
+    let about = match stop.to {
+        .Scene(n, _) => s.of_scene(n, mut rows),
+        .Page(to) => s.of_island(to, mut rows),
+    }
+    // What happens there first, but no further than the guide was read.
+    let told: Vec<Fact> = []
+    let later = false
+    for i in 0..std.num.min(route.len(), steps.len()) {
+        if route[i] != .Some(chosen) { continue }
+        if steps[i].chapter > chapter { later = true } else { told.push(Fact { text: steps[i].words.clone(), to: .Some(.Step(i)) }) }
+    }
+    if later { told.push(Fact { text: if told.is_empty() { "Something happens here in a later chapter." } else { "More happens here in a later chapter." } }) }
+    let all: Vec<Fact> = if told.is_empty() { [] } else { [Fact { text: "In the campaign", head: true }] }
+    for r in told { all.push(r.clone()) }
+    for r in rows { all.push(r.clone()) }
+    s.card = .Some(Card { of, title: unstopped(stop.name), about, rows: move all })
+}
+
+/// The games end the names of places with a full stop.
+fn unstopped(name: str) -> str { if name.ends_with(".") { name[..name.len() - 1].clone() } else { name.clone() } }
+
+/// An island: its places that have a name.
+priv fn State.of_island(s: State, page: u64, mut rows: Vec<Fact>) -> str {
+    let .Some(p) = s.tabs[s.tab].pages.get_view(page) else { return "" }
+    let called: Vec<str> = [if o.small { "" } else { unstopped(o.name) } for o in p.stops]
+    let named = alike(called[..])
+    if !named.is_empty() { rows.push(Fact { text: "Places", head: true }) }
+    for n in named { rows.push(Fact { text: n.0.clone(), to: .Some(.Stop(page, n.1)) }) }
+    "An island with ${p.stops.len()} places"
+}
+
+/// A scene: who is in it, what is hidden, its music and its ways out.
+priv fn State.of_scene(s: State, number: u64, mut rows: Vec<Fact>) -> str {
+    let .Some(p) = s.scenes() else { return "Its scene isn't here to be read." }
+    let .Some(scene) = (try p.stage.scene(number)).ok() else { return "Its scene can't be read." }
+    let called: Vec<str> = [if hqr.fight.is_penguin(scene.units, scene.actors[i]) { "" } else { p.stage.named(scene, i) } for i in 0..scene.actors.len()]
+    let people = alike(called[..])
+    if !people.is_empty() { rows.push(Fact { text: "Who is there, now or later", head: true }) }
+    for w in people { rows.push(Fact { text: counted(w.0, w.2), to: .Some(.Who(number, w.1 + 1)) }) }
+    let hides: Vec<str> = []
+    for z in scene.zones { hides.push(hqr.gift.short(hqr.gift.hidden(scene.units, z))) }
+    let hidden = alike(hides[..])
+    if !hidden.is_empty() {
+        rows.push(Fact { text: "Hidden", head: true })
+        rows.push(Fact { text: std.text.join([counted(h.0, h.2) for h in hidden], "; ") })
+    }
+    if s.set_of(.Music) is .Some(set) && s.tabs[set].numbers.find_index({ n => n == scene.music }) is .Some(i) && i < s.tabs[set].names.len() {
+        rows.push(Fact { text: "Music", head: true })
+        rows.push(Fact { text: s.tabs[set].names[i].clone(), to: .Some(.Tune(set, i)) })
+    }
+    let out: Vec<str> = []
+    for z in scene.zones {
+        if z.kind != 0 || z.number < 0 || z.number.to_u64() == number { continue }
+        let .Some(name) = s.place_called(z.number.to_u64()) else { continue }
+        if out.contains(name) { continue }
+        if out.is_empty() { rows.push(Fact { text: "Ways out", head: true }) }
+        out.push(name.clone())
+        rows.push(Fact { text: move name, to: .Some(.Scene(z.number.to_u64(), hqr.scene.Spot { x: z.info[0], y: z.info[1], z: z.info[2] })) })
+    }
+    let count = scene.actors.len()
+    let has = if count == 0 { "nobody in it" } else if count == 1 { "one person or thing" } else { "$count people and things" }
+    "${if p.stage.room_of(number) is .Some(room) { "Room ${room + 1}" } else { "Outdoors" }}, $has"
+}
+
+/// What the holomap calls a scene, or else what its room or island is called.
+priv fn State.place_called(s: State, scene: u64) -> Option<str> {
+    let .Some(name) = s.scene_name(scene) else { return .None }
+    for p in s.tabs[s.tab].pages {
+        for o in p.stops { if !o.small && o.to is .Scene(n, _) && n == scene { return .Some(unstopped(o.name)) } }
+    }
+    .Some(name)
+}
+
+/// The words that aren't empty, each once: with its first place and how often it is there.
+fn alike(all: [str]) -> Vec<(str, u64, u64)> {
+    let out: Vec<(str, u64, u64)> = []
+    for i in 0..all.len() {
+        if all[i].is_empty() { continue }
+        if out.find_index({ o => o.0 == all[i] }) is .Some(k) { out[k].2 += 1 } else { out.push((all[i].clone(), i, 1)) }
+    }
+    out
+}
+
+fn counted(what: str, count: u64) -> str { if count == 1 { what.clone() } else { "$what ($count)" } }
+
+fn card_keys(mut v: ui.View<Msg>) {
+    let none = ui.Mods {}
+    v.key(.Up, none, .Card(.Row(-1)))
+    v.key(.Down, none, .Card(.Row(1)))
+    v.key(.PageUp, none, .Card(.Row(-1)))
+    v.key(.PageDown, none, .Card(.Row(1)))
+    v.key(.Left, none, .Tour(.Next(-1)))
+    v.key(.Right, none, .Tour(.Next(1)))
+    v.key(.Enter, none, .Card(.Go))
+    v.key(.Char { ch: 'r' }, none, .Card(.Go))
+}
+
+/// The card, if it is open: where the guide would be.
+priv fn card_panel(s: State, mut v: ui.View<Msg>) {
+    if !s.has_card() { return }
+    let .Some(c) = s.card else { return }
+    let a = s.layout.panel(false)
+    at(mut v, "card", a.x, a.y) { mut v =>
+        v.stack("box", ui.Box.fixed(a.w.to_f32(), a.h.to_f32())) { mut v =>
+            v.image("back", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.panel_back)
+            v.rect("grip", ui.Box.fixed(a.w.to_f32(), a.h.to_f32()))
+            v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
+                match ev.kind {
+                    .Wheel { dy, precise, .. } => if dy == 0.0 || precise && dy.abs() < 2.0 { .Take } else { .Send(.Card(.Row(if dy > 0.0 { 1 } else { -1 }))) }
+                    .Down { .. } | .Move => .Take
+                    _ => .Pass
+                }
+            })
+        }
+    }
+    let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
+    at(mut v, "card_title", x, a.y + 9) { mut v => words(mut v, "words", clipped(c.title, right - x - 66, 22.0), 22.0, viewer.look.INK, 0.053) }
+    let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
+    target(mut v, "card_close", close, "Close", false, .Leave)
+    centred(mut v, "card_x", "Close", 16.0, close, viewer.look.MENU)
+    at(mut v, "card_about", x, a.y + 40) { mut v => words(mut v, "words", c.about, 16.0, viewer.look.VOICE, 0.0) }
+    let lines = [wrapped(r.text, right - x, CARD_FONT.to_f64()) for r in c.rows]
+    let highs = [lines[i].len() * CARD_LINE + CARD_GAP + (if c.rows[i].head { CARD_GAP } else { 0 }) for i in 0..lines.len()]
+    if highs.is_empty() { return }
+    let room = a.h - CARD_TOP - PANEL_EDGE
+    let fill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 1.0)), radius: 4.0 })
+    let y = a.y + CARD_TOP
+    let first = first_shown(highs[..], c.at ?? 0, room)
+    let (before, all): (u64, u64) = (0, 0)
+    for i in 0..highs.len() {
+        if i < first { before += highs[i] }
+        all += highs[i]
+    }
+    if all > room {
+        // How much of it is there, and where.
+        let thumb = std.num.max(room * room / all, 24)
+        let style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.FRAME_DARK, 1.0)), radius: 3.0 })
+        at(mut v, "card_bar", right + 6, y + (room - thumb) * std.num.min(before, all - room) / (all - room)) { mut v => v.rect("fill", ui.Box { w: .Fixed(BAR.to_f32()), h: .Fixed(thumb.to_f32()), style }) }
+    }
+    for i in first..c.rows.len() {
+        if y + highs[i] > a.y + CARD_TOP + room { break }
+        let r = c.rows[i]
+        let row = viewer.look.Area { x: x - 4, y, w: right - x + 8, h: highs[i] - 2 }
+        if c.at == .Some(i) { at(mut v, "card_here", row.x, row.y) { mut v => v.rect("fill", ui.Box { w: .Fixed(row.w.to_f32()), h: .Fixed(row.h.to_f32()), style: fill }) } }
+        if r.to is .Some(to) { target(mut v, "card$i", row, "${r.text}${to.hint()}", c.at == .Some(i), .Card(.To(i))) }
+        let ink = if r.head { viewer.look.VOICE } else { viewer.look.INK }
+        for n in 0..lines[i].len() { at(mut v, "card_line${i}_$n", x, y + 2 + (if r.head { CARD_GAP } else { 0 }) + n * CARD_LINE) { mut v => words(mut v, "words", lines[i][n], if r.head { 13.0 } else { CARD_FONT }, ink, 0.0) } }
+        y += highs[i]
+    }
+}
+
+priv fn Lead.hint(l: Lead) -> str {
+    match l { .Step(_) => " Go there, with the story as it is then", .Who(_, _) => ": go there and read their script", .Scene(_, _) => ": go there", .Tune(_, _) => ": hear it", .Stop(_, _) => ": see it on its island" }
+}

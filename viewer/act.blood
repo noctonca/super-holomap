@@ -20,8 +20,13 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
         v.key(.Escape, none, .Leave)
         if s.has_folk() { v.key(.Char { ch: 'y' }, none, .Story(.Open)) }
         if s.has_guide() { v.key(.Char { ch: 'g' }, none, .Guide(.Open)) }
+        if s.globe is .Some(_) && s.scenes() is .Some(_) { v.key(.Char { ch: 'i' }, none, .Card(.Open)) }
         if s.guide {
             guide_keys(mut v)
+            return
+        }
+        if s.has_card() {
+            card_keys(mut v)
             return
         }
         if s.tale is .Some(_) {
@@ -118,6 +123,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Explore if s.in_pictures() => {
             if s.room_of() is .Some(r) && s.rooms_of() is .Some(rooms) { visit(mut s, rooms, r.0) }
         }
+        .Explore if s.has_card() => card(mut s, .Go),
         .Explore if s.globe is .Some(_) => enter_place(mut s),
         .Tour(how) => tour(mut s, how),
         .Explore => {
@@ -136,8 +142,14 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Voiced => hear_all(mut s),
         .Story(how) => narrate(mut s, how),
         .Guide(how) => guide(mut s, how),
+        .Card(how) => card(mut s, how),
         .Leave if s.guide => s.guide = false,
         .Peel(up) if s.guide => guide(mut s, .Row(if up { -1 } else { 1 })),
+        .Leave if s.has_card() => {
+            if !s.card_above || !rise(mut s) { s.carded = false }
+            s.card_above = false
+        }
+        .Peel(up) if s.has_card() => card(mut s, .Row(if up { -1 } else { 1 })),
         .Leave if s.panel is .Some(_) => {
             s.panel = .None
             if s.guide_back { s.guide = s.has_guide() }

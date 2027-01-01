@@ -178,6 +178,7 @@ priv fn corner(s: State, mut v: ui.View<Msg>) {
     if s.folk && s.can_walk() { some.push(("walks", 96, if s.walks { "Stand still" } else { "Walk" }, if s.walks { "Put everybody back where they start" } else { "Let people live here" }, .Play)) }
     if s.has_folk() { some.push(("story", 60, "Story", "Set how far the story is", .Story(.Open))) }
     if s.has_guide() { some.push(("campaign", 62, "Guide", "Read what happens in the campaign, and go there", .Guide(.Open))) }
+    if s.globe is .Some(_) && s.scenes() is .Some(_) { some.push(("about", 62, "About", "What there is to know about the chosen place", .Card(.Open))) }
     if s.folk && s.cast is .Some(_) {
         if s.voices() is .Some(_) { some.push(("voiced", 72, if s.voiced { "Quiet" } else { "Voices" }, if s.voiced { "Hear nobody" } else { "Hear what they say" }, .Voiced)) }
         some.push(("him", 88, if s.him { "Take away" } else if s.placing { "Where?" } else { "Twinsen" }, if s.him { "Take Twinsen away" } else { "Put Twinsen somewhere in the room" }, .Him(.Ask)))

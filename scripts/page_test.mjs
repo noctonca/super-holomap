@@ -516,6 +516,64 @@ function campaign({ key, said, wait }) {
   console.log(`same: the campaign leads to a place at each of its steps, the first in ${Math.round(first)} ms, in ${chapters + 1} chapters, and Escape back to the holomap`)
 }
 
+/** The cards of the holomap's places: each place has one, and its lines lead to somewhere that Escape comes back from. Says what is wrong. */
+function cards({ key, said, wait }) {
+  const I = 105, DOWN = 63233
+  const named = () => said().join('|')
+  const about = () => said().find(t => /^(Room \d+|Outdoors), |^An island with /.test(t))
+  wait(5000)
+  key(I)
+  wait(0)
+  if (!about()) return `I opens no card, but: ${named()}`
+  const seen = new Set(), met = new Set(), whole = /^An island with /.test(about())
+  let places = 0, lines = 0, began = 0
+  for (; places < 200; places++) {
+    const now = named()
+    if (!about()) return `a place without a card, after ${places}: ${now}`
+    // The name below is spelled out, and the rest of the card says which it is.
+    const card = said().slice(said().indexOf(about()) - 2).join('|')
+    if (seen.has(card) && places > began + 3) {
+      if (!whole || began) break
+      // All islands: now the places of one, which its last line leads to.
+      for (let i = 0; i < 60; i++) key(DOWN)
+      key(ENTER)
+      wait(60)
+      if (!/^(Room|Outdoors)/.test(about() ?? '')) return `the last place of ${card} isn't on its plan: ${named()}`
+      began = places
+      continue
+    }
+    seen.add(card)
+    for (const t of ['In the campaign', 'Who is there, now or later', 'Hidden', 'Music', 'Ways out', 'Places']) if (said().includes(t)) met.add(t)
+    // Every line of the first places, and of some later ones.
+    if (places < 3 || places % 9 == 0) {
+      for (let n = 1; n <= 12; n++) {
+        for (let i = 0; i < 40; i++) key(UP)
+        for (let i = 0; i < n; i++) key(DOWN)
+        wait(0)
+        const before = about()
+        key(ENTER)
+        wait(60)
+        if (/can't be/.test(named())) return `line ${n} of ${before} can't be opened: ${named()}`
+        if (about() === before && n === 1 && places === 0) return `line ${n} of ${before} leads nowhere`
+        for (let i = 0; i < 4 && about() !== before; i++) { key(ESCAPE); wait(60) }
+        if (about() !== before) return `Escape from line ${n} of ${before} gave: ${named()}`
+        lines++
+      }
+    }
+    key(RIGHT)
+    wait(0)
+  }
+  key(ESCAPE)
+  wait(0)
+  if (whole) {
+    if (!/^An island/.test(about() ?? '')) return `Escape from a plan gave: ${named()}`
+    key(ESCAPE)
+    wait(0)
+  }
+  if (about()) return `Escape leaves the card open: ${named()}`
+  console.log(`same: ${places} places of the holomap have a card, with ${[...met].join(', ')}, and ${lines} times a line led somewhere and Escape back`)
+}
+
 /** Words that stop everybody, and are heard only once that is asked for; and Twinsen put into a room of LBA2, moved, turned, asked for and taken away. Says what is wrong. */
 function live({ key, said, wait, view, drag, point, sounds }, group, old) {
   const NEXT = 46, SPACE = 32, A = 97, L = 108, P = 112, Q = 113, S = 115, V = 118, W = 119
@@ -894,6 +952,8 @@ for (const dir of process.argv[2] === '--lives' ? process.argv.slice(3) : []) {
   if (lost) { failed++; console.log(`DIFFERENT: the story from room to room: ${lost}`) }
   const far = campaign(begin(await read(await pick(under(dir)), () => {})))
   if (far) { failed++; console.log(`DIFFERENT: the campaign: ${far}`) }
+  const blank = cards(begin(await read(await pick(under(dir)), () => {})))
+  if (blank) { failed++; console.log(`DIFFERENT: the cards of places: ${blank}`) }
   const worse = groups.includes('Islands') && listen(begin(await read(await pick(under(dir)), () => {})), groups.indexOf('Islands'))
   if (worse) { failed++; console.log(`DIFFERENT: lives on islands: ${worse}`) }
 }
@@ -988,7 +1048,7 @@ for (const dir of only ? [] : process.argv.slice(2)) {
       // The chosen place's name is written over the picture, and only the desktop's picture has it.
       if (tab === 'Holomap' && y > mine.h - 80 && Math.abs(x - mine.w / 2) < 500) continue
       // So are a room's words in its corner, an island's, and the holomap's.
-      if (tab === 'Rooms' && y < 72 && x < 1100 || tab === 'Islands' && y < 72 && x < 930 || tab === 'Holomap' && y < 72 && x < 180) continue
+      if (tab === 'Rooms' && y < 72 && x < 1100 || tab === 'Islands' && y < 72 && x < 930 || tab === 'Holomap' && y < 72 && x < 300) continue
       if (mine.rgba[at + 3] === 255 && [0, 1, 2].some(i => mine.rgba[at + i] !== theirs.out[from + i])) different++
     }
     if (different) failed++

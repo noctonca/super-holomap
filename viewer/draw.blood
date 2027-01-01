@@ -23,6 +23,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             panel(s, mut v)
             tale(s, mut v)
             guide_panel(s, mut v)
+            card_panel(s, mut v)
         }
     }
     // Under the pictures' own boxes, which only take clicks.
@@ -65,7 +66,6 @@ priv fn browse(s: State, mut v: ui.View<Msg>) {
 priv fn room(s: State, mut v: ui.View<Msg>) {
     doors(s, mut v)
     stops(s, mut v)
-    guide_word(s, mut v)
     folk(s, mut v)
     crowd(s, mut v)
     let a = s.layout.view()

@@ -84,8 +84,12 @@ pub fn Show.close(mut p: Show) needs { ui.WindowHost, speaker.Speaker, player.Pl
     p.sh.close()
 }
 
+/// What a picture has beside the holomap: the campaign at this step, or the card of the place where that step is.
+@derive(Copy, Eq)
+pub enum Beside { Guide(u64), Card(u64) }
+
 /// Draws one frame to the file `path`, without a window.
-pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str, font: str, who: Option<u64>, ns: u64, at: Option<(u64, u64)>, life: bool, guide: Option<u64>) needs { ui.WindowHost, std.sys.Clock, player.Player, music.Music, std.tasks.Tasks } fails { Refused } {
+pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<u8>>, path: str, font: str, who: Option<u64>, ns: u64, at: Option<(u64, u64)>, life: bool, beside: Option<Beside>) needs { ui.WindowHost, std.sys.Clock, player.Player, music.Music, std.tasks.Tasks } fails { Refused } {
     let sh = ui.Window.open(s.layout.width.to_f32(), s.layout.height.to_f32(), "Super Holomap", .Dark, .Headless {})
     if !sh.is_open() { fail Refused { text: "no GPU surface could be opened" } }
     let _ = sh.font(FONT, font, 3)
@@ -107,7 +111,8 @@ pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<
         if life && s.panel is .Some(p) && !p.life { about(mut s, .Other) }
         while refresh(mut s, sets, mut sh, mut stage) {}
     }
-    if guide is .Some(n) {
+    if beside is .Some(b) {
+        let n = match b { .Guide(n) | .Card(n) => n }
         s.guides = [n, n]
         // On the holomap its way there, and anywhere else the place itself.
         if s.globe is .Some(_) {
@@ -120,6 +125,11 @@ pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<
                 s.globe = .Some(move v)
             }
         } else { goes_to_step(mut s, n) }
+        while refresh(mut s, sets, mut sh, mut stage) {}
+    }
+    if beside is .Some(.Card(_)) && s.globe is .Some(_) {
+        s.guide = false
+        s.carded = true
         while refresh(mut s, sets, mut sh, mut stage) {}
     }
     plasma(mut s, mut sh, 0.0)
