@@ -974,8 +974,8 @@ for (const dir of only ? [] : process.argv.slice(2)) {
       const at = (y * mine.w + x) * 4, from = ((y + 192) * theirs.w + x + 40) * theirs.n
       // The chosen place's name is written over the picture, and only the desktop's picture has it.
       if (tab === 'Holomap' && y > mine.h - 80 && Math.abs(x - mine.w / 2) < 500) continue
-      // So are a room's words in its corner, and an island's.
-      if (tab === 'Rooms' && y < 72 && x < 1100 || tab === 'Islands' && y < 72 && x < 780) continue
+      // So are a room's words in its corner, an island's, and the holomap's.
+      if (tab === 'Rooms' && y < 72 && x < 1100 || tab === 'Islands' && y < 72 && x < 930 || tab === 'Holomap' && y < 72 && x < 180) continue
       if (mine.rgba[at + 3] === 255 && [0, 1, 2].some(i => mine.rgba[at + i] !== theirs.out[from + i])) different++
     }
     if (different) failed++
