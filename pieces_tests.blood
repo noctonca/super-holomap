@@ -33,6 +33,7 @@ test "a track starts after the silence, also where the sheet is late, and ends b
 
 test "a piece in a script's words" {
     assert known(2, 2) == "2, \"Honey Bee\"" && known(2, 3) == "3" && known(1, 2) == "2" && known(1, -1) == "-1"
+    assert known_track(8) == "8, \"Funky rock\"" && known_track(3) == "3" && known(1, 8) == "8"
 }
 
 test "LBA2's pieces by either of their names" {

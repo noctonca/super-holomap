@@ -660,7 +660,7 @@ priv fn Teller.life(t: Teller, all: Vec<hqr.script.Pair>, tale: Tale, steps: Vec
         98 => "end the game: Twinsen has won"
         99 if old => "stop the music"
         99 => on_off(arg[1], "start escalator $n", "stop escalator $n")
-        100 if old => "play CD track $n"
+        100 if old => "play CD track ${hqr.pieces.known_track(n)}"
         100 => "play music ${hqr.pieces.known(2, n)}"
         101 if !old => "write its track into the story's note $n"
         102 if !old => "start the track that the story's note $n has"
