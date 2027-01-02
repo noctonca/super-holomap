@@ -1,7 +1,8 @@
 // The browser's side of the viewer: a canvas for its window, and the keys, the mouse and the sounds.
 import { open } from './core.js'
 import { EVENT, EVENT_UNITS, KEYS, REPEAT, WHEEL_PRECISE } from './toolkit.js'
-import { pick, read, dropped } from './files.js'
+import { copies, read, dropped } from './files.js'
+import { keep, kept, forget, last as lastOpen, bytes } from './shelf.js'
 import { ask } from './films.js'
 import { ask as askTunes, flows as makeFlows } from './tunes.js'
 
@@ -93,6 +94,8 @@ const screen = {
       ink.restore()
     }
   },
+  /** The program asks for the list of games. */
+  games() { asked = true },
   fullscreen() {
     const done = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()
     done?.catch(() => {})
@@ -101,6 +104,13 @@ const screen = {
 
 const playing = new Map()
 let sound = 0
+/** Holds everything that is heard, without the program knowing, or lets it go on. */
+function rest(still) {
+  for (const one of playing.values()) {
+    if (still) { one.held = !one.audio.paused; one.audio.pause() } else if (one.held) one.start()
+  }
+  flows.rest(still)
+}
 const sounds = {
   play(wav) {
     const url = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
@@ -135,14 +145,16 @@ const sounds = {
 const flows = makeFlows(rate => new AudioContext({ sampleRate: rate, latencyHint: 'playback' }), () => performance.now())
 for (const name of ['keydown', 'pointerdown']) addEventListener(name, () => flows.again(), { capture: true })
 
-function listen(post) {
+/** Hands over what the user does, until `signal` says that it is enough. Nothing while the list of games is there. */
+function listen(all, signal) {
+  const post = (...event) => { if (document.body.className === 'open') all(...event) }
   const mods = e => (e.metaKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.ctrlKey ? 8 : 0)
   const at = e => { const { small } = size(); return [Math.round(e.clientX / small * EVENT_UNITS), Math.round(e.clientY / small * EVENT_UNITS)] }
   const pointer = (name, kind) => canvas.addEventListener(name, e => {
     if (kind !== EVENT.move && e.button !== 0) return
     if (kind === EVENT.down) canvas.setPointerCapture(e.pointerId)
     post(kind, mods(e), ...at(e))
-  })
+  }, { signal })
   pointer('pointermove', EVENT.move)
   pointer('pointerdown', EVENT.down)
   pointer('pointerup', EVENT.up)
@@ -153,29 +165,37 @@ function listen(post) {
     const precise = !e.ctrlKey && e.deltaMode === 0 && (e.deltaX !== 0 || Math.abs(e.deltaY) < 50)
     post(EVENT.move, 0, ...at(e))
     post(EVENT.scroll, precise ? WHEEL_PRECISE : 0, Math.round(-e.deltaX * step * EVENT_UNITS), Math.round(-e.deltaY * step * EVENT_UNITS))
-  }, { passive: false })
+  }, { passive: false, signal })
   addEventListener('keydown', e => {
+    if (document.body.className !== 'open') return
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const code = KEYS[e.key] ?? (e.key.length === 1 ? e.key.toLowerCase().codePointAt(0) : 0)
     if (!code) return
     e.preventDefault()
     post(EVENT.key, mods(e) | (e.repeat ? REPEAT : 0), code, code)
-  })
-  addEventListener('blur', () => post(EVENT.blur, 0, 0, 0))
+  }, { signal })
+  addEventListener('blur', () => post(EVENT.blur, 0, 0, 0), { signal })
   const resized = () => { const { width, height } = size(); post(EVENT.resize, 0, width * EVENT_UNITS, height * EVENT_UNITS) }
-  addEventListener('resize', resized)
+  addEventListener('resize', resized, { signal })
   resized()
+  return resized
 }
 
 const say = (text, bad = false) => { $('said').textContent = text; $('said').className = bad ? 'bad' : '' }
 const program = WebAssembly.compileStreaming(fetch('viewer.wasm'))
 program.catch(() => {})
-let busy = false
+let busy = false, asked = false
+/** What is open: `ids` of its copies, and how to go on with it or end it. */
+let running = null
+/** All copies that there are to choose from, and which is chosen of each game. */
+let shelf = []
+const chosen = {}
 
 /** Starts the program that reads the films or the music, on a thread of its own, and gives `ask`'s side of it and the lists of them. */
-async function start(script, ask, files) {
+async function start(script, ask, files, signal) {
   if (!files.length) return { lists: [] }
   const worker = new Worker(new URL(script, import.meta.url), { type: 'module' })
+  signal.addEventListener('abort', () => worker.terminate())
   const side = ask(message => worker.postMessage(message))
   const lists = await new Promise(done => {
     worker.onmessage = ({ data }) => { if (data.kind === 'lists') done(data.lists); else side.take(data) }
@@ -186,15 +206,27 @@ async function start(script, ask, files) {
   return { side, lists }
 }
 
-async function show(chosen) {
-  if (busy) return
-  busy = true
+const picked = () => Object.values(chosen).map(id => shelf.find(c => c.id === id)).filter(Boolean)
+const same = (a, b) => a.length === b.length && a.every(id => b.includes(id))
+
+/** Opens what is chosen, or goes on with it if it is open already. */
+async function launch() {
+  const all = picked(), ids = all.map(c => c.id)
+  if (!all.length) return
+  if (running && same(running.ids, ids)) {
+    await keepThem(all)
+    return running.go()
+  }
+  const end = new AbortController()
   try {
-    const picked = await pick(chosen)
-    if (!picked.length) throw Error('No Little Big Adventure files were found there. Look for the folder that has RESS.HQR in it.')
+    await keepThem(all)
+    running?.end()
     const without = x => { console.error(x); return { lists: [] } }
-    const large = [start('films.js', ask, picked.films).catch(without), start('tunes.js', askTunes, picked.music).catch(without)]
-    const files = await read(picked, part => say(`Reading your files, ${Math.round(part * 100)}%`))
+    const large = [
+      start('films.js', ask, all.flatMap(c => c.films), end.signal).catch(without),
+      start('tunes.js', askTunes, all.flatMap(c => c.music), end.signal).catch(without),
+    ]
+    const files = await read(all.flatMap(c => c.files), part => say(`Reading your files, ${Math.round(part * 100)}%`))
     say('Opening them')
     await document.fonts.load(`700 20px "${FONT}"`)
     const module = await program
@@ -204,30 +236,167 @@ async function show(chosen) {
     const viewer = open(module, files, screen, sounds, () => performance.now(), films.side, tunes.side, flows)
     files.clear()
     document.body.className = 'open'
-    listen(viewer.post)
+    const resized = listen(viewer.post, end.signal)
+    const one = running = {
+      ids,
+      go() {
+        document.body.className = 'open'
+        asked = false
+        rest(false)
+        resized()
+        requestAnimationFrame(step)
+      },
+      end() {
+        end.abort()
+        for (const id of [...playing.keys()]) sounds.hush(id)
+        flows.end()
+        pictures.clear()
+        if (running === one) running = null
+      },
+    }
     const step = () => {
+      if (running !== one) return
       try {
         viewer.frame()
-        requestAnimationFrame(step)
-      } catch (x) { stopped(x) }
+        if (!asked) return requestAnimationFrame(step)
+        rest(true)
+        list()
+      } catch (x) { one.end(); stopped(x) }
     }
+    lastOpen.set({ ...chosen })
+    asked = false
     step()
+  } catch (x) { end.abort(); stopped(x) }
+}
+
+/** Copies what isn't kept yet if that is wanted. What goes wrong is no reason not to open it: the list says it beside the copy. */
+async function keepThem(all) {
+  if (!$('keep').checked) return
+  for (const copy of all) {
+    if (copy.kept) continue
+    try {
+      const whole = await keep(copy, part => say(`Keeping ${GAMES[copy.game]} for next time, ${Math.round(part * 100)}%`))
+      copy.kept = true
+      copy.lost = whole ? '' : 'There was no room for its films and music.'
+    } catch (x) {
+      console.error(x)
+      copy.lost = 'This browser has no room to keep it, or keeps nothing.'
+    }
+  }
+}
+
+const GAMES = [null, 'Little Big Adventure', 'Little Big Adventure 2']
+const mb = n => n < 1e9 ? `${Math.max(1, Math.round(n / 1e6))} MB` : `${(n / 1e9).toFixed(1)} GB`
+
+/** The page with the games that there are, each with its copies. */
+function list(said = '') {
+  document.body.className = ''
+  const box = $('games')
+  box.replaceChildren()
+  for (const game of [1, 2]) {
+    const all = shelf.filter(c => c.game === game)
+    if (!all.length) continue
+    box.append(Object.assign(document.createElement('h2'), { textContent: GAMES[game] }))
+    for (const copy of all) {
+      const row = Object.assign(document.createElement('div'), { className: 'copy' })
+      const one = Object.assign(document.createElement('input'), { type: 'radio', name: `game${game}`, id: `copy${shelf.indexOf(copy)}`, checked: chosen[game] === copy.id })
+      one.addEventListener('change', () => { chosen[game] = copy.id; list() })
+      const label = Object.assign(document.createElement('label'), { htmlFor: one.id, textContent: copy.label })
+      const has = [copy.films.length ? 'films' : 'no films', copy.music.length ? 'music' : 'no music', mb(bytes(copy)), copy.kept ? 'kept in this browser' : 'only for now', copy.lost ?? ''].filter(Boolean)
+      label.append(Object.assign(document.createElement('small'), { textContent: has.join(', ') }))
+      const away = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Remove' })
+      away.setAttribute('aria-label', `Remove ${copy.label} from this page`)
+      away.addEventListener('click', () => remove(copy))
+      row.append(one, label, away)
+      box.append(row)
+    }
+  }
+  const some = shelf.length > 0, open = running && same(running.ids, picked().map(c => c.id))
+  box.hidden = !some
+  $('first').hidden = some
+  $('go').hidden = !some
+  $('go').textContent = open ? 'Go on' : 'Open'
+  $('choose').textContent = some ? 'Add a game, or another copy of one' : "Choose your game's folder"
+  say(said || (some ? 'Choose which copy of a game to open. Your own folders are never changed.' : 'Or drop the folder anywhere on this page.'))
+}
+
+/** Takes a copy off the list, and out of the browser if it is kept there. */
+async function remove(copy) {
+  if (busy) return
+  busy = true
+  try { if (copy.kept) await forget(copy.id) } catch (x) { console.error(x) }
+  shelf = shelf.filter(c => c !== copy)
+  if (chosen[copy.game] === copy.id) {
+    const next = shelf.find(c => c.game === copy.game)
+    if (next) chosen[copy.game] = next.id; else delete chosen[copy.game]
+  }
+  busy = false
+  list()
+}
+
+/** Adds what is in a folder, and opens it with what there was of the other game. */
+async function add(files) {
+  // What was kept is read first, which takes a moment at the very beginning.
+  await begun
+  if (busy) return
+  busy = true
+  try {
+    const found = await copies(files)
+    if (!found.length) throw Error('No Little Big Adventure files were found there. Look for the folder that has RESS.HQR in it.')
+    const games = new Set()
+    for (const copy of found) {
+      const at = shelf.findIndex(c => c.id === copy.id)
+      // The same again: it stays kept, and this one may have more of it.
+      if (at < 0) shelf.push(copy); else if (!shelf[at].kept || bytes(copy) > bytes(shelf[at])) shelf[at] = copy
+      // The best comes first.
+      if (!games.has(copy.game)) chosen[copy.game] = copy.id
+      games.add(copy.game)
+    }
+    await launch()
   } catch (x) { stopped(x) }
   busy = false
 }
 
 function stopped(x) {
   console.error(x)
-  document.body.className = ''
+  asked = false
+  list()
   say(x.message, true)
 }
 
-$('folder').addEventListener('change', e => show([...e.target.files].map(file => ({ path: file.webkitRelativePath || file.name, file }))))
+$('folder').addEventListener('change', e => {
+  const files = [...e.target.files].map(file => ({ path: file.webkitRelativePath || file.name, file }))
+  // The same folder can be chosen again.
+  try { e.target.value = '' } catch {}
+  add(files)
+})
+$('go').addEventListener('click', async () => {
+  if (busy) return
+  busy = true
+  await launch()
+  busy = false
+})
+$('games').addEventListener('submit', e => e.preventDefault())
 addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('over') })
 addEventListener('dragleave', () => document.body.classList.remove('over'))
 addEventListener('drop', async e => {
   e.preventDefault()
   document.body.classList.remove('over')
-  if (document.body.className === 'open') return
-  show(await dropped([...e.dataTransfer.items]))
+  const files = await dropped([...e.dataTransfer.items])
+  // It says how far it is where one can read it, and a folder without a game leaves what is open.
+  if (running && document.body.className === 'open') { rest(true); list() }
+  add(files)
 })
+
+// What was kept the last time opens by itself.
+const begun = kept().then(async all => {
+  shelf = [...all, ...shelf]
+  if (!all.length) return
+  $('keep').checked = true
+  const ids = lastOpen.get()
+  for (const copy of all) if (!chosen[copy.game] || copy.id === ids[copy.game]) chosen[copy.game] = copy.id
+  list('Opening what you kept')
+  busy = true
+  await launch()
+  busy = false
+}).catch(x => console.warn(x))

@@ -16,15 +16,16 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.exploring && (s.in_films() || s.in_credits()) { film(s, mut v) } else if s.exploring && s.in_music() { tune_view(s, mut v) } else if s.exploring { room(s, mut v) } else { browse(s, mut v) }
         let noticed = !s.notices.is_empty()
         let voice = if s.alert || noticed { viewer.look.ALERT } else { viewer.look.VOICE }
-        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if noticed { s.notices[0].clone() } else if s.find is .Some(f) { f.says(s.picked) } else { s.voice }, 20.0, voice, 0.053) }
+        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if noticed { s.notices[0].clone() } else { s.voice }, 20.0, voice, 0.053) }
         // Its keys are in what the band says, and a notice needs their room.
-        if s.find is .None && !noticed { legend(s, mut v) }
+        if !noticed { legend(s, mut v) }
         if s.exploring {
             panel(s, mut v)
             tale(s, mut v)
             guide_panel(s, mut v)
             card_panel(s, mut v)
         }
+        seek_panel(s, mut v)
     }
     // Under the pictures' own boxes, which only take clicks.
     v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
@@ -115,6 +116,14 @@ priv fn titles(s: State, mut v: ui.View<Msg>) {
         target(mut v, "guide_button", a, "The story guide: what happens in the games, and go there", s.guide, .Guide(.Open))
         centred(mut v, "guide_word", "Story guide", 16.0, a, if s.guide { viewer.look.INK } else { viewer.look.MENU })
     }
+    let search = s.layout.search()
+    target(mut v, "search_button", search, "Search both games for a name, a place or what is said", s.seek is .Some(_), if s.seek is .Some(_) { Msg.Search(.End) } else { Msg.Search(.Begin) })
+    centred(mut v, "search_word", "Search", 16.0, search, if s.seek is .Some(_) { viewer.look.INK } else { viewer.look.MENU })
+    if s.reopens {
+        let a = s.layout.games()
+        target(mut v, "games_button", a, "Add a game, or open another copy of one", false, .Elsewhere)
+        centred(mut v, "games_word", "Games", 16.0, a, viewer.look.MENU)
+    }
     if !s.two_games() {
         centred(mut v, "title", title(s.game()), 22.0, s.layout.titles())
         return
@@ -129,7 +138,7 @@ priv fn titles(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn title(game: u64) -> str { if game == 1 { "Little Big Adventure" } else { "Little Big Adventure 2" } }
+fn title(game: u64) -> str { if game == 1 { "Little Big Adventure" } else { "Little Big Adventure 2" } }
 
 /// Where the row of group `i` is.
 fn State.tab_at(s: State, i: u64) -> viewer.look.Area { part(s.layout.tabs(), s.groups().len(), i) }
@@ -251,8 +260,9 @@ priv fn legend_at(band: viewer.look.Area, legend: [(str, str)], i: u64) -> u64 {
 fn State.pressed(s: State, keys: str) -> Option<Msg> {
     let page = s.layout.per_page()
     match keys {
-        "Esc" => .Some(.Leave),
-        "/" => .Some(.Find(.Begin)),
+        "Esc" => .Some(if s.seek is .Some(_) { Msg.Search(.End) } else { Msg.Leave }),
+        "PgDn" if s.seek is .Some(_) => .Some(.Search(.Group(1))),
+        "Enter" if s.seek is .Some(_) => .Some(.Search(.Go)),
         "Enter" if s.placing => .Some(.Him(.Start)),
         "Enter" => .Some(.Explore),
         "Space" => .Some(.Heard),
@@ -330,6 +340,8 @@ fn backdrop(s: State, picture: Option<Vec<u8>>, sets: u64, boxes: [viewer.look.A
     let out = viewer.look.scene(picture, s.layout.width, s.layout.height)
     for i in 0..s.groups().len() { viewer.look.frame(mut out, s.tab_at(i), .Shade { alpha: viewer.look.ROW_SHADE }) }
     if s.guides_here() { viewer.look.frame(mut out, s.layout.guide(), .Shade { alpha: viewer.look.ROW_SHADE }) }
+    viewer.look.frame(mut out, s.layout.search(), .Shade { alpha: viewer.look.ROW_SHADE })
+    if s.reopens { viewer.look.frame(mut out, s.layout.games(), .Shade { alpha: viewer.look.ROW_SHADE }) }
     for i in 0..sets { viewer.look.frame(mut out, part(s.layout.sets(), sets, i), .Shade { alpha: viewer.look.ROW_SHADE }) }
     for a in boxes { viewer.look.frame(mut out, a, .Shade { alpha: viewer.look.BOX_SHADE }) }
     out

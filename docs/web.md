@@ -11,6 +11,20 @@ that for each frame. Of voices only the first language is read. If they are on t
 reads its folders and then those files alone. In a window under 1024 by 710 points
 everything is drawn smaller. Rooms have no names there, as the list they come from has no licence.
 
+## Your games
+
+A folder can have several copies of a game. The best of each opens, and the button **Games**, or O, goes back to the page with the list of all, where one chooses
+another, adds a folder or removes one. A folder that is added brings its games and leaves the other game as it is. Going back to what was open is at once; anything
+else starts the program anew, so what was open in it is closed.
+
+With the tick, what opens is also copied into the browser's own database (`web/page/shelf.js`, IndexedDB), and the next visit opens by itself what was open last.
+It is off unless something is kept, as both games with their films are 1.2 GB. A copy only counts once all of it is written. If there isn't room for
+everything, the films and music are left out, and the list says so. The browser is asked not to throw it away when it runs out of room; some do as they like.
+Private windows keep nothing, and Safari's refuse it outright, which the list says too. Nothing is sent anywhere.
+
+`node scripts/keep_test.mjs LBA2 LBA1 OTHER_LBA2` goes through all of this in Firefox, with what is there after the page is loaded again. That Chrome and Safari's
+engine open what they kept was tried by hand, as the window of `scripts/safari.swift` is a private one.
+
 ## The films
 
 What reads the films is a program of its own, `films.wasm` (`reelpage/`, 280 KB and 100 KB on the way): the Mac program's

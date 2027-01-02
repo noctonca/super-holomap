@@ -220,8 +220,8 @@ pub fn Shown.says(w: Shown, s: viewer.State) -> str {
             if before <= played { at = i }
             before += w.parts[i].len()
         }
-    } else if s.find is .Some(f) {
-        for i in 0..w.parts.len() { if f.has(w.parts[w.parts.len() - 1 - i]) { at = w.parts.len() - 1 - i } }
+    } else if s.searched is .Some(k) {
+        for i in 0..w.parts.len() { if viewer.fits(viewer.fold(w.parts[w.parts.len() - 1 - i]), k.text) is .Some(_) { at = w.parts.len() - 1 - i } }
     }
     if at >= w.parts.len() { return "" }
     let part = w.parts[at]

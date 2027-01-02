@@ -22,43 +22,67 @@ const SHEET = /\.(CUE|DAT|OPL)$/
 const NOTES = /^(MIDI_SB\.HQR|SAMPLE\.OPL)$/
 const isTrack = ([name]) => !SHEET.test(name) && !NOTES.test(name)
 
-/**
- * `chosen` is a list of { path, file }. Gives the files to read, as [path for the program, file], and as `films` and `music`
- * those that can have some in them, which are far too large to read whole.
- */
+/** The best copy of each game in `chosen`: the files to read, and as `films` and `music` those that are far too large to read whole. */
 export async function pick(chosen) {
-  const dirs = new Map()
+  const out = Object.assign([], { films: [], music: [] }), games = new Set()
+  for (const copy of await copies(chosen, true)) {
+    if (games.has(copy.game)) continue
+    games.add(copy.game)
+    out.push(...copy.files)
+    out.films.push(...copy.films)
+    out.music.push(...copy.music)
+  }
+  return out
+}
+
+/**
+ * `chosen` is a list of { path, file }. Gives every copy of a game in it, or with `best` only the best of each: `game`, its folder as
+ * `label`, an `id` that it has again the next time, and `files`, `films` and `music`, each as [path for the program, file].
+ */
+export async function copies(chosen, best = false) {
+  const dirs = new Map(), named = new Map()
   for (const { path, file } of chosen) {
     const at = path.lastIndexOf('/'), dir = path.slice(0, at + 1).toUpperCase(), name = path.slice(at + 1).toUpperCase()
     if (!dirs.has(dir)) dirs.set(dir, new Map())
     dirs.get(dir).set(name, file)
+    named.set(dir, path.slice(0, Math.max(at, 0)).replace(/^\//, ''))
   }
-  const out = [], films = [], music = []
+  const out = []
   for (const { game, sign, files } of GAMES) {
     // Of several copies of a game, the one with the most of its files, and then with voices.
     const worth = dir => files.filter(f => dirs.get(dir).has(f)).length * 2 + (dirs.has(`${dir}VOX/`) ? 1 : 0)
-    const [best, ...others] = [...dirs.keys()].filter(dir => dirs.get(dir).has(sign)).sort((a, b) => worth(b) - worth(a))
-    if (best === undefined) continue
-    const has = dirs.get(best)
-    for (const [name, file] of has) if (files.includes(name) || /\.(ILE|OBL)$/.test(name)) out.push([`/${game}/${name}`, file])
-    let { spoken, large, tunes } = await extras(dirs, best, game)
-    // What it lacks of these can be in another copy, as when a game is installed and its CD's image is in a folder beside it.
-    if (!spoken.length || !large.length || !tunes.some(isTrack)) {
-      for (const dir of [...others, ...await withImage(dirs, sign)]) {
-        const more = await extras(dirs, dir, game)
-        if (!spoken.length) spoken = more.spoken
-        if (!large.length) large = more.large
-        if (!tunes.some(isTrack) && more.tunes.some(isTrack)) tunes = [...more.tunes, ...tunes.filter(([name]) => NOTES.test(name) && !more.tunes.some(([n]) => n === name))]
-      }
+    const all = [...dirs.keys()].filter(dir => dirs.get(dir).has(sign)).sort((a, b) => worth(b) - worth(a))
+    for (const dir of best ? all.slice(0, 1) : all) {
+      const copy = await whole(dirs, dir, all.filter(d => d !== dir), { game, sign, files })
+      const size = copy.files.reduce((sum, [, file]) => sum + file.size, 0)
+      out.push({ game, label: named.get(dir) || 'your files', id: `${game}|${named.get(dir)}|${copy.files.length}|${size}`, ...copy })
     }
-    for (const [name, file] of spoken) out.push([`/${game}/VOX/${name}`, file])
-    if (tunes.some(([name]) => !SHEET.test(name))) music.push(...tunes.map(([name, file]) => [`/${game}/${name}`, file]))
-    // LBA2's list of their names is in RESS.HQR.
-    // Some of LBA1's films ask for a piece of the game's music.
-    const flute = game === 1 ? tunes.filter(([name]) => NOTES.test(name)) : []
-    if (large.length) films.push(...[...large, ...flute, ...(has.has('RESS.HQR') ? [['RESS.HQR', has.get('RESS.HQR')]] : [])].map(([name, file]) => [`/${game}/${name}`, file]))
   }
-  return Object.assign(out, { films, music })
+  return out
+}
+
+/** All that there is of the copy in `dir`. */
+async function whole(dirs, dir, others, { game, sign, files }) {
+  const out = [], films = [], music = []
+  const has = dirs.get(dir)
+  for (const [name, file] of has) if (files.includes(name) || /\.(ILE|OBL)$/.test(name)) out.push([`/${game}/${name}`, file])
+  let { spoken, large, tunes } = await extras(dirs, dir, game)
+  // What it lacks of these can be in another copy, as when a game is installed and its CD's image is in a folder beside it.
+  if (!spoken.length || !large.length || !tunes.some(isTrack)) {
+    for (const dir of [...others, ...await withImage(dirs, sign)]) {
+      const more = await extras(dirs, dir, game)
+      if (!spoken.length) spoken = more.spoken
+      if (!large.length) large = more.large
+      if (!tunes.some(isTrack) && more.tunes.some(isTrack)) tunes = [...more.tunes, ...tunes.filter(([name]) => NOTES.test(name) && !more.tunes.some(([n]) => n === name))]
+    }
+  }
+  for (const [name, file] of spoken) out.push([`/${game}/VOX/${name}`, file])
+  if (tunes.some(([name]) => !SHEET.test(name))) music.push(...tunes.map(([name, file]) => [`/${game}/${name}`, file]))
+  // LBA2's list of their names is in RESS.HQR.
+  // Some of LBA1's films ask for a piece of the game's music.
+  const flute = game === 1 ? tunes.filter(([name]) => NOTES.test(name)) : []
+  if (large.length) films.push(...[...large, ...flute, ...(has.has('RESS.HQR') ? [['RESS.HQR', has.get('RESS.HQR')]] : [])].map(([name, file]) => [`/${game}/${name}`, file]))
+  return { files: out, films, music }
 }
 
 /** The voices of a copy, and what can have films and music in it, as [name, file]. */

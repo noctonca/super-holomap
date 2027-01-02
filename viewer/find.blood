@@ -1,29 +1,77 @@
-/// Finding a voice, or anything else that has words, by typing some of them. While it goes on every letter
-/// belongs to what is looked for, and none is a key of the viewer's own.
-namespace viewer.find
+/// Finding anything in both games by typing some of its words: people, places, things, films and music, the story, and what is
+/// said. While it is open every letter belongs to what is looked for, and none is a key of the viewer's own.
+namespace viewer
 
-/// More than this doesn't fit in the band.
-const TEXT_MAX: u64 = 24
+const SEEK_MAX: u64 = 32
+/// So many of a group are shown at first.
+const SEEK_FEW: u64 = 3
+/// So many at most, once one group is shown alone.
+const SEEK_MOST: u64 = 400
+const SEEK_TOP: u64 = 86
+const SEEK_HEAD: u64 = 28
+const SEEK_LINE: u64 = 38
+const SEEK_KEYS: [(str, str); 3] = [("Esc", "Close"), ("PgDn", "Group"), ("Enter", "Go")]
+/// The groups, in the order in which they are shown.
+const SORTS: [str; 6] = ["People", "Places", "Things", "Films, music and sounds", "In the story", "What is said"]
+const PEOPLE: u64 = 0
+const PLACES: u64 = 1
+const THINGS: u64 = 2
+const SHOWS: u64 = 3
+const STORY: u64 = 4
+const SAID: u64 = 5
 
 @derive(Copy, Eq)
-pub enum Key {
+pub enum Seeking {
     Begin
     Letter(u32)
     /// Takes back the last letter.
     Rub
-    /// To the next one that has the words, or with -1 to the one before.
-    Step(i64)
+    /// To the next row, or with -1 the one before.
+    Row(i64)
+    /// To the next group, or the one before.
+    Group(i64)
+    /// To what is chosen, or to this row.
+    Go
+    To(u64)
     End
 }
 
-pub struct Find {
-    text: str = ""
-    /// What each thing of the set says, folded.
-    words: Vec<str>
-    /// Those that have the text.
-    hits: Vec<u64> = []
-    /// What was chosen when it began.
-    from: u64
+/// Where a find leads: a thing of a set, a scene, somebody in one, or a step of the campaign.
+@derive(Copy, Eq)
+pub enum Goal { Thing(u64, u64), Scene(u64), Person(u64, u64), Step(u64) }
+
+/// One thing that can be found. `plain` is its name as somebody would type it.
+pub struct Findable {
+    pub game: u64
+    pub sort: u64
+    pub name: str
+    pub about: str
+    pub to: Goal
+    plain: str
+    /// Nobody is told of it before the guide is at this chapter.
+    chapter: Option<u64> = .None
+}
+
+@derive(Copy, Eq)
+pub enum SeekRow {
+    /// The name of a group, or of the other game.
+    Head(u64)
+    Game(u64)
+    /// One of all that can be found.
+    Hit(u64)
+    /// So many more of this game's group.
+    More(u64, u64, u64)
+    /// Something of the story that comes later.
+    Later
+}
+
+pub struct Seek {
+    pub text: str = ""
+    pub rows: Vec<SeekRow> = []
+    /// The chosen row.
+    pub at: u64 = 0
+    /// One group of one game alone.
+    only: Option<(u64, u64)> = .None
 }
 
 /// Letters from U+00E0 on without their accents.
@@ -44,104 +92,377 @@ fn fold(text: str) -> str {
     out
 }
 
-/// Whether what `text` says has what is looked for. Not before there is something to look for.
-pub fn Find.has(f: Find, text: str) -> bool { !f.text.is_empty() && fold(text).contains(f.text) }
-
-/// What the band says meanwhile.
-pub fn Find.says(f: Find, picked: u64) -> str {
-    if f.text.is_empty() { return "Find: type some of the words. Esc ends." }
-    if f.hits.is_empty() { return "Find \"${f.text}\": nothing has that." }
-    let count = "${f.hits.len()} found"
-    for i in 0..f.hits.len() { if f.hits[i] == picked { count = "${i + 1} of ${f.hits.len()}" } }
-    "Find \"${f.text}\": $count. Enter goes to the next, Esc ends."
+/// How well a folded name has what was typed, the less the better: all of it, its beginning, a word's beginning, anywhere, or only
+/// each word somewhere.
+fn fits(plain: str, text: str) -> Option<u64> {
+    if text.trim().is_empty() { return .None }
+    if plain.contains(text) {
+        if plain == " ${text.trim()} " { return .Some(0) }
+        if plain.starts_with(" ${text.trim_start()}") { return .Some(1) }
+        return .Some(if plain.contains(" ${text.trim_start()}") { 2 } else { 3 })
+    }
+    for w in text.split(" ") { if !w.is_empty() && !plain.contains(w) { return .None } }
+    .Some(4)
 }
 
-/// The keys while finding, or the one that begins it. True if they are all the keys there are.
-pub fn keys(s: viewer.State, mut v: ui.View<viewer.Msg>) -> bool {
+/// The keys while it is open, or those that open it. True if they are all the keys there are.
+fn seek_keys(s: State, mut v: ui.View<Msg>) -> bool {
     let (none, shift) = (ui.Mods {}, ui.Mods { shift: true })
-    if s.find is .None {
+    if s.seek is .None {
         // Where `/` is on a 7 or so, it comes with shift.
-        for mods in [none, shift] { if !s.exploring { v.key(.Char { ch: '/' }, mods, .Find(.Begin)) } }
+        for mods in [none, shift] { v.key(.Char { ch: '/' }, mods, .Search(.Begin)) }
         return false
     }
     for mods in [none, shift] {
-        for c in 97..123u32 { v.key(.Char { ch: c }, mods, .Find(.Letter(c))) }
-        for c in 48..58u32 { v.key(.Char { ch: c }, mods, .Find(.Letter(c))) }
+        for c in 97..123u32 { v.key(.Char { ch: c }, mods, .Search(.Letter(c))) }
+        for c in 48..58u32 { v.key(.Char { ch: c }, mods, .Search(.Letter(c))) }
         // Words are looked for with a space in place of anything else.
         let marks: [u32; 5] = ['-', ',', '.', '!', '?']
-        for c in marks { v.key(.Char { ch: c }, mods, .Find(.Letter(' '))) }
-        v.key(.Space, mods, .Find(.Letter(' ')))
-        v.key(.Backspace, mods, .Find(.Rub))
+        for c in marks { v.key(.Char { ch: c }, mods, .Search(.Letter(' '))) }
+        v.key(.Space, mods, .Search(.Letter(' ')))
+        v.key(.Backspace, mods, .Search(.Rub))
     }
-    v.key(.Enter, none, .Find(.Step(1)))
-    v.key(.Enter, shift, .Find(.Step(-1)))
-    for k in [ui.KeyIn.Down, ui.KeyIn.Right] { v.key(k, none, .Find(.Step(1))) }
-    for k in [ui.KeyIn.Up, ui.KeyIn.Left] { v.key(k, none, .Find(.Step(-1))) }
-    v.key(.Escape, none, .Find(.End))
+    v.key(.Enter, none, .Search(.Go))
+    v.key(.Down, none, .Search(.Row(1)))
+    v.key(.Up, none, .Search(.Row(-1)))
+    v.key(.PageDown, none, .Search(.Group(1)))
+    v.key(.PageUp, none, .Search(.Group(-1)))
+    v.key(.Escape, none, .Search(.End))
     true
 }
 
-/// Whether the set has words to look for.
-pub fn viewer.State.findable(s: viewer.State) -> bool {
-    if s.exploring { return false }
-    for w in s.tabs[s.tab].words { if !w.is_empty() { return true } }
+fn seeks(mut s: State, how: Seeking) {
+    if how == .Begin {
+        if s.finds.is_empty() { s.finds = s.all_finds() }
+        s.searched = .None
+        s.seek = .Some(Seek {})
+        return
+    }
+    let .Some(k) = s.seek.take() else { return }
+    match how {
+        .Letter(c) => {
+            let twice = c == ' ' && (k.text.is_empty() || k.text.ends_with(" "))
+            if !twice && k.text.len() < SEEK_MAX {
+                k.text.push(std.text.from_scalar(c))
+                k.only = .None
+                k.at = 0
+            }
+        }
+        .Rub => {
+            if !k.text.is_empty() { k.text = k.text[..k.text.len() - 1].clone() }
+            k.only = .None
+            k.at = 0
+        }
+        .Row(by) => k.at = k.beside(by),
+        .Group(by) => k.at = k.group_beside(by),
+        .Go | .To(_) => {
+            let at = if how is .To(i) { i } else { k.at }
+            if at >= k.rows.len() {
+                s.seek = .Some(move k)
+                return
+            }
+            k.at = at
+            match k.rows[at] {
+                .More(game, sort, _) => {
+                    k.only = .Some((game, sort))
+                    k.at = 0
+                }
+                .Hit(i) => {
+                    let to = (s.finds[i].game, s.finds[i].to)
+                    s.searched = .Some(move k)
+                    s.goes_to_find(to.0, to.1)
+                    return
+                }
+                _ => {}
+            }
+        }
+        .End => {
+            if k.only is .None { return }
+            k.only = .None
+            k.at = 0
+        }
+        .Begin => {}
+    }
+    s.seek = .Some(move k)
+    s.again()
+}
+
+/// Looks through all of it again. The chosen row is one that leads somewhere, if there is any.
+fn State.again(mut s: State) {
+    let .Some(k) = s.seek.take() else { return }
+    k.rows = s.found_for(k.text, k.only)
+    if k.at >= k.rows.len() || !k.rows[k.at].leads() { k.at = k.rows.find_index({ r => r.leads() }) ?? 0 }
+    s.seek = .Some(move k)
+}
+
+fn SeekRow.leads(r: SeekRow) -> bool { r is .Hit(_) || r is .More(_, _, _) }
+
+priv fn Seek.beside(k: Seek, by: i64) -> u64 {
+    let at = k.at.to_i64() + by
+    while at >= 0 && at < k.rows.len().to_i64() {
+        if k.rows[at.to_u64()].leads() { return at.to_u64() }
+        at += by
+    }
+    k.at
+}
+
+/// The first row of the next group, or of this one and then the one before.
+priv fn Seek.group_beside(k: Seek, by: i64) -> u64 {
+    let firsts = [i for i in 1..k.rows.len() if k.rows[i].leads() && !k.rows[i - 1].leads()]
+    if firsts.is_empty() { return k.at }
+    if by > 0 {
+        for f in firsts { if f > k.at { return f } }
+        return k.at
+    }
+    for i in 0..firsts.len() { if firsts[firsts.len() - 1 - i] < k.at { return firsts[firsts.len() - 1 - i] } }
+    firsts[0]
+}
+
+/// The rows for what was typed: this game's first, and of each group the best few.
+fn State.found_for(s: State, text: str, only: Option<(u64, u64)>) -> Vec<SeekRow> {
+    let hits: Vec<(u64, u64)> = []
+    for i in 0..s.finds.len() { if fits(s.finds[i].plain, text) is .Some(how) { hits.push((how, i)) } }
+    // Equally good ones stay in their order.
+    hits.sort_by { a, b => a.cmp(b) }
+    let out: Vec<SeekRow> = []
+    let here = s.game()
+    for game in [here, 3 - here] {
+        let some: Vec<SeekRow> = []
+        for sort in 0..SORTS.len() {
+            if only is .Some(o) && o != (game, sort) { continue }
+            let mine: Vec<u64> = []
+            let later = false
+            for h in hits {
+                let f = s.finds[h.1]
+                if f.game != game || f.sort != sort { continue }
+                if f.chapter is .Some(c) && c > s.read_to(game) { later = true } else { mine.push(h.1) }
+            }
+            if mine.is_empty() && !later { continue }
+            some.push(.Head(sort))
+            // What is said has a great many, so beside anything else it is only counted.
+            let few = if only is .Some(_) { SEEK_MOST } else if sort == SAID && (some.len() > 1 || !out.is_empty()) { 0 } else { SEEK_FEW }
+            // One more is shown itself and not counted.
+            let shown = if few > 0 && mine.len() == few + 1 { few + 1 } else { std.num.min(few, mine.len()) }
+            for i in 0..shown { some.push(.Hit(mine[i])) }
+            if mine.len() > shown { some.push(.More(game, sort, mine.len() - shown)) }
+            if later { some.push(.Later) }
+        }
+        if some.is_empty() { continue }
+        if game != here { out.push(.Game(game)) }
+        out.append_move(move some)
+    }
+    out
+}
+
+/// The chapter that the guide is at in a game.
+priv fn State.read_to(s: State, game: u64) -> u64 {
+    let units: hqr.model.Units = if game == 1 { .Lba1 } else { .Lba2 }
+    let steps = hqr.campaign.all(units)
+    steps[std.num.min(s.guides[game - 1], steps.len() - 1)].chapter
+}
+
+/// Goes to what was found, and Escape comes back to the list.
+fn State.goes_to_find(mut s: State, game: u64, to: Goal) {
+    let here = Step { set: s.tab, pick: s.picked, at: .None, sheet: !s.exploring, seek: true }
+    let trail = s.trail.clone()
+    if s.game() != game { if s.tabs.find_index({ t => t.game == game }) is .Some(i) { open(mut s, i) } }
+    let went = match to {
+        .Thing(set, pick) => {
+            visit(mut s, set, pick)
+            true
+        }
+        .Scene(scene) => visit_scene(mut s, scene),
+        .Person(scene, who) => {
+            let spot: Option<hqr.scene.Spot> = .None
+            if s.scenes() is .Some(p) && (try p.stage.scene(scene)).ok() is .Some(found) && who > 0 && who <= found.actors.len() { spot = .Some(found.actors[who - 1].at) }
+            let there = visit_scene(mut s, scene, spot)
+            if there { s.saying = .Some(Saying { scene, who, step: 0, person: true }) }
+            there
+        }
+        .Step(i) => {
+            s.guide_went = false
+            goes_to_step(mut s, i)
+            s.guide_went
+        }
+    }
+    s.came = .None
+    s.trail = []
+    s.came_by(move trail, here)
+    if !went { go_back(mut s) }
+}
+
+/// Whether Escape leads back to the list from a sheet, where it has nothing else to do.
+fn State.from_finds(s: State) -> bool { !s.exploring && !s.trail.is_empty() && s.trail[s.trail.len() - 1].seek }
+
+/// The list as it was when something was gone to from it.
+fn State.back_to_finds(mut s: State) {
+    s.seek = s.searched.take()
+    s.again()
+}
+
+/// Everything in both games that has a name or says something.
+fn State.all_finds(s: State) -> Vec<Findable> {
+    let out: Vec<Findable> = []
+    for game in 1..=2u64 {
+        let add = Adds { game }
+        let places = s.places_of(game)
+        s.add_scenes(mut add, places)
+        for i in 0..s.tabs.len() {
+            let t = s.tabs[i]
+            if t.game != game { continue }
+            let units: hqr.model.Units = if game == 1 { .Lba1 } else { .Lba2 }
+            let sort = match t.kind {
+                .Rooms | .Islands => PLACES,
+                .Models | .Pictures | .Screens => THINGS,
+                .Films | .Credits | .Music => SHOWS,
+                .Sounds => if t.title == "Voices" { SAID } else { SHOWS },
+                .Holomap => continue,
+            }
+            for k in 0..t.count {
+                let name = if k < t.words.len() { t.words[k].clone() } else { "" }
+                if name.is_empty() && (t.title == "Sprites" || t.title == "World") {
+                    if hqr.kind.sprite(units, k, t.title == "World") is .Some(l) { name = l.name.clone() }
+                }
+                if name.is_empty() { continue }
+                add.one(sort, name, "${capital(t.one())} ${k + 1}", .Thing(i, k))
+            }
+        }
+        if s.stages.any({ p => p.game == game }) {
+            let units: hqr.model.Units = if game == 1 { .Lba1 } else { .Lba2 }
+            let (steps, has) = (hqr.campaign.all(units), hqr.campaign.chapters(units))
+            for i in 0..steps.len() {
+                let number = (has.find_index({ c => c == steps[i].chapter }) ?? 0) + 1
+                add.one(STORY, steps[i].words, "Chapter $number${if steps[i].path.is_empty() { "" } else { ", beside the story: ${steps[i].path}" }}", .Step(i))
+                add.out[add.out.len() - 1].chapter = .Some(steps[i].chapter)
+            }
+        }
+        out.append_move(move add.out)
+    }
+    out
+}
+
+struct Adds { game: u64, out: Vec<Findable> = [] }
+
+priv fn Adds.one(mut a: Adds, sort: u64, name: str, about: str, to: Goal) {
+    a.out.push(Findable { game: a.game, sort, name: name.clone(), about: about.clone(), to, plain: fold(name) })
+}
+
+/// What the holomap calls the scenes of a game, or else what their rooms are called, by the scene's number.
+priv fn State.places_of(s: State, game: u64) -> Vec<str> {
+    let .Some(p) = s.stages.find_index({ p => p.game == game }) else { return [] }
+    let out = Vec.filled<str>(s.stages[p].stage.len(), "")
+    for t in s.tabs {
+        if t.game != game { continue }
+        for page in t.pages { for o in page.stops { if !o.small && o.to is .Scene(n, _) && n < out.len() && out[n].is_empty() { out[n] = unstopped(o.name) } } }
+    }
+    let rooms: Option<u64> = s.tabs.find_index({ t => t.game == game && t.kind == .Rooms })
+    for n in 0..out.len() {
+        if !out[n].is_empty() { continue }
+        if s.stages[p].stage.room_of(n) is .Some(room) {
+            out[n] = if rooms is .Some(set) && room < s.tabs[set].names.len() && !s.tabs[set].names[room].is_empty() { s.tabs[set].names[room].clone() } else { "Room ${room + 1}" }
+        }
+    }
+    out
+}
+
+/// The places of the holomap, and everybody with a name in each scene that can be opened.
+priv fn State.add_scenes(s: State, mut add: Adds, places: Vec<str>) {
+    let .Some(k) = s.stages.find_index({ p => p.game == add.game }) else { return }
+    let stage = s.stages[k].stage
+    let isles = s.tabs.find_index({ t => t.game == add.game && t.kind == .Islands })
+    let rooms = s.tabs.any({ t => t.game == add.game && t.kind == .Rooms })
+    for n in 0..places.len() {
+        let .Some(scene) = (try stage.scene(n)).ok() else { continue }
+        let room = stage.room_of(n)
+        // Outdoors a scene is a part of an island.
+        let isle: Option<(u64, viewer.fly.View)> = if room is .None && isles is .Some(_) { over(s.stages[k].isles, scene, scene.start, false) } else { .None }
+        if room is .Some(_) && !rooms || room is .None && isle is .None { continue }
+        let island = if isle is .Some(o) && isles is .Some(set) && o.0 < s.tabs[set].names.len() { s.tabs[set].names[o.0].clone() } else { "" }
+        let place = if !places[n].is_empty() { places[n].clone() } else { island.clone() }
+        // Indoors it is among the rooms already.
+        if room is .None && s.on_holomap(add.game, n) { add.one(PLACES, place, island, .Scene(n)) }
+        let told: Vec<str> = []
+        for i in 0..scene.actors.len() {
+            if hqr.fight.is_penguin(scene.units, scene.actors[i]) { continue }
+            let name = stage.named(scene, i)
+            if name.is_empty() || told.contains(name) { continue }
+            told.push(name.clone())
+            let twice = add.out.any({ f => f.sort == PEOPLE && f.name == name && f.about == place })
+            add.one(PEOPLE, name, if twice { "$place, scene $n" } else { place }, .Person(n, i + 1))
+        }
+    }
+}
+
+priv fn State.on_holomap(s: State, game: u64, scene: u64) -> bool {
+    for t in s.tabs { if t.game == game { for page in t.pages { if page.stops.any({ o => !o.small && o.to is .Scene(n, _) && n == scene }) { return true } } } }
     false
 }
 
-/// Takes one key.
-pub fn press(mut s: viewer.State, key: Key) {
-    if key == .Begin {
-        if !s.findable() {
-            s.voice = "Nothing here has a name to find."
-            return
+/// What is typed and what has it, over the right side of whatever is open.
+priv fn seek_panel(s: State, mut v: ui.View<Msg>) {
+    let .Some(k) = s.seek else { return }
+    let a = s.layout.panel(false)
+    at(mut v, "seek", a.x, a.y) { mut v =>
+        v.stack("box", ui.Box.fixed(a.w.to_f32(), a.h.to_f32())) { mut v =>
+            let solid = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x04090f, 1.0)), radius: 4.0 })
+            v.rect("solid", ui.Box { w: .Fixed(a.w.to_f32()), h: .Fixed(a.h.to_f32()), style: solid })
+            v.image("back", ui.Size { w: a.w.to_f32(), h: a.h.to_f32() }, s.panel_back)
+            v.rect("grip", ui.Box.fixed(a.w.to_f32(), a.h.to_f32()))
+            v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
+                match ev.kind {
+                    .Wheel { dy, precise, .. } => if dy == 0.0 || precise && dy.abs() < 2.0 { .Take } else { .Send(.Search(.Row(if dy > 0.0 { 1 } else { -1 }))) }
+                    .Down { .. } | .Move => .Take
+                    _ => .Pass
+                }
+            })
         }
-        let words: Vec<str> = []
-        for w in s.tabs[s.tab].words { words.push(if w.is_empty() { "" } else { fold(w) }) }
-        s.find = .Some(Find { words: move words, from: s.picked })
+    }
+    let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
+    at(mut v, "seek_title", x, a.y + 9) { mut v => words(mut v, "words", "Search", 22.0, viewer.look.INK, 0.053) }
+    let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
+    target(mut v, "seek_close", close, "Close", false, .Search(.End))
+    centred(mut v, "seek_x", "Close", 16.0, close, viewer.look.MENU)
+    let fill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 1.0)), radius: 4.0 })
+    at(mut v, "seek_field", x - 4, a.y + 42) { mut v => v.rect("fill", ui.Box { w: .Fixed((right - x + 8).to_f32()), h: .Fixed(32.0), style: fill }) }
+    at(mut v, "seek_text", x + 4, a.y + 47) { mut v => words(mut v, "words", "${k.text}_", 18.0, viewer.look.INK, 0.0) }
+    let top = a.y + SEEK_TOP
+    if k.rows.is_empty() {
+        let text = if k.text.trim().is_empty() { "Type the name of somebody, a place, a thing or a film, or a few words that are said. Accents don't matter." } else { "Nothing has that. People, places, things, films, music, the story so far and all that can be heard were looked through." }
+        let lines = wrapped(text, right - x, GUIDE_FONT.to_f64())
+        for i in 0..lines.len() { at(mut v, "seek_none$i", x, top + 6 + i * GUIDE_LINE) { mut v => words(mut v, "words", lines[i], GUIDE_FONT, viewer.look.VOICE, 0.0) } }
         return
     }
-    let was = s.picked
-    if std.mem.take(mut s.find) is .Some(f) {
-        let f = move f
-        match key {
-            .Letter(c) => {
-                let again = c == ' ' && (f.text.is_empty() || f.text.ends_with(" "))
-                if !again && f.text.len() < TEXT_MAX { f.text.push(std.text.from_scalar(c)) }
-                s.picked = f.seek()
+    let highs = [if r is .Hit(_) { SEEK_LINE } else if r is .More(_, _, _) || r is .Later { 24 } else { SEEK_HEAD } for r in k.rows]
+    let room = a.h - SEEK_TOP - PANEL_EDGE
+    let first = first_shown(highs[..], k.at, room)
+    let (before, all): (u64, u64) = (0, 0)
+    for i in 0..highs.len() {
+        if i < first { before += highs[i] }
+        all += highs[i]
+    }
+    scroll_bar(mut v, "seek_bar", right + 6, top, room, before, all)
+    let y = top
+    for i in first..k.rows.len() {
+        if y + highs[i] > top + room { break }
+        let r = k.rows[i]
+        let box = viewer.look.Area { x: x - 4, y, w: right - x + 8, h: highs[i] }
+        if i == k.at && r.leads() { at(mut v, "seek_here", box.x, box.y) { mut v => v.rect("fill", ui.Box { w: .Fixed(box.w.to_f32()), h: .Fixed((box.h - 1).to_f32()), style: fill }) } }
+        match r {
+            .Hit(n) => {
+                let f = s.finds[n]
+                target(mut v, "seek$i", box, "${f.name}, ${f.about}", i == k.at, .Search(.To(i)))
+                at(mut v, "seek_name$i", x, y + 1) { mut v => words(mut v, "words", clipped(f.name, right - x, GUIDE_FONT.to_f64()), GUIDE_FONT, viewer.look.INK, 0.0) }
+                at(mut v, "seek_about$i", x, y + 18) { mut v => words(mut v, "words", clipped(f.about, right - x, 13.0), 13.0, if i == k.at { viewer.look.MENU } else { viewer.look.VOICE }, 0.0) }
             }
-            .Rub => {
-                if !f.text.is_empty() { f.text = f.text[..f.text.len() - 1].clone() }
-                s.picked = f.seek()
+            .More(_, _, count) => {
+                let text = if k.rows[i - 1].leads() { "$count more" } else { "$count found" }
+                target(mut v, "seek$i", box, text, i == k.at, .Search(.To(i)))
+                at(mut v, "seek_more$i", x, y + 2) { mut v => words(mut v, "words", text, GUIDE_FONT, viewer.look.MENU, 0.0) }
             }
-            .Step(by) => s.picked = f.step(was, by),
-            .Begin => {}
-            .End => return,
+            .Head(sort) => at(mut v, "seek_head$i", x, y + 8) { mut v => words(mut v, "words", SORTS[sort], GUIDE_FONT, viewer.look.MENU, 0.0) },
+            .Game(game) => at(mut v, "seek_game$i", x, y + 4) { mut v => words(mut v, "words", "In ${title(game)}", 18.0, viewer.look.VOICE, 0.0) },
+            .Later => at(mut v, "seek_later$i", x, y + 2) { mut v => words(mut v, "words", "Something in a later chapter of the story guide", 13.0, viewer.look.VOICE, 0.0) },
         }
-        s.find = .Some(move f)
+        y += highs[i]
     }
-    if s.picked != was {
-        s.playing = false
-        s.paused = false
-    }
-}
-
-/// Looks through all of them, and gives the first at or after where it began, or before that if there is none.
-fn Find.seek(mut f: Find) -> u64 {
-    f.hits = []
-    if f.text.is_empty() { return f.from }
-    for i in 0..f.words.len() { if f.words[i].contains(f.text) { f.hits.push(i) } }
-    for h in f.hits { if h >= f.from { return h } }
-    if f.hits.is_empty() { f.from } else { f.hits[0] }
-}
-
-/// The hit after `at`, or the one before; past either end it goes on from the other.
-fn Find.step(f: Find, at: u64, by: i64) -> u64 {
-    let count = f.hits.len()
-    if count == 0 { return at }
-    if by > 0 {
-        for h in f.hits { if h > at { return h } }
-        return f.hits[0]
-    }
-    for i in 0..count { if f.hits[count - 1 - i] < at { return f.hits[count - 1 - i] } }
-    f.hits[count - 1]
 }

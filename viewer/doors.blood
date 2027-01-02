@@ -225,6 +225,7 @@ fn walk_back(mut s: State) -> bool {
     if last.sheet { leave(mut s) }
     s.trail = move trail
     s.arrive = last.at
+    if last.seek { s.back_to_finds() }
     true
 }
 

@@ -139,6 +139,7 @@ export function open(module, files, screen, sounds, now, films, tunes, flows) {
       new Int32Array(e.memory.buffer, at >>> 0, 4).set(next)
       return 1
     },
+    page_games: () => screen.games?.(),
     page_failed(at, size) { failure = say(at, size) },
     page_stay(frame) {
       call = e.__indirect_function_table.get(frame)

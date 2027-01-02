@@ -55,7 +55,7 @@ priv fn State.plain_name(s: State, who: u64) -> str {
     if s.sort_in_scene(who) is .Some(k) { capital(k.name) } else { s.called_who(who) }
 }
 
-priv fn capital(text: str) -> str {
+fn capital(text: str) -> str {
     // A letter of several bytes stays as it is.
     if text.is_empty() || text.byte(0) >= 128 { return text.clone() }
     "${std.text.ascii_upper_str(text[..1].clone())}${text[1..]}"

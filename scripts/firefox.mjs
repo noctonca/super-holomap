@@ -17,7 +17,7 @@ const KEYS = { Enter: '\uE007', Escape: '\uE00C', Right: '\uE014', Left: '\uE012
  */
 export async function withPage({ game, shape, ratio = 2, limit = 50000, before, films = false }, work) {
   const under = (dir, path = '') => readdirSync(dir).flatMap(n => statSync(join(dir, n)).isDirectory() ? under(join(dir, n), `${path}${n}/`) : [path + n])
-  const names = under(game).filter(n => (films ? /\.(HQR|ILE|OBL|VOX|DOT|GOG|FLA|OGG|WAV|DAT|CUE|OPL|BIN|ISO|IMG)$/i : /^(?!.*VIDEO\.HQR$).*\.(HQR|ILE|OBL|VOX)$/i).test(n))
+  const wanted = from => under(from).filter(n => (films ? /\.(HQR|ILE|OBL|VOX|DOT|GOG|FLA|OGG|WAV|DAT|CUE|OPL|BIN|ISO|IMG)$/i : /^(?!.*VIDEO\.HQR$).*\.(HQR|ILE|OBL|VOX)$/i).test(n))
   const { url, close } = await served()
 
   const profile = mkdtempSync(join(tmpdir(), 'firefox-'))
@@ -56,17 +56,19 @@ export async function withPage({ game, shape, ratio = 2, limit = 50000, before, 
       if (exceptionDetails) throw Error(exceptionDetails.text)
       return result.value
     }
-    const choose = async () => {
+    // `folder` is what the user's folder is called.
+    const choose = async (from = game, folder = 'game') => {
+      const names = wanted(from)
       // An input of our own gets the files where they are on the disk, as the page's does from a user, and
       // then they are told where they are in the folder.
       const { result } = await ask('script.evaluate', { expression: `document.body.appendChild(Object.assign(document.createElement('input'), { type: 'file', multiple: true }))`, target: { context }, awaitPromise: false })
-      await ask('input.setFiles', { context, element: { sharedId: result.sharedId }, files: names.map(n => resolve(game, n)) })
+      await ask('input.setFiles', { context, element: { sharedId: result.sharedId }, files: names.map(n => resolve(from, n)) })
       await run(`(() => {
         const own = document.body.lastChild, files = [...own.files];
-        ${JSON.stringify(names)}.forEach((n, i) => Object.defineProperty(files[i], 'webkitRelativePath', { value: 'game/' + n }))
+        ${JSON.stringify(names)}.forEach((n, i) => Object.defineProperty(files[i], 'webkitRelativePath', { value: '${folder}/' + n }))
         own.remove()
         const input = document.getElementById('folder')
-        Object.defineProperty(input, 'files', { value: files })
+        Object.defineProperty(input, 'files', { value: files, configurable: true })
         input.dispatchEvent(new Event('change'))
       })()`)
       await opened(run)

@@ -19,7 +19,7 @@ struct Stage {
     sheet: viewer.render.Image
     cells: u64 = 0
     /// The set whose keys the band has, and that for whose open things it has them.
-    leaf: Option<(u64, Option<str>)> = .None
+    leaf: Vec<(str, str)> = []
     open_leaf: Vec<(str, str)> = []
     picked: Option<(u64, u64)> = .None
     room: Option<hqr.gallery.Room> = .None
@@ -158,9 +158,9 @@ fn refresh(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: S
     }
     let changed = false
     // One voice is said somewhere, and the next may not be.
-    let keys = (s.tab, s.said_where())
-    if g.leaf != .Some(keys.clone()) {
-        g.leaf = .Some(keys)
+    let keys = s.legend()
+    if g.leaf != keys {
+        g.leaf = move keys
         s.leaf_chips = send(mut sh, s.leaf_chips, chips(s.layout.band(), s.legend()))
         changed = true
     }

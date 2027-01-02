@@ -53,7 +53,7 @@ pub enum Msg {
     /// Opens the room, model or island this many further on in place of the one that is open.
     Beside(i64)
     /// Looks for a thing by its words.
-    Find(viewer.find.Key)
+    Search(Seeking)
     /// Goes to a place on the holomap.
     Tour(Tour)
     /// The people and things in a room, or none.
@@ -126,6 +126,8 @@ pub struct Step {
     /// The guide was asked for from here, and is closed by going back. `sheet` is that nothing was open.
     pub guide: bool = false
     pub sheet: bool = false
+    /// Going back there opens the list of what was found.
+    pub seek: bool = false
 }
 
 /// What `on` changes, and what `refresh` tells `draw` about the chosen picture.
@@ -280,7 +282,10 @@ pub struct State {
     pub labels: Vec<str> = []
     pub facts: Vec<(str, str)> = []
     /// What is being looked for.
-    pub find: Option<viewer.find.Find> = .None
+    pub seek: Option<Seek> = .None
+    /// All that can be found, once somebody looks for something, and the list that was gone on from.
+    pub finds: Vec<Findable> = []
+    searched: Option<Seek> = .None
     /// Once it is known: a set of bricks and a brick, how many rooms have it, and the first of them.
     pub built: Option<(u64, u64, u64, u64)> = .None
     pub back: ui.ImageId = ui.ImageId.none()
@@ -396,13 +401,13 @@ priv fn stop(mut s: State) {
 }
 
 /// Goes to another set, at what was chosen there last.
-priv fn open(mut s: State, set: u64) {
+fn open(mut s: State, set: u64) {
     s.tabs[s.tab].picked = s.picked
     for i in s.within(s.tabs[set].group) { s.tabs[i].latest = i == set }
     s.tab = set
     s.split()
     s.picked = s.tabs[set].picked
-    s.find = .None
+    s.seek = .None
     s.alert = false
     s.lent = false
     stop(mut s)

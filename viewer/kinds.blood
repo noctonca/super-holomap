@@ -130,6 +130,7 @@ priv fn facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
 }
 
 fn State.legend(s: State) -> Vec<(str, str)> {
+    if s.seek is .Some(_) { return SEEK_KEYS[..].to_vec() }
     if s.exploring && s.guide && s.words.is_empty() {
         let keys = GUIDE_KEYS[..].to_vec()
         if s.gains_at(s.guided()).any({ g => g.to is .Some(_) }) { keys.push(("1", "See")) }
@@ -148,12 +149,12 @@ fn State.legend(s: State) -> Vec<(str, str)> {
     if s.exploring && s.panel is .Some(_) { return if s.fly is .Some(_) { s.met_keys() } else { s.panel_keys() } }
     if s.exploring { return s.tabs[s.tab].open_legend() }
     let out: Vec<(str, str)> = []
+    if s.from_finds() { out.push(("Esc", "Found")) }
     if s.has_inside() { out.push(("Enter", "Open")) }
     if s.rooms_of() is .Some(_) { out.push(("Enter", "Room")) }
     if s.tabs[s.tab].animated || s.in_sounds() { out.push(("P", "Play")) }
     if s.said_where() is .Some(word) { out.push(("R", word)) }
     if s.in_pictures() { out.push(("B", if s.light { "Dark" } else { "Light" })) }
-    if s.findable() { out.push(("/", "Find")) }
     out.push(("PgDn", "Page"))
     out.push(("PgUp", ""))
     out.push(("<>", "Move"))

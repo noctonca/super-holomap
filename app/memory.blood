@@ -1,4 +1,4 @@
-/// The folder that was chosen the last time, in a small file where the system keeps such things.
+/// The folders that were chosen the last time, one for each game at most, in a small file where the system keeps such things.
 namespace app.memory
 
 const FILE: str = "folder.txt"
@@ -11,20 +11,20 @@ fn place() -> Option<str> needs { std.sys.Env } {
     .Some("$base$below/Super Holomap")
 }
 
-/// What `keep` wrote. Whether that folder is still there is for others to see.
-fn recall(place: str) -> Option<str> needs { std.sys.Fs } {
-    let dir = std.sys.Fs.read_text("$place/$FILE") catch {
-        std.sys.IoError { .. } => return .None,
-        std.Malformed { .. } => return .None,
+/// What `keep` wrote. Whether those folders are still there is for others to see.
+fn recall(place: str) -> Vec<str> needs { std.sys.Fs } {
+    let all = std.sys.Fs.read_text("$place/$FILE") catch {
+        std.sys.IoError { .. } => return [],
+        std.Malformed { .. } => return [],
     }
-    if dir.is_empty() { .None } else { .Some(dir) }
+    all.lines().filter({ l => !l.is_empty() })
 }
 
-/// False if it couldn't be written.
-fn keep(place: str, dir: str) -> bool needs { std.sys.Fs } {
+/// A line for each. False if it couldn't be written.
+fn keep(place: str, dirs: Vec<str>) -> bool needs { std.sys.Fs } {
     try {
         std.sys.Fs.make_dir_all(place)?
-        std.sys.Fs.write("$place/$FILE", std.bytes.of_str(dir))?
+        std.sys.Fs.write("$place/$FILE", std.bytes.of_str(std.text.join(dirs, "\n")))?
         true
     } catch { std.sys.IoError { .. } => false }
 }

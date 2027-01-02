@@ -9,6 +9,8 @@ pub const HEIGHT: u64 = 710
 const MARGIN: u64 = 20
 /// A button beside the titles.
 const SIDE: u64 = 112
+const SEARCH: u64 = 84
+const GAMES: u64 = 76
 /// Between the sheet and what is beside it, and between boxes above each other.
 const BESIDE: u64 = 16
 const BELOW: u64 = 8
@@ -56,10 +58,15 @@ priv fn Layout.body(l: Layout) -> u64 { l.height - TOP - BELOW - ROW - BESIDE - 
 pub fn Layout.per_page(l: Layout) -> u64 { l.columns * l.rows }
 
 /// The games over the sets: one title, or two with the key that switches between them.
-pub fn Layout.titles(l: Layout) -> viewer.look.Area { viewer.look.Area { x: MARGIN + SIDE + BELOW, y: 6, w: l.width - 2 * (MARGIN + SIDE + BELOW), h: 36 } }
+pub fn Layout.titles(l: Layout) -> viewer.look.Area { viewer.look.Area { x: MARGIN + SEARCH + GAMES + 2 * BELOW, y: 6, w: l.width - 2 * (MARGIN + SEARCH + GAMES + 2 * BELOW), h: 36 } }
 
 /// At the left of the titles, whatever is open: the guide.
 pub fn Layout.guide(l: Layout) -> viewer.look.Area { viewer.look.Area { x: MARGIN, y: 10, w: SIDE, h: 28 } }
+
+/// At the right of them: the search, and which copies of the games are open.
+pub fn Layout.games(l: Layout) -> viewer.look.Area { viewer.look.Area { x: l.width - MARGIN - GAMES, y: 10, w: GAMES, h: 28 } }
+
+pub fn Layout.search(l: Layout) -> viewer.look.Area { viewer.look.Area { x: l.width - MARGIN - GAMES - BELOW - SEARCH, y: 10, w: SEARCH, h: 28 } }
 
 pub fn Layout.switch(l: Layout) -> viewer.look.Area { viewer.look.Area { x: l.width / 2 - 24, y: 14, w: 48, h: 20 } }
 

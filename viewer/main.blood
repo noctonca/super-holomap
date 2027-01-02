@@ -72,6 +72,12 @@ pub fn Show.wait(mut p: Show) -> bool needs { ui.WindowHost } {
     p.sh.poll_inputs_with(if p.s.gliding() { GLIDE_WAIT_MS } else { WAIT_MS }, mut p.events, mut p.w, mut p.s, ui.OutlineText {}, draw, on) && !p.s.elsewhere
 }
 
+/// Whether other games were asked for since the last time. For a host that has its own way to choose them.
+pub fn Show.asks_games(mut p: Show) -> bool { std.mem.replace(mut p.s.elsewhere, false) }
+
+/// Whether something is being looked for, when letters are no keys.
+pub fn Show.seeks(p: Show) -> bool { p.s.seek is .Some(_) }
+
 /// Takes one thing the user did, or that time went by, from a host that doesn't wait.
 pub fn Show.take(mut p: Show, ev: ui.engine.HostEvent) {
     if ui.engine.route_event_tick_with(ev, mut p.w, mut p.s, draw, on) { let _ = ui.engine.dispatch_host_event_with(ev, mut p.w, mut p.s, draw, on) }

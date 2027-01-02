@@ -9,7 +9,7 @@ scripts/page.sh
 cp LICENSE build/page/LICENSE.txt
 touch build/page/.nojekyll
 # A page is made of these files and no others, so nothing that was left in the folder goes along.
-files=".nojekyll BLOOD-LICENSE.txt LIBSMACKER-LICENSE.txt LICENSE.txt OFL.txt OPL3-LICENSE.txt ZillaSlab-Bold.ttf core.js desk.js disc.js files.js films.js films.wasm index.html toolkit.js tunes.js tunes.wasm viewer.js viewer.wasm"
+files=".nojekyll BLOOD-LICENSE.txt LIBSMACKER-LICENSE.txt LICENSE.txt OFL.txt OPL3-LICENSE.txt ZillaSlab-Bold.ttf core.js desk.js disc.js files.js films.js films.wasm index.html shelf.js toolkit.js tunes.js tunes.wasm viewer.js viewer.wasm"
 for f in $(git ls-files web/page); do
     case " $files " in *" ${f##*/} "*) ;; *) echo "$f isn't in the list of what is published." >&2; exit 1;; esac
 done

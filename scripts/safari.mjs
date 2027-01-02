@@ -46,7 +46,7 @@ export async function withPage({ game, shape, limit = 120000 }, work) {
     await work({
       run,
       choose: async () => {
-        const [x, y] = JSON.parse(await run(`(() => { const b = document.querySelector('label').getBoundingClientRect(); return JSON.stringify([b.x + b.width / 2, b.y + b.height / 2]) })()`))
+        const [x, y] = JSON.parse(await run(`(() => { const b = document.getElementById('choose').getBoundingClientRect(); return JSON.stringify([b.x + b.width / 2, b.y + b.height / 2]) })()`))
         await mouse('down', [x, y])
         await mouse('up', [x, y])
         await opened(run)

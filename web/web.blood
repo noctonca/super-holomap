@@ -49,6 +49,8 @@ pub shareable extern service Page {
     /// How many moments have been played, or -1 while it doesn't play.
     fn flow_at(flow: u32) -> f64 = "page_flow_at"
     fn flow_close(flow: u32) = "page_flow_close"
+    /// The user wants to see which copies are open, or others.
+    fn games() = "page_games"
     /// Why nothing can be shown.
     fn failed(text: [u8]) = "page_failed"
     /// Keeps `frame`, to call it for every frame, and never returns: the viewer lives on this call's stack.
@@ -246,12 +248,19 @@ priv fn show() needs { Page, ui.WindowHost, std.sys.Fs, std.sys.Clock, speaker.S
     if std.sys.Fs.exists("/1/LBA_GRI.HQR")? { dirs.push("/1") }
     if std.sys.Fs.exists("/2/LBA_BKG.HQR")? { dirs.push("/2") }
     let opened = viewer.open_state(dirs, [])?
+    opened.0.reopens = true
     let picture = viewer.menu_picture(dirs)
     let show = viewer.Show.open(move opened.0, move opened.1, move picture, "Zilla Slab")?
     let _ = Page.stay { count =>
         let next: [i32; 4] = [0, 0, 0, 0]
         let t_ns = Page.now()
-        while Page.event(mut next) { show.take(ui.engine.HostEvent { kind: next[0].to_u32(), mods: next[1].to_u32(), a: next[2], b: next[3], t_ns }) }
+        while Page.event(mut next) {
+            let before = show.seeks()
+            show.take(ui.engine.HostEvent { kind: next[0].to_u32(), mods: next[1].to_u32(), a: next[2], b: next[3], t_ns })
+            // The keys are those of the last frame, and the next letter may be here already.
+            if show.seeks() != before { show.frame() }
+        }
+        if show.asks_games() { Page.games() }
         show.take(ui.engine.HostEvent { kind: ui.engine.EV_TICK, mods: 0, a: 0, b: 0, t_ns })
         show.frame()
         count

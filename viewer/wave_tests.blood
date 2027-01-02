@@ -166,10 +166,7 @@ test "a long voice's words come in pieces, all of them, and move on as it plays"
     assert w.says(s) == "...eight nine! Ten eleven"
     s.playing = false
     s.tabs[0].words = [text]
-    say(mut s, .Find(.Begin))
-    say(mut s, .Find(.Letter('x')))
-    say(mut s, .Find(.Rub))
-    for c in "nine".chars() { say(mut s, .Find(.Letter(c))) }
+    s.searched = .Some(viewer.Seek { text: "nine" })
     assert w.says(s) == "...eight nine! Ten eleven"
 }
 

@@ -59,8 +59,15 @@ the same for an open room, model, screen or island. A film is drawn ten seconds 
 `--size 1728x1080` before either makes the picture as large as such a window.
 
 Without a folder on its command line the viewer asks for one, and opens it by itself from then on. If no game is in it any more it says so and
-asks again. O chooses another. The choice is kept in `~/Library/Application Support/Super Holomap/folder.txt`, or `%APPDATA%\Super Holomap\folder.txt`
-on Windows. A folder on the command line is only for that time. The web page can't remember: a browser gives it the files for one visit.
+asks again. O chooses a folder more: a game that isn't open is added, and another copy of one that is takes its place, while the other game stays. The folders are kept, one in each line, in `~/Library/Application Support/Super Holomap/folder.txt`, or `%APPDATA%\Super Holomap\folder.txt`
+on Windows. A folder on the command line is only for that time. The web page remembers if it is
+asked to ([web.md](web.md)).
+
+`/` or the button Search looks through both games from anywhere: everybody with a name in each scene, rooms and islands, models, sprites and pictures,
+films, music and sounds, the steps of the story, and the words of all voices. What fits best comes first: the whole name, its beginning, a word's
+beginning, any part of it, and then all the words in any order. The open game is above the other, and each group has its best three and how many
+more there are; what is said is only counted beside anything else. Up and Down choose, Page Up and Down go from group to group, and Enter or a click
+goes there, from where Escape comes back to the list. Of a later chapter than the guide's it says only that there is something.
 
 F goes to full screen and back. A larger window shows more pictures, somewhat larger, and more of the room
 or island that is open; it can't be made smaller than 1024 by 710 points. In a window wider than about 1540

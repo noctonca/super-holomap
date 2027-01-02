@@ -20,7 +20,7 @@ layer Diary.Told(answers: str): Diary {
 
 layer Chooser.Told: Chooser needs { Diary } {
     fn ask(title: str) -> Option<str> fails { viewer.Refused, std.sys.IoError } {
-        Diary.write("asks: ${title.replace(ASK, "ASK")}")
+        Diary.write("asks: ${title.replace(ASK_MORE, "MORE").replace(ASK, "ASK")}")
         let answer = Diary.next()
         if answer.is_empty() { .None } else { .Some(answer) }
     }
@@ -28,11 +28,13 @@ layer Chooser.Told: Chooser needs { Diary } {
 
 const PLACE: str = "/home/Super Holomap"
 
-/// Opens with folders `/a` and `/b` that have a game and `/c` that has none.
+/// Opens with folders `/a` and `/b` that have LBA2, `/old` that has LBA1 and `/c` that has none.
 priv fn told(given: [str], kept: str) -> (str, str) needs { std.sys.Fs, std.sys.Stdio, Chooser, Diary } {
     for dir in ["/a", "/b", "/c"] { let _ = try std.sys.Fs.make_dir_all(dir) }
     for dir in ["/a", "/b"] { let _ = try std.sys.Fs.write("$dir/LBA_BKG.HQR", [0]) }
-    if !kept.is_empty() { let _ = app.memory.keep(PLACE, kept) }
+    let _ = try std.sys.Fs.make_dir_all("/old")
+    let _ = try std.sys.Fs.write("/old/LBA_GRI.HQR", [0])
+    if !kept.is_empty() { let _ = app.memory.keep(PLACE, kept.split("|")) }
     let end = try {
         let search = Search { given: given.to_vec(), place: .Some(PLACE) }
         let last = "none chosen"
@@ -49,7 +51,7 @@ priv fn told(given: [str], kept: str) -> (str, str) needs { std.sys.Fs, std.sys.
         viewer.Refused { text } => text,
         std.sys.IoError { path, .. } => path,
     }
-    ("${Diary.all()}\n$end", app.memory.recall(PLACE) ?? "")
+    ("${Diary.all()}\n$end", std.text.join(app.memory.recall(PLACE), "|"))
 }
 
 test "the first time it asks, and remembers what was chosen" {
@@ -79,7 +81,7 @@ test "whoever would rather not choose keeps what was remembered" {
 
 test "another folder can be asked for while one is open, or not after all" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told("O|/b|O||"), Chooser.Told } {
-        assert told([], "/a") == ("shows: /a\nasks: ASK\nshows: /b, new\nasks: ASK\nshows: /b\nclosed", "/b")
+        assert told([], "/a") == ("shows: /a\nasks: MORE\nshows: /b, new\nasks: MORE\nshows: /b\nclosed", "/b")
     }
 }
 
@@ -89,5 +91,19 @@ test "a folder that is given isn't remembered, and one without a game is refused
     }
     provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told(""), Chooser.Told } {
         assert told(["/c"], "/b") == ("\nNo archives of Little Big Adventure 1 or 2 in /c", "/b")
+    }
+}
+
+test "a folder with the other game adds it, and another copy takes the place of the one before" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told("O|/old|O|/b|O|/c||"), Chooser.Told } {
+        let none = "No archives of Little Big Adventure 1 or 2 in"
+        assert told([], "/a") == ("shows: /a\nasks: MORE\nshows: /old /a, new\nasks: MORE\nshows: /b /old, new\nasks: MORE\nasks: $none /c. MORE\nshows: /b /old\nclosed", "/b|/old")
+    }
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told(""), Chooser.Told } {
+        assert told([], "/b|/old") == ("shows: /b /old\nclosed", "/b|/old")
+    }
+    // One of them is gone: the other still opens.
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Diary.Told(""), Chooser.Told } {
+        assert told([], "/gone|/old") == ("shows: /old\nclosed", "/gone|/old")
     }
 }

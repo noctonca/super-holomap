@@ -227,6 +227,9 @@ export function flows(make, now) {
       one.context.close().catch(() => {})
       all.delete(id)
     },
+    /** Nothing is heard until it is called again, without the program knowing. */
+    rest(still) { for (const { on, context } of all.values()) if (on) (still ? context.suspend() : context.resume()).catch(() => {}) },
+    end() { for (const id of [...all.keys()]) this.close(id) },
     /** The user did something, after which a browser may let sound be heard. */
     again() { refused = false },
   }

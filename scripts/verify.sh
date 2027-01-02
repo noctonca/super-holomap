@@ -344,6 +344,7 @@ player() {
 page() {
     [ -f build/page/viewer.wasm ] || { echo "SKIPPED: the web page, not built"; return 0; }
     node scripts/page_test.mjs $games
+    node scripts/keep_test.mjs "$ASSETS/lba2-gog-dosbox" "$ASSETS/lba1-gog-dosbox" "$ASSETS/lba2-gog-classic" | grep -v '^open'
 }
 page_music() {
     [ -f build/page/tunes.wasm ] || { echo "SKIPPED: the web page's music, not built"; return 0; }

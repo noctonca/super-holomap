@@ -7,7 +7,8 @@ islands, open up the rooms, watch the characters move, and play the sounds, voic
 ![The holomap and an island's plan, Citadel Island from the air, Twinsen's house and out by a door, people walking in Esmer Base, what a clerk is told to say, the films, and LBA1's holomap and somebody on their way](docs/super-holomap.gif)
 
 **[Open it in your browser](https://noctonca.github.io/super-holomap/)** and choose your game's folder, the one with
-`RESS.HQR` in it or one above it. Your files stay on your computer: the page reads them there and sends nothing. It
+`RESS.HQR` in it or one above it. Your files stay on your computer: the page reads them there and sends nothing.
+With a tick it keeps them in the browser for the next time, and **Games** adds the other game or another copy. It
 runs in Firefox, Chrome and Safari. There are also programs [to download](#downloading-it) for macOS and Windows, or you can [build it](#building-it).
 
 No game files are included. You need either game, or both; the GOG releases and LBA2's demo work. The programs also read
@@ -43,7 +44,8 @@ things in it, who live there by their scripts, and its ways out lead on to the n
 | **Arrows**, **Page Up**, **Page Down** | Choose |
 | **Enter**, **Escape** | Open, and go back |
 | **,** and **.** | With something open, the one before and the next |
-| **/** | Find a voice by its words, or an island or sound by its name |
+| **/** | From anywhere, search both games: people, places, things, films, music, the story and what is said. **Escape** comes back to what was found |
+| **O** | Add the other game, or open another copy of one |
 | **P** | Play or stop; over an island, circle; in a room, let people live or put them back |
 | **W** | In a room or over an island, put Twinsen there or take him away; **Q** and **E** turn him, **A** is the action key |
 | **Left**, **Right**, **Space** | In a film or a piece of music, 5 seconds back or on, and pause |
@@ -62,7 +64,7 @@ In something open, drag or use the arrow keys to move, turn or fly, and **+** an
 Down take a room apart by its layers, go through a model's animations, or rise and sink over an island. **[** and
 **]** cut a room open from the front. In a room, **D** marks a way out and
 Enter goes through it, or click it. Click somebody, or press **S**, to read their scripts in words and start their tracks. What they say there can be clicked to hear it, and **V** plays the next line. **T** takes the people out, and **H** adds those the game hides. All but the doors and **H** is the same over an island.
-The keys named in the band below can be clicked too, so the mouse does most things. Only by key are, among others, finding by name with `/`, cutting a room open, **H** and **C**.
+The keys named in the band below can be clicked too, so the mouse does most things. Only by key are, among others, cutting a room open, **H** and **C**.
 [More about each](docs/viewer.md).
 
 ## For AI agents
@@ -106,7 +108,7 @@ build tools for C++ ([more](https://github.com/anomalyco/blood/blob/v0.0.30/docs
 ```sh
 mkdir -p build/fonts && cp viewer/fonts/ZillaSlab-Bold.ttf build/fonts/
 blood build app.main -o build/viewer
-build/viewer PATH/TO/YOUR/GAME    # or no folder: it asks once, and remembers
+build/viewer PATH/TO/YOUR/GAME    # or no folder: it asks once, and remembers; O adds another
 scripts/page.sh                   # the web page, in build/page; needs LLVM's wasm-ld
 ```
 

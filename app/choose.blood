@@ -2,6 +2,8 @@
 namespace app
 
 const ASK: str = "Choose the folder with your Little Big Adventure files. It can hold one game or both."
+/// The same while a game is open.
+const ASK_MORE: str = "Choose a folder with another game to add it, or with another copy of one to open that instead."
 const ASK_NS: u64 = 3_600_000_000_000
 
 /// Asks for a folder in the system's own window. `.None` if the user would rather not.
@@ -47,11 +49,12 @@ fn Search.next(mut p: Search) -> Option<(Vec<str>, str)> needs { std.sys.Fs, std
     if !p.begun {
         p.begun = true
         p.dirs = p.given.clone()
-        if p.dirs.is_empty() { if p.place is .Some(at) { if app.memory.recall(at) is .Some(dir) { p.dirs.push(dir) } } }
+        if p.dirs.is_empty() { if p.place is .Some(at) { p.dirs = app.memory.recall(at) } }
     }
     loop {
         let chosen = p.dirs.is_empty()
         if chosen {
+            if p.title == ASK && !p.before.is_empty() { p.title = ASK_MORE }
             match Chooser.ask(p.title)? {
                 .Some(dir) => p.dirs.push(dir)
                 .None if !p.before.is_empty() => {
@@ -61,7 +64,8 @@ fn Search.next(mut p: Search) -> Option<(Vec<str>, str)> needs { std.sys.Fs, std
                 .None => return .None
             }
         }
-        let games: Vec<str> = viewer.find_games(p.dirs) catch {
+        // A chosen folder's games go before those that are open, which stay if it has none of that game.
+        let games: Vec<str> = try { if p.given.is_empty() || chosen { p.gather(chosen)? } else { viewer.find_games(p.dirs)? } } catch {
             viewer.Refused { text } => {
                 p.refuse(text)?
                 p.dirs = []
@@ -69,16 +73,48 @@ fn Search.next(mut p: Search) -> Option<(Vec<str>, str)> needs { std.sys.Fs, std
             }
         }
         p.title = ASK
-        let kept = if chosen && p.place is .Some(at) { app.memory.keep(at, p.dirs[0]) } else { false }
-        return .Some((games, if kept { "This folder opens by itself from now on. O chooses another." } else { "" }))
+        let kept = if chosen && p.place is .Some(at) { app.memory.keep(at, p.dirs) } else { false }
+        return .Some((games, if kept { "It opens by itself from now on. O adds another game, or another copy." } else { "" }))
     }
+}
+
+/// The games in the folders, for each the first folder that has it, and only those folders from now on. What is open is there after the
+/// chosen folder. It fails if the first, or a chosen one, has no game.
+priv fn Search.gather(mut p: Search, chosen: bool) -> Vec<str> needs { std.sys.Fs } fails { viewer.Refused } {
+    let (games, used, have): (Vec<str>, Vec<str>, Vec<u64>) = ([], [], [])
+    let why = ""
+    let all = p.dirs.clone()
+    if chosen { for b in p.before { if !all.contains(b) { all.push(b.clone()) } } }
+    for i in 0..all.len() {
+        let found = viewer.find_games([all[i].clone()]) catch {
+            viewer.Refused { text } => {
+                if chosen && i == 0 { fail viewer.Refused { text } }
+                if why.is_empty() { why = text }
+                []
+            }
+        }
+        let some = false
+        for dir in found {
+            let game = viewer.game_of(dir)
+            if have.contains(game) { continue }
+            have.push(game)
+            games.push(dir.clone())
+            some = true
+        }
+        if some { used.push(all[i].clone()) }
+    }
+    if games.is_empty() { fail viewer.Refused { text: why } }
+    // A folder that is away for now, such as on a drive that isn't plugged in, stays remembered: only a choice is written down.
+    p.dirs = used
+    games
 }
 
 /// These games couldn't be opened, which is said when it asks again. Whoever gave the folder is told instead.
 fn Search.refuse(mut p: Search, text: str) needs { std.sys.Stdio } fails { viewer.Refused } {
     if !p.given.is_empty() && p.before.is_empty() { fail viewer.Refused { text: text.clone() } }
     std.sys.Stdio.eprintln("viewer: $text")
-    p.title = if text.ends_with(".") { "$text $ASK" } else { "$text. $ASK" }
+    let ask = if p.before.is_empty() { ASK } else { ASK_MORE }
+    p.title = if text.ends_with(".") { "$text $ask" } else { "$text. $ask" }
 }
 
 /// These are open now.

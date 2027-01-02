@@ -1,97 +1,132 @@
-namespace viewer.find
+namespace viewer
 
-priv fn state() -> viewer.State {
+/// Voices of LBA1 and models of LBA2, and nobody's scenes.
+priv fn finding() -> State {
     let words: Vec<str> = ["Good day.", "The Book of Bù, Twinsen!", "", "Don't trust Dr. FunFrock", "A good Dino-Fly", "FunFrock's fort"]
-    viewer.State { tabs: [viewer.Tab { name: "LBA1 voices", title: "Voices", kind: .Sounds, count: 6, words: move words }, viewer.Tab { name: "LBA1 bricks", count: 50 }] }
+    let models: Vec<str> = ["Zoé", "Twinsen", "Dino-Fly", "Dino-Fly with a saddle", "Green Dino-Fly", "Dino-Fly's egg", "Zoéle"]
+    State { tabs: [
+        Tab { game: 1, name: "LBA1 voices", title: "Voices", kind: .Sounds, group: .Sounds, count: 6, words: move words },
+        Tab { game: 1, name: "LBA1 bricks", title: "Bricks", count: 50 },
+        Tab { game: 2, name: "LBA2 models", title: "Models", kind: .Models, group: .Models, count: 7, words: move models },
+    ], picked: 2 }
 }
 
-priv fn typed(mut s: viewer.State, text: str) { for c in text.chars() { press(mut s, .Letter(c)) } }
+priv fn looks_for(mut s: State, text: str) {
+    seeks(mut s, .Begin)
+    for c in text.chars() { seeks(mut s, .Letter(c)) }
+}
+
+/// The rows as somebody reads them.
+priv fn read_rows(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(k) = s.seek else { return out }
+    for r in k.rows {
+        out.push(match r {
+            .Head(sort) => "# ${SORTS[sort]}",
+            .Game(game) => "= ${title(game)}",
+            .Hit(i) => s.finds[i].name.clone(),
+            .More(_, _, count) => "+$count",
+            .Later => "later",
+        })
+    }
+    out
+}
 
 test "text is folded to what someone would type" {
     assert fold("The Book of BÙ, l'été!") == " the book of bu lete "
     assert fold("Dino-Fly... 10") == " dino fly 10 " && fold("...") == " " && fold("Straße") == " strase "
 }
 
-test "typing goes to the first that has the words, and Enter round the rest" {
-    let s = state()
-    s.picked = 1
-    s.playing = true
-    press(mut s, .Begin)
-    assert s.picked == 1 && s.playing
-    typed(mut s, "funfrock")
-    assert s.picked == 3 && !s.playing
-    let .Some(f) = s.find else { fail viewer.Refused { text: "not finding" } }
-    assert f.says(3) == "Find \"funfrock\": 1 of 2. Enter goes to the next, Esc ends."
-    assert f.has("FUNFROCK!") && !f.has("Fun frock")
-    press(mut s, .Step(1))
-    assert s.picked == 5
-    press(mut s, .Step(1))
-    assert s.picked == 3
-    press(mut s, .Step(-1))
-    assert s.picked == 5
-    press(mut s, .End)
-    assert s.find is .None && s.picked == 5
+test "the whole name fits best, then how it begins, then a word, then anywhere, and then the words apart" {
+    let all: [(str, Option<u64>); 7] = [("Zoé", .Some(0)), ("Zoé's car", .Some(1)), ("With Zoé", .Some(2)), ("Azoe", .Some(3)), ("Zo", .None), ("", .None), ("Ze zo e", .None)]
+    for one in all { assert fits(fold(one.0), "zoe") == one.1 }
+    assert fits(fold("Grobo in a green coat"), "green grobo") == .Some(4) && fits(fold("Grobo in a green coat"), "red grobo") is .None
+    assert fits(" zoe ", " ") is .None && fits(" zoe ", "zoe ") == .Some(0)
 }
 
-test "what isn't there leaves the choice, and taking letters back finds again" {
-    let s = state()
-    s.picked = 4
-    press(mut s, .Begin)
-    typed(mut s, "good  dax")
-    let .Some(f) = s.find else { fail viewer.Refused { text: "not finding" } }
-    assert f.text == "good dax" && f.hits.is_empty() && s.picked == 4
-    press(mut s, .Step(1))
-    assert s.picked == 4
-    // "good d" is in both; it began at the later one.
-    press(mut s, .Rub)
-    press(mut s, .Rub)
-    assert s.picked == 4
-    press(mut s, .Letter('a'))
-    assert s.picked == 0
-    for _ in 0..20 { press(mut s, .Rub) }
-    assert s.picked == 4
+test "this game comes first, the best few of each group, and what is said beside them is only counted" {
+    let s = finding()
+    looks_for(mut s, "dino fly")
+    // LBA1 is open, where nothing but a voice has it, so that is shown.
+    assert read_rows(s) == ["# What is said", "A good Dino-Fly", "= Little Big Adventure 2", "# Things", "Dino-Fly", "Dino-Fly with a saddle", "Dino-Fly's egg", "Green Dino-Fly"]
+    s.tab = 2
+    looks_for(mut s, "dino fly")
+    assert read_rows(s) == ["# Things", "Dino-Fly", "Dino-Fly with a saddle", "Dino-Fly's egg", "Green Dino-Fly", "= Little Big Adventure", "# What is said", "+1"]
+    looks_for(mut s, "no such thing")
+    assert read_rows(s).is_empty()
+    seeks(mut s, .Go)
+    assert s.seek is .Some(_)
 }
 
-test "a set without words can't be looked through" {
-    let s = state()
-    s.tab = 1
-    press(mut s, .Begin)
-    assert s.find is .None
-    press(mut s, .Letter('a'))
-    assert s.find is .None
+test "what has more opens alone, and Escape leads back to all, and then closes" {
+    let s = finding()
+    s.tab = 2
+    // Nothing but voices have it, so they are shown at once.
+    looks_for(mut s, "funfrock")
+    assert read_rows(s) == ["= Little Big Adventure", "# What is said", "FunFrock's fort", "Don't trust Dr. FunFrock"]
+    looks_for(mut s, "dino fly")
+    assert read_rows(s).len() == 8
+    seeks(mut s, .Group(1))
+    assert s.seek is .Some(k) && k.rows[k.at] is .More(1, _, 1)
+    seeks(mut s, .Go)
+    assert read_rows(s) == ["= Little Big Adventure", "# What is said", "A good Dino-Fly"]
+    assert s.seek is .Some(k) && k.at == 2
+    seeks(mut s, .End)
+    assert read_rows(s).len() == 8
+    seeks(mut s, .End)
+    assert s.seek is .None && s.tab == 2
+}
+
+test "a find is gone to, in the other game too, and going back gives the list and the sheet as they were" {
+    let s = finding()
+    looks_for(mut s, "dino fly")
+    for _ in 0..3 { seeks(mut s, .Row(1)) }
+    seeks(mut s, .Row(-1))
+    assert s.seek is .Some(k) && k.rows[k.at] is .Hit(i) && s.finds[i].name == "Dino-Fly with a saddle"
+    seeks(mut s, .Go)
+    assert s.seek is .None && (s.tab, s.picked, s.exploring) == (2, 3, true)
+    go_back(mut s)
+    assert (s.tab, s.picked, s.exploring) == (0, 2, false) && s.seek is .Some(k) && k.text == "dino fly" && k.at == 5
+    // A voice is chosen in its sheet, from where Escape leads back as well.
+    seeks(mut s, .To(1))
+    assert (s.tab, s.picked, s.exploring) == (0, 4, false) && s.from_finds() && s.legend().contains(("Esc", "Found"))
+    go_back(mut s)
+    assert s.seek is .Some(_) && s.picked == 2
+}
+
+test "what the story has in a later chapter isn't told, only that there is something" {
+    let s = finding()
+    s.finds = [
+        Findable { game: 1, sort: STORY, name: "Now", about: "", to: .Step(0), plain: " zoe is here ", chapter: .Some(0) },
+        Findable { game: 1, sort: STORY, name: "Then", about: "", to: .Step(31), plain: " zoe is a clone ", chapter: .Some(15) },
+    ]
+    looks_for(mut s, "zoe")
+    assert read_rows(s) == ["# In the story", "Now", "later"]
+    s.guides[0] = 31
+    looks_for(mut s, "zoe")
+    assert read_rows(s) == ["# In the story", "Now", "Then"]
 }
 
 /// Input, then a new frame, as in the viewer's own tests.
-priv fn act(mut s: viewer.State, mut w: ui.Scene<viewer.Msg>, mut sh: ui.FakeShell, inputs: [ui.Input]) {
+priv fn types(mut s: State, mut w: ui.Scene<Msg>, mut sh: ui.FakeShell, inputs: [ui.Input]) {
     for ev in inputs {
-        w.input_with(mut s, ev, viewer.draw, viewer.on)
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, viewer.draw)
+        w.input_with(mut s, ev, draw, on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     }
 }
 
-test "while finding, P, F and 2 are letters, and another set ends it" {
-    let s = state()
-    let w = ui.Scene.open<viewer.Msg>(1024, 1024.0, 710.0)
+test "while it is open P, F and 2 are letters, a mark is a space, and another set ends it" {
+    let s = finding()
+    let w = ui.Scene.open<Msg>(1024, 1024.0, 710.0)
     let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, viewer.draw)
-    act(mut s, mut w, mut sh, [.Key { key: .Char { ch: '/' } }, .Key { key: .Char { ch: 'f' } }, .Key { key: .Char { ch: 'p' } }, .Key { key: .Char { ch: '2' } }, .Key { key: .Space }])
-    let .Some(f) = s.find else { fail viewer.Refused { text: "not finding" } }
-    assert f.text == "fp2 " && s.tab == 0 && !s.playing && sh.fullscreens == 0
-    // So are the other tabs' keys, and a mark is a space.
-    for c in "rbh,b.h".chars() { act(mut s, mut w, mut sh, [.Key { key: .Char { ch: c } }]) }
-    let .Some(f) = s.find else { fail viewer.Refused { text: "not finding" } }
-    assert f.text == "fp2 rbh b h" && s.picked == 0
-    act(mut s, mut w, mut sh, [.Key { key: .Backspace }, .Key { key: .Escape }, .Key { key: .Char { ch: '/' } }])
-    assert s.find is .Some(_)
-    let _ = viewer.on(mut s, .Open(1), ui.Cmds.new())
-    assert s.find is .None && s.tab == 1
-}
-
-test "what is found plays, also if what was chosen before was held" {
-    let s = state()
-    s.paused = true
-    press(mut s, .Begin)
-    assert s.paused
-    typed(mut s, "fort")
-    assert s.picked == 5 && !s.paused
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    types(mut s, mut w, mut sh, [.Key { key: .Char { ch: '/' } }, .Key { key: .Char { ch: 'f' } }, .Key { key: .Char { ch: 'p' } }, .Key { key: .Char { ch: '2' } }, .Key { key: .Space }])
+    assert s.seek is .Some(k) && k.text == "fp2 " && s.tab == 0 && !s.playing && sh.fullscreens == 0
+    for c in "rbh,b.h".chars() { types(mut s, mut w, mut sh, [.Key { key: .Char { ch: c } }]) }
+    assert s.seek is .Some(k) && k.text == "fp2 rbh b h" && s.picked == 2
+    types(mut s, mut w, mut sh, [.Key { key: .Backspace }, .Key { key: .Escape }])
+    assert s.seek is .None
+    types(mut s, mut w, mut sh, [.Key { key: .Char { ch: '/' } }])
+    let _ = on(mut s, .Open(1), ui.Cmds.new())
+    assert s.seek is .None && s.tab == 1
 }

@@ -8,6 +8,12 @@ pub fn find_games(dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Refus
     found
 }
 
+/// Which game is in this folder, 1 or 2, or 0 without one.
+pub fn game_of(dir: str) -> u64 needs { std.sys.Fs } {
+    let found = (try hqr.gallery.game_in(dir)).ok() ?? .None
+    if found is .Some(g) { g.0 } else { 0 }
+}
+
 /// The sets of the games in these folders. `scenes` has names for LBA2's rooms. What one lacks of its films, its music and its
 /// voices can come from another copy in `around`, the folders that the user chose.
 pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>, around: Vec<str> = []) -> (State, Vec<hqr.gallery.Set>) needs { std.sys.Fs, player.Player, music.Music } fails { Refused, std.sys.IoError } {

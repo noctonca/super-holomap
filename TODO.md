@@ -1,6 +1,5 @@
 # To do next
 
-- A search over everything of both games at once: `/` everywhere, people, places, things, films, and what is said, in groups, and Escape back to what was found. [ux.md](docs/ux.md) has the rules for it.
 - What [ux.md](docs/ux.md) marks as not yet so.
 - What some of LBA2's sprites are, which `kind.blood` leaves out.
 - A click on something that comes and goes with the story could say which variable it is, as `uses` tells.

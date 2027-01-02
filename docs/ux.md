@@ -17,7 +17,7 @@ A change that breaks a rule changes the rule here too, with the reason, or doesn
 - **The fan knows names, not numbers.** The name of a thing comes first and whole; slots, scenes, sample rates and sizes come after it. *Reason:* nobody
   remembers "scene 49". *Check:* eye; page, that the name of an open room isn't cut at 1024 by 710. **Not yet.**
 - **Mouse and keys, each alone.** Everything that a fan needs can be reached with only one of them. What only a key does is named somewhere on the screen.
-  *Reason:* many never try a letter on the keyboard. *Check:* page, by going through each list of keys with clicks. **Not yet**: `F`, `O` and a few in rooms have no sign.
+  *Reason:* many never try a letter on the keyboard. *Check:* page, by going through each list of keys with clicks. **Not yet**: `F` and a few in rooms have no sign.
 - **Desktop and web are one program.** Same keys, words and places. What a browser can't do is left out there, not shown and dead. *Reason:* one thing to learn, one to
   test. *Check:* page, which compares pictures with the desktop's.
 - **One game is enough.** With only LBA1, LBA2 or the demo nothing points to what isn't there, and nothing looks like a mistake. What is missing is said once, in plain words, and
@@ -25,7 +25,7 @@ A change that breaks a rule changes the rule here too, with the reason, or doesn
 - **The first screen moves and needs no manual.** It is the holomap, open, and it says what can be done next. *Reason:* people try things before they read.
   *Check:* eye, with somebody who hasn't seen it.
 - **On the first page of the web version, one thing to do.** What to choose, where such a folder usually is, and that nothing is sent. File names only when something
-  wasn't found. *Reason:* it is asked before there is anything to see. *Check:* eye. **Not yet.**
+  wasn't found. *Reason:* it is asked before there is anything to see. *Check:* eye.
 
 ## The window
 
@@ -62,19 +62,19 @@ A change that breaks a rule changes the rule here too, with the reason, or doesn
   help that is read. *Check:* unit, `legend_tests`: each chip does what its key does.
 - **Every chip has its letters.** *Reason:* an empty chip is a key that nobody can find. *Check:* unit, over the keys of all lists, not a list by hand.
 - **Keys with one meaning everywhere:** Enter opens or goes, Escape goes back, Tab changes the game, `/` searches, `G` opens the guide, `F` full screen. No panel gives these another.
-  Arrows and Page Up and Down always move through what is in front. *Reason:* a few keys that are always right are worth more than many. *Check:* page, each in every state. **Not yet**: `/`.
+  Arrows and Page Up and Down always move through what is in front. *Reason:* a few keys that are always right are worth more than many. *Check:* page, each in every state.
 - **A key that can't do anything here says so**, in the band, or does what it does elsewhere. *Reason:* silence looks like a fault. *Check:* page: every named key changes the screen. **Not yet.**
 - **One word for one thing, and one thing for one word.** "Next" says next what, if two things could be meant. A button, its panel and its key's word are the same.
   *Reason:* words are how people find the way. *Check:* page, no word twice on a screen with two meanings.
 - **Letters belong to whoever types.** While there is a box to type in, no letter is a key, from the key press that opened it on. *Reason:* "r" mustn't lead to another room.
-  *Check:* unit, `find_tests`; page, with letters right after `/`.
+  *Check:* unit, `find_tests`; `keep_test.mjs`, with letters right after `/`.
 
 ## Going and coming back
 
 - **Escape goes back one step, to where one was**: the same place, line, size and angle. At the end of the way is the sheet, never the end of the program. *Reason:* people
   follow a link only if they can come back. *Check:* page, which goes and comes back from each kind of link and compares.
 - **A link leads to the thing itself**: to the person, the line, the moment, not to the tab it is in. *Reason:* otherwise the search begins anew. *Check:* page.
-- **At most three steps** from anywhere to a thing whose name one knows, and one to the guide or the search. *Reason:* see the fan: they come for one thing. *Check:* page, counted. **Not yet.**
+- **At most three steps** from anywhere to a thing whose name one knows, and one to the guide or the search. *Reason:* see the fan: they come for one thing. *Check:* page, counted.
 - **Nothing is lost by looking.** What changes what others see, as the story does, says so and has a way back beside it. *Reason:* people try more if nothing can break. *Check:* page.
 - **What was read is remembered**, as the folder is: the guide's chapter and step. *Reason:* one comes back after days. *Check:* page, opened twice. **Open.**
 
