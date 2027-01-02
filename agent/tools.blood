@@ -62,6 +62,14 @@ struct OfCredits { game: u64, copy: Option<str> = .None, second: Option<u64> = .
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
+struct OfScenery { game: u64, copy: Option<str> = .None, island: Option<str> = .None, scene: Option<u64> = .None, kind: Option<str> = .None, model: Option<u64> = .None, from: u64 = 0 }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct OfItems { game: u64, copy: Option<str> = .None, number: Option<u64> = .None }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
 struct OfRules { game: u64, copy: Option<str> = .None, scene: Option<u64> = .None, who: Option<u64> = .None }
 
 @derive(std.Json)
@@ -132,6 +140,8 @@ priv fn made() -> Vec<Made> {
         Made { name: "films", title: "The films", about: "Every film with its name, its place in VIDEO.HQR or on the CD, its size in bytes, and from its header the format, width, height, frames and frame time.", properties: "$GAME", required: "\"game\"" },
         Made { name: "credits", title: "The end credits", about: "Who made the game, as its own end credits have it: titles, roles and the names under each, with where they are kept, how long they run and their music. With `second` also the picture of the show at that time, as the game draws it.", properties: "$GAME,\"second\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\"" },
         Made { name: "rules", title: "The rules of play", about: "How a fight is reckoned: what armour does to a hit, how hard each of Twinsen's weapons hits at each magic level, what hearts, magic, money, keys and clovers do and how a bonus is chosen, what the action key and the ball do in each of Twinsen's behaviours, who sees him, and where LBA1 and LBA2 differ. With `scene` what hurts everybody in it, and with `who` too whether somebody can be hurt or killed as the scene starts, by what, from which magic level, and in how many hits.", properties: "$GAME,$scene,\"who\":{\"type\":\"integer\",\"minimum\":1}", required: "\"game\"" },
+        Made { name: "scenery", title: "What stands on the islands", about: "The trees, buildings, fences, lamps and other things on LBA2's islands by kind and name, in this project's words, since the game only numbers their models. Without `kind` or `model` how many there are on each island, or every model of one; with either, each one's place and scene. People, doors indoors and pickups are in `scene`.", properties: "$GAME,\"island\":{\"type\":\"string\",\"description\":\"Its file, like CITADEL, or its name\"},\"scene\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"Only what stands on this outdoor scene's square\"},\"kind\":{\"type\":\"string\",\"enum\":[\"${std.text.join(hqr.scenery.KINDS[..].to_vec(), "\",\"")}\"]},\"model\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"A model's number in the island's .OBL file\"},$FROM", required: "\"game\"" },
+        Made { name: "items", title: "What Twinsen can carry", about: "Every object of the inventory, or one by its number: which sort it is (weapon, spell, tool, key item and so on), what the engine does when it is chosen, and in which scenes scripts wait for its use, ask whether he has it or let him find it.", properties: "$GAME,\"number\":{\"type\":\"integer\",\"minimum\":0}", required: "\"game\"" },
         Made { name: "archive", title: "An HQR archive", about: "The entries of one of the game's HQR files with their sizes, or the unpacked bytes of one entry in hexadecimal, 16 a line.", properties: "$GAME,\"file\":{\"type\":\"string\",\"description\":\"Like SCENE.HQR\"},\"entry\":{\"type\":\"integer\",\"minimum\":0},$FROM", required: "\"game\",\"file\"" },
     ]
 }
@@ -262,6 +272,18 @@ pub fn Desk.answer(mut d: Desk, call: mcp.Tool.Call) -> mcp.Tool.Result needs { 
                 let i = d.game(a.game, a.copy)?
                 let told = d.games[i].tell_rules(a.scene, a.who)?
                 mcp.Tool.Result.text(d.games[i].signed(told))
+            }
+            "scenery" => {
+                let a = call.decode<OfScenery>()?
+                let i = d.game(a.game, a.copy)?
+                let told = d.games[i].tell_scenery(a.island, a.scene, a.kind, a.model)?
+                mcp.Tool.Result.text(d.games[i].signed(some(told, a.from)))
+            }
+            "items" => {
+                let a = call.decode<OfItems>()?
+                let i = d.game(a.game, a.copy)?
+                let told = d.games[i].tell_items(a.number)?
+                mcp.Tool.Result.text(d.games[i].signed(std.text.join(told, "\n")))
             }
             "archive" => {
                 let a = call.decode<OfArchive>()?

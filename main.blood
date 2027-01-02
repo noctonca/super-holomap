@@ -36,6 +36,7 @@ pub fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, 
     if n == 2 && args[0] == "objects" { return models(args[1], true)? }
     if n == 4 && args[0] == "old-objects" { return old_models(args[3], number(args[1])?, number(args[2])?, true)? }
     if n >= 2 && args[0] == "screens" { return screens(args[1..])? }
+    if n == 2 && args[0] == "scenery" { return scenery(args[1])? }
     if n == 3 && args[0] == "hurt-isles" { return hurt_isles(args[2], number(args[1])?)? }
     if n == 4 && args[0] == "isles" { return isles(args[3], args[1], number(args[2])?)? }
     if n >= 2 && args[0] == "sounds" { return sounds(args[1..])? }
@@ -586,6 +587,37 @@ fn screens(dirs: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std
             std.sys.Stdio.write_out(out)?
             std.sys.Stdio.eprintln("${s.name}: ${s.count} pictures")
         }
+    }
+}
+
+/// How large `scenery` draws a model, and from which sides.
+const SCENERY_SIDE: u64 = 128
+const SCENERY_TURNS: [i64; 2] = [300, 2600]
+
+/// Every model that stands on LBA2's islands. For each island its file's name in 8 bytes, how many follow and the palette; for each model its
+/// number, how many there are, how many of them hidden, its box and its steps as `hqr.isle.Stock` has them, and its pictures, a byte a pixel, the last in its place on the island.
+/// `scripts/scenery.py` makes sheets of them.
+fn scenery(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    // For a model without any shapes.
+    let blank = Vec.filled<u8>(SCENERY_SIDE * SCENERY_SIDE, 0)
+    for place in hqr.gallery.isles_in(dir)? {
+        let (isle, palette) = hqr.gallery.open_isle(dir, place) catch {
+            std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+            f => fail Refused { text: f.text() },
+        }
+        let out = std.bytes.Bytes.new()
+        let name = place.file.clone()
+        while name.len() < 8 { name = "$name " }
+        out.push_str(name)
+        let stock = isle.stock()
+        out.push_u32_le(stock.len().to_u32())
+        out.push_bytes(palette)
+        for o in stock {
+            for n in [o.body.to_i64(), o.count.to_i64(), o.secret.to_i64(), o.wide, o.high, o.deep, o.steps.to_i64()] { out.push_u32_le((n & 0xFFFFFFFF).to_u32()) }
+            for turn in SCENERY_TURNS { if isle.portrait(o.body, turn, SCENERY_SIDE) is .Some(p) { out.push_bytes(p.pixels) } else { out.push_bytes(blank) } }
+            if isle.view_of(o.body) is .Some(v) { out.push_bytes(hqr.isle.draw(isle, v, SCENERY_SIDE, SCENERY_SIDE).pixels) }
+        }
+        std.sys.Stdio.write_out(out)?
     }
 }
 

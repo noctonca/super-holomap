@@ -119,6 +119,23 @@ test "a thing stands on the ground, unless the story hides it" {
     assert draw(isle, view, 64, 48).pixels[24 * 64 + 32] != 33
 }
 
+test "what is at a point is the thing that is seen there, and not what is behind the ground" {
+    let view = above(10500)
+    view.y = 400
+    view.tilt = 0
+    view.zoom = 600
+    let isle = with_thing(0)?
+    assert isle.seen_at(view, 64, 48, 32, 24) == .Some(1)
+    assert isle.seen_at(view, 64, 48, 0, 0) is .None && isle.seen_at(view, 64, 48, 32, 47) is .None && isle.seen_at(view, 64, 48, 64, 0) is .None
+    for i in 0..4225 { if i / 65 > 40 { isle.squares[0].heights[i] = 3000 } }
+    assert isle.seen_at(view, 64, 48, 32, 24) is .None
+    // Hidden by the story, it is there only when the hidden are shown.
+    let hidden = with_thing(-65536)?
+    assert hidden.seen_at(view, 64, 48, 32, 24) is .None && hidden.placed().len() == 1 && hidden.placed()[0].secret
+    view.secrets = true
+    assert hidden.seen_at(view, 64, 48, 32, 24) == .Some(1)
+}
+
 /// For the tests of what flies over islands: flat, 768 high, in the middle of the map.
 pub fn flat_isle() -> Isle fails { hqr.isle.Fault } { parse(parts(3, 3), [], Vec.filled<u8>(65536, 9), look())? }
 

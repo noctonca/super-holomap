@@ -1,0 +1,181 @@
+/// What kind of thing a model or a sprite shows: a person, a vehicle, a door. The files don't say. These are this project's own words, from
+/// looking at each and, where the look left it open, from what its scripts do. What the engine itself knows of somebody, that they are cut off
+/// by a door's frame, carry others or can be pushed, is in their flags: `hqr.scene.Actor.told`.
+namespace hqr.kind
+
+/// What a thing is, and the name of just this one.
+@derive(Eq)
+pub struct Label { pub kind: str, pub name: str }
+
+/// Every kind of model and sprite.
+pub const KINDS: [str; 14] = ["person", "creature", "machine", "vehicle", "door", "switch", "platform", "container", "pickup", "danger", "lamp", "sign", "obstacle", "thing"]
+
+/// The line of a table that has this number: a kind, a name, and the numbers, of which `a-b` are all from a to b.
+fn find(table: str, number: u64) -> Option<Label> {
+    for line in table.lines() {
+        let parts = line.split("|")
+        if parts.len() != 3 { continue }
+        for n in parts[2].split(" ") {
+            let ends = n.split("-")
+            let from = std.num.parse_u64(ends[0]) ?? continue
+            let to = if ends.len() > 1 { std.num.parse_u64(ends[1]) ?? continue } else { from }
+            if number >= from && number <= to { return .Some(Label { kind: parts[0].clone(), name: parts[1].clone() }) }
+        }
+    }
+    .None
+}
+
+/// What model `slot` of `BODY.HQR` is, named as `hqr.called` has it.
+pub fn model(units: hqr.model.Units, slot: u64) -> Option<Label> {
+    let .Some(l) = find(if units == .Lba1 { OLD_MODELS } else { NEW_MODELS }, slot) else { return .None }
+    .Some(Label { kind: l.kind, name: hqr.called.model(units, slot) })
+}
+
+/// What a sprite shows; `world` for LBA2's `SPRIRAW.HQR`.
+pub fn sprite(units: hqr.model.Units, index: u64, world: bool = false) -> Option<Label> {
+    find(if units == .Lba1 { OLD_SPRITES } else if world { WORLD_SPRITES } else { NEW_SPRITES }, index)
+}
+
+const OLD_MODELS: str = r#"person||0-13 17-27 29-36 44-48 52 53 62-64 66-71 81 85-88 94 105-107 111 112 116 117 127-129 131
+creature||55 74 83 84 89 100-102 109 110
+machine||15 28 39 40 75-77 115 125
+vehicle||16 41-43 49-51 54 60 61 72 73 82 103 104 120 126 130
+danger||57 58 90 91
+pickup||78-80 93 95 97
+thing||38 59 92 113 121-124"#
+
+const NEW_MODELS: str = r#"person||0-11 13 16-21 24 26 27 32 37-48 54 56 58-64 67 68 80-90 92-104 110 111 113-124 126-129 133-139 142-146 151-155 160 161 169 170 172 175 176 178-180 183-208 222-224 228 229 232-236 240 243-245 247 248 250-252 255-267 270-272 276-278 290-301 307-314 318 319 323-331 334-336 342 359-362 364 369 372-374 378-382 386-390 393 394 396 398 401-405 411-416 418-425 428 430 431 436-441 443 445-450 453 454 459 461 464-466 468
+creature||33-36 51-53 69 105 108 109 162-164 166-168 173 177 212-216 225 226 237 320 322 427 332 333 340 341 346 356 363 371 375 376 407-410 451 452 456
+machine||25 49 50 55 157-159 289 304 343 377 442 460
+vehicle||14 15 22 23 70-78 148-150 165 210 219 227 273-275 279-283 288 302 303 347-349 370
+door||79 130
+platform||338 339
+danger||337 344 345 395 455
+container||181 182 220 284-287
+pickup||30 31 140 141 241 242 384 429 432-434 444
+thing||65 66 106 107 125 131 132 171 209 211 217 218 221 230 231 246 249 316 317 350-353 355 357 365-368 383 385 397 400 406 417 435 462 463 467"#
+
+const OLD_SPRITES: str = r#"pickup|coin|3
+pickup|heart|4
+pickup|magic bottle|5
+pickup|key|6
+pickup|clover leaf|7
+pickup|bottle of red syrup|33
+pickup|clover box|41
+pickup|mushroom|92
+door|door|11 12 24 31 32 34 36 37 45 46 104 107
+door|cell door|16 17
+door|lattice door|15
+door|gate|18 19 22 23 35 50 51 54 83
+door|safe door|105
+door|sliding wall|52 74 76 77
+switch|switch in the wall|25 53 55
+switch|valve|79 80
+switch|keypad|93
+switch|lever|85 86
+platform|grating|14
+platform|hovering plate|26
+platform|stone plate|27 73 96 108
+platform|plank floor|29
+platform|metal plate|48 56
+machine|cannon|28
+danger|mine|20
+danger|frozen mushroom that blows up|57
+container|barrel|30
+container|crate|47
+obstacle|chain with a lock|58
+obstacle|piece of wall over Sendell's seal|61 62 81 82 84 87 88
+thing|bust|38
+thing|painting|39
+thing|statue|49
+thing|carved stone|60
+thing|seal of Sendell|63
+thing|holomap|71
+thing|white cape|106
+danger|shell of a gun|69
+thing|open book|75 78
+thing|patch of snow|89
+thing|smashed control box|95"#
+
+const NEW_SPRITES: str = r#"door|door|100 103 104 114 115 120 133-136 159 161 182 184 185 187 209 210 234-236 244 257 258 262 267-271 321-328 337 338 354 415-419
+door|cell door|169 237 332 355 356
+door|gate|124 125 139 140 183 186 240 395
+door|bars|188 189
+door|stone slab|168
+door|bookcase that opens|331
+door|curtain of chains|282
+switch|switch to hit|109-112 127 128 131 132 194-197 214-220
+switch|lever|122 123 224 225 259 260 278 279 288 289 358-363 368-371 396 397 420 421
+switch|wall switch|205-208
+switch|wheel|211-213 306-314
+switch|push button|231 232 352 353
+pickup|Magic Ball|157
+pickup|nuts worth money|174 175
+pickup|mushrooms|176-179
+pickup|green ball|265
+pickup|sparkling star|422-424
+platform|moving plate|106
+platform|arrow plate|116-119
+platform|grating|129 266 280 315 316
+platform|plate|142 160 336 357 364
+platform|hovering disc|181
+platform|hatch|239
+platform|rope bridge|263 264
+platform|plank|141
+platform|raft of logs|339
+platform|wooden floor|340
+platform|conveyor belt|365 366
+platform|metal plate|402 403 411
+platform|striped grating|408
+container|crate|107 113 158 233 251 252
+container|cardboard box|108
+container|barrel|163
+container|locked cabinet|317-320
+container|locked casket|329 330
+container|chest|342-351 394
+container|cage|367
+obstacle|rocks to blow up|248 249
+obstacle|chain barrier|277 333
+obstacle|striped rope|147
+obstacle|bars|409 410
+obstacle|pillar|283 284
+obstacle|bar of blue light|372-393
+machine|control desk|148-156
+machine|control box with a cogwheel|201-204
+machine|electric coil|222 223
+machine|roller of a conveyor belt|241-243 245-247 254-256
+machine|screen|228-230
+danger|spiked drum on a rope|285-287
+lamp|lamp|144 226 227 261 290 296-300 334 335
+sign|picture|101 102 121
+sign|advertising board|413 414
+sign|arrow on wood|164-167
+sign|sheet with writing|238
+sign|reel of a slot machine|291-295 301-305
+thing|plate with Sendell's sign|180 190-193
+thing|umbrella stand|130
+thing|papers on a desk|145 146
+thing|grille|198 272 273
+thing|statue|250
+thing|rubble|253
+thing|speech bubble|170 171
+thing|lettering|9 11-17
+container|chest|137 138
+pickup|brown lumps|341
+switch|plunger|398 399
+machine|hood over a wizard|400 401
+lamp|warning light|404 405
+switch|lens to hit|406 407
+machine|propeller on a dome|105
+thing|cogwheel on a plate|162"#
+
+const WORLD_SPRITES: str = r#"pickup|clover box|0 1
+pickup|dart|2
+pickup|heart|4
+pickup|magic bottle|5
+pickup|key|6
+pickup|clover leaf|7
+pickup|Magic Ball|8 9 10
+pickup|money|18 19
+pickup|mushrooms|28 29
+pickup|nuts worth money|31"#

@@ -258,7 +258,15 @@ priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
         all.push("The action key: Normal talks and searches, Sporty jumps, Aggressive fights, Discreet hides${if c.scene.units == .Lba1 { ". Sporty is hurt by running into walls" } else { "" }}")
     } else {
         let a = c.scene.actors[who - 1]
-        let what = match p.stage.look(c.scene, who - 1) {
+        let look = p.stage.look(c.scene, who - 1)
+        let sort: Option<hqr.kind.Label> = match look {
+            .Model { slot, .. } => hqr.kind.model(c.scene.units, slot)
+            .Sprite { shelf, index } => hqr.kind.sprite(c.scene.units, index, shelf == .World)
+            _ => .None
+        }
+        // The panel's title has the name of a person already.
+        let is = if sort is .Some(k) { ": ${if a.is_sprite() { in_words(k) } else { k.kind.clone() }}" } else { "" }
+        let what = match look {
             .Model { slot, .. } => "Model ${slot + 1}",
             .Sprite { shelf, index } => if shelf == .World { "World sprite ${index + 1}" } else { "Sprite ${index + 1}" },
             .Frames { animation, .. } => "Animation ${animation + 1}",
@@ -267,13 +275,14 @@ priv fn State.facts_of(s: State, who: u64) -> Vec<str> {
         }
         let slides = if a.is_clipped() { ", seen through an opening" } else { "" }
         let hidden = if a.is_hidden() { ", hidden at the start" } else { "" }
-        all.push("$what$slides$hidden")
+        all.push("$what$is$slides$hidden")
         all.push("At first it is to ${hqr.telling.manner(c.scene.units, who, a)}")
         // First, as there may not be room for all.
         let carries = hqr.gift.carried(c.scene.units, a)
         if !carries.is_empty() && hqr.gift.is_left(c.scene.units, a, c.scripts, who) { all.push("Carries $carries") }
         let hurts = hqr.fight.told(c.scene.units, a, hqr.fight.changes(c.scene.units, c.scripts, who))
         if !hurts.is_empty() { all.push(move hurts) }
+        if a.is_pushable() { all.push("Twinsen can push it") }
     }
     let out: Vec<str> = []
     for text in all { for line in wrapped(text, s.panel_w(), 14.0) { out.push(line.clone()) } }

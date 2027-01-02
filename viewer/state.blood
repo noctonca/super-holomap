@@ -220,6 +220,9 @@ pub struct State {
     pub host: u64 = 0
     pub met: Vec<Met> = []
     pub under: Option<(u64, u64)> = .None
+    /// A click on the land that is still to be looked into, and what the last one was on.
+    pub tap: Option<(f32, f32)> = .None
+    pub clicked: Option<Clicked> = .None
     pub seeks: bool = false
     pub follows: bool = false
     /// Where the mouse went down in it, until it is dragged.
@@ -373,7 +376,8 @@ fn State.called(s: State) -> str {
         let number = ", room ${s.picked + 1}"
         return "$name${if name.ends_with(number) { "" } else { number }} of ${t.count}."
     }
-    "${t.name}, ${t.one()} ${s.picked + 1} of ${t.count}."
+    let what = if s.sort_of() is .Some(l) && t.kind == .Pictures && l.name != l.kind { ": ${l.name}" } else { "" }
+    "${t.name}, ${t.one()} ${s.picked + 1} of ${t.count}$what."
 }
 
 /// What `index` says or is called, or nothing.

@@ -39,8 +39,9 @@ priv fn turn(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g: Stage
 
 priv fn model_facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
     let m = set.model(s.picked)?
-    s.facts.push(("Shapes", "${m.0}"))
-    s.facts.push(("Moving parts", "${m.1}"))
+    if s.sort_of() is .Some(kind) { s.facts.push(("Kind", kind.kind.clone())) }
+    // In the smallest window there is room for four lines with the slot's.
+    s.facts.push(("Made of", "${m.0} shapes, ${m.1} part${if m.1 == 1 { "" } else { "s" }}"))
     if s.tabs[s.tab].title != "Objects" { s.facts.push(("Animations", "${set.motions(s.picked).len()}")) }
 }
 

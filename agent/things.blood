@@ -1,0 +1,127 @@
+/// What the things are: those that stand on LBA2's islands, and those that Twinsen carries.
+namespace agent.game
+
+/// The scenes on a square of an island.
+priv fn Game.scenes_on(g: Game, file: str, square: (i64, i64)) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for n in 0..g.known.len() {
+        let s = g.known[n].scene
+        if s.outdoors && (s.square.0.to_i64(), s.square.1.to_i64()) == square && hqr.stage.isles_of(s).contains(file) { out.push(n) }
+    }
+    out
+}
+
+/// What stands on the islands: the totals of each, every model of one, or with a `kind` or `model` where each of them is.
+pub fn Game.tell_scenery(mut g: Game, island: Option<str>, scene: Option<u64>, kind: Option<str>, model: Option<u64>) -> Vec<str> fails { Refused } {
+    if g.old() { fail Refused { text: "LBA1 has no islands of their own; its outdoors are rooms" } }
+    if kind is .Some(k) && !hqr.scenery.KINDS[..].any({ x => x == k }) { fail Refused { text: "There is no kind $k; there are ${std.text.join(hqr.scenery.KINDS[..].to_vec(), ", ")}" } }
+    g.learn()?
+    let wanted: Vec<str> = []
+    let square: Option<(i64, i64)> = .None
+    if scene is .Some(n) {
+        let s = g.known(n)?.scene
+        if !s.outdoors { fail Refused { text: "Scene $n is indoors" } }
+        wanted = hqr.stage.isles_of(s)
+        square = .Some((s.square.0.to_i64(), s.square.1.to_i64()))
+    }
+    let files: Vec<str> = []
+    let out: Vec<str> = ["What each is called here, and its kind, are this project's words; the game only numbers the models. A name that is missing isn't clear."]
+    let alone = island is .Some(_) || scene is .Some(_) || kind is .Some(_) || model is .Some(_)
+    for s in g.sets {
+        for i in 0..s.lands.len() {
+            let file = s.lands[i].place.file.clone()
+            files.push(file.split(".")[0].clone())
+            if island is .Some(name) && name.lower() != file.lower() && name.lower() != files[files.len() - 1].lower() && name.lower() != s.lands[i].place.name.lower() { continue }
+            if scene is .Some(_) && !wanted.contains(file) { continue }
+            let isle = s.isle(i) catch { f => fail Refused { text: f.text() } }
+            let here = isle.placed().filter({ p => (square is .None || square == .Some(p.square)) && (model is .None || model == .Some(p.body)) && is_kind(file, p.body, kind) })
+            out.push("$file, ${s.lands[i].place.name}${if scene is .Some(n) { ", on the square of scene $n" } else { "" }}: ${here.len()} things")
+            if !alone { out.push("  ${tallied(file, here)}") } else if kind is .None && model is .None { for l in by_model(file, here) { out.push(l.clone()) } } else {
+                for p in here {
+                    let on = g.scenes_on(file, p.square)
+                    out.push("  ${said(file, p.body)}, at ${spot(hqr.scene.Spot { x: p.at.0, y: p.at.1, z: p.at.2 })} ${if on.is_empty() { "on square ${p.square.0}, ${p.square.1}, where no scene is" } else { "in scene ${std.text.join(["$n" for n in on], ", ")}" }}${if p.secret { ", hidden at the start" } else { "" }}")
+                }
+            }
+        }
+    }
+    if files.is_empty() { fail Refused { text: "There are no islands here" } }
+    if out.len() == 1 { fail Refused { text: "There is no island ${island ?? ""}; there are ${std.text.join(files, ", ")}" } }
+    out
+}
+
+priv fn is_kind(file: str, body: u64, kind: Option<str>) -> bool {
+    let .Some(k) = kind else { return true }
+    hqr.scenery.label(file, body) is .Some(l) && l.kind == k
+}
+
+priv fn said(file: str, body: u64) -> str { if hqr.scenery.label(file, body) is .Some(l) { "model $body: ${l.name} (${l.kind})" } else { "model $body" } }
+
+/// How many of each kind.
+priv fn tallied(file: str, here: Vec<hqr.isle.Placed>) -> str {
+    let parts: Vec<str> = []
+    let rest = here.len()
+    for k in hqr.scenery.KINDS {
+        let n = here.filter({ p => is_kind(file, p.body, .Some(k.clone())) }).len()
+        if n > 0 { parts.push("$k $n") }
+        rest -= n
+    }
+    if rest > 0 { parts.push("not clear $rest") }
+    std.text.join(parts, ", ")
+}
+
+/// A line for each model, by kinds.
+priv fn by_model(file: str, here: Vec<hqr.isle.Placed>) -> Vec<str> {
+    let bodies: Vec<u64> = []
+    for p in here { if !bodies.contains(p.body) { bodies.push(p.body) } }
+    bodies.sort()
+    let out: Vec<str> = []
+    for k in hqr.scenery.KINDS {
+        for b in bodies { if is_kind(file, b, .Some(k.clone())) { out.push("  ${said(file, b)}, ${often(here, b)}") } }
+    }
+    for b in bodies { if hqr.scenery.label(file, b) is .None { out.push("  ${said(file, b)}, ${often(here, b)}") } }
+    out
+}
+
+priv fn often(here: Vec<hqr.isle.Placed>, body: u64) -> str {
+    let all = here.filter({ p => p.body == body })
+    let hidden = all.filter({ p => p.secret }).len()
+    "${if all.len() == 1 { "once" } else { "${all.len()} times" }}${if hidden > 0 { ", $hidden hidden at the start" } else { "" }}"
+}
+
+/// What Twinsen can carry, what sort of thing each is, and where scripts wait for it to be used, ask whether he has it, or let him find it.
+pub fn Game.tell_items(mut g: Game, number: Option<u64>) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
+    g.learn()?
+    let units = if g.old() { hqr.model.Units.Lba1 } else { hqr.model.Units.Lba2 }
+    let names = hqr.gallery.things(g.dir, g.number)
+    let count = if g.old() { hqr.items.OLD_COUNT } else { hqr.items.NEW_COUNT }
+    if number is .Some(n) && n >= count { fail Refused { text: "LBA${g.number} has $count objects to carry, from 0" } }
+    let (used, had, found): (Vec<Vec<u64>>, Vec<Vec<u64>>, Vec<Vec<u64>>) = ([[] for _ in 0..count], [[] for _ in 0..count], [[] for _ in 0..count])
+    for n in 0..g.known.len() {
+        for p in g.known[n].scripts {
+            for s in p.life {
+                if s.asked is .Some(q) && q.of is .Some(what) {
+                    let asks = agent.names.asks(g.old(), q.ask)
+                    if asks.ends_with("USE_INVENTORY") { marked(mut used, what, n) }
+                    if asks.ends_with("VAR_GAME") || asks.ends_with("FLAG_GAME") { marked(mut had, what, n) }
+                }
+                if order(g.old(), s.code, true) == "LM_FOUND_OBJECT" && !s.args.is_empty() { marked(mut found, s.args[0], n) }
+            }
+        }
+    }
+    let out: Vec<str> = ["Kinds, by what the engine does when one is chosen in the inventory: ${std.text.join(hqr.items.KINDS[..].to_vec(), ", ")}. A key item does nothing by itself; scripts wait for it."]
+    for i in 0..count {
+        if number is .Some(n) && n != i { continue }
+        let .Some(it) = hqr.items.item(units, i) else { continue }
+        let special = hqr.items.shown(units, i)
+        out.push("$i ${if i < names.len() { names[i].clone() } else { "" }}: ${it.kind}${if it.does.is_empty() { "" } else { ", ${it.does}" }}${if special.is_empty() { "" } else { "; $special" }}")
+        out.push("  scripts wait for its use in ${in_scenes(used[i])}; ask whether he has it in ${in_scenes(had[i])}; let him find it in ${in_scenes(found[i])}")
+    }
+    out
+}
+
+priv fn marked(mut all: Vec<Vec<u64>>, what: i64, scene: u64) {
+    let i = whole(what)
+    if i < all.len() && !all[i].contains(scene) { all[i].push(scene) }
+}
+
+priv fn in_scenes(all: Vec<u64>) -> str { if all.is_empty() { "no scene" } else if all.len() > 12 { "${all.len()} scenes" } else { "scene${if all.len() == 1 { "" } else { "s" }} ${std.text.join(["$n" for n in all], ", ")}" } }

@@ -52,8 +52,10 @@ priv fn fly(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: 
     let veils: Vec<hqr.isle.Veil> = []
     if g.crowd.whom(s) is .Some(whom) { veils = g.isle[0].veils(camera, whom, if g.bare is .Some(b) { b.veils.clone() } else { [] }) }
     let step = s.moved_ns / WATER_NS
+    s.touch(g.isle[0], camera)
+    let clicked: Option<str> = if s.under is .None && s.clicked is .Some(c) { .Some(c.text.clone()) } else { .None }
     let about_him: Option<str> = if s.astray { .Some("Nobody can stand there.") } else if s.placing { .Some("Click where he is to stand.") } else { .None }
-    if s.say(about_him ?? s.says_who() ?? view.says(g.isle[0], s.secrets()) ?? s.of_isle()) { changed = true }
+    if s.say(about_him ?? clicked ?? s.says_who() ?? view.says(g.isle[0], s.secrets()) ?? s.of_isle()) { changed = true }
     let flown = Flown { camera, veils: veils.clone(), step, mapped: view.mapped, folk: s.folk, hosts: s.hosts.len(), walk: if s.crowded(camera) { walk } else { 0 }, framed: s.framed(), panel: if s.panel is .Some(p) { .Some(p.left) } else { .None }, corner: [w.0 for w in s.flight_words()] }
     if g.flown == .Some(flown.clone()) { return changed }
     let box = s.layout.view()

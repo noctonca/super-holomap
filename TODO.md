@@ -1,5 +1,6 @@
 # To do next
 
+- What a few things on the islands and some of both games' sprites are: `scenery.blood` and `kind.blood` leave them out. Somebody who knows the games may.
 - Words for the story's notes that have only a number: 52 in LBA1 and 63 in LBA2. `plot` says what each needs and what waits for it.
 - On an island, what is hidden at the place under the mouse, as in a room. `scene` has it, and so has the panel for who carries something.
 - On a place's card: what of the campaign happens in rooms that have no place of their own on the holomap, and what people carry.

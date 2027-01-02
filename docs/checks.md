@@ -56,6 +56,12 @@ animations in the files. What a hit then takes off was read in `HitObj` and isn'
 It also looks up hearts, flasks and falls in the sources, and compares how the Magic Ball leaves in each behaviour in both games' files. Which bonus
 is chosen, and who sees Twinsen, was only read. The page's test points at everything in Twinsen's house and has to find what is hidden there.
 
+`scripts/items.py` compares what sort of thing each object is that Twinsen carries with both engines' sources: they act on just those that are said to do something when they are chosen, 8 in LBA1 and 15
+in LBA2, LBA2's table shows an amount or a bar for the same ones, and scripts wait for every key item and for nothing that is worn, counted or only had.
+
+What people, things and scenery are can't be checked that way, as the files don't say. Every model on the islands was looked at twice, the second time with its name beside it, and signs were
+compared with the places where a text can be read. Unclear sprites were looked at in their scenes while these go on. The tests only hold that no number has two names and that every kind exists.
+
 `hurt-isles` draws islands with damaged files, which have to be drawn or refused.
 
 LBA1's 132 models are compared with **the game itself**: `scripts/lba1.py` runs the drawing routine of the

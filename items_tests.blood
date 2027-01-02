@@ -1,0 +1,11 @@
+namespace hqr.items
+
+test "every object has a kind, once, and there are none past the last" {
+    for units in [hqr.model.Units.Lba1, hqr.model.Units.Lba2] {
+        let count = if units == .Lba1 { OLD_COUNT } else { NEW_COUNT }
+        for n in 0..count { assert item(units, n) is .Some(i) && KINDS[..].any({ k => k == i.kind }) }
+        assert item(units, count) is .None
+    }
+    assert item(.Lba2, 6) == .Some(Item { kind: "key item", does: "" })
+    assert item(.Lba1, 12) is .Some(i) && i.kind == "way" && !i.does.is_empty()
+}

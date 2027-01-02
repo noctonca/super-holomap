@@ -1,0 +1,41 @@
+/// What things are: which one of an island was clicked, and the kind of a model, a sprite or an object.
+namespace viewer
+
+/// Of a picture of an island: what was clicked in it, for the line below.
+@derive(Eq)
+pub struct Clicked { pub view: hqr.isle.View, pub text: str }
+
+/// Finds what was clicked, and forgets it when the view moves.
+fn State.touch(mut s: State, isle: hqr.isle.Isle, camera: hqr.isle.View) {
+    if s.tap.take() is .Some(at) {
+        let text = match viewer.fly.thing_at(isle, camera, s.layout.view(), at.0.to_f64(), at.1.to_f64()) {
+            .Some(body) => s.thing_text(body)
+            .None => ""
+        }
+        s.clicked = if text.is_empty() { .None } else { .Some(Clicked { view: camera, text: move text }) }
+    }
+    if s.clicked is .Some(c) && c.view != camera { s.clicked = .None }
+}
+
+/// "Model 5 of CITADEL: palm (tree)." The file's name is the first of the facts.
+fn State.thing_text(s: State, body: u64) -> str {
+    let file = if s.facts.is_empty() { "" } else { s.facts[0].1.clone() }
+    let number = "Model ${body + 1} of ${file.split(".")[0]}"
+    let .Some(l) = hqr.scenery.label(file, body) else { return "$number." }
+    "$number: ${in_words(l)}."
+}
+
+/// "palm (tree)", or only "fence" where the kind says the same.
+fn in_words(l: hqr.kind.Label) -> str { if l.kind == l.name { l.kind.clone() } else { "${l.name} (${l.kind})" } }
+
+/// What is chosen in the list, if this project has a kind for it.
+fn State.sort_of(s: State) -> Option<hqr.kind.Label> {
+    let units = if s.tabs[s.tab].game == 1 { hqr.model.Units.Lba1 } else { hqr.model.Units.Lba2 }
+    match s.tabs[s.tab].title {
+        "Objects" => if hqr.items.item(units, s.picked) is .Some(i) { .Some(hqr.kind.Label { kind: i.kind.clone(), name: i.kind.clone() }) } else { .None }
+        "Models" => hqr.kind.model(units, s.picked)
+        "Sprites" => hqr.kind.sprite(units, s.picked)
+        "World" => hqr.kind.sprite(units, s.picked, true)
+        _ => .None
+    }
+}

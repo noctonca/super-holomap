@@ -334,9 +334,26 @@ function meet({ key, said, wait, view, drag }, group) {
   }
   if (!clicked) return 'nobody can be clicked'
   key(ESCAPE)
+  // With nobody there, a click is on the land and what stands on it. Home is where the island was first seen from.
+  key(63273)
+  key(T)
+  wait(40)
+  const thing = () => said().find(t => /^Model \d+ of [A-Z0-9]+[:.]/.test(t)), things = new Map()
+  for (let y = 150; y < 560; y += 25) for (let x = 60; x < 950; x += 30) {
+    drag([x, y])
+    wait(0)
+    if (thing()) things.set(thing(), [...things.get(thing()) ?? [], [x, y]])
+  }
+  if (things.size < 3 || ![...things.keys()].some(t => / \(.*\)\.$/.test(t))) return `clicks on the land find: ${[...things.keys()].join('|')}`
+  drag(things.values().next().value[0])
+  wait(0)
+  if (!thing()) return 'a second click says nothing'
+  key(RIGHT)
+  wait(400)
+  if (thing()) return `after turning it still says ${thing()}`
   key(ESCAPE)
   if (said().includes('Fly')) return 'Escape does not leave the island'
-  console.log(`same: people on an island move, are taken away and brought back, and open their scripts by S and by a click`)
+  console.log(`same: people on an island move, are taken away and brought back, and open their scripts by S and by a click; ${things.size} things there say what they are`)
 }
 
 /** Twinsen on an island: put where one comes in, turned, dragged, spoken to, his script opened, and taken away. Says what is wrong. */

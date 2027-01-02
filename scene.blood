@@ -13,6 +13,7 @@ const PATCHES_MAX: u64 = 500
 const CLIPPED: u64 = 8
 pub const INVISIBLE: u64 = 512
 const SPRITE: u64 = 1024
+const PUSHABLE: u64 = 16
 const ANIMATED: u64 = 1 << 18
 /// In place of a number of a look: a script gives them one later, or they are only heard or felt.
 const NO_LOOK: u64 = 255
@@ -73,6 +74,18 @@ pub fn Actor.is_hidden(a: Actor) -> bool { a.flags & INVISIBLE != 0 }
 
 /// It is seen only through a window of the room's picture, as a door that slides into a wall is.
 pub fn Actor.is_clipped(a: Actor) -> bool { a.flags & CLIPPED != 0 }
+
+/// Twinsen moves it by walking against it.
+pub fn Actor.is_pushable(a: Actor) -> bool { a.flags & PUSHABLE != 0 }
+
+/// What the engine itself does with somebody, by their flags `SPRITE_CLIP`, which its source notes as being for doors, `OBJ_CARRIER` and `PUSHABLE`.
+pub fn Actor.told(a: Actor) -> Vec<str> {
+    let out: Vec<str> = []
+    if a.is_clipped() { out.push("cut off at a frame, as doors are") }
+    if a.flags & hqr.walk.CARRIER != 0 { out.push("carries who stands on it") }
+    if a.is_pushable() { out.push("can be pushed") }
+    out
+}
 
 /// A box where something happens to whoever enters it.
 @derive(Eq, Show)

@@ -1,0 +1,41 @@
+namespace hqr.kind
+
+/// Each number is in one table once, and each kind is one of those told.
+fn sound(table: str, kinds: Vec<str>) -> bool {
+    let seen: Vec<u64> = []
+    for line in table.lines() {
+        let parts = line.split("|")
+        if parts.len() != 3 || !kinds.contains(parts[0]) { return false }
+        for n in numbers(parts[2]) {
+            if seen.contains(n) { return false }
+            seen.push(n)
+        }
+    }
+    true
+}
+
+fn numbers(text: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for word in text.split(" ") {
+        let ends = word.split("-")
+        let first = std.num.parse_u64(ends[0]) ?? 9999
+        for n in first..(std.num.parse_u64(ends[ends.len() - 1]) ?? 0) + 1 { out.push(n) }
+    }
+    out
+}
+
+test "a number is found alone, in a row of them, and not past it" {
+    let table = "door|gate|3 7-9\nlamp|torch|12"
+    assert find(table, 8) == .Some(Label { kind: "door", name: "gate" }) && find(table, 12) is .Some(l) && l.name == "torch"
+    assert find(table, 10) is .None && find(table, 1) is .None
+}
+
+test "no number has two kinds" {
+    for t in [OLD_MODELS, NEW_MODELS, OLD_SPRITES, NEW_SPRITES, WORLD_SPRITES] { assert sound(t, KINDS[..].to_vec()) }
+}
+
+test "what has a name has a kind" {
+    for units in [hqr.model.Units.Lba1, hqr.model.Units.Lba2] {
+        for n in 0..500u64 { assert hqr.called.model(units, n).is_empty() || model(units, n) is .Some(_) }
+    }
+}

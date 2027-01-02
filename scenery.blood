@@ -1,0 +1,433 @@
+/// What the things standing on LBA2's islands are. The game gives them no type and no name: a model on an island is a number, and
+/// all its placement adds is the sound of a step on it. So these are this project's own words, from looking at every model alone and
+/// where it stands. What isn't clear is left out, and a piece of something larger says so.
+namespace hqr.scenery
+
+/// Every kind there is, in the order they are listed.
+pub const KINDS: [str; 19] = ["building", "building part", "door", "wall", "fence", "steps", "bridge", "tree", "plant", "rock", "lamp", "sign", "furniture", "container", "machine", "vehicle", "ornament", "food", "other"]
+
+/// What model `body` of the island file `file` (like `CITADEL.ILE`) is.
+pub fn label(file: str, body: u64) -> Option<hqr.kind.Label> { hqr.kind.find(table(file), body) }
+
+fn table(file: str) -> str {
+    match file.split(".")[0] {
+        "CITADEL" => CITADEL
+        "CITABAU" => CITABAU
+        "DESERT" => DESERT
+        // The same models under the same numbers, seen from further away.
+        "EMERAUDE" => EMERAUDE
+        "MOON" => EMERAUDE
+        "OTRINGAL" => OTRINGAL
+        "KNARTAS" => KNARTAS
+        "PLATFORM" => PLATFORM
+        "MOSQUIBE" => MOSQUIBE
+        "SOUSCELB" => SOUSCELB
+        "ILOTCX" => ILOTCX
+        "ASCENCE" => ASCENCE
+        "CELEBRAT" => CELEBRAT
+        "CELEBRA2" => CELEBRA2
+        _ => ""
+    }
+}
+
+const CITADEL: str = r#"tree|tree|0 1
+tree|palm|4
+plant|plant|6
+plant|flowers|25
+rock|rock|2
+other|tent|3
+sign|notice board|5 13
+sign|signpost|7
+wall|broken stone wall|8 9 10 11 12
+bridge|planks of a broken bridge|14
+bridge|post of a broken bridge|15 16
+bridge|ropes of a broken bridge|17 18
+machine|stand of a wheel|19
+machine|wheel|20
+building|round brick house with a dome|21
+door|door|22
+steps|stairs|23
+ornament|statue|24
+lamp|street lamp|26
+fence|lattice fence|27
+fence|stone bollard|28
+wall|stone pillar|29
+building|house|30 31 32 33 35 48 49 57 80 81 82
+container|bin|34
+fence|balustrade|36 37 38
+ornament|birdhouse|39
+other|telescope|40
+plant|flowerpot|41
+wall|wall of a shaft|43 44 45 46 66 67 68 69
+other|grating over a shaft|47
+fence|rope between stone posts|50
+furniture|part of a bench|51 52
+fence|fence|53 54
+bridge|planks|55
+vehicle|ferry|56
+building part|awning|58
+building part|part of a house|59 60 61
+building part|roof|62 63 83
+building part|wall of a house|64 65
+fence|traffic cone|70
+fence|road barrier|71
+fence|railing|72
+building part|part of the lighthouse|73 74 76 77 78 79
+building|lighthouse|75
+building part|post under a roof|84
+vehicle|buggy|85"#
+
+const CITABAU: str = r#"tree|tree|0 1 7 9
+tree|palm|4
+plant|plant|6 12
+plant|flowers|33
+rock|rock|2 10
+other|tent|3
+sign|notice board|5 8 20
+sign|signpost|11 21
+wall|broken stone wall|13 14 15 16 17
+vehicle|flying saucer|19 101
+bridge|planks of a broken bridge|22
+bridge|post of a broken bridge|23 24
+bridge|ropes of a broken bridge|25 26
+machine|stand of a wheel|27
+machine|wheel|28
+building|round brick house with a dome|29
+door|door|30
+steps|stairs|31
+ornament|statue|32
+lamp|street lamp|34
+fence|lattice fence|35
+fence|stone bollard|36
+wall|stone pillar|37
+building|house|38 39 40 41 43 78 79 87 109 110 111
+container|bin|42
+fence|balustrade|44 45 46
+ornament|birdhouse|47
+other|telescope|48
+plant|flowerpot|49
+wall|wall of a shaft|51 52 53 54 96 97 98 99
+fence|barricade|55
+fence|barbed wire|56
+other|grating over a shaft|64
+furniture|table laid for the feast|57
+food|bowl of fruit|58
+food|goblet|59
+food|pyramid of glasses|61
+food|plate of food|62 70 72 74
+food|roast|65 68
+food|cake|66 67
+food|bottle|69 71
+food|punch bowl|73
+ornament|bunting|60
+ornament|rosette of a garland|76
+ornament|garland|77
+fence|rope between stone posts|80
+furniture|bench|63
+furniture|part of a bench|81 82
+fence|fence|83 84
+bridge|planks|85
+vehicle|ferry|86
+building part|awning|88
+building part|part of a house|89 90 91
+building part|roof|92 93 112
+building part|wall of a house|94 95
+fence|railing|100
+building part|part of the lighthouse|102 103 105 106 107 108
+building|lighthouse|104
+building part|post under a roof|113
+vehicle|buggy|114"#
+
+const DESERT: str = r#"building|small lighthouse|0 33
+plant|sand rose|1
+plant|plant|2
+rock|rock|3 79 103 104 105
+bridge|gate of a jetty|4 5 6
+bridge|jetty|7
+bridge|posts of a jetty|8
+tree|palm trunk|9 11
+tree|palm leaves|10 12
+plant|cactus|13 50
+sign|signpost|14
+sign|danger sign|15
+fence|barbed wire|16
+fence|barricade|17
+fence|bollard|18
+building|observatory|19
+building|building|20 21 22 24 27
+door|door|23
+ornament|fountain|25
+building part|roof|26
+door|arched doorway|28 42
+furniture|table|29
+furniture|stool|30 37
+fence|fence|31 77 78 84 91
+lamp|lamp|32
+fence|wooden edging|34
+other|buoy|35
+sign|notice board|36
+container|metal drum|39
+furniture|parasol|41
+machine|crane|43
+wall|post of a wall|44
+container|crate|45
+container|container|46
+building part|wooden ledge|47 72 73
+vehicle|ferry|48
+vehicle|flying saucer|49
+other|tent|51
+ornament|great stone face with a door|52
+ornament|tomb with a figure on it|53
+fence|gate|54
+ornament|pillar|55 56
+ornament|gravestone|58
+rock|stone|57
+tree|dead tree|59
+tree|branches of a dead tree|60
+fence|broken gate|61 62 63
+ornament|chequered finish banner|64
+ornament|post of the finish banner|65 66
+other|arch over the race track|68 69 70
+sign|Temple Park sign|67 71 76 93
+plant|Garden Balsam|74
+ornament|well|75
+fence|gate post|80 81
+building part|part of a stall|82 85 86 87 88 89 90
+tree|tree with red flowers|83
+vehicle|camper van|92
+building part|part of a building|94 95 96 97 98 99 102
+ornament|basin with a rock|100
+other|telescope|101"#
+
+const EMERAUDE: str = r#"building|building of the moon base|0 2 3 4 12 13 26
+fence|striped railing|1 5 8 9 10
+building|great tower|6
+machine|pipe|7
+machine|dish antenna|11
+door|doorway|14
+door|door|15
+sign|glowing cross|16
+sign|glowing triangle|18
+sign|glowing ring|19
+sign|glowing square|27
+sign|glowing diamond|28
+lamp|small lamp|17
+vehicle|part of a flying saucer|20 21
+door|holder of a door's light|22
+lamp|green light of a door|23
+lamp|red light of a door|24
+container|crate|25
+container|drum|29"#
+
+const OTRINGAL: str = r#"building|building|0 9 10 11 69 106 107 108 109 111 112 143 144 150 51
+lamp|lamp post|1
+lamp|head of a street lamp|2
+building part|curved wall|3 4
+fence|fence|5 6 72 78 116 117 118 119 138 139 141 142
+rock|rock|7 8 99 100
+building part|part of a domed house|12 13 14
+door|great door|15
+wall|pillar beside the great door|16
+ornament|gold on a pillar|17
+plant|golden plant|18
+fence|red hoops along a path|19 20
+furniture|part of a bench|21 22
+container|bin|23
+building part|awning|24
+building part|rod of an awning|25 26
+building|sentry box|27
+ornament|statue|28
+sign|information screen|29 30
+vehicle|flying saucer|31
+building part|part of a doorway|33 34 35
+building part|part of a house|36 37 38 39 40 41 42 43 44 45 46 47 48
+door|doorway in the rock|49 97
+fence|striped railing|50
+plant|plant in a tub|52 53 54
+fence|bollard|55
+bridge|jetty|56 57 58
+bridge|support of a jetty|59
+ornament|dragon over a door|60
+sign|poster|61 62 63 80 81
+vehicle|boat on stocks|64
+container|drum|65 66 67 68
+building|round house|70 71 77
+machine|part of a machine with a ring|73 74 75
+lamp|striped lamp|76
+lamp|small lamp|79
+machine|fuel pump|82 83
+container|bucket|84
+container|tray|85
+bridge|wall of a bridge|86 87 88 89 90 91 92 93 94 95
+building part|balcony|96
+steps|stone slab|98
+other|tyre|101
+other|half a pipe|102 103
+vehicle|wrecked aircraft|105
+building|small corner tower|110
+fence|gate in a fence|113 124
+fence|gate post|114 115 125 126
+furniture|wooden bench|123
+building part|part of a kennel|128 129 130
+fence|wooden bar|127 131
+machine|part of a running wheel|132 133 134 135
+other|bale of straw|136
+fence|road barrier|137
+fence|broken fence|140
+building|tower|145
+fence|striped barrier|146
+fence|metal plate of a barrier|147 148 149"#
+
+const KNARTAS: str = r#"building|building|0
+fence|striped barrier|1 2
+fence|post of a barrier|3 4
+machine|cab of a crane|5
+container|container|6 7
+container|drum|8 9 10 11 12
+lamp|lamp post|13
+lamp|head of a lamp|14 80
+machine|cable reel|15
+machine|part of a crane's winch|16 17 18 19 20 21
+machine|leg of a crane|22 23 24 25
+machine|arm of a crane|26
+machine|hook of a crane|27
+machine|pipe|28 29 30 31 32 34 35 46 52 53 60 61
+machine|valve|33
+building part|wall|36 37
+building part|roof|38
+bridge|gangway of the airship|39 40 41
+sign|information screen|42
+vehicle|airship|43
+fence|wire fence|44 45 67 70 71 72
+building part|half of a tank|47 48
+building part|part of the refinery|49 50 51 64
+building|building of the refinery|54
+machine|pipe joint|55
+machine|tank|56 57 58 59
+tree|palm leaves|62
+tree|palm trunk|63
+fence|post of a gate|65 66
+fence|gate|68 69
+building|round clay house|73 76 77 78 79 81 84 85 88
+plant|bare branches|74 75
+plant|great root|82 83 86
+building|small round hut|87
+sign|hanging sign|91"#
+
+const PLATFORM: str = r#"rock|rock of a cave's mouth|0 1 2 3 4 5 6 7 8 9 10 11
+building|domed building|12
+ornament|horned ring on a dome|13
+lamp|lamp|14 24
+sign|hanging sign|15
+plant|leaf on the lava|16
+plant|bulrush|17 18
+building|lift tower|19
+building|building|20 21 82 83 95
+fence|striped railing|22 26
+lamp|lamp in the ground|25
+building part|part of the lift tower|27 28 29 30 31
+sign|information screen|32
+lamp|lamp post|33
+bridge|floor of a covered walk|34 35 36 37 38 39 40 44 45 46 47 48 49 50
+fence|striped post|41
+bridge|roof of a covered walk|51 52 53 54 55 56 57 58 59 60 61 62 63 64
+bridge|side of a covered walk|65 66 67 68 69 70 71 72 73 74
+lamp|lantern|75
+lamp|pole of a lantern|76
+other|edge of a stone plate|77
+other|stone plate|78
+other|pole|42 43
+other|post of a stone plate|79
+building part|pointed roof|80
+building part|post under a roof|81
+rock|rock|84 85 86
+machine|part of a conveyor tower|87 89 90 91 92 93
+lamp|lamp on the conveyor tower|88
+door|hatch|96 97
+building part|edge of a wall|98 99 100
+container|crate|101 102
+container|drum|103 104
+fence|barrier|105"#
+
+const MOSQUIBE: str = r#"bridge|plank of a bridge|0 1 3 4 5 6 7 8 37
+bridge|rope of a bridge|2 10 11 38 40 41
+bridge|post of a bridge|9 39
+ornament|horn shaped like an insect|12
+plant|berries|13 14 15
+ornament|great red banner|16
+fence|stake|17 18 27
+fence|part of a cage|19 20 21 22 23 24 25 26
+fence|part of a wooden fence|28 29 30 31 32 33 34
+steps|steps|35
+building part|door in a rock face|42 47
+ornament|banner|43
+other|pole|44
+plant|climbing plant|45 46
+sign|hanging sign|48
+plant|flowers|49 50
+other|edge of a stone plate|51
+other|stone plate|52
+other|post of a stone plate|53"#
+
+const SOUSCELB: str = r#"rock|rock|0
+rock|crystals|1 2
+ornament|part of a bowl of lava|3 4 5 6 7 8
+rock|slab of rock|9 10 14 15 16
+fence|striped post|11
+other|pole|12 13
+other|edge of a stone plate|17
+other|stone plate|18
+other|post of a stone plate|19
+sign|hanging sign|20"#
+
+const ILOTCX: str = r#"building|tower|0
+building|round hut|1
+container|bin|2
+lamp|dome lamp|3
+machine|pipes in a trench|4 5 6 8
+steps|ladder|7
+door|double door|9
+building part|window band of a tower|10
+building part|dome of a tower|11"#
+
+const ASCENCE: str = r#"machine|hoist of the lift|0
+bridge|deck of the platform|1
+lamp|lamp|2 3
+building part|frame of the lift|4 5
+machine|striped foot of the platform|6 7
+wall|glass wall|8
+other|landing platform|9 15
+bridge|part of the platform|10 11 12 13 14 19 30
+fence|railing|16 18
+container|crate|17 20
+container|drum|21 22
+machine|cab of a crane|23
+machine|leg of a crane|24 25 26 27
+machine|arm of a crane|28
+machine|hook of a crane|29
+vehicle|airship|31
+bridge|gangway of the airship|32 33 34
+other|shadow on the sea|35"#
+
+const CELEBRAT: str = r#"ornament|stand of the great book|0
+door|doorway and ribbon of the great book|1
+fence|bollard|2
+ornament|pillar|3 4
+lamp|torch|5
+ornament|the great open book|6 7
+furniture|stone table|8 9
+rock|green crystals|10
+steps|ladder|11 12
+lamp|fire bowl|13"#
+
+const CELEBRA2: str = r#"ornament|stand of the great book|0
+door|doorway and ribbon of the great book|1
+fence|bollard|2
+ornament|pillar|3 4 6 7 8 9 14
+lamp|torch|5
+ornament|the great open book|10 11 13
+ornament|part of a giant statue|12 16 17 18 19 21
+ornament|horned ring of a giant statue|20
+rock|green crystals|15
+steps|ladder|22
+lamp|fire bowl|23"#

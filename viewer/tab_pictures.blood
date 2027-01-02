@@ -35,6 +35,7 @@ priv fn picture_facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fa
     let p = set.picture(s.picked)?
     s.facts.push(("Size", "${p.width} x ${p.height}"))
     s.facts.push(("Hotspot", "${p.hot_x}, ${p.hot_y}"))
+    if s.sort_of() is .Some(kind) { s.facts.push(("Kind", kind.kind.clone())) }
     if p.is_empty() { s.voice = "${s.called()} It's empty." }
     if s.picked < set.animations.len() {
         let a = set.animations[s.picked]

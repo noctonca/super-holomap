@@ -220,6 +220,15 @@ priv fn look(l: hqr.stage.Look) -> str {
     }
 }
 
+/// What kind of thing that is, and for a picture also its name, as nothing else names it.
+fn shows(units: hqr.model.Units, l: hqr.stage.Look) -> str {
+    match l {
+        .Model { slot, .. } => if hqr.kind.model(units, slot) is .Some(k) { " (${k.kind})" } else { "" }
+        .Sprite { shelf, index } => if hqr.kind.sprite(units, index, shelf == .World) is .Some(k) { " (${if k.kind == k.name { "" } else { "${k.kind}: " }}${k.name})" } else { "" }
+        _ => ""
+    }
+}
+
 /// The other scenes on the same square of an island.
 priv fn Game.beside(g: Game, number: u64) -> str {
     let s = g.known[number].scene
@@ -260,7 +269,7 @@ pub fn Game.tell_scene(mut g: Game, number: u64, top: bool) -> str fails { Refus
         let a = s.actors[i]
         let has = hqr.gift.carried(s.units, a)
         let carries = if has.is_empty() { "" } else if hqr.gift.is_left(s.units, a, k.scripts, i + 1) { ", carries $has" } else { ", has $has that nothing here makes it leave" }
-        out.push("  ${i + 1}: ${if a.is_sprite() { "" } else { "character ${a.who}${in_brackets(stage.named(s, i))}, " }}${look(stage.look(s, i))}, at ${spot(a.at)}, ${agent.names.mode(g.old(), whole(a.mode))}: ${hqr.telling.manner(s.units, i + 1, a)}, armour ${a.armour}, life points ${a.points}${carries}, flags ${bits(a.flags)}${if a.is_hidden() { ", not drawn" } else { "" }}, track of ${a.track.len} bytes, life of ${a.life.len}")
+        out.push("  ${i + 1}: ${if a.is_sprite() { "" } else { "character ${a.who}${in_brackets(stage.named(s, i))}, " }}${look(stage.look(s, i))}${shows(s.units, stage.look(s, i))}, at ${spot(a.at)}, ${agent.names.mode(g.old(), whole(a.mode))}: ${hqr.telling.manner(s.units, i + 1, a)}, armour ${a.armour}, life points ${a.points}${carries}, flags ${bits(a.flags)}${in_brackets(std.text.join(a.told(), "; "))}${if a.is_hidden() { ", not drawn" } else { "" }}, track of ${a.track.len} bytes, life of ${a.life.len}")
     }
     out.push("${s.zones.len()} zones, from their lowest corner to their highest:")
     for i in 0..s.zones.len() {

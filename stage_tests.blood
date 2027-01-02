@@ -113,3 +113,9 @@ test "any table of characters and any record is read" (seed: u64, mut t: std.Tap
     }
     assert spans(data).len() == data.len() / 8
 }
+
+test "the engine's flags are told in words" {
+    assert actor(0, 0, 0, 0).told().is_empty() && !actor(0, 0, 0, 0).is_pushable()
+    let a = actor(8 + 16, 0, 0, 0)
+    assert a.told() == ["cut off at a frame, as doors are", "can be pushed"] && a.is_pushable()
+}

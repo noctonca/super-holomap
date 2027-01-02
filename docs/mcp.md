@@ -7,7 +7,7 @@ It only reads, opens no network connection, and opens no file but the games' own
 | Tool | Answers |
 |---|---|
 | `games` | which games there are, and how many sprites, rooms, models, sounds and so on each has |
-| `scene` | one scene: its room, or its island and square with the other scenes there, music, everybody in it with what they are called here, their model, animation or sprite, life points and flags, the zones with where ways out lead and what cameras show, the points |
+| `scene` | one scene: its room, or its island and square with the other scenes there, music, everybody in it with what they are called here, their model, animation or sprite, life points and flags with what the engine does by them, what kind of thing each is, the zones with where ways out lead and what cameras show, the points |
 | `script` | somebody's life or track script, a line for each order: its byte, the engine's names (`LM_IF LF_VAR_GAME(13 FLAG_TICKET_FERRY) == 0`), and plain words; or one order of it, with every condition it is under and what starts its part. Orders with nothing to say, such as the end of a part, are named below with their bytes |
 | `story` | which chapter and `VAR_GAME` values a scene depends on: what its lives ask, who asks, and the values where an answer changes; and who is there after 100 rounds, about 4 seconds, with all at 0 and with values of your choice, as what, where, what was said, which notes were changed, and the line for lba2cc's console. Touching, the action key, choices and fights aren't played |
 | `plot` | how the story hangs together over all scenes: who changes a note or the chapter, what every way to that order asks for, what can only happen after it, and which scenes ask for which values; one way from the start of the game to a value, order by order; for a scene what it changes and where what it needs comes from; or all notes by how much has to come before |
@@ -20,6 +20,8 @@ It only reads, opens no network connection, and opens no file but the games' own
 | `credits` | who made the game: titles, roles and names of its end credits, where they are kept, and a PNG of the show at any second |
 | `picture` | a PNG of anything in a set, or of a scene's room with everybody in it |
 | `rules` | how a fight is reckoned, what hearts, magic, money, keys and clovers do, what Twinsen's behaviours change, and where LBA1 and LBA2 differ; for a scene what hurts everybody in it as it starts; for somebody from which magic level, and in how many hits |
+| `scenery` | the trees, buildings, fences, lamps and other things that stand on LBA2's islands, by kind and name: how many, or where each one is and in which scene |
+| `items` | what Twinsen can carry: weapon, spell, tool, key item and so on, what the engine does when it is chosen, and the scenes whose scripts wait for its use, ask whether he has it or let him find it |
 | `archive` | the entries of an HQR file, or the bytes of one |
 
 Releases of a game differ, so each answer starts with the copy that it was read from. `games` lists the copies, and `copy` chooses one; without it that is
@@ -31,6 +33,10 @@ the files have it before a script has run, but for `story`, which simulates the 
 
 `plot` doesn't play anything either: it follows all ways through the scripts at once ([how that is checked](checks.md)). So what it says an order needs is needed, but there may be more: what Twinsen has to touch, hit,
 carry or answer, doors that are closed, and what somebody else changes in between. Scenes that no way out or script leads to, such as LBA2's from 193 on, don't count for what can come before what.
+
+The games have no kinds of things: on LBA2's islands there are 2,493 of them with nothing but the number of a model, and nothing tells a tree from a house. So what `scene` and
+`scenery` call a thing, and its kind, are this project's words too, and what isn't clear has none. What the engine knows stands beside that: who is cut off at a frame, as doors are, who
+carries others, and who can be pushed. What sort of object `items` says one is comes from the engines' source ([how that is checked](checks.md)).
 
 `scripts/try_mcp.py` asks it things from a terminal:
 

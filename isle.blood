@@ -274,6 +274,43 @@ pub fn Isle.things_len(isle: Isle) -> (u64, u64, u64) {
     (things, secrets, models)
 }
 
+/// Something that stands on the ground: on which square of the map, where there, which model it is, and whether it is there at the story's start.
+@derive(Copy, Eq, Show)
+pub struct Placed { pub square: (i64, i64), pub at: (i64, i64, i64), pub body: u64, pub secret: bool }
+
+pub fn Isle.placed(isle: Isle) -> Vec<Placed> {
+    let out: Vec<Placed> = []
+    for square in isle.squares_at() {
+        let n = isle.at(square.0, square.1)
+        for t in isle.squares[n - 1].things { out.push(Placed { square, at: (t.at.x, t.at.y, t.at.z), body: t.body, secret: t.secret }) }
+    }
+    out
+}
+
+/// Which model one sees at `x`, `y` of a picture that `draw` makes, or none where that is ground, water or sky.
+pub fn Isle.seen_at(isle: Isle, view: View, width: u64, height: u64, x: u64, y: u64) -> Option<u64> {
+    if isle.squares.is_empty() || x >= width || y >= height { return .None }
+    // One pair of rows of the picture, as it is seen, and then only with each thing that could be there: what leaves the same depth is it.
+    let rows = hqr.depth.Band { from: y / 2 * 2, to: std.num.min(y / 2 * 2 + 2, height) }
+    let at = y % 2 * width + x
+    let near = band(isle, view, width, height, [], rows).depth[at]
+    let (stand, light) = eye_of(view, isle.squares[isle.main(view)])
+    for (dx, dz) in AROUND[0] {
+        let n = isle.at((view.x >> 15) + dx, (view.z >> 15) + dz)
+        if n == 0 { continue }
+        let s: view Square = isle.squares[n - 1]
+        let e = view.standing(stand, light, dx, dz)
+        for o in s.in_view(e, view.secrets) {
+            let t = s.things[o.id]
+            let .Some(m) = isle.bodies[t.body] else { continue }
+            let alone = hqr.depth.Screen.part(width, height, 0, rows)
+            hqr.standing.draw(mut alone, m, e, t.at, t.turn, s.fog, s.fog.step(-o.key).to_u64() * 16, isle.level, isle.coats)
+            if alone.depth[at] != 65535 && alone.depth[at] == near { return .Some(t.body) }
+        }
+    }
+    .None
+}
+
 /// How high the ground is at the corner of the tile there, or the sea.
 pub fn Isle.height(isle: Isle, x: i64, z: i64) -> i64 {
     let n = isle.at(x >> 15, z >> 15)
@@ -717,4 +754,76 @@ priv fn tiled(mut screen: hqr.depth.Screen, isle: Isle, s: Square, tile: u64, ar
             laid(mut screen, isle, s.fog, lens, cut_from, shape, paint)
         }
     }
+}
+
+/// A model that stands on the island, by itself and seen from `turn`, in a square picture with `side` pixels. What is around it has the fog's
+/// colour. Nothing if the island has no such model.
+pub fn Isle.portrait(isle: Isle, body: u64, turn: i64, side: u64) -> Option<hqr.depth.Screen> {
+    if body >= isle.bodies.len() { return .None }
+    let .Some(m) = isle.bodies[body] else { return .None }
+    let screen = hqr.depth.Screen.part(side, side, isle.haze, hqr.depth.Band { from: 0, to: side })
+    // Some are far from their own middle, as the walls of a house are.
+    let (low, high) = ([std.i64.MAX; 3], [std.i64.MIN; 3])
+    let light = hqr.model.turned(PORTRAIT_LIGHT.0, PORTRAIT_LIGHT.1, 0).unrotate(hqr.model.Point { x: 0, y: 0, z: hqr.model.LIGHT })
+    let points = hqr.model.pose_points(m, [], hqr.model.turned(0, turn, 0), light).points
+    for shape in m.shapes {
+        for c in 0..shape.corners {
+            let p = points[shape.points[c]]
+            let at = [p.x, p.y, p.z]
+            for i in 0..3 {
+                low[i] = std.num.min(low[i], at[i])
+                high[i] = std.num.max(high[i], at[i])
+            }
+        }
+    }
+    if low[0] > high[0] { return .None }
+    let middle = [(low[i] + high[i]) / 2 for i in 0..3u64]
+    let reach = std.num.max(std.num.max(high[0] - low[0], high[1] - low[1]), std.num.max(high[2] - low[2], 1))
+    let distance = reach * 4
+    let away = hqr.model.turned(PORTRAIT_TILT, 0, 0).unrotate(hqr.model.Point { x: 0, y: 0, z: distance })
+    let e = hqr.standing.Eye.new(PORTRAIT_TILT, 0, hqr.model.Point { x: middle[0] + away.x, y: middle[1] + away.y, z: middle[2] + away.z }, light, side.to_i64() * 3, 1)
+    hqr.standing.draw(mut screen, m, e, hqr.model.Point { x: 0, y: 0, z: 0 }, turn, hqr.depth.Fog.new(distance * 4, distance * 8), isle.level, isle.level, isle.coats)
+    .Some(move screen)
+}
+
+/// A view of the first of these on the island, hidden ones too.
+pub fn Isle.view_of(isle: Isle, body: u64) -> Option<View> {
+    for i in 0..isle.map.len() {
+        if isle.map[i] == 0 { continue }
+        for t in isle.squares[isle.map[i].to_u64() - 1].things {
+            if t.body != body { continue }
+            let size = std.num.max(std.num.max(t.high.x - t.low.x, t.high.z - t.low.z), t.high.y - t.low.y)
+            let middle = [(t.low.x + t.high.x) / 2, (t.low.y + t.high.y) / 2, (t.low.z + t.high.z) / 2]
+            let (x, z) = ((i % 16).to_i64(), (i / 16).to_i64())
+            return .Some(View { x: x * SQUARE + middle[0], y: middle[1], z: z * SQUARE + middle[2], turn: 512, tilt: 400, distance: std.num.clamp(size * 3, 6000, 30000), zoom: 200, secrets: true, close: true })
+        }
+    }
+    .None
+}
+
+/// From a little above, with the light over the left shoulder.
+const PORTRAIT_TILT: i64 = 200
+const PORTRAIT_LIGHT: (i64, i64) = (400, 3600)
+
+/// What is told of one model on an island: how many of it stand there, how many of them are hidden at the story's start, how wide, high and deep
+/// the largest box around one is, and which sounds steps on it make.
+@derive(Copy, Eq, Show)
+pub struct Stock { pub body: u64, pub count: u64 = 0, pub secret: u64 = 0, pub wide: i64 = 0, pub high: i64 = 0, pub deep: i64 = 0, pub steps: u64 = 0 }
+
+pub fn Isle.stock(isle: Isle) -> Vec<Stock> {
+    let out: Vec<Stock> = []
+    for b in 0..isle.bodies.len() { out.push(Stock { body: b }) }
+    for s in isle.squares {
+        for t in s.things {
+            let o = out[t.body]
+            o.count += 1
+            if t.secret { o.secret += 1 }
+            o.wide = std.num.max(o.wide, t.high.x - t.low.x)
+            o.high = std.num.max(o.high, t.high.y - t.low.y)
+            o.deep = std.num.max(o.deep, t.high.z - t.low.z)
+            o.steps |= 1 << (t.code & 15).to_u64()
+            out[t.body] = o
+        }
+    }
+    [o for o in out if o.count > 0]
 }

@@ -449,6 +449,10 @@ fights() {
     for f in "$LBA1SRC/SOURCES/FICHE.C" "$LBA2CC/SOURCES/FICHE.CPP"; do [ -f "$f" ] || { echo "SKIPPED: how hard weapons hit, no $f"; return 0; }; done
     python3 scripts/fights.py build/super-holomap-mcp "$ASSETS" "$LBA1SRC/SOURCES" "$LBA2CC/SOURCES"
 }
+items() {
+    for f in "$LBA1SRC/SOURCES/PERSO.C" "$LBA2CC/SOURCES/INVENT.CPP"; do [ -f "$f" ] || { echo "SKIPPED: what objects are for, no $f"; return 0; }; done
+    python3 scripts/items.py build/super-holomap-mcp "$ASSETS/lba1-gog-dosbox" "$ASSETS/lba2-gog-dosbox" "$LBA1SRC" "$LBA2CC"
+}
 campaign() {
     python3 scripts/campaign.py build/super-holomap-mcp "$ASSETS"
 }
@@ -477,7 +481,7 @@ finish() {
 }
 # The parts don't depend on each other. The models keep most cores busy, so they come after the short ones.
 archives=$*
-short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks plots lives lives1 credits old_films films player music midi page page_music copies fights campaign damage"
+short="entries pictures screens rooms objects moves isles holomap roam hurt old old_globe sounds scenes scripts lines people outdoors walks plots lives lives1 credits old_films films player music midi page page_music copies fights items campaign damage"
 if [ -n "${CLOSED:-}" ]; then
     for p in midi page page_music copies; do short=$(echo " $short " | sed "s/ $p / /"); done
     echo "not checked in a sandbox: LBA1's own program, MIDI music, the web page's pictures and music, and playing a stream"

@@ -1,0 +1,69 @@
+/// What sort of thing each object is that Twinsen can carry. The files only number them: that one is thrown, another worn and a third only
+/// shown to somebody is in the engines, `INVENT.CPP` and `PERSO.CPP` of LBA2 and `PERSO.C` of LBA1, and in the scripts.
+/// `scripts/items.py` checks this against both.
+namespace hqr.items
+
+/// `kind` is one of `KINDS`. `does` is what the engine does when it is chosen in the inventory, and empty if that is nothing.
+@derive(Eq)
+pub struct Item { pub kind: str, pub does: str }
+
+/// A weapon or a spell is for fights. A way changes how Twinsen moves or what his keys do. A tool does something by itself wherever he is. A key
+/// item does nothing by itself: the scripts of scenes wait for it to be used. What is worn or counted works as long as he has it, and of the rest
+/// the scripts only ask whether he has it.
+pub const KINDS: [str; 8] = ["weapon", "spell", "way", "tool", "key item", "worn", "counted", "only had"]
+
+pub fn item(units: hqr.model.Units, n: u64) -> Option<Item> {
+    for i in (if units == .Lba1 { OLD[..] } else { NEW[..] }) { if i.0 == n { return .Some(Item { kind: i.1.clone(), does: i.2.clone() }) } }
+    if n < (if units == .Lba1 { OLD_COUNT } else { NEW_COUNT }) { .Some(Item { kind: "key item", does: "" }) } else { .None }
+}
+
+/// What is shown of it in the inventory, by LBA2's `FlagInv`, or nothing special.
+pub fn shown(units: hqr.model.Units, n: u64) -> str {
+    if units == .Lba1 { return "" }
+    match n {
+        2 | 8 | 14 | 21 => "with how many there are"
+        22 => "with a bar for how full it is"
+        29 => "once it has worked, it counts as used everywhere from then on"
+        _ => ""
+    }
+}
+
+/// `MAX_INVENTORY` of each.
+pub const OLD_COUNT: u64 = 28
+pub const NEW_COUNT: u64 = 40
+
+const OLD: [(u64, str, str); 12] = [
+    (0, "tool", "opens the holomap"),
+    (1, "weapon", "is thrown from now on"),
+    (2, "weapon", "is drawn, and struck with from now on"),
+    (4, "worn", ""),
+    (5, "tool", "shows its text; some scripts wait for it too"),
+    (6, "only had", ""),
+    (12, "way", "puts the Proto-Pack on or takes it off"),
+    (14, "tool", "is set down, walks for 30 seconds and is used up"),
+    (19, "only had", ""),
+    (22, "only had", ""),
+    (26, "tool", "shows its text"),
+    (27, "counted", "below 50 life points, one is used up to fill life and magic"),
+]
+
+const NEW: [(u64, str, str); 18] = [
+    (0, "tool", "opens the holomap"),
+    (1, "weapon", "is thrown from now on, and looks different at each magic level"),
+    (2, "weapon", "are thrown from now on"),
+    (3, "only had", ""),
+    (4, "worn", ""),
+    (8, "counted", ""),
+    (9, "weapon", "is shot with from now on, once it is whole"),
+    (10, "weapon", "is drawn, and struck with from now on"),
+    (11, "weapon", "is struck with from now on"),
+    (12, "way", "puts the Proto-Pack or the jetpack on or takes it off"),
+    (14, "tool", "is set down, and one is used up"),
+    (19, "spell", "strikes everybody around with lightning, for as much magic as 20 points a level"),
+    (22, "way", "is held ready to be blown, or put away"),
+    (23, "weapon", "is shot with from now on"),
+    (24, "tool", "plays the films seen so far again, but for the intro"),
+    (28, "tool", "shows its pages"),
+    (38, "tool", "shows its text"),
+    (39, "spell", "turns the protection on or off, while there is magic"),
+]

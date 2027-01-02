@@ -98,6 +98,8 @@ fn land(mut s: State, set: hqr.gallery.Set, mut g: Stage, move isle: hqr.isle.Is
     s.hosts = []
     s.met = []
     s.under = .None
+    s.tap = .None
+    s.clicked = .None
     s.arrive = .None
     g.crowd = crowd_over(s, set.lands[s.picked].place.file)
     let seen: Option<viewer.fly.View> = if g.picked == .Some((s.tab, s.picked)) { g.life.flight() } else { .None }
