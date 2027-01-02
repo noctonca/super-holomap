@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super Holomap</title>
+<meta name="description" content="Look through the islands, rooms, models, films, sprites, sounds and music of Little Big Adventure 1 and 2, from your own copy of the games.">
+<link rel="icon" href="data:,">
+<style>
+  @font-face { font-family: 'Zilla Slab'; font-weight: 700; src: url(ZillaSlab-Bold.ttf); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #071327; color: #fff; }
+  body { font: 700 18px/1.5 'Zilla Slab', serif; display: grid; place-items: center; min-height: 100vh; padding: 16px; }
+  main { width: min(640px, 100%); padding: 24px 28px; background: #04090f; border: 1px solid; border-color: #abffff #136b77 #136b77 #abffff; border-radius: 5px; }
+  h1 { margin: 0 0 12px; font-size: 26px; line-height: 1.2; }
+  p { margin: 0 0 14px; color: #83e3e3; }
+  code { font: inherit; color: #fff; }
+  label { display: block; margin: 20px 0 14px; padding: 10px; text-align: center; font-size: 20px; cursor: pointer; background: #17334b; border: 1px solid; border-color: #abffff #136b77 #136b77 #abffff; border-radius: 5px; }
+  label:hover, input:focus-visible + label, .over label { background: #236787; }
+  input { position: absolute; opacity: 0; pointer-events: none; }
+  #games { margin: 0 0 14px; padding: 0; border: 0; }
+  #games h2 { margin: 12px 0 4px; font-size: 18px; }
+  .copy { display: flex; gap: 10px; align-items: baseline; margin: 0; padding: 4px 8px; }
+  .copy label, label.tick { all: unset; flex: 1; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+  .copy small { display: block; color: #67a7cb; font-size: 15px; }
+  .copy input, input.tick { position: static; opacity: 1; pointer-events: auto; accent-color: #abffff; width: 18px; height: 18px; }
+  input:focus-visible { outline: 2px solid #abffff; outline-offset: 2px; }
+  .copy button { font: inherit; font-size: 15px; color: #abffff; background: none; border: 1px solid #136b77; border-radius: 5px; cursor: pointer; padding: 2px 10px; }
+  #go { width: 100%; padding: 10px; font: inherit; font-size: 20px; color: #fff; background: #17334b; border: 1px solid; border-color: #abffff #136b77 #136b77 #abffff; border-radius: 5px; cursor: pointer; }
+  #go:hover, #go:focus-visible, .copy button:hover { background: #236787; }
+  #keeps { display: flex; gap: 10px; align-items: center; color: #83e3e3; margin: 0 0 14px; }
+  details { margin: 0 0 14px; font-size: 15px; color: #83e3e3; }
+  summary { cursor: pointer; color: #abffff; }
+  #touch { display: none; color: #ffb3af; }
+  @media (hover: none) and (pointer: coarse) { #touch { display: block; } }
+  [hidden] { display: none !important; }
+  #said { min-height: 1.5em; margin: 0; color: #67a7cb; }
+  #said.bad { color: #ffb3af; }
+  #about { margin: 18px 0 0; font-size: 15px; }
+  a { color: #abffff; }
+  #window { display: none; }
+  .open { display: block; padding: 0; overflow: hidden; }
+  .open main { display: none; }
+  .open #window { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; }
+</style>
+<canvas id="window" tabindex="0" aria-label="The viewer"></canvas>
+<main>
+  <h1>Super Holomap</h1>
+  <p>Fly over the islands of Little Big Adventure 2, and look through the rooms, models, films, sprites, sounds and music of both games.</p>
+  <p id="first">You need your own copy of a game. Choose the folder it is in, or one above it that has both. Your files stay on this computer: the page reads them here and sends nothing.</p>
+  <p id="touch">It is made for a screen with a keyboard or a mouse. On a phone or a tablet much can't be reached, and some can't choose a folder.</p>
+  <form id="games" hidden></form>
+  <button id="go" hidden>Open</button>
+  <input type="file" id="folder" webkitdirectory multiple>
+  <label for="folder" id="choose">Choose your game's folder</label>
+  <p id="keeps"><input type="checkbox" class="tick" id="keep"><label for="keep" class="tick">Keep the games in this browser for next time. They are copied, which takes as much room on this computer again.</label></p>
+  <p id="said" role="status">Or drop the folder anywhere on this page.</p>
+  <details><summary>Which files does it need?</summary>
+    <p>A game's folder has <code>RESS.HQR</code> in it. The films are in <code>LBA.DOT</code> and <code>LBA2.GOG</code> or <code>VIDEO.HQR</code>, and are there if those are. The music is in <code>LBA.DOT</code> with <code>LBA.DAT</code> beside it, in <code>MIDI_SB.HQR</code> with <code>SAMPLE.OPL</code>, and in <code>LBA2.GOG</code> and <code>LBA2.OGG</code> or the folder <code>Music</code>.</p>
+  </details>
+  <p id="about"><a href="https://github.com/noctonca/super-holomap">How it works, and its source</a>, under the GPL-2.0. LBA2's films are read by libsmacker, under the <a href="LIBSMACKER-LICENSE.txt">LGPL 2.1</a>; its source is there too. A fan project, not connected with the games' owners.</p>
+</main>
+<script type="module" src="viewer.js"></script>
+</html>
