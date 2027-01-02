@@ -3,7 +3,9 @@
 Give it the folder of either game, both, or one that holds them, up to two folders down; with none, it
 asks. The image of a CD (`.bin`, `.iso`, `.img`) in such a folder counts as a copy too, and nothing is unpacked. Of several copies of a game it takes the one with the most of its files. If that one has no films, music or voices,
 they come from another copy in the folder, such as the CD's image beside an installed game. A set whose files aren't
-there is left out, so LBA2's demo opens too, without its animated sprites or a holomap, of which it has only a part. One whose file is damaged is left out as well,
+there is left out, so the demos open too, without a holomap, of which they have only a part, and LBA2's without its animated sprites.
+A demo says so beside the game's title. It is known by its scenes: most of them are one and the same, put in place of all that it leaves out. LBA1's, of
+October 1994, has 3 of 120 scenes of its own, and the room in place of the others is there once. LBA2's has 13 of 185. One whose file is damaged is left out as well,
 and the band first says which file that is, until you do something: "BODY.HQR can't be read, so LBA2 has no models or
 people in its rooms." What exactly is wrong is printed in the terminal.
 

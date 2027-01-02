@@ -38,6 +38,8 @@ pub struct Stage {
     animated: Vec<(u64, u64)>
     /// Which slots have a picture: models, sprites, LBA2's world sprites and frames.
     filled: Vec<Vec<bool>>
+    /// Only of a demo: which scenes are the one that it has in place of all that it leaves out.
+    blank: Vec<bool> = []
 }
 
 /// Which set of the gallery a sprite is in.
@@ -72,8 +74,54 @@ pub fn Fault.text(f: Fault) -> str {
     }
 }
 
+/// What the islands are called whose texts a scene has, by number, for a copy without a holomap to ask.
+const ISLANDS_1: [str; 11] = [
+    "Citadel Island", "Principal Island", "White Leaf Desert", "Proxima Island", "Rebellion Island", "Hamalayi Range", "Hamalayi Range", "Tippett Island",
+    "Brundle Island", "Fortress Island", "Polar Island",
+]
+const ISLANDS_2: [str; 7] = ["Citadel Island", "", "White Leaf Desert", "Emerald Moon", "Otringal", "Celebration Island", "Island of the Wannies"]
+
 /// The scenes of the game in `dir`.
 pub fn open(dir: str) -> Stage needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let s = opened(dir)?
+    s.blank = blanks([s.bytes(i) ?? [] for i in 0..s.len()])
+    s
+}
+
+/// Which of these are the one that most of them are. None in a whole game, where every scene is another.
+fn blanks(all: Vec<Vec<u8>>) -> Vec<bool> {
+    let (most, lead): (u64, u64) = (0, 0)
+    for i in 0..all.len() {
+        if lead == 0 { most = i }
+        if all[i] == all[most] { lead += 1 } else { lead -= 1 }
+    }
+    let same: Vec<bool> = [a == all[most] for a in all]
+    let count: u64 = 0
+    for one in same { if one { count += 1 } }
+    if count * 2 > all.len() && count > 1 { same } else { [] }
+}
+
+/// Whether this is a demo.
+pub fn Stage.is_demo(s: Stage) -> bool { !s.blank.is_empty() }
+
+/// Whether a demo has nothing of its own for a scene.
+pub fn Stage.is_blank(s: Stage, number: u64) -> bool { number < s.blank.len() && s.blank[number] }
+
+/// The scenes that a demo has.
+pub fn Stage.own(s: Stage) -> Vec<u64> { [i for i in 0..s.len() if !s.is_blank(i)] }
+
+/// For each scene of a demo no name, and its island, as `hqr.gallery.places` has them for a whole game.
+pub fn Stage.places(s: Stage) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for i in 0..s.len() {
+        let names = if s.units == .Lba1 { ISLANDS_1[..] } else { ISLANDS_2[..] }
+        let island = if s.is_blank(i) { Option.None<hqr.scene.Scene> } else { (try s.scene(i)).ok() }
+        out.push(("", if island is .Some(scene) && scene.island < names.len { names[scene.island].clone() } else { "" }))
+    }
+    out
+}
+
+priv fn opened(dir: str) -> Stage needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     let .Some(found) = hqr.gallery.game_in(dir)? else { fail Fault.Gallery(hqr.gallery.Fault.NoGame(dir.clone())) }
     let shared = archive("$dir/RESS.HQR")?
     let filled: Vec<Vec<bool>> = []

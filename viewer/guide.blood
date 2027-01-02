@@ -39,8 +39,9 @@ fn State.has_guide(s: State) -> bool {
     match s.tabs[s.tab].kind { .Rooms | .Islands | .Holomap => true, _ => false }
 }
 
-/// Whether there is a guide at all in this game, from wherever it is asked for.
-fn State.guides_here(s: State) -> bool { s.has_guide() || s.scenes() is .Some(_) && s.set_of(.Holomap) is .Some(_) }
+/// Whether there is a guide at all in this game, from wherever it is asked for. Without a holomap, as in a demo, most of its steps
+/// have nowhere to go.
+fn State.guides_here(s: State) -> bool { s.scenes() is .Some(_) && s.set_of(.Holomap) is .Some(_) }
 
 /// It was asked for where there is none, so the holomap was opened for it.
 fn State.guide_lone(s: State) -> bool { s.guide && s.in_holomap() && !s.trail.is_empty() && s.trail[s.trail.len() - 1].guide }

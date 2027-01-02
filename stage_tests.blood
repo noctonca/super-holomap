@@ -119,3 +119,9 @@ test "the engine's flags are told in words" {
     let a = actor(8 + 16, 0, 0, 0)
     assert a.told() == ["cut off at a frame, as doors are", "can be pushed"] && a.is_pushable()
 }
+
+test "a demo has one scene in place of most others, and a whole game doesn't" {
+    let (own, same): (Vec<u8>, Vec<u8>) = ([1, 2], [7])
+    assert blanks([own.clone(), same.clone(), same.clone(), [3], same.clone(), same.clone()]) == [false, true, true, false, true, true]
+    assert blanks([own.clone(), same.clone(), [3], same.clone()]).is_empty() && blanks([own.clone()]).is_empty() && blanks([]).is_empty()
+}

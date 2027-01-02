@@ -41,7 +41,10 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>, around: Vec<str> = []) -
             }
         }
         match try open_scenes(dir, more) {
-            .Ok(found) => if found is .Some(there) { stages.push(move there) },
+            .Ok(found) => if found is .Some(there) {
+                if there.stage.is_demo() { told.demos.push((game, there.stage.own().len(), there.stage.len())) }
+                stages.push(move there)
+            },
             // Without rooms nobody is missed in them.
             .Err(f) => if f is .Gallery(fault) && still_rooms(lost) { lost.push(hqr.gallery.Lost { what: "people in its rooms", file: fault.file(), why: fault.text() }) },
         }
@@ -58,6 +61,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>, around: Vec<str> = []) -
     let tabs: Vec<Tab> = []
     let noted: Vec<Noted> = []
     for p in stages { noted.push(noted_in(p)) }
+    stand_in(mut sets, stages)
     for set in sets {
         let kind = if set.atlas is .Some(_) || set.planet is .Some(_) { Kind.Holomap } else if set.films is .Some(_) { Kind.Films } else if !set.credits.is_empty() { Kind.Credits } else if !set.music.is_empty() { Kind.Music } else if set.rooms is .Some(_) { Kind.Rooms } else if set.cast is .Some(_) { Kind.Models } else if set.sounds is .Some(_) { Kind.Sounds } else if !set.lands.is_empty() { Kind.Islands } else if !set.screens.is_empty() { Kind.Screens } else { Kind.Pictures }
         let game: u64 = if set.name.starts_with("LBA1") { 1 } else { 2 }
@@ -66,7 +70,9 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>, around: Vec<str> = []) -
         let tab = Tab { game, title, name: set.name.clone(), count: set.count, kind, group: kind.group(), animated: !set.animations.is_empty() }
         if kind == .Rooms {
             let places = hqr.gallery.places(sets, game)
+            for p in stages { if p.game == game && p.stage.is_demo() && places.is_empty() { places = p.stage.places() } }
             for i in 0..set.count { tab.names.push(room_name(places, set.scene(i), i, if game == 2 { name_of(scenes, set.scene(i)) } else { "" })) }
+            for p in stages { if p.game == game && set.count > 0 && p.stage.is_blank(set.scene(set.count - 1) ?? 0) { tab.names[set.count - 1] = "In place of the others" } }
         }
         for name in set.names { tab.names.push(name.clone()) }
         for land in set.lands { tab.names.push(land.place.name.clone()) }
@@ -91,7 +97,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>, around: Vec<str> = []) -
         }
         tabs.push(move tab)
     }
-    let s = State { tabs: move tabs, stages: move stages, notices: told.notices.clone(), whys: told.whys.clone() }
+    let s = State { tabs: move tabs, stages: move stages, demos: told.demos.clone(), notices: told.notices.clone(), whys: told.whys.clone() }
     s.split()
     begin_at_holomap(mut s)
     (move s, move sets)
@@ -130,6 +136,22 @@ pub fn read_names(path: str) -> Vec<(u64, str)> needs { std.sys.Fs } {
         }
     }
     out
+}
+
+/// LBA1's demo has one and the same room in place of 117 others. It is there once, as what it is.
+priv fn stand_in(mut sets: Vec<hqr.gallery.Set>, stages: [Scenes]) {
+    for set in mut sets {
+        if set.rooms is .None { continue }
+        for p in stages {
+            if set.name.starts_with("LBA1") != (p.game == 1) { continue }
+            for i in 0..set.count {
+                if set.scene(i) is .Some(n) && p.stage.is_blank(n) {
+                    set.count = i + 1
+                    break
+                }
+            }
+        }
+    }
 }
 
 priv fn name_of(scenes: Vec<(u64, str)>, scene: Option<u64>) -> str {

@@ -51,7 +51,8 @@ pub fn Reels.add_flute(mut r: Reels, pieces: Vec<hqr.pieces.Piece>) {
 
 priv fn search(dir: str, game: u64, names: [str]) -> Reels needs { std.sys.Fs } {
     let none = Reels { list: [], bank: .None }
-    if game == 1 && loose("$dir/FLA") is .Some(found) { return move found }
+    // The demo's one film is beside the game.
+    if game == 1 { for at in ["$dir/FLA", dir.clone()] { if loose(at) is .Some(found) { return move found } } }
     if game == 2 {
         for path in ["$dir/VIDEO/$VIDEO", "$dir/$VIDEO"] {
             if (try hqr.disc.plain(path)).ok() is .Some(span) { return (try in_video(span, names)).ok() ?? move none }

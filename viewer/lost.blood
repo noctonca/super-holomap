@@ -25,6 +25,10 @@ fn tell_lost(mut s: State, game: u64, lost: Vec<hqr.gallery.Lost>, left: Vec<hqr
             for set in left { still.push(plain(set.name[5..].clone())) }
             if still.is_empty() { "nothing to show" } else { "only ${listed(still, "and")}" }
         }
+        if partial && s.demos.find_index({ d => d.0 == game }) is .Some(i) {
+            s.notices.push("This is LBA$game's demo: ${s.demos[i].1} of ${s.demos[i].2} scenes, and $has.")
+            continue
+        }
         s.notices.push("$file ${if missing { "isn't there" } else if partial { "isn't complete" } else { "can't be read" }}, so LBA$game has $has.")
     }
 }

@@ -146,7 +146,7 @@ priv fn titles(s: State, mut v: ui.View<Msg>) {
         centred(mut v, "games_word", "Games", 16.0, a, viewer.look.MENU)
     }
     if !s.two_games() {
-        centred(mut v, "title", title(s.game()), 22.0, s.layout.titles())
+        centred(mut v, "title", s.title_of(s.game()), 22.0, s.layout.titles())
         return
     }
     at(mut v, "switch", s.layout.switch().x, s.layout.switch().y) { mut v => v.image("chip", ui.Size { w: s.layout.switch().w.to_f32(), h: s.layout.switch().h.to_f32() }, s.switch_chip) }
@@ -154,10 +154,12 @@ priv fn titles(s: State, mut v: ui.View<Msg>) {
         let x = if game == 1 { s.layout.titles().x } else { s.layout.switch().x + s.layout.switch().w + 8 }
         let a = viewer.look.Area { x, y: s.layout.titles().y, w: s.layout.switch().x - 8 - s.layout.titles().x, h: s.layout.titles().h }
         let here = game == s.game()
-        if !here { target(mut v, "other", a, title(game), false, .Switch) }
-        centred(mut v, "title$game", title(game), 22.0, a, if here { viewer.look.INK } else { viewer.look.VOICE })
+        if !here { target(mut v, "other", a, s.title_of(game), false, .Switch) }
+        centred(mut v, "title$game", s.title_of(game), 22.0, a, if here { viewer.look.INK } else { viewer.look.VOICE })
     }
 }
+
+fn State.title_of(s: State, game: u64) -> str { "${title(game)}${if s.demos.any({ d => d.0 == game }) { " (demo)" } else { "" }}" }
 
 fn title(game: u64) -> str { if game == 1 { "Little Big Adventure" } else { "Little Big Adventure 2" } }
 

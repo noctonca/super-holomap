@@ -319,10 +319,10 @@ pub fn open_most(dir: str) -> (Vec<Set>, Vec<Lost>) needs { std.sys.Fs } fails {
 
 priv fn parts(game: u64) -> Vec<str> { if game == 1 { LBA1_PARTS[..].to_vec() } else { LBA2_PARTS[..].to_vec() } }
 
-/// Whether the holomap's file leaves out a planet, as the one of LBA2's demo does.
+/// Whether the holomap's file leaves out a planet, as the demos do.
 priv fn Fault.is_partial(f: Fault) -> bool {
     match f {
-        .Holomap(.Archive { fault: .NoEntry { .. } }) => true,
+        .Holomap(.Archive { fault: .NoEntry { .. } }) | .Planet(.Archive { fault: .NoEntry { .. } }) => true,
         _ => false,
     }
 }

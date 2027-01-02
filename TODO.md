@@ -14,7 +14,6 @@
 - Names for the pieces of music that neither LBA2's jukebox nor the sources name, by listening to them.
 - `uses` by whom an order is given to, such as every order that moves somebody else. `scene` with all numbers of one actor.
 - Items and people whose look changes keep the name of the first one.
-- LBA2's scenes from 193 on are copies for the demo, and nothing says so.
 - An LBA2 CD image that isn't whole loses films, music or voices without a word; one damaged scene keeps the MCP server from every scene, and `games` doesn't say so.
 - Files of the other game put into a folder are taken without a word.
 - "What Twinsen needs most" isn't how a bonus is chosen where clovers are among the kinds.

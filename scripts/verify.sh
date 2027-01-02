@@ -245,8 +245,8 @@ walks() {
 }
 plots() {
     # Every scene goes on 1000 times by dice, which has to do nothing that wasn't foreseen.
-    for g in lba1-gog-dosbox lba2-gog-dosbox lba2-demo; do ./build/hqr-blood plots "$ASSETS/$g" 1000 2> "$tmp/$g" & echo $! > "$tmp/$g.id"; done
-    for g in lba1-gog-dosbox lba2-gog-dosbox lba2-demo; do wait "$(cat "$tmp/$g.id")" || { cat "$tmp/$g"; return 1; }; cat "$tmp/$g"; done
+    for g in lba1-gog-dosbox lba2-gog-dosbox lba1-demo lba2-demo; do ./build/hqr-blood plots "$ASSETS/$g" 1000 2> "$tmp/$g" & echo $! > "$tmp/$g.id"; done
+    for g in lba1-gog-dosbox lba2-gog-dosbox lba1-demo lba2-demo; do wait "$(cat "$tmp/$g.id")" || { cat "$tmp/$g"; return 1; }; cat "$tmp/$g"; done
 }
 lives() {
     # Every third room; all of them with 1, in about 15 s.
@@ -376,11 +376,20 @@ copies() {
         if [ -f build/page/viewer.wasm ]; then node scripts/page_test.mjs --copies "$from" "$apart"; fi
     done
     # A demo's holomap lacks planets, and nothing is wrong with it.
-    if [ -d "$ASSETS/lba2-demo" ]; then
-        ./build/viewer --shot "$tmp/demo.png" Islands 0 "$ASSETS/lba2-demo" 2> "$tmp/said"
+    for of in "1 Rooms 0, 1, 119" "2 Islands 42, 43, 44, 45, 46, 47, 48, 49, 50, 94, 125, 183, 184"; do
+        g=${of%% *}; own=${of#* }; set=${own%% *}; own=${own#* }
+        [ -d "$ASSETS/lba$g-demo" ] || continue
+        ./build/viewer --shot "$tmp/demo.png" $set 0 "$ASSETS/lba$g-demo" 2> "$tmp/said"
         grep -q "isn't complete" "$tmp/said"
-        echo "same: LBA2's demo opens without a holomap"
-    fi
+        python3 scripts/try_mcp.py build/super-holomap-mcp "$ASSETS/lba$g-demo" games '{}' > "$tmp/said"
+        grep -q "This is a demo. Only scenes $own are in it" "$tmp/said"
+        echo "same: LBA$g's demo opens without a holomap, and is known to be one"
+    done
+    for g in lba1-gog-dosbox lba2-gog-dosbox; do
+        [ -d "$ASSETS/$g" ] || continue
+        python3 scripts/try_mcp.py build/super-holomap-mcp "$ASSETS/$g" games '{}' > "$tmp/said"
+        if grep -q "This is a demo" "$tmp/said"; then echo "DIFFERENT: $g is said to be a demo"; return 1; fi
+    done
     # A folder that nobody may look into is no reason not to open the game beside it.
     mkdir -p "$tmp/shut/closed"; ln -s "$(cd "$ASSETS/lba1-gog-dosbox" && pwd)" "$tmp/shut/game"
     chmod 000 "$tmp/shut/closed"

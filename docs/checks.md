@@ -120,7 +120,8 @@ an address sanitizer in the C too. Evidence, not proof. A film whose pictures al
 The web page reads them with the same C in WebAssembly, which `scripts/page_test.mjs` compares with the desktop's ([more](web.md#the-films)).
 
 **A game and its CD in two folders.** `verify.sh`'s part `copies` puts each game's CD image in a folder beside the rest of its files. The pages of films,
-voices and music are then the same as with all in one folder, and the web page finds the same files. It also opens LBA2's demo, whose holomap isn't complete.
+voices and music are then the same as with all in one folder, and the web page finds the same files. It also opens the demos of both games, whose holomaps aren't complete, and finds
+that they are demos.
 
 **How films are played.** `reel play` runs whole films through the part that the viewer plays them with (`player/`), on a clock it is given, and
 writes the picture and colours for every thousandth of a second, and the sound. For LBA1 that is compared with the game's own loop,

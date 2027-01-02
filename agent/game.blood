@@ -28,6 +28,8 @@ pub struct Game {
     styles: Vec<Vec<Vec<(u64, u8)>>>
 }
 
+const REEL: (u64, u64) = (193, 221)
+
 /// A scene with its scripts.
 pub struct Known {
     pub scene: hqr.scene.Scene
@@ -54,6 +56,7 @@ pub fn open(dir: str, name: str) -> Game needs { std.sys.Fs } fails { Refused } 
     }
     let teller = hqr.telling.open(dir, if number == 1 { .Lba1 } else { .Lba2 })
     let places = hqr.gallery.places(sets, number)
+    if places.is_empty() && stage is .Some(s) && s.is_demo() { places = s.places() }
     Game { number, dir: dir.clone(), name: name.clone(), places: move places, stage: move stage, why: move why, sets: move sets, lost: move lost, teller: move teller, known: [], spoken: spoken(dir, number), styles: styles(dir, number) }
 }
 
@@ -188,6 +191,7 @@ pub fn Game.signed(g: Game, answer: str) -> str { "[LBA${g.number}, copy ${g.nam
 
 pub fn Game.about(g: Game) -> str needs { std.sys.Fs } {
     let out: Vec<str> = ["LBA${g.number}, copy ${g.name}: ${if g.stage is .Some(s) { "${s.len()} scenes, 0 to ${s.len() - 1}" } else { "no scenes, ${g.why}" }}"]
+    if g.stage is .Some(s) && s.is_demo() { out.push("  This is a demo. Only scenes ${std.text.join(["$n" for n in s.own()], ", ")} are in it; all others are one and the same scene put in their place.") }
     for s in g.sets { out.push("  ${title(s)}: ${s.count}") }
     out.push("  films: ${g.reels().list.len()}")
     for l in g.lost { out.push("  no ${l.what}: ${l.file}, ${l.why}") }
@@ -229,13 +233,20 @@ fn shows(units: hqr.model.Units, l: hqr.stage.Look) -> str {
     }
 }
 
+priv fn Game.blank(g: Game, n: u64) -> bool { if g.stage is .Some(s) { s.is_blank(n) } else { false } }
+
+/// LBA2's main menu plays these by itself when nobody does anything: it starts with the first (`GAMEMENU.CPP`).
+priv fn Game.shown(g: Game, number: u64) -> str {
+    if g.number == 2 && number >= REEL.0 && number <= REEL.1 { ", part of what the menu plays by itself" } else { "" }
+}
+
 /// The other scenes on the same square of an island.
 priv fn Game.beside(g: Game, number: u64) -> str {
     let s = g.known[number].scene
     let others: Vec<str> = []
     for n in 0..g.known.len() {
         let o = g.known[n].scene
-        if n != number && o.outdoors && o.square == s.square && hqr.stage.isles_of(o) == hqr.stage.isles_of(s) { others.push("$n") }
+        if n != number && !g.blank(n) && o.outdoors && o.square == s.square && hqr.stage.isles_of(o) == hqr.stage.isles_of(s) { others.push("$n") }
     }
     if others.is_empty() { "" } else { ", as scenes ${std.text.join(others, ", ")}" }
 }
@@ -250,14 +261,15 @@ fn noise(old: bool, n: hqr.scene.Noise) -> str {
 pub fn Game.tell_scene(mut g: Game, number: u64, top: bool) -> str fails { Refused } {
     let k = g.known(number)?
     let s = k.scene
+    if g.scenes()?.is_blank(number) { return "Scene $number isn't in this demo of LBA${g.number}, which has the same scene in place of all that it leaves out. In it are scenes ${std.text.join(["$n" for n in g.scenes()?.own()], ", ")}." }
     g.learn()?
     let stage = g.scenes()?
     let out: Vec<str> = []
     if stage.room_of(number) is .Some(room) {
         let others: Vec<str> = []
         for n in stage.scenes_in(room) { if n != number { others.push("$n") } }
-        out.push("Scene $number of LBA${g.number}${called(g.places[..], number)}: indoors, room $room${if others.is_empty() { "" } else { ", as scenes ${std.text.join(others, ", ")}" }}${if s.maze { ", a labyrinth" } else { "" }}, texts of island ${s.island}")
-    } else { out.push("Scene $number of LBA${g.number}${called(g.places[..], number)}: outdoors, square ${s.square.0}, ${s.square.1} of ${std.text.join(hqr.stage.isles_of(s), " or ")}${g.beside(number)}, texts of island ${s.island}") }
+        out.push("Scene $number of LBA${g.number}${called(g.places[..], number)}: indoors, room $room${if others.is_empty() { "" } else { ", as scenes ${std.text.join(others, ", ")}" }}${if s.maze { ", a labyrinth" } else { "" }}${g.shown(number)}, texts of island ${s.island}")
+    } else { out.push("Scene $number of LBA${g.number}${called(g.places[..], number)}: outdoors, square ${s.square.0}, ${s.square.1} of ${std.text.join(hqr.stage.isles_of(s), " or ")}${g.beside(number)}${g.shown(number)}, texts of island ${s.island}") }
     out.push("Music ${if s.music == 255 { "none" } else { "${s.music}" }}, light ${s.light.0} and ${s.light.1}, Twinsen starts at ${spot(s.start)}")
     for n in s.noises { if n.sample >= 0 { out.push(noise(g.old(), n)) } }
     if top {

@@ -39,6 +39,9 @@ test "LBA1's are files of their own, with their sounds beside them" {
         assert films.list.len() == 2 && films.list[0].name == "A" && films.list[1].name == "B" && films.list[1].slot == 1
         let .Some(bank) = films.bank else { fail hqr.disc.Fault.NoFile }
         assert bank.read()? == b"s"
+        std.sys.Fs.make_dir_all("/demo")?
+        std.sys.Fs.write("/demo/BAFFE.FLA", [1])?
+        assert find("/demo", 1, []).list.len() == 1
     }
 }
 

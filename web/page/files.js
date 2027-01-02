@@ -9,7 +9,7 @@ const GAMES = [
 const LANGUAGES = ['EN', 'FR', 'DE', 'SP', 'IT', 'PO']
 
 /** What can have films in it: the CD's image, LBA2's archive, and LBA1's as files. */
-const FILMS = [null, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|FLA\/[^/]+)$/, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|(VIDEO\/)?VIDEO\.HQR)$/]
+const FILMS = [null, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|[^/]+\.FLA|FLASAMP\.HQR|FLA\/[^/]+)$/, /^([^/]+\.(DOT|GOG|BIN|ISO|IMG)|(VIDEO\/)?VIDEO\.HQR)$/]
 
 /** The image of a CD, which can have the voices that the folder doesn't. */
 const IMAGE = /\.(DOT|GOG|BIN|ISO|IMG)$/

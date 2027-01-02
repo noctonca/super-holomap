@@ -11,7 +11,7 @@ islands, open up the rooms, watch the characters move, and play the sounds, voic
 With a tick it keeps them in the browser for the next time, and **Games** adds the other game or another copy. It
 runs in Firefox, Chrome and Safari. There are also programs [to download](#downloading-it) for macOS and Windows, or you can [build it](#building-it).
 
-No game files are included. You need either game, or both; the GOG releases and LBA2's demo work. The programs also read
+No game files are included. You need either game, or both; the GOG releases and the demos of both work. The programs also read
 a CD's image (`.bin`, `.iso` or `.img`) as it is.
 
 ## What is in it

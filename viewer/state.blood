@@ -274,6 +274,8 @@ pub struct State {
     pub alert: bool = false
     /// What is said once at the start, one after the other: which files can't be read.
     pub notices: Vec<str> = []
+    /// Which games are only demos, how many scenes each has of its own, and how many there would be.
+    pub demos: Vec<(u64, u64, u64)> = []
     /// Whoever opened the viewer can ask for another folder, and the user wants that.
     pub reopens: bool = false
     pub elsewhere: bool = false
