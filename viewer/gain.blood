@@ -44,7 +44,7 @@ fn State.fill_gains(mut s: State, sets: Vec<hqr.gallery.Set>) {
                 .Some(.Film(name)) => {
                     let to: Option<(u64, u64)> = .None
                     if s.set_of(.Films) is .Some(set) && s.tabs[set].names.find_index({ n => hqr.reels.bare(n) == name }) is .Some(k) { to = .Some((set, k)) }
-                    out.push(Gain { step: i, film: true, name, to })
+                    out.push(Gain { step: i, film: true, name: hqr.reels.title(s.game(), name) ?? name, to })
                 }
                 .Some(.Thing(n)) => {
                     let to: Option<(u64, u64)> = .None

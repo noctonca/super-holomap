@@ -136,7 +136,8 @@ fn State.of_room(s: State, view: viewer.explore.View) -> str {
     let number = if name.is_empty() { "Room ${s.picked + 1} of ${t.count}" } else { ", room ${s.picked + 1}" }
     if name.ends_with(number) { name = name[..name.len() - number.len()].clone() }
     let keys = legend_at(s.layout.band(), EXPLORE_KEYS[..], EXPLORE_KEYS.len() - 1) - s.layout.band().x
-    "${shortened(name, ((keys - 32) / LETTER).saturating_sub(what.len() + number.len() + 2))}$number. $what"
+    if name.len() + number.len() + what.len() + 2 <= (keys - 32) / LETTER { return "$name$number. $what" }
+    "${clipped(name, keys - 32, NAME_FONT)}\nRoom ${s.picked + 1}. $what"
 }
 
 /// Words that end before the keys of an open room.

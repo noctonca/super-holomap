@@ -99,6 +99,9 @@ priv fn open(given: Vec<str>, layout: viewer.layout.Layout) -> bool needs { std.
         search.opened()
         s.layout = layout
         s.reopens = true
+        let place = app.memory.place()
+        if place is .Some(at) { if app.memory.recall_steps(at) is .Some(steps) { s.guides = steps } }
+        let read = s.guides.clone()
         if !notice.is_empty() { s.notices.push(notice) }
         let show = viewer.Show.open(move s, move sets, viewer.menu_picture(dirs), "${beside()}/$FONT_FILE")?
         show.frame()
@@ -106,6 +109,10 @@ priv fn open(given: Vec<str>, layout: viewer.layout.Layout) -> bool needs { std.
         while show.wait() {
             show.frame()
             explain(mut show.s)
+            if show.s.guides != read {
+                read = show.s.guides.clone()
+                if place is .Some(at) { let _ = app.memory.keep_steps(at, read) }
+            }
         }
         let another = show.s.elsewhere
         show.close()

@@ -68,6 +68,10 @@ films, music and sounds, the steps of the story, and the words of all voices. Wh
 beginning, any part of it, and then all the words in any order. The open game is above the other, and each group has its best three and how many
 more there are; what is said is only counted beside anything else. Up and Down choose, Page Up and Down go from group to group, and Enter or a click
 goes there, from where Escape comes back to the list. Of a later chapter than the guide's it says only that there is something.
+Where the story guide was is kept too, in `guide.txt` beside that file, or in the browser.
+
+The films' titles are this project's own, as the files only have names such as BATEAU; `reels_titles.blood` has them, and a film's facts and the
+search have its file's name as well.
 
 F goes to full screen and back. A larger window shows more pictures, somewhat larger, and more of the room
 or island that is open; it can't be made smaller than 1024 by 710 points. In a window wider than about 1540

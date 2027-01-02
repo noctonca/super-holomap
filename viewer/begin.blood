@@ -70,7 +70,7 @@ pub fn open_state(dirs: [str], scenes: Vec<(u64, str)>, around: Vec<str> = []) -
         }
         for name in set.names { tab.names.push(name.clone()) }
         for land in set.lands { tab.names.push(land.place.name.clone()) }
-        tab.words = tab.names.clone()
+        tab.words = if kind == .Films { [hqr.reels.title(game, n) ?? n.clone() for n in tab.names] } else { tab.names.clone() }
         for p in set.music { tab.numbers.push(p.number) }
         for k in 0..stages.len() {
             if stages[k].game != game { continue }

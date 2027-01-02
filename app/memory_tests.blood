@@ -12,3 +12,11 @@ test "folders are remembered, and what was chosen last is what counts" {
         assert recall(at).is_empty()
     }
 }
+
+test "the story guide's steps are remembered" {
+    provide { std.sys.MemFs } {
+        assert recall_steps("/new") is .None
+        assert keep_steps("/new", [4, 60])
+        assert recall_steps("/new") == .Some([4, 60])
+    }
+}

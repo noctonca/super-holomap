@@ -258,8 +258,7 @@ priv fn card_panel(s: State, mut v: ui.View<Msg>) {
     let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
     at(mut v, "card_title", x, a.y + 9) { mut v => words(mut v, "words", clipped(c.title, right - x - 66, 22.0), 22.0, viewer.look.INK, 0.053) }
     let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
-    target(mut v, "card_close", close, "Close", false, .Leave)
-    centred(mut v, "card_x", "Close", 16.0, close, viewer.look.MENU)
+    small(mut v, "card_close", close, "Close", "Close", false, .Leave)
     at(mut v, "card_about", x, a.y + 40) { mut v => words(mut v, "words", c.about, 16.0, viewer.look.VOICE, 0.0) }
     let lines = [wrapped(r.text, right - x, CARD_FONT.to_f64()) for r in c.rows]
     let highs = [lines[i].len() * CARD_LINE + CARD_GAP + (if c.rows[i].head { CARD_GAP } else { 0 }) for i in 0..lines.len()]

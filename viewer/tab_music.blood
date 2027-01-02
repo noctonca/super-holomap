@@ -573,6 +573,5 @@ priv fn own_tune(s: State, mut v: ui.View<Msg>) {
     if s.panel is .Some(_) || s.fly is .Some(_) { return }
     let a = s.layout.view()
     let box = viewer.look.Area { x: a.x + 8, y: a.y + 8, w: 64, h: 26 }
-    target(mut v, "tune", box, "The music of this room: ${s.tabs[m.0].names[m.1]}", false, .Tune(.Own))
-    centred(mut v, "tune_words", "Music", 16.0, box, viewer.look.MENU)
+    small(mut v, "tune", box, "Music", "The music of this room: ${s.tabs[m.0].names[m.1]}", false, .Tune(.Own))
 }

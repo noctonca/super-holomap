@@ -14,7 +14,9 @@ const VOICE_MIDDLE: u64 = 70
 const DETAIL_REACH: u64 = 62
 /// In a voice's cell the wave is this much each way, and the words start this far down.
 const WORDED_REACH: u64 = 15
-pub const WORDS_TOP: u64 = 41
+pub const WORDS_TOP: u64 = 37
+/// A line of them, in points.
+const LABEL_H: u64 = 16
 /// For every 100 points of a cell's width, so many letters fit in a voice's three lines.
 const LABEL_LETTERS: u64 = 34
 /// The letters of a sound's name that fit in its one line.
@@ -106,13 +108,27 @@ pub fn cell(mut out: viewer.render.Image, set: hqr.gallery.Set, start: u64, i: u
             let (words, spoken) = if set.sounds is .Some(b) { (b.says(start + i), b.spoken) } else { ("", false) }
             let (middle, reach) = cell_wave(at, spoken)
             draw(mut out, cell_peaks(s, at), at.x + CELL_SIDE, at.y + middle, reach, 0)
-            if words.is_empty() { seconds(s.ms()) } else { cut(words, if spoken { at.w * LABEL_LETTERS / 100 } else { NAME_MAX }) }
+            if words.is_empty() { seconds(s.ms()) } else { if spoken { in_lines(words, at.w - 11, (at.h - WORDS_TOP) / LABEL_H) } else { cut(words, NAME_MAX) } }
         }
         .Err(_) => {
             viewer.render.cell(mut out, set, start, i, at)
             ""
         }
     }
+}
+
+/// As many of the words as have room in so many lines, up to the end of one.
+fn in_lines(text: str, wide: u64, most: u64) -> str {
+    let lines = viewer.wrapped(text, wide, 13.0)
+    if lines.len() <= most { return text.clone() }
+    let all = text.split(" ").filter({ w => !w.is_empty() })
+    while !all.is_empty() {
+        all.truncate(all.len() - 1)
+        let short = std.text.join(all, " ")
+        while short.ends_with(",") || short.ends_with(".") { short = short[..short.len() - 1].clone() }
+        if viewer.wrapped("$short...", wide, 13.0).len() <= most { return "$short..." }
+    }
+    ""
 }
 
 /// How far down a cell's line of silence is, and how far from there the loudest there can be.

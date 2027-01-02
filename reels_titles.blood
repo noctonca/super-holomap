@@ -1,0 +1,29 @@
+/// What each film shows, in this project's own words, as the files only have short names such as BATEAU. They are made after looking at
+/// every film, and are short enough to stand under a small picture.
+namespace hqr.reels
+
+const OLD_TITLES: [(str, str); 23] = [
+    ("BAFFE", "A slap, 1"), ("BAFFE2", "A slap, 2"), ("BAFFE3", "A slap, 3"), ("BAFFE4", "A slap, 4"), ("BATEAU", "The ferry, 1"), ("BATEAU2", "The ferry, 2"),
+    ("CAPTURE", "Locked in"), ("DRAGON3", "On a Dino-Fly"), ("EXPLOD", "At the Well"), ("EXPLOD2", "Twinsun's end"), ("FLUTE2", "Flute tune"),
+    ("FORTRESS", "The fort falls"), ("GLASS2", "Twinsen plays"), ("INTROD", "Opening"), ("NAVETTE", "In the tunnel"), ("NEIGE2", "In the snow"),
+    ("SENDEL", "Down the Well"), ("SENDEL2", "Sendell"), ("SURF", "The ski lift"), ("TEMPLEBU", "Book of Bù"), ("THE_END", "Home again"),
+    ("VERSER", "Water poured"), ("VERSER2", "Water again")
+]
+
+const NEW_TITLES: [(str, str); 34] = [
+    ("ASCENSEU", "The lift"), ("ASRETOUR", "The lift back"), ("BALDINO", "With Baldino"), ("BOAT1", "Ferry, inside"), ("BOAT2", "Ferry, outside"),
+    ("BOAT3", "Ferry, a surfer"), ("BOAT4", "Ferry, a reader"), ("BU", "Trolley ride"), ("CRASH", "Crash landing"), ("DARK", "Out of the fire"),
+    ("DELUGE", "Twinsun's end"), ("END", "The end"), ("END2", "On the Dino-Fly"), ("ENFA", "Children taken"), ("FRAGMENT", "A fragment"),
+    ("GROTTE", "The umbrella"), ("INTRO", "Opening"), ("LUNES1", "Moon's engine, 1"), ("LUNES2", "Moon's engine, 2"), ("MONTCH", "Take-off"),
+    ("MOON", "To the moon"), ("PASSEUR", "The Ferryman"), ("PUB1", "Ad: science"), ("PUB2", "Ad: soldiers"), ("PUB3", "Ad: disco"),
+    ("PUB4A6", "Ad: welcome"), ("SENDELL", "Sendell"), ("SORT", "The storm ends"), ("SURSAUT", "The lever"), ("TAXI", "Balloon taxi"),
+    ("TAXI_J", "Yellow taxi"), ("VOYAGEZ", "In space"), ("ZEELP", "To Zeelich"), ("BABY", "The baby")
+]
+
+/// What a film of a game is called here, by its name or what a script calls it. None for one that the games don't have.
+pub fn title(game: u64, name: str) -> Option<str> {
+    let plain = bare(name)
+    let all = if game == 1 { OLD_TITLES[..] } else { NEW_TITLES[..] }
+    for t in all { if t.0 == plain { return .Some(t.1.clone()) } }
+    .None
+}

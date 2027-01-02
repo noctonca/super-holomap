@@ -1,0 +1,12 @@
+namespace hqr.reels
+
+test "every film has a title, short enough for under its picture, and none twice" {
+    for game in 1..=2u64 {
+        let all = if game == 1 { OLD_TITLES[..] } else { NEW_TITLES[..] }
+        for i in 0..all.len() {
+            assert all[i].1.len() <= 16 && title(game, all[i].0) == .Some(all[i].1.clone())
+            for j in 0..i { assert all[i].0 != all[j].0 && all[i].1 != all[j].1 }
+        }
+    }
+    assert title(1, "verser.fla") == .Some("Water poured") && title(2, "VERSER") is .None
+}

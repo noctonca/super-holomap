@@ -2,6 +2,8 @@
 /// `web` in a page.
 namespace viewer
 
+/// So long the band says that a key does nothing.
+const IDLE_NS: u64 = 1_500_000_000
 const NOTHING: str = "No archives of Little Big Adventure 1 or 2 in"
 const WAIT_MS: u64 = 12
 /// While flying, when every frame is new.
@@ -45,6 +47,10 @@ pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Spe
     p.s.layout = fitted(p.sh, p.s.layout)
     p.s.split()
     let now = std.sys.Clock.now() - p.start
+    if p.s.idle is .Some(until) {
+        p.s.idle = if until == 0 { .Some(now + IDLE_NS) } else if now < until { .Some(until) } else { .None }
+        if p.s.idle is .None { p.w.invalidate() }
+    }
     viewer.wave.follow(mut p.s, p.sets[p.s.heard_set()], mut p.stage.heard)
     hear_film(mut p.s, mut p.stage)
     let _ = read_films(mut p.s, p.sets, mut p.stage)
@@ -69,8 +75,21 @@ pub fn Show.frame(mut p: Show) needs { ui.WindowHost, std.sys.Clock, speaker.Spe
 
 /// Waits a little for what the user does, and takes it. False once the window should close, or another folder is asked for.
 pub fn Show.wait(mut p: Show) -> bool needs { ui.WindowHost } {
-    p.sh.poll_inputs_with(if p.s.gliding() { GLIDE_WAIT_MS } else { WAIT_MS }, mut p.events, mut p.w, mut p.s, ui.OutlineText {}, draw, on) && !p.s.elsewhere
+    p.w.key_handled = true
+    let open = p.sh.poll_inputs_with(if p.s.gliding() { GLIDE_WAIT_MS } else { WAIT_MS }, mut p.events, mut p.w, mut p.s, ui.OutlineText {}, draw, on)
+    p.minds()
+    open && !p.s.elsewhere
 }
+
+/// Has the band say so if the last key did nothing. 0 until the next frame knows the time.
+priv fn Show.minds(mut p: Show) {
+    if p.w.key_handled { return }
+    p.s.idle = .Some(0)
+    p.w.invalidate()
+}
+
+/// Whether the mouse is on somebody or a way out, which a click leads to. Buttons light up by themselves.
+pub fn Show.points(p: Show) -> bool { p.s.exploring && p.s.seek is .None && (p.s.near is .Some(_) || p.s.door is .Some(_) && p.s.mouse is .Some(_) || p.s.under is .Some(_)) }
 
 /// Whether other games were asked for since the last time. For a host that has its own way to choose them.
 pub fn Show.asks_games(mut p: Show) -> bool { std.mem.replace(mut p.s.elsewhere, false) }
@@ -80,7 +99,9 @@ pub fn Show.seeks(p: Show) -> bool { p.s.seek is .Some(_) }
 
 /// Takes one thing the user did, or that time went by, from a host that doesn't wait.
 pub fn Show.take(mut p: Show, ev: ui.engine.HostEvent) {
+    p.w.key_handled = true
     if ui.engine.route_event_tick_with(ev, mut p.w, mut p.s, draw, on) { let _ = ui.engine.dispatch_host_event_with(ev, mut p.w, mut p.s, draw, on) }
+    p.minds()
 }
 
 pub fn Show.close(mut p: Show) needs { ui.WindowHost, speaker.Speaker, player.Player, speaker.Stream, music.Music } {

@@ -64,6 +64,18 @@ priv fn guide_from_here(mut s: State) {
     s.guide = s.has_guide()
 }
 
+/// Both games' steps as text, to be kept until the next time, and back. None if it is anything else.
+pub fn steps_as(steps: Vec<u64>) -> str { "${steps[0]} ${steps[1]}" }
+
+pub fn steps_from(text: str) -> Option<Vec<u64>> {
+    let out: Vec<u64> = []
+    for w in text.trim().split(" ") {
+        let .Some(n) = (try std.text.parse_u64(w)).ok() else { return .None }
+        out.push(n)
+    }
+    if out.len() == 2 { .Some(out) } else { .None }
+}
+
 /// The step that was chosen last in this game.
 fn State.guided(s: State) -> u64 { s.guides[if s.game() == 1 { 0 } else { 1 }] }
 
@@ -236,8 +248,7 @@ priv fn guide_panel(s: State, mut v: ui.View<Msg>) {
     let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
     at(mut v, "guide_title", x, a.y + 9) { mut v => words(mut v, "words", "Story guide", 22.0, viewer.look.INK, 0.053) }
     let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
-    target(mut v, "guide_close", close, "Close", false, .Leave)
-    centred(mut v, "guide_x", "Close", 16.0, close, viewer.look.MENU)
+    small(mut v, "guide_close", close, "Close", "Close", false, .Leave)
     at(mut v, "guide_chapter", x, a.y + 40) { mut v => words(mut v, "words", "Chapter $number of ${has.len()}", 16.0, viewer.look.VOICE, 0.0) }
     if chapter != has[0] {
         let before = viewer.look.Area { x: right - 66, y: a.y + 36, w: 70, h: 26 }

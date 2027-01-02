@@ -7,6 +7,8 @@ import { ask } from './films.js'
 import { ask as askTunes, flows as makeFlows } from './tunes.js'
 
 const FONT = 'Zilla Slab'
+/** Where the story guide was left. */
+const GUIDE = 'super-holomap-guide'
 /** The smallest window the viewer is laid out for. In a smaller one it is drawn smaller. */
 const WIDTH = 1024, HEIGHT = 710
 
@@ -62,7 +64,8 @@ const screen = {
     const m = ink.measureText('H')
     return [m.fontBoundingBoxAscent, m.fontBoundingBoxDescent, 0, m.actualBoundingBoxAscent]
   },
-  present(things) {
+  present(things, hand) {
+    canvas.style.cursor = hand ? 'pointer' : ''
     const { width, height, scale } = size()
     const [w, h] = [Math.round(width * scale), Math.round(height * scale)]
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
@@ -94,6 +97,8 @@ const screen = {
       ink.restore()
     }
   },
+  keep(text) { try { localStorage.setItem(GUIDE, text) } catch {} },
+  kept() { try { return localStorage.getItem(GUIDE) ?? '' } catch { return '' } },
   /** The program asks for the list of games. */
   games() { asked = true },
   fullscreen() {

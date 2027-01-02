@@ -61,3 +61,8 @@ test "from a tab without a guide it opens the holomap, and going back leads to t
         assert !s.guide && s.trail.is_empty() && (s.tab, s.picked, s.exploring) == (0, 4, open)
     }
 }
+
+test "where the guide was is kept as text, and anything else is no step" {
+    assert steps_as([31, 7]) == "31 7" && steps_from("31 7\n") == .Some([31, 7])
+    for bad in ["", "3", "3 x", "1 2 3", "-1 2"] { assert steps_from(bad) is .None }
+}

@@ -30,6 +30,8 @@
   #keeps { display: flex; gap: 10px; align-items: center; color: #83e3e3; margin: 0 0 14px; }
   details { margin: 0 0 14px; font-size: 15px; color: #83e3e3; }
   summary { cursor: pointer; color: #abffff; }
+  #touch { display: none; color: #ffb3af; }
+  @media (hover: none) and (pointer: coarse) { #touch { display: block; } }
   [hidden] { display: none !important; }
   #said { min-height: 1.5em; margin: 0; color: #67a7cb; }
   #said.bad { color: #ffb3af; }
@@ -45,6 +47,7 @@
   <h1>Super Holomap</h1>
   <p>Fly over the islands of Little Big Adventure 2, and look through the rooms, models, films, sprites, sounds and music of both games.</p>
   <p id="first">You need your own copy of a game. Choose the folder it is in, or one above it that has both. Your files stay on this computer: the page reads them here and sends nothing.</p>
+  <p id="touch">It is made for a screen with a keyboard or a mouse. On a phone or a tablet much can't be reached, and some can't choose a folder.</p>
   <form id="games" hidden></form>
   <button id="go" hidden>Open</button>
   <input type="file" id="folder" webkitdirectory multiple>

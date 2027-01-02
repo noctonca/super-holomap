@@ -129,6 +129,9 @@ priv fn facts(mut s: State, set: hqr.gallery.Set) fails { hqr.gallery.Fault } {
     }
 }
 
+/// What the band says under a sheet needs this much.
+const SAID_ROOM: u64 = 384
+
 fn State.legend(s: State) -> Vec<(str, str)> {
     if s.seek is .Some(_) { return SEEK_KEYS[..].to_vec() }
     if s.exploring && s.guide && s.words.is_empty() {
@@ -159,5 +162,8 @@ fn State.legend(s: State) -> Vec<(str, str)> {
     out.push(("PgUp", ""))
     out.push(("<>", "Move"))
     out.push(("1-${s.groups().len()}", "Set"))
+    // Only where what the band says still has room.
+    out.push(("F", "Full screen"))
+    if legend_at(s.layout.band(), out, out.len() - 1) < s.layout.band().x + SAID_ROOM { out.truncate(out.len() - 1) }
     out
 }

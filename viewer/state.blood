@@ -184,6 +184,8 @@ pub struct State {
     /// It has led somewhere since it was opened.
     pub guide_went: bool = false
     pub guides: Vec<u64> = [0, 0]
+    /// A key was pressed that does nothing here, and until when the band says so, once that is known.
+    pub idle: Option<u64> = .None
     /// The story at each step of the campaign, once one was gone to. By game.
     pub moments: Vec<Vec<hqr.plot.Moment>> = [[], []]
     /// The step that the story was set to last, if nobody has changed it since.
@@ -383,7 +385,7 @@ fn State.two_games(s: State) -> bool {
 fn State.called(s: State) -> str {
     let t = s.tabs[s.tab]
     if s.picked < t.names.len() && !t.names[s.picked].is_empty() {
-        let name = t.names[s.picked].clone()
+        let name = if t.kind == .Films { t.says(s.picked) } else { t.names[s.picked].clone() }
         if t.kind != .Rooms { return "$name." }
         let number = ", room ${s.picked + 1}"
         return "$name${if name.ends_with(number) { "" } else { number }} of ${t.count}."

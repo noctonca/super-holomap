@@ -5,6 +5,10 @@ const GAP: u64 = 6
 /// The chip of Left and Right.
 const ARROWS: str = "<>"
 const LEGEND_WORD: u64 = 50
+/// An open room's long name in the band.
+const NAME_FONT: f64 = 16.0
+/// What is of use to few comes after what everybody asks.
+const LATE: [str; 6] = ["Slot", "File", "Hotspot", "Palette", "Samples", "Stored as"]
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box.fill()) { mut v =>
@@ -16,7 +20,17 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.exploring && (s.in_films() || s.in_credits()) { film(s, mut v) } else if s.exploring && s.in_music() { tune_view(s, mut v) } else if s.exploring { room(s, mut v) } else { browse(s, mut v) }
         let noticed = !s.notices.is_empty()
         let voice = if s.alert || noticed { viewer.look.ALERT } else { viewer.look.VOICE }
-        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + 12) { mut v => words(mut v, "voice", if noticed { s.notices[0].clone() } else { s.voice }, 20.0, voice, 0.053) }
+        at(mut v, "band", s.layout.band().x + 16, s.layout.band().y + (if s.voice.contains("\n") && s.idle is .None && !noticed { 6 } else { 12 })) { mut v => 
+            let said = if noticed { s.notices[0].clone() } else if s.idle is .Some(_) { "That key does nothing here." } else { s.voice.clone() }
+            // A long name has a line of its own.
+            let lines: Vec<str> = said.split("\n")
+            if lines.len() == 1 { words(mut v, "voice", said, 20.0, voice, 0.053) } else {
+                v.col("lines", ui.Box.hug()) { mut v =>
+                    words(mut v, "voice", lines[0], NAME_FONT.to_f32(), voice, 0.053)
+                    words(mut v, "voice_more", lines[1], 13.0, viewer.look.MENU, 0.053)
+                }
+            }
+        }
         // Its keys are in what the band says, and a notice needs their room.
         if !noticed { legend(s, mut v) }
         if s.exploring {
@@ -46,7 +60,14 @@ priv fn browse(s: State, mut v: ui.View<Msg>) {
         let side = s.layout.picture().to_f32()
         v.image("detail", ui.Size { w: side, h: side }, s.detail)
     }
-    for i in 0..s.facts.len() { fact(mut v, s.layout.facts(), i, s.facts[i].0, s.facts[i].1) }
+    let row: u64 = 0
+    for late in [false, true] {
+        for f in s.facts {
+            if late_fact(f.0) != late { continue }
+            fact(mut v, s.layout.facts(), row, f.0, f.1)
+            row += 1
+        }
+    }
     if s.opens() && s.tabs[s.tab].kind.opening() is .Some((label, hint)) {
         target(mut v, "open", s.layout.detail(), hint, false, .Explore)
         button(s, mut v, label, .Explore)
@@ -170,6 +191,11 @@ priv fn sets(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+fn late_fact(name: str) -> bool {
+    for l in LATE { if l == name { return true } }
+    false
+}
+
 /// A name at the left of the panel and its value at the right, as the options pages have them.
 priv fn fact(mut v: ui.View<Msg>, a: viewer.look.Area, i: u64, name: str, value: str) {
     at(mut v, "fact$i", a.x + 16, a.y + 12 + i * 40) { mut v =>
@@ -224,6 +250,8 @@ priv fn sheet(s: State, mut v: ui.View<Msg>) {
             // A second click on a room or model opens it.
             let msg = if i == chosen && s.opens() { Msg.Explore } else if i == chosen && s.in_sounds() { Msg.Play } else { Msg.Pick(start + i) }
             target(mut v, "cell$i", a, s.cell_label(start + i), i == chosen, msg)
+            // These pictures have no clear place that would show the fill.
+            if i == chosen && (s.tabs[s.tab].kind == .Holomap || s.tabs[s.tab].kind == .Screens) { outline(mut v, a) }
             if i < s.labels.len() {
                 let style = v.style(ui.Style { font: ui.Font.sized(13.0, FONT), color: .Some(ui.Color.from_rgb(viewer.look.MENU, 1.0)) })
                 if !s.in_voices() {
@@ -280,6 +308,7 @@ fn State.pressed(s: State, keys: str) -> Option<Msg> {
         "T" => .Some(.Folk),
         "D" => .Some(.Way(.Next(1))),
         "S" => .Some(if s.guide { Msg.Guide(.Script) } else { Msg.About(.Next(1)) }),
+        "F" => .Some(.Full),
         "1" if s.guide => .Some(.Guide(.See(0))),
         "L" => .Some(.About(.Other)),
         "H" => .Some(.Reveal),

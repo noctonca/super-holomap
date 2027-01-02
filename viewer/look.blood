@@ -12,7 +12,7 @@ pub const SELECTED: u32 = 0x074753
 /// Behind dark pictures: a grey of the games' own.
 pub const LIGHT: u32 = 0x8f8f87
 
-const FRAME_LIGHT: u32 = 0xabffff
+pub const FRAME_LIGHT: u32 = 0xabffff
 pub const FRAME_DARK: u32 = 0x136b77
 const NIGHT: u32 = 0x071327
 
@@ -198,7 +198,10 @@ fn put(mut to: viewer.render.Image, x: u64, y: u64, colour: u32, alpha: u8) {
 pub const CHIP_H: u64 = 20
 
 /// How wide the key chip for `text` is, in points.
-pub fn chip_w(text: str) -> u64 { text.len() * 8 + 12 }
+pub fn chip_w(text: str) -> u64 { text.len() * 8 + 12 + if text == "<>" { APART } else { 0 } }
+
+/// The two arrows are two keys on one chip, and each half has to be wide enough to hit.
+const APART: u64 = 20
 
 /// A key's name in a small frame, in letters 8 pixels square, one point to a pixel.
 pub fn chip(mut to: viewer.render.Image, x: u64, y: u64, text: str) {
@@ -208,7 +211,7 @@ pub fn chip(mut to: viewer.render.Image, x: u64, y: u64, text: str) {
         for row in 0..8 {
             for column in 0..8 {
                 if rows[row] >> (7 - column.to_u8()) & 1 == 1 {
-                    let (px, py) = ((x + 6 + i * 8 + column) * DENSITY, (y + 6 + row) * DENSITY)
+                    let (px, py) = ((x + 6 + i * 8 + (if text == "<>" { (1 + 2 * i) * APART / 4 } else { 0 }) + column) * DENSITY, (y + 6 + row) * DENSITY)
                     for dy in 0..DENSITY {
                         for dx in 0..DENSITY { put(mut to, px + dx, py + dy, INK, 255) }
                     }

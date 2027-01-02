@@ -46,6 +46,33 @@ priv fn target(mut v: ui.View<Msg>, key: str, a: viewer.look.Area, label: str, c
     }
 }
 
+/// A small button over a picture: a frame as those of the title line have, and its word.
+priv fn small(mut v: ui.View<Msg>, key: str, a: viewer.look.Area, word: str, label: str, chosen: bool, msg: Msg, colour: u32 = viewer.look.MENU) {
+    // The frame is light from the left and above, and dark on the other sides.
+    for (part, by, tint, strong) in [("light", 0u64, viewer.look.FRAME_LIGHT, 1.0f32), ("dark", 1, viewer.look.FRAME_DARK, 1.0), ("fill", 1, 0x04090fu32, 1.0)] {
+        let less = if part == "fill" { 2u64 } else { by }
+        let style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(tint, strong)), radius: 5.0 })
+        at(mut v, "$key-$part", a.x + by, a.y + by) { mut v =>
+            v.rect("box", ui.Box { w: .Fixed((a.w - less).to_f32()), h: .Fixed((a.h - less).to_f32()), style })
+            v.decorative()
+        }
+    }
+    target(mut v, key, a, label, chosen, msg)
+    centred(mut v, "${key}_word", word, 16.0, a, colour)
+}
+
+/// Four lines around what is chosen, over its picture.
+priv fn outline(mut v: ui.View<Msg>, a: viewer.look.Area) {
+    let style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.FRAME_LIGHT, 1.0)) })
+    let (w, h) = (a.w - 2, a.h - 2)
+    for (i, x, y, w, h) in [(0u64, 1u64, 1u64, w, 2u64), (1, 1, h - 1, w, 2), (2, 1, 1, 2, h), (3, w - 1, 1, 2, h)] {
+        at(mut v, "outline$i", a.x + x, a.y + y) { mut v =>
+            v.rect("line", ui.Box { w: .Fixed(w.to_f32()), h: .Fixed(h.to_f32()), style })
+            v.decorative()
+        }
+    }
+}
+
 /// The row under the facts.
 priv fn button(s: State, mut v: ui.View<Msg>, label: str, msg: Msg) {
     at(mut v, "row", s.layout.play().x, s.layout.play().y) { mut v => v.image("box", ui.Size { w: s.layout.play().w.to_f32(), h: s.layout.play().h.to_f32() }, s.row) }

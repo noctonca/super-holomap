@@ -500,7 +500,7 @@ priv fn show_stills(mut s: State, mut sh: ui.Window, mut g: Stage) -> bool needs
         if i < s.tabs[s.tab].count {
             let .Some(found) = g.stills.of(s.tab, i) else { break }
             still_cell(mut g.sheet, g.stills.all[found], s.layout.cell(g.cells))
-            s.labels.push(s.tabs[s.tab].names[i].clone())
+            s.labels.push(s.tabs[s.tab].says(i))
         }
         g.cells += 1
     }
@@ -546,6 +546,7 @@ priv fn film_facts(mut s: State, set: hqr.gallery.Set) {
     let reel = films.list[s.picked]
     // LBA1's are files of their own.
     if reel.old { s.facts = [] }
+    s.facts.push(("File", reel.name.clone()))
     let tenths = reel.span.size / 100_000
     s.facts.push(("Size", if tenths == 0 { "${reel.span.size / 1000} KB" } else { "${tenths / 10}.${tenths % 10} MB" }))
 }

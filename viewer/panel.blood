@@ -540,12 +540,10 @@ priv fn panel(s: State, mut v: ui.View<Msg>) {
     let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
     at(mut v, "panel_title", x, a.y + 9) { mut v => words(mut v, "words", title_within(p.title, a.w.saturating_sub(2 * PANEL_EDGE + 70)), 22.0, viewer.look.INK, 0.053) }
     let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
-    target(mut v, "panel_close", close, "Close", false, .Leave)
-    centred(mut v, "panel_x", "Close", 16.0, close, viewer.look.MENU)
+    small(mut v, "panel_close", close, "Close", "Close", false, .Leave)
     if s.model_of(p.who) is .Some(_) {
         let see = viewer.look.Area { x: close.x - 92, y: close.y, w: 86, h: 26 }
-        target(mut v, "panel_see", see, "See its model", false, .About(.See))
-        centred(mut v, "panel_model", "Its model", 16.0, see, viewer.look.MENU)
+        small(mut v, "panel_see", see, "Its model", "See its model", false, .About(.See))
     }
     for i in 0..p.about.len() { at(mut v, "about$i", x, a.y + ABOUT_TOP + i * ABOUT_H) { mut v => words(mut v, "words", p.about[i], 14.0, viewer.look.VOICE, 0.0) } }
     let row = viewer.look.Area { x: a.x + PANEL_EDGE - 4, y: a.y + ABOUT_TOP + ABOUT * ABOUT_H + 6, w: a.w - 2 * PANEL_EDGE + 8, h: CHOICE_H }

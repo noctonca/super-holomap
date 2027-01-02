@@ -378,8 +378,10 @@ fn State.flight_words(s: State) -> Vec<(viewer.look.Area, str, str, Msg)> {
     out.push((box, if f.clear { "1997" } else { "Clear" }, if f.clear { "Leave out what is close to the eye, as the game does" } else { "Cut what is close to the eye, and see whoever you follow through what hides them" }, .Clear))
     box.x += 72
     if s.has_folk() {
-        out.push((box, "Story", "Set how far the story is", .Story(.Open)))
-        box.x += 72
+        if !s.story().is_start() { box.w = 92 }
+        out.push((box, if s.story().is_start() { "Story" } else { "Story is set" }, "Set how far the story is", .Story(.Open)))
+        box.x += box.w + 4
+        box.w = 68
     }
     if (s.panel is .Some(_) || s.him) && s.voices() is .Some(_) {
         out.push((box, if s.voiced { "Quiet" } else { "Voices" }, if s.voiced { "Hear nobody" } else { "Hear what they say" }, .Voiced))

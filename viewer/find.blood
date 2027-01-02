@@ -324,7 +324,10 @@ fn State.all_finds(s: State) -> Vec<Findable> {
                     if hqr.kind.sprite(units, k, t.title == "World") is .Some(l) { name = l.name.clone() }
                 }
                 if name.is_empty() { continue }
-                add.one(sort, name, "${capital(t.one())} ${k + 1}", .Thing(i, k))
+                // A film's own name is how the files and the scripts have it.
+                let file = if t.kind == .Films && k < t.names.len() { t.names[k].clone() } else { "" }
+                add.one(sort, name, "${capital(t.one())} ${if file.is_empty() { "${k + 1}" } else { file }}", .Thing(i, k))
+                if !file.is_empty() { add.out[add.out.len() - 1].plain = fold("$name $file") }
             }
         }
         if s.stages.any({ p => p.game == game }) {
@@ -420,8 +423,7 @@ priv fn seek_panel(s: State, mut v: ui.View<Msg>) {
     let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
     at(mut v, "seek_title", x, a.y + 9) { mut v => words(mut v, "words", "Search", 22.0, viewer.look.INK, 0.053) }
     let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
-    target(mut v, "seek_close", close, "Close", false, .Search(.End))
-    centred(mut v, "seek_x", "Close", 16.0, close, viewer.look.MENU)
+    small(mut v, "seek_close", close, "Close", "Close", false, .Search(.End))
     let fill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 1.0)), radius: 4.0 })
     at(mut v, "seek_field", x - 4, a.y + 42) { mut v => v.rect("fill", ui.Box { w: .Fixed((right - x + 8).to_f32()), h: .Fixed(32.0), style: fill }) }
     at(mut v, "seek_text", x + 4, a.y + 47) { mut v => words(mut v, "words", "${k.text}_", 18.0, viewer.look.INK, 0.0) }

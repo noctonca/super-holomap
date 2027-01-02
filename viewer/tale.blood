@@ -247,13 +247,11 @@ priv fn tale(s: State, mut v: ui.View<Msg>) {
     let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
     at(mut v, "tale_title", x, a.y + 9) { mut v => words(mut v, "words", "The story", 22.0, viewer.look.INK, 0.053) }
     let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
-    target(mut v, "tale_close", close, "Close", false, .Leave)
-    centred(mut v, "tale_x", "Close", 16.0, close, viewer.look.MENU)
+    small(mut v, "tale_close", close, "Close", "Close", false, .Leave)
     let changed = s.story().all().len()
     if changed > 0 {
         let anew = viewer.look.Area { x: close.x - 92, y: close.y, w: 86, h: 26 }
-        target(mut v, "tale_anew", anew, "Put all of the story back to its start", false, .Story(.Afresh))
-        centred(mut v, "tale_back", "Start over", 16.0, anew, viewer.look.MENU)
+        small(mut v, "tale_anew", anew, "Start over", "Put all of the story back to its start", false, .Story(.Afresh))
     }
     let about = if t.points.is_empty() { "Nobody here asks how far it is." } else { "What those here ask about it, to be set." }
     at(mut v, "tale_about", x, a.y + ABOUT_TOP) { mut v => words(mut v, "words", about, 14.0, viewer.look.VOICE, 0.0) }
@@ -274,7 +272,7 @@ priv fn tale(s: State, mut v: ui.View<Msg>) {
         let now = story.value(s.units(), p.fact)
         let ink = if now == hqr.story.at_start(s.units(), p.fact) { viewer.look.INK } else { viewer.look.MENU }
         at(mut v, "tale_name$i", x, row.y + 2) { mut v => words(mut v, "words", clipped(name, row.w - steps - 8, 16.0), 16.0, viewer.look.INK, 0.0) }
-        at(mut v, "tale_who$i", x, row.y + 21) { mut v => words(mut v, "words", clipped(if i == t.at { s.turned_words(p.fact) } else { t.who[i].clone() }, row.w - steps - 8, 13.0), 13.0, viewer.look.VOICE, 0.0) }
+        at(mut v, "tale_who$i", x, row.y + 21) { mut v => words(mut v, "words", clipped(if i == t.at { s.turned_words(p.fact) } else { t.who[i].clone() }, row.w - steps - 8, 13.0), 13.0, if i == t.at { viewer.look.MENU } else { viewer.look.VOICE }, 0.0) }
         let less = viewer.look.Area { x: row.x + row.w - steps, y: row.y, w: STEP_W, h: row.h }
         let more = viewer.look.Area { x: row.x + row.w - STEP_W, ..less }
         if p.next(now, -1, false) != now {

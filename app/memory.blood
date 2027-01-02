@@ -2,6 +2,7 @@
 namespace app.memory
 
 const FILE: str = "folder.txt"
+const STEPS: str = "guide.txt"
 
 /// Where the file is, in a folder of its own. `.None` if the system doesn't say.
 fn place() -> Option<str> needs { std.sys.Env } {
@@ -18,6 +19,24 @@ fn recall(place: str) -> Vec<str> needs { std.sys.Fs } {
         std.Malformed { .. } => return [],
     }
     all.lines().filter({ l => !l.is_empty() })
+}
+
+/// The step that the story guide is at in each game, as it was left.
+fn recall_steps(place: str) -> Option<Vec<u64>> needs { std.sys.Fs } {
+    let all = std.sys.Fs.read_text("$place/$STEPS") catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    viewer.steps_from(all)
+}
+
+/// False if they couldn't be written: then the guide begins anew the next time, and nothing else is lost.
+fn keep_steps(place: str, steps: Vec<u64>) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(place)?
+        std.sys.Fs.write("$place/$STEPS", std.bytes.of_str(viewer.steps_as(steps)))?
+        true
+    } catch { std.sys.IoError { .. } => false }
 }
 
 /// A line for each. False if it couldn't be written.

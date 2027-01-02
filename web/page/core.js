@@ -5,6 +5,9 @@ import { QUAD, RUN, IMAGE, CLIP, DISPLAY, CLIP_INDEX, RUN_BANDED, RUN_UNITS } fr
 
 const text = new TextDecoder()
 
+/** What is under the mouse and takes a click has this over it: `target` in viewer/widgets.blood. */
+const TINT = 'rgba(7,71,83,0.60009765625)'
+
 class Stay {}
 
 /** A half-precision number. */
@@ -33,7 +36,7 @@ const rect = (view, at) => [0, 4, 8, 12].map(i => view.getFloat32(at + i, true))
  * films.js gives, and `tunes` that in tunes.js; without films or music they are never asked. `flows` plays the music.
  */
 export function open(module, files, screen, sounds, now, films, tunes, flows) {
-  let e, call = null, failure = null
+  let e, call = null, failure = null, points = false
   const events = []
   const bytes = (at, size) => new Uint8Array(e.memory.buffer, at >>> 0, size >>> 0)
   const say = (at, size) => text.decode(bytes(at, size))
@@ -73,7 +76,7 @@ export function open(module, files, screen, sounds, now, films, tunes, flows) {
       })
     }
     things.sort((x, y) => x.band - y.band || x.order - y.order)
-    screen.present(things)
+    screen.present(things, points || things.some(t => t.kind === 'box' && t.fill === TINT))
     return 1n
   }
 
@@ -140,6 +143,9 @@ export function open(module, files, screen, sounds, now, films, tunes, flows) {
       return 1
     },
     page_games: () => screen.games?.(),
+    page_hand(on) { points = !!on },
+    page_keep: (at, size) => screen.keep?.(say(at, size)),
+    page_kept: (at, room) => new TextEncoder().encodeInto(screen.kept?.() ?? '', bytes(at, room)).written,
     page_failed(at, size) { failure = say(at, size) },
     page_stay(frame) {
       call = e.__indirect_function_table.get(frame)

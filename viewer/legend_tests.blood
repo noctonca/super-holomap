@@ -7,7 +7,7 @@ priv fn key_of(chip: str) -> Option<ui.KeyIn> {
         "PgDn" => .Some(.PageDown),
         "PgUp" => .Some(.PageUp),
         "-" | "+" | "." | "," => .Some(.Char { ch: chip.byte(0).to_u32() }),
-        "P" | "T" | "S" | "L" | "D" | "H" | "B" | "R" => .Some(.Char { ch: chip.byte(0).to_u32() + 32 }),
+        "P" | "T" | "S" | "L" | "D" | "H" | "B" | "R" | "F" => .Some(.Char { ch: chip.byte(0).to_u32() + 32 }),
         _ => .None,
     }
 }

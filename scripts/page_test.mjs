@@ -812,6 +812,9 @@ function different(mine, theirs, covered = () => false) {
   }
   return count
 }
+/** What the sheet calls the films, by their own names. */
+const TITLES = new Map([...readFileSync(join(root, 'reels_titles.blood'), 'utf8').matchAll(/\("([A-Z0-9_]+)", "([^"]+)"\)/g)].map(m => [m[1], m[2]]))
+
 /** The sheet's stills, and an open film ten seconds in, with its sound, pause, skips and the next one. Says what is wrong. */
 function cinema(page, dir, group) {
   const { key, said, wait, frame, image, films, sounds } = page
@@ -825,7 +828,7 @@ function cinema(page, dir, group) {
   key(49 + group)
   // The chosen one's small picture has a clock of its own, and it stands still here.
   const before = films.read.bytes
-  const names = films.lists.flatMap(([, list]) => new TextDecoder().decode(list).trim().split('\n').map(line => line.split('\t')[0])).filter(Boolean)
+  const names = films.lists.flatMap(([, list]) => new TextDecoder().decode(list).trim().split('\n').map(line => line.split('\t')[0])).filter(Boolean).map(n => TITLES.get(n) ?? n)
   const there = () => names.filter(n => said().includes(n)).length
   for (let i = 0; i < 1000 && there() < names.length; i++) frame()
   if (there() < names.length) return `${there()} stills of ${names.length}`
