@@ -39,6 +39,31 @@ fn State.has_guide(s: State) -> bool {
     match s.tabs[s.tab].kind { .Rooms | .Islands | .Holomap => true, _ => false }
 }
 
+/// Whether there is a guide at all in this game, from wherever it is asked for.
+fn State.guides_here(s: State) -> bool { s.has_guide() || s.scenes() is .Some(_) && s.set_of(.Holomap) is .Some(_) }
+
+/// It was asked for where there is none, so the holomap was opened for it.
+fn State.guide_lone(s: State) -> bool { s.guide && s.in_holomap() && !s.trail.is_empty() && s.trail[s.trail.len() - 1].guide }
+
+/// Closes it, and goes back to where it was asked for if the holomap was only opened for it.
+fn close_guide(mut s: State) {
+    let lone = s.guide_lone()
+    s.guide = false
+    if lone { go_back(mut s) }
+}
+
+/// Opens it on the holomap, from anything that has no place for it.
+priv fn guide_from_here(mut s: State) {
+    let .Some(set) = s.set_of(.Holomap) else { return }
+    if s.scenes() is .None { return }
+    let here = Step { set: s.tab, pick: s.picked, at: .None, guide: true, sheet: !s.exploring }
+    let trail = s.trail.clone()
+    visit(mut s, set, s.tabs[set].picked)
+    s.came = .None
+    s.came_by(move trail, here)
+    s.guide = s.has_guide()
+}
+
 /// The step that was chosen last in this game.
 fn State.guided(s: State) -> u64 { s.guides[if s.game() == 1 { 0 } else { 1 }] }
 
@@ -47,8 +72,10 @@ fn guide(mut s: State, how: Guiding) {
     let steps = hqr.campaign.all(s.units())
     let at = std.num.min(s.guides[game], steps.len() - 1)
     match how {
+        .Open if s.guide => close_guide(mut s),
+        .Open if !s.has_guide() => guide_from_here(mut s),
         .Open => {
-            s.guide = !s.guide && s.has_guide()
+            s.guide = true
             s.guide_went = false
             if s.guide {
                 s.panel = .None
@@ -204,12 +231,14 @@ priv fn guide_panel(s: State, mut v: ui.View<Msg>) {
     let chosen = std.num.min(s.guided(), steps.len() - 1)
     let has = hqr.campaign.chapters(s.units())
     let (chapter, last) = (steps[chosen].chapter, has[has.len() - 1])
+    // Counted as a reader does: LBA1's own numbers begin at 0 and leave some out.
+    let number = (has.find_index({ c => c == chapter }) ?? 0) + 1
     let (x, right) = (a.x + PANEL_EDGE, a.x + a.w - PANEL_EDGE)
-    at(mut v, "guide_title", x, a.y + 9) { mut v => words(mut v, "words", "The campaign", 22.0, viewer.look.INK, 0.053) }
+    at(mut v, "guide_title", x, a.y + 9) { mut v => words(mut v, "words", "Story guide", 22.0, viewer.look.INK, 0.053) }
     let close = viewer.look.Area { x: right - 54, y: a.y + 9, w: 58, h: 26 }
     target(mut v, "guide_close", close, "Close", false, .Leave)
     centred(mut v, "guide_x", "Close", 16.0, close, viewer.look.MENU)
-    at(mut v, "guide_chapter", x, a.y + 40) { mut v => words(mut v, "words", "Chapter $chapter of $last", 16.0, viewer.look.VOICE, 0.0) }
+    at(mut v, "guide_chapter", x, a.y + 40) { mut v => words(mut v, "words", "Chapter $number of ${has.len()}", 16.0, viewer.look.VOICE, 0.0) }
     if chapter != has[0] {
         let before = viewer.look.Area { x: right - 66, y: a.y + 36, w: 70, h: 26 }
         target(mut v, "guide_before", before, "The chapter before", false, .Guide(.Chapter(-1)))

@@ -492,6 +492,19 @@ function campaign({ key, said, wait }) {
   // The name of the place is spelled at first.
   wait(5000)
   const globe = named()
+  // From a tab without a guide of its own, and back to it.
+  key(51)
+  wait(100)
+  const other = named()
+  key(G)
+  wait(100)
+  if (!chapter()) return `G opens no guide from the third tab, but: ${named()}`
+  key(ESCAPE)
+  wait(100)
+  if (chapter() || named() !== other) return `Escape from a guide opened in the third tab gave: ${named()}, not: ${other}`
+  key(49)
+  key(ENTER)
+  wait(5000)
   key(G)
   wait(40)
   if (!chapter()) return `G opens no guide, but: ${named()}`
@@ -620,7 +633,7 @@ function cards({ key, said, wait }) {
       continue
     }
     seen.add(card)
-    for (const t of ['In the campaign', 'Who is there, now or later', 'Hidden', 'Music', 'Ways out', 'Places']) if (said().includes(t)) met.add(t)
+    for (const t of ['In the story', 'Who is there, now or later', 'Hidden', 'Music', 'Ways out', 'Places']) if (said().includes(t)) met.add(t)
     // Every line of the first places, and of some later ones.
     if (places < 3 || places % 9 == 0) {
       for (let n = 1; n <= 12; n++) {

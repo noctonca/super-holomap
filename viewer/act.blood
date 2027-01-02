@@ -16,11 +16,11 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     for i in 0..(if s.guide { 0 } else { groups.len() }) { v.key(.Char { ch: '1' + i.to_u32() }, none, .Group(groups[i])) }
     if s.two_games() { v.key(.Tab, none, .Switch) }
     v.key(.Char { ch: 'f' }, none, .Full)
+    if s.guides_here() { v.key(.Char { ch: 'g' }, none, .Guide(.Open)) }
     if s.reopens { v.key(.Char { ch: 'o' }, none, .Elsewhere) }
     if s.exploring {
         v.key(.Escape, none, .Leave)
         if s.has_folk() { v.key(.Char { ch: 'y' }, none, .Story(.Open)) }
-        if s.has_guide() { v.key(.Char { ch: 'g' }, none, .Guide(.Open)) }
         if s.globe is .Some(_) && s.scenes() is .Some(_) { v.key(.Char { ch: 'i' }, none, .Card(.Open)) }
         if s.guide {
             guide_keys(mut v)
@@ -144,7 +144,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Story(how) => narrate(mut s, how),
         .Guide(how) => guide(mut s, how),
         .Card(how) => card(mut s, how),
-        .Leave if s.guide => s.guide = false,
+        .Leave if s.guide => close_guide(mut s),
         .Peel(up) if s.guide => guide(mut s, .Row(if up { -1 } else { 1 })),
         .Leave if s.has_card() => {
             if !s.card_above || !rise(mut s) { s.carded = false }

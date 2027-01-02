@@ -1,0 +1,130 @@
+/// Who somebody is, before what they are told to do: what they are, what they carry, what hurts them, their part in the campaign
+/// and everything they say. The first page of the panel about them.
+namespace viewer
+
+/// The pages of the panel, in the order of their titles.
+const PAGES: [str; 3] = ["Who", "Where to go", "What to do"]
+
+/// Which of them is open.
+fn Panel.page(p: Panel) -> u64 { if p.person { 0 } else if p.life { 2 } else { 1 } }
+
+/// A script's orders are on it, and light up as they run.
+fn Panel.runs(p: Panel) -> bool { p.life && !p.person }
+
+/// Opens page `to` of it, from its beginning.
+fn State.turn_to(s: State, mut p: Panel, to: u64) {
+    p.person = to == 0
+    p.life = to != 1
+    p.line = .None
+    p.voice = .None
+    p.top = 0
+    p.follows = true
+    s.fill_panel(mut p)
+}
+
+/// The rows and the lines over them, for the page that is open.
+fn State.fill_panel(s: State, mut p: Panel) {
+    p.title = if p.person { s.plain_name(p.who) } else { s.called_who(p.who) }
+    p.about = if p.person { s.traits_of(p.who) } else { s.facts_of(p.who) }
+    p.rows = if p.person { s.person_rows(p.who) } else { s.rows_of(p.who, p.life) }
+}
+
+/// Whether the files' pictures tell who they are, as they do for Zoé but not for a door.
+fn State.has_name(s: State, who: u64) -> bool {
+    let .Some(c) = s.cast else { return false }
+    let .Some(p) = s.scenes() else { return false }
+    who > 0 && !p.stage.named(c.scene, who - 1).is_empty()
+}
+
+/// What this project's list says that they are.
+fn State.sort_in_scene(s: State, who: u64) -> Option<hqr.kind.Label> {
+    let .Some(c) = s.cast else { return .None }
+    let .Some(p) = s.scenes() else { return .None }
+    if who == 0 || who > c.scene.actors.len() { return .None }
+    match p.stage.look(c.scene, who - 1) {
+        .Model { slot, .. } => hqr.kind.model(c.scene.units, slot)
+        .Sprite { shelf, index } => hqr.kind.sprite(c.scene.units, index, shelf == .World)
+        _ => .None
+    }
+}
+
+/// "Zoé", or what it is if that has no name: "Door".
+priv fn State.plain_name(s: State, who: u64) -> str {
+    if who == 0 { return "Twinsen" }
+    if s.has_name(who) && s.cast is .Some(c) && s.scenes() is .Some(p) { return p.stage.named(c.scene, who - 1) }
+    if s.sort_in_scene(who) is .Some(k) { capital(k.name) } else { s.called_who(who) }
+}
+
+priv fn capital(text: str) -> str {
+    // A letter of several bytes stays as it is.
+    if text.is_empty() || text.byte(0) >= 128 { return text.clone() }
+    "${std.text.ascii_upper_str(text[..1].clone())}${text[1..]}"
+}
+
+/// What there is to know of them without their scripts, in lines that fit.
+priv fn State.traits_of(s: State, who: u64) -> Vec<str> {
+    let .Some(c) = s.cast else { return [] }
+    let all: Vec<str> = []
+    if who == 0 || who > c.scene.actors.len() { all.push("Nobody plays him here. What the scene has him do is under \"What to do\".") } else {
+        let a = c.scene.actors[who - 1]
+        if s.sort_in_scene(who) is .Some(k) && capital(k.kind) != s.plain_name(who) { all.push("${capital(k.kind)}${if a.is_hidden() { ", hidden at the start" } else { "" }}") } else if a.is_hidden() { all.push("Hidden at the start") }
+        for t in s.trifles(c, who) { all.push(t.clone()) }
+    }
+    let out: Vec<str> = []
+    for text in all { for line in wrapped(text, s.panel_w(), 14.0) { out.push(line.clone()) } }
+    out.truncate(ABOUT)
+    out
+}
+
+/// Their part in the campaign, no further than the guide was read, and what they say.
+priv fn State.person_rows(s: State, who: u64) -> Vec<Row> {
+    let .Some(c) = s.cast else { return [] }
+    let .Some(p) = s.scenes() else { return [] }
+    let wide = s.panel_w()
+    let out: Vec<Row> = []
+    let steps = hqr.campaign.all(s.units())
+    let chapter = steps[std.num.min(s.guided(), steps.len() - 1)].chapter
+    let here: Option<u64> = if s.fly is .Some(_) && s.host < s.hosts.len() { .Some(s.hosts[s.host].number) } else { .None }
+    let later = false
+    for step in steps {
+        if who == 0 || step.who != who { continue }
+        if here is .Some(number) { if step.scene != number { continue } } else if p.stage.room_of(step.scene) != .Some(s.picked) { continue }
+        if step.chapter > chapter {
+            later = true
+            continue
+        }
+        if out.is_empty() { out.push(Row { text: "In the story", x: 0, kind: .Heading }) }
+        push_rows(mut out, step.words, 0, wide, .Said, .None)
+    }
+    if later { out.push(Row { text: if out.is_empty() { "They matter in a later chapter of the story guide." } else { "More comes in a later chapter." }, x: 0, kind: .Said }) }
+    let sprite = who > 0 && c.scene.actors[who - 1].is_sprite()
+    let told: Vec<str> = []
+    for l in p.teller.tell(c.scripts, .Life(who), c.scene.island, sprite) {
+        // Many say the same in several places.
+        if l.says.is_empty() || told.contains(l.says) { continue }
+        if !out.is_empty() { out.push(Row { text: "", x: 0, kind: .Heading }) }
+        if told.is_empty() { out.push(Row { text: "What is said", x: 0, kind: .Heading }) }
+        told.push(l.says.clone())
+        let from = out.len()
+        let voice = s.voice_of(c.scene.island, l.text)
+        push_rows(mut out, l.says, 0, if voice is .Some(_) { wide - PLAY_W } else { wide }, .Order, l.step)
+        out[from].voice = voice
+    }
+    if told.is_empty() {
+        if !out.is_empty() { out.push(Row { text: "", x: 0, kind: .Heading }) }
+        out.push(Row { text: if s.sort_in_scene(who) is .Some(k) && k.kind != "person" { "It says nothing." } else { "They say nothing here." }, x: 0, kind: .Said })
+    }
+    out
+}
+
+/// Everybody that a key goes through, in its order, without whom the picture doesn't have. On the page that tells who
+/// they are, those with a name come first. Twinsen is the last.
+fn State.by_turns(s: State, count: u64, person: bool) -> Vec<u64> {
+    let none = !s.people.any({ p => p.seen && p.who > 0 })
+    let all = [i for i in 1..count if none || s.people.len() <= i || s.people[i].seen]
+    let out: Vec<u64> = []
+    if person { for i in all { if s.has_name(i) { out.push(i) } } }
+    for i in all { if !out.contains(i) { out.push(i) } }
+    out.push(0)
+    out
+}

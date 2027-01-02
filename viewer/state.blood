@@ -119,7 +119,14 @@ pub struct Tab {
 
 /// A set, the thing of it that was open, and for a room where to look at first once one is back.
 @derive(Copy)
-pub struct Step { pub set: u64, pub pick: u64, pub at: Option<hqr.scene.Spot> }
+pub struct Step {
+    pub set: u64
+    pub pick: u64
+    pub at: Option<hqr.scene.Spot>
+    /// The guide was asked for from here, and is closed by going back. `sheet` is that nothing was open.
+    pub guide: bool = false
+    pub sheet: bool = false
+}
 
 /// What `on` changes, and what `refresh` tells `draw` about the chosen picture.
 pub struct State {
@@ -418,7 +425,7 @@ fn go_back(mut s: State) {
     if s.came is .Some(from) { visit(mut s, from.0, from.1) } else { leave(mut s) }
 }
 
-priv fn leave(mut s: State) {
+fn leave(mut s: State) {
     if s.exploring { stop(mut s) }
     s.exploring = false
     s.guide = false

@@ -44,3 +44,20 @@ test "the way over a globe stays over the ground" {
     assert all.len() == hqr.roam.WAY_POINTS + 1 && all[0] == (1000, 0, 0) && all[all.len() - 1] == (0, 1000, 0)
     for p in all { assert p.0 * p.0 + p.1 * p.1 + p.2 * p.2 >= 998 * 998 }
 }
+
+test "from a tab without a guide it opens the holomap, and going back leads to the same sheet or thing" {
+    for open in [false, true] {
+        let s = State { tabs: [Tab { name: "LBA2 models", kind: .Models, group: .Models, count: 9 }, Tab { name: "LBA2 holomap", kind: .Holomap, group: .Holomap, count: 2 }], picked: 4, exploring: open }
+        // Without the scenes there is no story to go through.
+        guide(mut s, .Open)
+        assert !s.guide && (s.tab, s.picked, s.exploring) == (0, 4, open)
+        s.trail = [Step { set: 0, pick: 4, at: .None, guide: true, sheet: !open }]
+        s.tab = 1
+        s.picked = 0
+        s.exploring = true
+        s.guide = true
+        assert s.guide_lone()
+        close_guide(mut s)
+        assert !s.guide && s.trail.is_empty() && (s.tab, s.picked, s.exploring) == (0, 4, open)
+    }
+}

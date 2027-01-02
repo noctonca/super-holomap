@@ -381,10 +381,6 @@ fn State.flight_words(s: State) -> Vec<(viewer.look.Area, str, str, Msg)> {
         out.push((box, "Story", "Set how far the story is", .Story(.Open)))
         box.x += 72
     }
-    if s.has_guide() {
-        out.push((box, "Guide", "Read what happens in the campaign, and go there", .Guide(.Open)))
-        box.x += 72
-    }
     if (s.panel is .Some(_) || s.him) && s.voices() is .Some(_) {
         out.push((box, if s.voiced { "Quiet" } else { "Voices" }, if s.voiced { "Hear nobody" } else { "Hear what they say" }, .Voiced))
         box.x += 72

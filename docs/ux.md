@@ -62,10 +62,10 @@ A change that breaks a rule changes the rule here too, with the reason, or doesn
   help that is read. *Check:* unit, `legend_tests`: each chip does what its key does.
 - **Every chip has its letters.** *Reason:* an empty chip is a key that nobody can find. *Check:* unit, over the keys of all lists, not a list by hand.
 - **Keys with one meaning everywhere:** Enter opens or goes, Escape goes back, Tab changes the game, `/` searches, `G` opens the guide, `F` full screen. No panel gives these another.
-  Arrows and Page Up and Down always move through what is in front. *Reason:* a few keys that are always right are worth more than many. *Check:* page, each in every state. **Not yet**: `/` and `G`.
+  Arrows and Page Up and Down always move through what is in front. *Reason:* a few keys that are always right are worth more than many. *Check:* page, each in every state. **Not yet**: `/`.
 - **A key that can't do anything here says so**, in the band, or does what it does elsewhere. *Reason:* silence looks like a fault. *Check:* page: every named key changes the screen. **Not yet.**
 - **One word for one thing, and one thing for one word.** "Next" says next what, if two things could be meant. A button, its panel and its key's word are the same.
-  *Reason:* words are how people find the way. *Check:* page, no word twice on a screen with two meanings. **Not yet**: the guide's panel is called "The campaign".
+  *Reason:* words are how people find the way. *Check:* page, no word twice on a screen with two meanings.
 - **Letters belong to whoever types.** While there is a box to type in, no letter is a key, from the key press that opened it on. *Reason:* "r" mustn't lead to another room.
   *Check:* unit, `find_tests`; page, with letters right after `/`.
 
@@ -86,12 +86,12 @@ A change that breaks a rule changes the rule here too, with the reason, or doesn
 - **Turning to the next chapter is a step that one takes knowingly**, and the chapter that is open can be seen to its end before. *Reason:* whoever skips by mistake misses a part
   and reads ahead at once. *Check:* page. The way on is below a chapter's last step.
 - **Chapters are counted as a reader does**, 1, 2, 3, whatever number the engine has. The engine's is for the server and the Story panel. *Reason:* "Chapter 0 of 15" and a jump from 7 to 9
-  look like faults. *Check:* unit. **Open.**
+  look like faults. *Check:* unit.
 
 ## Words
 
 - **Plain words first, the file's word after them.** Somebody who is clicked is first a person: who, what they carry, what they say. Their scripts are one step further.
-  *Reason:* the scripts are for the curious, and everybody clicks on Zoé. *Check:* eye. **Not yet.**
+  *Reason:* the scripts are for the curious, and everybody clicks on Zoé. *Check:* eye.
 - **What the files don't tell isn't made up.** What is this project's own word is said to be so in the docs, and a guess isn't shown as a fact. *Reason:* the viewer and the server must agree, and others
   rely on them. *Check:* eye.
 - **The band speaks in short sentences**, one at a time, and leaves out what it doesn't know. *Reason:* it is read in passing. *Check:* page, none longer than the room before the first chip.

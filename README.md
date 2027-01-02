@@ -52,7 +52,7 @@ things in it, who live there by their scripts, and its ways out lead on to the n
 | **H**, **M** | Over an island, show what the story hides, and hide the map |
 | **C** | Over an island, keep what the game leaves out close to the eye, and see whoever you follow through walls and trees |
 | **M** | In a room, go to its music |
-| **G** | On the holomap, in a room or over an island, read what happens in the campaign, chapter by chapter, see its way over the globe, the films it shows and the things Twinsen gets, and go there with the world as it is by then |
+| **G** | From anywhere, open the story guide: read what happens in the campaign, chapter by chapter, see its way over the globe, the films it shows and the things Twinsen gets, and go there with the world as it is by then |
 | **I** | On the holomap, read about the chosen place: what happens there, who is there, what is hidden, its music and its ways out |
 | **Y** | In a room or over an island, set how far the story is: the chapter, what Twinsen has, and whatever else people there ask about |
 | **B** | Light or dark behind sprites and bricks |

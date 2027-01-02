@@ -101,7 +101,7 @@ priv fn follow(mut s: State, to: Lead) {
             if s.scenes() is .Some(p) && (try p.stage.scene(scene)).ok() is .Some(found) && who > 0 && who <= found.actors.len() { spot = .Some(found.actors[who - 1].at) }
             if !visit_scene(mut s, scene, spot, .Some(s.card_late())) { return }
             s.came_by(move trail, here)
-            s.saying = .Some(Saying { scene, who, step: 0 })
+            s.saying = .Some(Saying { scene, who, step: 0, person: true })
         }
         .Scene(scene, spot) => if visit_scene(mut s, scene, .Some(spot), .Some(s.card_late())) {
             s.came_by(move trail, here)
@@ -152,7 +152,7 @@ fn State.fill_card(mut s: State) {
         if steps[i].chapter > chapter { later = true } else { told.push(Fact { text: if steps[i].path.is_empty() { steps[i].words.clone() } else { "${steps[i].path}: ${steps[i].words}" }, to: .Some(.Step(i)) }) }
     }
     if later { told.push(Fact { text: if told.is_empty() { "Something happens here in a later chapter." } else { "More happens here in a later chapter." } }) }
-    let all: Vec<Fact> = if told.is_empty() { [] } else { [Fact { text: "In the campaign", head: true }] }
+    let all: Vec<Fact> = if told.is_empty() { [] } else { [Fact { text: "In the story", head: true }] }
     for r in told { all.push(r.clone()) }
     for r in rows { all.push(r.clone()) }
     s.card = .Some(Card { of, title: unstopped(stop.name), about, rows: move all })
@@ -287,7 +287,7 @@ priv fn card_panel(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn Lead.hint(l: Lead) -> str {
-    match l { .Step(_) => " Go there, with the story as it is then", .Who(_, _) => ": go there and read their script", .Scene(_, _) => ": go there", .Tune(_, _) => ": hear it", .Stop(_, _) => ": see it on its island" }
+    match l { .Step(_) => " Go there, with the story as it is then", .Who(_, _) => ": go there, and see who it is", .Scene(_, _) => ": go there", .Tune(_, _) => ": hear it", .Stop(_, _) => ": see it on its island" }
 }
 
 /// How much of a list is there, and where, beside it. Nothing if all of it is.

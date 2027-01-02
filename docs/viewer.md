@@ -123,7 +123,8 @@ it: the chapter alone doesn't give Twinsen what he would have by then.
 
 The chosen line also says in how many other scenes a script changes it. R goes to the next of them, where Y opens the story with the same line chosen, and Escape comes back.
 
-G, or "Guide" in the corner, tells the campaign itself, on the holomap, in rooms and over islands: what happens and why, one chapter at a time, so that you read no further than you want to.
+G, or "Story guide" beside the title, tells the campaign itself: what happens and why, one chapter at a time, so that you read no further than you want to.
+It opens beside the holomap, a room or an island. From anything else it opens the holomap, and closing it goes back. Chapters are counted from 1 on; LBA1's own numbers, which the Story panel and the server have, begin at 0 and leave some out.
 Left and Right turn to another chapter. A click on a step, or R, goes to where it happens, and Escape comes back to where the guide was opened. It also sets the story to just before that step: the storm is there or over, and people are where they are by then, doing
 what they do. Whom the step is about has a frame around them, or the spot where they will appear. S opens their script at the order that the step is in, with its words to read or to hear, and Escape then comes back to the guide.
 After a chapter's own steps come the paths beside the story that can first be gone then, each with its name: what the story doesn't need, such as Zoé's broken car, the pirate's treasure in LBA1, or where boxes for clovers
@@ -152,15 +153,15 @@ Click it to go there; the view starts where one would come in. D marks the next 
 the one before, and Enter goes through. Escape goes back one way out at a time, then to where you began: the plan of the holomap, or the
 sheet. Every way out in the files is there, also those the game only opens later in the story.
 
-Click somebody or something in a room, or press S for the next one, and a panel opens over the room with their two
-scripts in words: where to go, and what to do. Over them is what hurts them: which of Twinsen's weapons, and from which magic level ([the rules](rules.md)), and what they carry. L or a click changes between them; a wheel, Page Up and Page Down go through a long one,
+Click somebody or something in a room, or press S for the next one, and a panel opens over the room that says who it is: a name or a kind, what they carry,
+what hurts them, which is which of Twinsen's weapons and from which magic level ([the rules](rules.md)), their part in the story, no further than the chapter of the guide, and everything they say. Beside that are their two scripts in words: where to go, and what to do. L or a click changes between the three; a wheel, Page Up and Page Down go through a long one,
 and Escape closes it. The files have only numbers for everybody but Twinsen. What people and things are called here, as in "Zoé (no. 4)", is this project's own: a name
 where the game tells it, else what one sees, such as "Grobo in a red beret". It goes by the model that somebody starts with. Scripts go by the numbers. Point at a line that names one, and it is
 marked in the room; click the line to read theirs. "Its model" opens the model, and Escape comes back.
 What ran in the last round is lit: the step of a track they are at, or the orders of a life, with a short answer beside each question, such as "no, 2 400" for how far somebody is.
 Point at a cupboard, a plant or a bin where something is hidden, and the band says what, and in what number. Of several kinds Twinsen gets only one.
 Where people and ways out overlap, the smaller one is meant, but a sliding door never hides its way out.
-S also goes to those that can't be seen, and to Twinsen last.
+S goes to those with a name first, and to Twinsen last; over a script it takes them by number.
 
 If your copy has voices, what somebody says can be heard: click the words, or "Play" over them, and again to stop. The line that plays is lit.
 V goes to the next line with a voice and plays it, and Shift with V to the one before, round at the ends. Another script, another room or

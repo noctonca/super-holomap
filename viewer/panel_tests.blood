@@ -247,3 +247,24 @@ test "a long name is cut off before its number" {
     assert cut.starts_with("Ker'aooc's") && cut.ends_with(".. (no. 6)") && width(cut) * 22 / 1000 <= 310
     assert shortened_who("Zoé (no. 4) of scene 2.", 10).ends_with(" (no. 4) of scene 2.")
 }
+
+test "the panel begins with who they are, and the next one is shown as the last was" {
+    let s = peopled()
+    give_track(mut s)
+    ask_panel(mut s, .About(.Pick(2)))
+    assert page_of(s) == 0
+    for to in [1u64, 2, 0, 1] {
+        ask_panel(mut s, .About(.Other))
+        assert page_of(s) == to
+    }
+    // Where they go, if they go anywhere.
+    ask_panel(mut s, .About(.Pick(1)))
+    assert page_of(s) == 1
+    ask_panel(mut s, .About(.Show(2)))
+    assert page_of(s) == 2
+    ask_panel(mut s, .Leave)
+    ask_panel(mut s, .About(.Pick(1)))
+    assert page_of(s) == 0
+}
+
+priv fn page_of(s: State) -> u64 { if s.panel is .Some(p) { p.page() } else { 9 } }

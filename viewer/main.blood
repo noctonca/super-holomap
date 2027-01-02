@@ -109,7 +109,7 @@ pub fn shot(move s: State, sets: Vec<hqr.gallery.Set>, move picture: Option<Vec<
     }
     if who is .Some(n) {
         about(mut s, .Pick(n))
-        if life && s.panel is .Some(p) && !p.life { about(mut s, .Other) }
+        if life { about(mut s, .Show(2)) }
         while refresh(mut s, sets, mut sh, mut stage) {}
     }
     if beside is .Some(b) {

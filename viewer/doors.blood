@@ -222,6 +222,7 @@ fn walk_back(mut s: State) -> bool {
     let trail = s.trail.clone()
     let .Some(last) = (try trail.pop()).ok() else { return false }
     visit(mut s, last.set, last.pick)
+    if last.sheet { leave(mut s) }
     s.trail = move trail
     s.arrive = last.at
     true
