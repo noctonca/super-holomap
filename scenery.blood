@@ -75,7 +75,8 @@ fence|railing|72
 building part|part of the lighthouse|73 74 76 77 78 79
 building|lighthouse|75
 building part|post under a roof|84
-vehicle|buggy|85"#
+vehicle|buggy|85
+building part|ends of two beams|42"#
 
 const CITABAU: str = r#"tree|tree|0 1 7 9
 tree|palm|4
@@ -136,7 +137,10 @@ fence|railing|100
 building part|part of the lighthouse|102 103 105 106 107 108
 building|lighthouse|104
 building part|post under a roof|113
-vehicle|buggy|114"#
+vehicle|buggy|114
+building part|ends of two beams|50
+other|piece of wreckage|18
+ornament|festival pole with prizes|75"#
 
 const DESERT: str = r#"building|small lighthouse|0 33
 plant|sand rose|1
@@ -197,7 +201,8 @@ tree|tree with red flowers|83
 vehicle|camper van|92
 building part|part of a building|94 95 96 97 98 99 102
 ornament|basin with a rock|100
-other|telescope|101"#
+other|telescope|101
+other|camouflage net|38 40"#
 
 const EMERAUDE: str = r#"building|building of the moon base|0 2 3 4 12 13 26
 fence|striped railing|1 5 8 9 10
@@ -276,7 +281,10 @@ fence|road barrier|137
 fence|broken fence|140
 building|tower|145
 fence|striped barrier|146
-fence|metal plate of a barrier|147 148 149"#
+fence|metal plate of a barrier|147 148 149
+wall|shield of a machine gun|32
+container|black crates|104
+other|part of the guard beasts' tunnel|120 121 122"#
 
 const KNARTAS: str = r#"building|building|0
 fence|striped barrier|1 2
@@ -312,7 +320,9 @@ building|round clay house|73 76 77 78 79 81 84 85 88
 plant|bare branches|74 75
 plant|great root|82 83 86
 building|small round hut|87
-sign|hanging sign|91"#
+sign|hanging sign|91
+sign|burgermaster's name plate on a post|89
+other|hole where the fragment was|90"#
 
 const PLATFORM: str = r#"rock|rock of a cave's mouth|0 1 2 3 4 5 6 7 8 9 10 11
 building|domed building|12
@@ -347,7 +357,9 @@ door|hatch|96 97
 building part|edge of a wall|98 99 100
 container|crate|101 102
 container|drum|103 104
-fence|barrier|105"#
+fence|barrier|105
+building part|awning|23
+building part|pipe on a roof|94"#
 
 const MOSQUIBE: str = r#"bridge|plank of a bridge|0 1 3 4 5 6 7 8 37
 bridge|rope of a bridge|2 10 11 38 40 41
@@ -367,7 +379,8 @@ sign|hanging sign|48
 plant|flowers|49 50
 other|edge of a stone plate|51
 other|stone plate|52
-other|post of a stone plate|53"#
+other|post of a stone plate|53
+container|locked box of the fragment|36"#
 
 const SOUSCELB: str = r#"rock|rock|0
 rock|crystals|1 2

@@ -25,7 +25,7 @@ pub fn Game.tell_scenery(mut g: Game, island: Option<str>, scene: Option<u64>, k
         square = .Some((s.square.0.to_i64(), s.square.1.to_i64()))
     }
     let files: Vec<str> = []
-    let out: Vec<str> = ["What each is called here, and its kind, are this project's words; the game only numbers the models. A name that is missing isn't clear."]
+    let out: Vec<str> = ["What each is called here, and its kind, are this project's words; the game only numbers the models. One without a name has nothing to see, or isn't clear."]
     let alone = island is .Some(_) || scene is .Some(_) || kind is .Some(_) || model is .Some(_)
     for s in g.sets {
         for i in 0..s.lands.len() {
@@ -39,7 +39,7 @@ pub fn Game.tell_scenery(mut g: Game, island: Option<str>, scene: Option<u64>, k
             if !alone { out.push("  ${tallied(file, here)}") } else if kind is .None && model is .None { for l in by_model(file, here) { out.push(l.clone()) } } else {
                 for p in here {
                     let on = g.scenes_on(file, p.square)
-                    out.push("  ${said(file, p.body)}, at ${spot(hqr.scene.Spot { x: p.at.0, y: p.at.1, z: p.at.2 })} ${if on.is_empty() { "on square ${p.square.0}, ${p.square.1}, where no scene is" } else { "in scene ${std.text.join(["$n" for n in on], ", ")}" }}${if p.secret { ", hidden at the start" } else { "" }}")
+                    out.push("  ${said(file, p.body)}, at ${spot(hqr.scene.Spot { x: p.at.0, y: p.at.1, z: p.at.2 })} ${if on.is_empty() { "on square ${p.square.0}, ${p.square.1}, where no scene is" } else { "in scene ${std.text.join(["$n" for n in on], ", ")}" }}${g.while_there(p)}")
                 }
             }
         }
@@ -47,6 +47,36 @@ pub fn Game.tell_scenery(mut g: Game, island: Option<str>, scene: Option<u64>, k
     if files.is_empty() { fail Refused { text: "There are no islands here" } }
     if out.len() == 1 { fail Refused { text: "There is no island ${island ?? ""}; there are ${std.text.join(files, ", ")}" } }
     out
+}
+
+/// What in the story has it there, or takes it away.
+priv fn Game.while_there(g: Game, p: hqr.isle.Placed) -> str {
+    if p.note == 0 { return "" }
+    "${if p.secret { ", there only while" } else { ", gone while" }} variable ${g.noted(p.note)} isn't 0"
+}
+
+/// What of the islands a variable of the story shows or hides, for `uses`: a line for each model in each place.
+fn Game.tied_to(g: Game, note: i64, only: Option<u64>) -> Vec<str> {
+    let all: Vec<(str, u64)> = []
+    for s in g.sets {
+        for i in 0..s.lands.len() {
+            let file = s.lands[i].place.file.clone()
+            let isle = s.isle(i) catch {
+                f => {
+                    all.push(("$file can't be read: ${f.text()}", 1))
+                    continue
+                }
+            }
+            for p in isle.placed() {
+                if p.note != note { continue }
+                let on = g.scenes_on(file, p.square)
+                if only is .Some(n) && !on.contains(n) { continue }
+                let line = "${file.split(".")[0]}${if on.is_empty() { "" } else { ", scene ${std.text.join(["$n" for n in on], ", ")}" }}: ${said(file, p.body)}, ${if p.secret { "there only" } else { "gone" }} while it isn't 0"
+                if all.find_index({ x => x.0 == line }) is .Some(at) { all[at].1 += 1 } else { all.push((line, 1)) }
+            }
+        }
+    }
+    [if x.1 > 1 { "${x.0}, ${x.1} of them" } else { x.0.clone() } for x in all]
 }
 
 priv fn is_kind(file: str, body: u64, kind: Option<str>) -> bool {

@@ -60,7 +60,8 @@ is chosen, and who sees Twinsen, was only read. The page's test points at everyt
 in LBA2, LBA2's table shows an amount or a bar for the same ones, and scripts wait for every key item and for nothing that is worn, counted or only had.
 
 What people, things and scenery are can't be checked that way, as the files don't say. Every model on the islands was looked at twice, the second time with its name beside it, and signs were
-compared with the places where a text can be read. Unclear sprites were looked at in their scenes while these go on. The tests only hold that no number has two names and that every kind exists.
+compared with the places where a text can be read. Unclear sprites were looked at in their scenes while these go on, and the last island models with somebody who knows the games and with the scripts around them:
+what looked like a lamp on a post is the burgermaster's name plate, by the text in front of it. The tests only hold that no number has two names and that every kind exists.
 
 `hurt-isles` draws islands with damaged files, which have to be drawn or refused.
 

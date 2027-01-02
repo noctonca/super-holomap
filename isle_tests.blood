@@ -132,6 +132,8 @@ test "what is at a point is the thing that is seen there, and not what is behind
     // Hidden by the story, it is there only when the hidden are shown.
     let hidden = with_thing(-65536)?
     assert hidden.seen_at(view, 64, 48, 32, 24) is .None && hidden.placed().len() == 1 && hidden.placed()[0].secret
+    // The turn has the number of the variable above it, which is negative for what comes with it.
+    assert hidden.placed()[0].note == 1 && with_thing(3 << 16)?.placed()[0].note == 3 && !with_thing(3 << 16)?.placed()[0].secret
     view.secrets = true
     assert hidden.seen_at(view, 64, 48, 32, 24) == .Some(1)
 }

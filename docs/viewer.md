@@ -199,7 +199,7 @@ others go on. Closing the script ends it. The script shows what ran, with the an
 After a break of more than ten seconds, as with the window hidden, all go on from where they were.
 
 Click a house, a tree, a fence or anything else that stands there, and the line below says what it is, until the view moves. The game only numbers these models: what they are
-called, and what kind of thing each is, are this project's words, put there by looking at every one. A few aren't clear, and have only their number.
+called, and what kind of thing each is, are this project's words, put there by looking at every one. Two have no shapes, and so no name.
 For people and things the panel has the kind, and for models, objects, sprites and LBA2's "World" so has the list beside the picture. What a thing is was told from how it looks, what its
 scripts do and how it moves in its scene, and for an object that Twinsen carries from what the engine does with it.
 

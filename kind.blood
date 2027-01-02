@@ -72,7 +72,7 @@ door|sliding wall|52 74 76 77
 switch|switch in the wall|25 53 55
 switch|valve|79 80
 switch|keypad|93
-switch|lever|85 86
+switch|lever|67 85 86 94
 platform|grating|14
 platform|hovering plate|26
 platform|stone plate|27 73 96 108

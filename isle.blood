@@ -64,8 +64,9 @@ struct Square {
 }
 
 /// Something that stands on the ground. `low` and `high` are the corners of the box around it. Whether a
-/// `secret` one is there depends on the story; at its start it isn't.
-struct Thing { body: u64, at: hqr.model.Point, turn: i64, low: hqr.model.Point, high: hqr.model.Point, code: i64, secret: bool }
+/// `secret` one is there depends on the story; at its start it isn't. `note` is the `VAR_GAME` it depends on, or 0: a secret one comes
+/// when that is set, and another goes (`FixeObjetsDecorsInvisibles`).
+struct Thing { body: u64, at: hqr.model.Point, turn: i64, low: hqr.model.Point, high: hqr.model.Point, code: i64, secret: bool, note: i64 = 0 }
 
 pub struct Isle {
     /// For each place on the map the square there, counted from 1, or 0.
@@ -189,6 +190,7 @@ priv fn things(parts: Vec<Vec<u8>>, slot: u64) -> Vec<Thing> fails { Fault } {
         out.push(Thing {
             body: body.to_u64(), at: point(parts[slot + 1], at + 4), turn: turn & 65535,
             low: point(parts[slot + 1], at + 24), high: point(parts[slot + 1], at + 36), code: number(parts[slot + 1], at + 16) & 255, secret: turn < 0,
+            note: (turn >> 16).abs(),
         })
     }
     out
@@ -276,13 +278,13 @@ pub fn Isle.things_len(isle: Isle) -> (u64, u64, u64) {
 
 /// Something that stands on the ground: on which square of the map, where there, which model it is, and whether it is there at the story's start.
 @derive(Copy, Eq, Show)
-pub struct Placed { pub square: (i64, i64), pub at: (i64, i64, i64), pub body: u64, pub secret: bool }
+pub struct Placed { pub square: (i64, i64), pub at: (i64, i64, i64), pub body: u64, pub secret: bool, pub note: i64 }
 
 pub fn Isle.placed(isle: Isle) -> Vec<Placed> {
     let out: Vec<Placed> = []
     for square in isle.squares_at() {
         let n = isle.at(square.0, square.1)
-        for t in isle.squares[n - 1].things { out.push(Placed { square, at: (t.at.x, t.at.y, t.at.z), body: t.body, secret: t.secret }) }
+        for t in isle.squares[n - 1].things { out.push(Placed { square, at: (t.at.x, t.at.y, t.at.z), body: t.body, secret: t.secret, note: t.note }) }
     }
     out
 }

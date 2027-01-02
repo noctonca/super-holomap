@@ -3,8 +3,8 @@ namespace hqr.scenery
 test "models have labels by island and both moons the same" {
     assert label("CITADEL.OBL", 0) == .Some(hqr.kind.Label { kind: "tree", name: "tree" })
     assert label("MOON.OBL", 5) == label("EMERAUDE.OBL", 5)
-    // That one isn't clear.
-    assert label("CITADEL.OBL", 42) is .None && label("NOWHERE.OBL", 0) is .None
+    // That one has no shapes.
+    assert label("ILOTCX.OBL", 12) is .None && label("NOWHERE.OBL", 0) is .None
 }
 
 test "no model has two labels, and each kind is one of those told" {

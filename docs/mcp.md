@@ -20,7 +20,7 @@ It only reads, opens no network connection, and opens no file but the games' own
 | `credits` | who made the game: titles, roles and names of its end credits, where they are kept, and a PNG of the show at any second |
 | `picture` | a PNG of anything in a set, or of a scene's room with everybody in it |
 | `rules` | how a fight is reckoned, what hearts, magic, money, keys and clovers do, what Twinsen's behaviours change, and where LBA1 and LBA2 differ; for a scene what hurts everybody in it as it starts; for somebody from which magic level, and in how many hits |
-| `scenery` | the trees, buildings, fences, lamps and other things that stand on LBA2's islands, by kind and name: how many, or where each one is and in which scene |
+| `scenery` | the trees, buildings, fences, lamps and other things that stand on LBA2's islands, by kind and name: how many, or where each one is, in which scene, and which variable of the story shows or hides it |
 | `items` | what Twinsen can carry: weapon, spell, tool, key item and so on, what the engine does when it is chosen, and the scenes whose scripts wait for its use, ask whether he has it or let him find it |
 | `archive` | the entries of an HQR file, or the bytes of one |
 
@@ -34,7 +34,7 @@ the files have it before a script has run, but for `story`, which simulates the 
 `plot` doesn't play anything either: it follows all ways through the scripts at once ([how that is checked](checks.md)). So what it says an order needs is needed, but there may be more: what Twinsen has to touch, hit,
 carry or answer, doors that are closed, and what somebody else changes in between. Scenes that no way out or script leads to, such as LBA2's from 193 on, don't count for what can come before what.
 
-The games have no kinds of things: on LBA2's islands there are 2,493 of them with nothing but the number of a model, and nothing tells a tree from a house. So what `scene` and
+The games have no kinds of things: on LBA2's islands there are 2,493 of them with nothing but the number of a model, and nothing tells a tree from a house. 197 of them have the number of a variable that they come or go with, and `uses` has those too. So what `scene` and
 `scenery` call a thing, and its kind, are this project's words too, and what isn't clear has none. What the engine knows stands beside that: who is cut off at a frame, as doors are, who
 carries others, and who can be pushed. What sort of object `items` says one is comes from the engines' source ([how that is checked](checks.md)).
 

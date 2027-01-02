@@ -96,7 +96,7 @@ test "a click on the land beside everybody is looked into, and its answer goes w
     s.press = .Some((80.0, 20.0))
     way(mut s, .Click(80.0, 20.0))
     assert s.tap == .Some((80.0, 20.0)) && s.panel is .None
-    assert s.thing_text(4) == "Model 5 of CITADEL: palm (tree)." && s.thing_text(42) == "Model 43 of CITADEL."
+    assert s.thing_text(4) == "Model 5 of CITADEL: palm (tree)." && s.thing_text(900) == "Model 901 of CITADEL."
     let isle = hqr.isle.flat_isle()?
     let there = hqr.isle.View { x: 100000, y: 2000, z: 100000, turn: 0, tilt: 0, distance: 9000, zoom: 500 }
     s.tap = .None
