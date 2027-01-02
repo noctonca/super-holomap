@@ -601,7 +601,7 @@ priv fn Teller.life(t: Teller, all: Vec<hqr.script.Pair>, tale: Tale, steps: Vec
         62 => "take ${arg[1]} of ${tale.owner(.Some(n))} life"
         63 => "hit $back with force ${arg[1]}"
         64 => "show the film ${s.words}"
-        65 if old => "play music $n"
+        65 if old => "play music ${hqr.pieces.known(1, n)}"
         65 => "let lightning strike for ${seconds(tenths(n))}"
         66 => "give Twinsen another clover box"
         67 => {
@@ -661,7 +661,7 @@ priv fn Teller.life(t: Teller, all: Vec<hqr.script.Pair>, tale: Tale, steps: Vec
         99 if old => "stop the music"
         99 => on_off(arg[1], "start escalator $n", "stop escalator $n")
         100 if old => "play CD track $n"
-        100 => "play music $n"
+        100 => "play music ${hqr.pieces.known(2, n)}"
         101 if !old => "write its track into the story's note $n"
         102 if !old => "start the track that the story's note $n has"
         103 if old => "write on the screen: text $n"

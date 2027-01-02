@@ -31,13 +31,17 @@ test "a track starts after the silence, also where the sheet is late, and ends b
     }
 }
 
+test "a piece in a script's words" {
+    assert known(2, 2) == "2, \"Honey Bee\"" && known(2, 3) == "3" && known(1, 2) == "2" && known(1, -1) == "-1"
+}
+
 test "LBA2's pieces by either of their names" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/h/Music")?
         for name in ["TRACK3.ogg", "jadpcm01.wav", "other.ogg"] { std.sys.Fs.write("/h/Music/$name", [0])? }
         let list = find("/h", 2)
         assert list.len() == 2 && (list[0].number, list[0].way) == (2, .Vorbis) && (list[1].number, list[1].way) == (5, .Wave)
-        assert list[0].called == "Mosquibees"
+        assert list[0].called == "Honey Bee"
     }
 }
 

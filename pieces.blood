@@ -12,9 +12,10 @@ const NAMES: [str; 25] = [
     "JADPCM06", "JADPCM07", "JADPCM08", "JADPCM09", "JADPCM10", "JADPCM11", "JADPCM12", "JADPCM13", "JADPCM14", "JADPCM15",
     "JADPCM16", "JADPCM17", "JADPCM18", "LOGADPCM",
 ]
-/// What the games' sources call some: "theme LBA2", "Musique Mosquibees", the menu's and the company's logo (`DEFINES.H`,
+/// What some are called. In LBA2 three have the names on the jukebox in scene 3 of Citadel Island, whose script plays them by number.
+/// The others are after the games' sources: the menu's and the company's logo (`DEFINES.H`,
 /// `MUSIC.H`), and in LBA1 the dream before the first film (`PERSO.C`), the menu and the company's logo (`GAMEMENU.C`).
-const CALLED_2: [(u64, str); 4] = [(6, "Theme"), (2, "Mosquibees"), (21, "Menu"), (24, "Logo")]
+const CALLED_2: [(u64, str); 5] = [(1, "The Empire"), (2, "Honey Bee"), (6, "LBA's Theme"), (21, "Menu"), (24, "Logo")]
 const CALLED_1: [(u64, str); 3] = [(1, "Dream"), (9, "Menu"), (31, "Logo")]
 /// LBA2's CD with one audio track has the theme on it, and that with more has numbers 1 to 6 (lba2cc's `CDTRACKS.CPP`).
 const THEME: u64 = 6
@@ -109,6 +110,12 @@ pub fn lost(folder: str) -> Option<(str, bool)> needs { std.sys.Fs } {
     let dir = around(folder)
     for sheet in sheets(dir) { for c in sheet { if c.audio { return .Some((c.file.clone(), !(hqr.disc.exists("$dir/${c.file}") ?? false))) } } }
     .None
+}
+
+/// A piece as a script's words have it: its number, and in quotes what it is called, if anything.
+pub fn known(game: u64, number: i64) -> str {
+    let name = if number < 0 { "" } else if game == 1 { called(CALLED_1, number.to_u64()) } else { called(CALLED_2, number.to_u64()) }
+    if name.is_empty() { "$number" } else { "$number, \"$name\"" }
 }
 
 priv fn called(all: [(u64, str)], number: u64) -> str {

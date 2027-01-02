@@ -70,7 +70,8 @@ more there are; what is said is only counted beside anything else. Up and Down c
 goes there, from where Escape comes back to the list. Of a later chapter than the guide's it says only that there is something.
 Where the story guide was is kept too, in `guide.txt` beside that file, or in the browser.
 
-The films' titles are this project's own, as the files only have names such as BATEAU; `reels_titles.blood` has them, and a film's facts and the
+The films' titles are this project's own, as the files only have names such as BATEAU; neither game shows any: LBA2's Travel Token plays the films seen so far, one after
+another, without a list. `reels_titles.blood` has them, and a film's facts and the
 search have its file's name as well.
 
 F goes to full screen and back. A larger window shows more pictures, somewhat larger, and more of the room
@@ -273,7 +274,8 @@ pauses, Left and Right go five seconds, Home goes to the start, and a click in t
 the next and the one before; the next also follows by itself, and after the last it stops. R or the words at the top right go to a place where the piece is
 heard, each time to another, and Escape comes back to where the piece was. In an open room M or "Music" in the corner goes to the piece it begins with, if it is here.
 
-Few pieces have names: Dream, Menu and Logo in LBA1, and Theme, Mosquibees, Menu and Logo in LBA2, after what the two sources call them. The others
+Few pieces have names. LBA2 names three itself, on the jukebox in scene 3 of Citadel Island, whose script plays them: The Empire, Honey Bee and LBA's Theme.
+Dream, Menu and Logo in LBA1, and Menu and Logo in LBA2, are after what the two sources call them. LBA1 has no jukebox. The others
 have the name of their file, or the number of their track or MIDI piece.
 
 What the releases have:

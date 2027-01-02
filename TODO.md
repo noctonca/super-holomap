@@ -1,6 +1,6 @@
 # To do next
 
-- What [ux.md](docs/ux.md) marks as not yet so.
+- Signs for the few keys in rooms that have none, which [ux.md](docs/ux.md) marks as not yet so.
 - What some of LBA2's sprites are, which `kind.blood` leaves out.
 - A click on something that comes and goes with the story could say which variable it is, as `uses` tells.
 - Words for the variables that only scenery depends on, such as 182 to 190 with their sand roses.
@@ -11,7 +11,7 @@
 - More paths beside the story: only those with an end of their own are there. What shops sell, the telescope, or the emperor's casino aren't.
 - The first step that is gone to takes 0.9 s on the page with LBA2, as the story of all steps is worked out then.
 - The action key always answers, also when nobody is near enough or has anything to say.
-- What films and pieces of music are, beside the names of their files.
+- Names for the pieces of music that neither LBA2's jukebox nor the sources name, by listening to them.
 - `uses` by whom an order is given to, such as every order that moves somebody else. `scene` with all numbers of one actor.
 - Items and people whose look changes keep the name of the first one.
 - LBA2's scenes from 193 on are copies for the demo, and nothing says so.
