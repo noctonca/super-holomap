@@ -8,3 +8,19 @@ test "the chapters go up, and every step has its words" {
     }
     assert chapters(.Lba2) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] && chapters(.Lba1).len() == 12
 }
+
+test "a path beside the story has a name, and comes with the first step of its chapter that it can follow" {
+    for units in [hqr.model.Units.Lba1, hqr.model.Units.Lba2] {
+        let (own, every) = (steps(units).len(), all(units))
+        for s in steps(units) { assert s.path.is_empty() && s.after == 0 }
+        assert every[own].after > 0
+        for i in own..every.len() {
+            assert !every[i].path.is_empty() && every[i].words.ends_with(".") && every[i].order.starts_with("LM_") && every[i].after <= own
+            // Without a step to begin after it goes on with the same path.
+            assert every[i].after > 0 || every[i].path == every[i - 1].path
+            let with = beside(units, i)
+            assert with < own && every[with].chapter == every[i].chapter
+        }
+        assert beside(units, 3) == 3
+    }
+}

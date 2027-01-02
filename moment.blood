@@ -12,15 +12,23 @@ pub struct Moment {
 /// The same while it goes on. `busy` has the events that are being made to happen.
 priv struct Going { story: hqr.story.Story, done: Vec<bool>, busy: Vec<u64> = [] }
 
-/// The moments of these steps, each a chapter, a scene, and who has the order there at which byte. `scripts` and `doors` are all scenes'.
-pub fn moments(units: hqr.model.Units, steps: Vec<(u64, u64, u64, u64)>, scripts: Vec<Vec<hqr.script.Pair>>, doors: Vec<Vec<u64>>) -> Vec<Moment> {
-    let p = plot(units, [turns(units, scripts[n], [(s.2, s.3) for s in steps if s.1 == n]) for n in 0..scripts.len()], doors)
+/// A step: its chapter, its scene, and who has the order there at which byte. With `after` it doesn't follow the step before it but that one,
+/// counted from 0, which has to come earlier.
+@derive(Copy)
+pub struct Stop { pub chapter: u64, pub scene: u64, pub who: u64, pub byte: u64, pub after: Option<u64> = .None }
+
+/// The moments of these steps. `scripts` and `doors` are all scenes'.
+pub fn moments(units: hqr.model.Units, steps: Vec<Stop>, scripts: Vec<Vec<hqr.script.Pair>>, doors: Vec<Vec<u64>>) -> Vec<Moment> {
+    let p = plot(units, [turns(units, scripts[n], [(s.who, s.byte) for s in steps if s.scene == n]) for n in 0..scripts.len()], doors)
     let now = Going { story: hqr.story.Story {}, done: Vec.filled<bool>(p.events.len(), false) }
     let out: Vec<Moment> = []
+    // How it is after each step that another one follows out of turn.
+    let kept: Vec<(u64, Going)> = []
     for s in steps {
-        now.story.changes(units, .Chapter, s.0.to_i64())
+        if s.after is .Some(n) { for k in kept { if k.0 == n { now = k.1.clone() } } }
+        now.story.changes(units, .Chapter, s.chapter.to_i64())
         let guessed: Vec<hqr.story.Fact> = []
-        if p.events.find_index({ e => e.scene == s.1 && e.turn.who == s.2 && e.turn.byte == s.3 }) is .Some(i) {
+        if p.events.find_index({ e => e.scene == s.scene && e.turn.who == s.who && e.turn.byte == s.byte }) is .Some(i) {
             for k in p.events[i].turn.known {
                 if k.fact == .Chapter || p.meet(mut now, scripts, k) { continue }
                 guessed.push(k.fact)
@@ -29,6 +37,8 @@ pub fn moments(units: hqr.model.Units, steps: Vec<(u64, u64, u64, u64)>, scripts
             out.push(Moment { story: now.story.clone(), guessed: move guessed })
             p.happens(mut now, scripts, i)
         } else { out.push(Moment { story: now.story.clone() }) }
+        let here = out.len() - 1
+        if steps.any({ o => o.after == .Some(here) }) { kept.push((here, now.clone())) }
     }
     out
 }

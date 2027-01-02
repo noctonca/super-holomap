@@ -5,10 +5,10 @@ namespace viewer
 const DASH: f64 = 7.0
 const DASH_GAP: f64 = 4.0
 
-/// Where each step of the campaign is on a page: an island on LBA2's globes, a place on a plan and on LBA1's globe.
+/// Where each step of the campaign, and of the paths beside it, is on a page: an island on LBA2's globes, a place on a plan and on LBA1's globe.
 priv fn State.stops_of(s: State, page: viewer.globe.Page) -> Vec<Option<u64>> {
     let out: Vec<Option<u64>> = []
-    for step in hqr.campaign.steps(s.units()) {
+    for step in hqr.campaign.all(s.units()) {
         let found = page.stops.find_index({ o => o.to is .Scene(n, _) && n == step.scene })
         if found is .None && page.planet is .Some(_) && !page.old && s.scenes() is .Some(p) && (try p.stage.scene(step.scene)).ok() is .Some(scene) { found = page.stops.find_index({ o => o.place == scene.island }) }
         out.push(found)
@@ -73,8 +73,9 @@ fn State.faces_step(mut s: State) {
 /// Draws the lines over the page's picture, the earlier ones darker.
 fn State.draw_route(mut s: State, set: hqr.gallery.Set, page: viewer.globe.Page, v: viewer.globe.View, box: viewer.look.Area, mut out: viewer.render.Image) {
     if !s.has_route() || v.came is .Some(_) { return }
+    // The line is the story's own. What is beside it has no order.
     let steps = hqr.campaign.steps(s.units())
-    let all = legs(s.route(s.picked), [o.chapter for o in steps], std.num.min(s.guided(), steps.len() - 1), page.planet is .None)
+    let all = legs(s.route(s.picked), [o.chapter for o in steps], hqr.campaign.beside(s.units(), s.guided()), page.planet is .None)
     let low = viewer.globe.name_box(box).y.to_f64() - 4.0
     for now in [false, true] {
         for l in all {

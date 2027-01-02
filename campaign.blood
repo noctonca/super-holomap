@@ -13,6 +13,10 @@ pub struct Step {
     /// The order as the engine has it, without a note's name.
     pub order: str
     pub words: str
+    /// What the story doesn't need is a path beside it, with a name of its own.
+    pub path: str = ""
+    /// A path begins with how the story is after this step, counted from 1. Without it a step follows the one before.
+    pub after: u64 = 0
 }
 
 const OLD: [Step; 32] = [
@@ -96,7 +100,7 @@ const NEW: [Step; 64] = [
     Step { chapter: 6, scene: 143, who: 17, byte: 33, order: "LM_FOUND_OBJECT 15", words: "He finds gazogem at the refinery. With it Baldino also turns the Proto-Pack into a jetpack." },
     Step { chapter: 6, scene: 98, who: 0, byte: 56, order: "LM_SET_VAR_GAME 253, 7", words: "He takes the lift down to the Undergas." },
     Step { chapter: 7, scene: 117, who: 0, byte: 36, order: "LM_FOUND_OBJECT 34", words: "In the Wannies' temple is a fragment of the key to the statue. All four together will open it." },
-    Step { chapter: 7, scene: 116, who: 4, byte: 122, order: "LM_FOUND_OBJECT 18", words: "The Ferryman's Song gets him across the lava, for a few gems." },
+    Step { chapter: 7, scene: 116, who: 4, byte: 122, order: "LM_FOUND_OBJECT 18", words: "For a slice of firefly tart an old Wannie gives him the key to the chapel. The monk there has a housemaid who teaches him the Ferryman's Song, and the ferryman takes him across the lava for a few gems." },
     Step { chapter: 7, scene: 104, who: 2, byte: 84, order: "LM_MESSAGE_OBJ 5, 610", words: "The Mosquibees trust the ring, but he has to pass a test before their queen helps." },
     Step { chapter: 7, scene: 128, who: 2, byte: 87, order: "LM_MESSAGE 606", words: "He passes, and has the blowtron." },
     Step { chapter: 7, scene: 103, who: 0, byte: 122, order: "LM_FOUND_OBJECT 33", words: "Soldiers attack the village. He gets the Mosquibees' fragment." },
@@ -117,7 +121,65 @@ const NEW: [Step; 64] = [
     Step { chapter: 10, scene: 48, who: 0, byte: 870, order: "LM_MESSAGE 546", words: "At home there is peace, and Zoé is expecting a child." },
 ]
 
+/// The paths beside the story. Each is with the chapter in which it can first be gone, as far as the scripts and the way there tell.
+const OLD_SIDES: [Step; 13] = [
+    Step { chapter: 3, scene: 33, who: 1, byte: 18, order: "LM_INC_CLOVER_BOX", words: "In the cellar below the tavern on Citadel Island is another box for a clover.", path: "Boxes for clovers", after: 5 },
+    Step { chapter: 3, scene: 34, who: 3, byte: 18, order: "LM_INC_CLOVER_BOX", words: "One more is in the sewers there.", path: "Boxes for clovers", after: 5 },
+    Step { chapter: 6, scene: 24, who: 6, byte: 212, order: "LM_SET_FLAG_GAME 68, 1", words: "In Port-Belooga a sailor sells a catamaran for 200 kashes. With it Twinsen goes where he likes without a ferry.", path: "A boat of his own", after: 12 },
+    Step { chapter: 7, scene: 10, who: 10, byte: 87, order: "LM_SET_FLAG_GAME 99, 1", words: "The librarian has found the log of the pirate LeBorgne. It says how to walk to his treasure from a mooring post in the harbour of Proxima Island, in the Discreet mood.", path: "The pirate's treasure", after: 14 },
+    Step { chapter: 7, scene: 42, who: 21, byte: 141, order: "LM_FOUND_OBJECT 25", words: "Somebody else with such a map waits there, and has only a coffee pot, which should go back to Lanktir next to the bazaar. Later nobody is there.", path: "The pirate's treasure" },
+    Step { chapter: 7, scene: 53, who: 2, byte: 50, order: "LM_FOUND_OBJECT 26", words: "For the coffee pot Lanktir gives him a list of where clovers and boxes for them are.", path: "The pirate's treasure" },
+    Step { chapter: 7, scene: 54, who: 1, byte: 234, order: "LM_BIG_MESSAGE 47", words: "An inventor on Proxima Island builds something to fly with, and needs a part that is in every hair dryer.", path: "The Proto-Pack", after: 14 },
+    Step { chapter: 7, scene: 42, who: 17, byte: 154, order: "LM_FOUND_OBJECT 19", words: "A pedlar in Proxim-City has a hair dryer for 30 kashes.", path: "The Proto-Pack" },
+    Step { chapter: 7, scene: 54, who: 2, byte: 35, order: "LM_FOUND_OBJECT 12", words: "Now Twinsen can try out the Proto-Pack: it flies over water, from where the beach slopes gently.", path: "The Proto-Pack" },
+    Step { chapter: 7, scene: 25, who: 2, byte: 22, order: "LM_INC_CLOVER_BOX", words: "On Principal Island it gets him to an islet whose bridge has collapsed, and to a box for a clover.", path: "The Proto-Pack" },
+    Step { chapter: 9, scene: 57, who: 1, byte: 880, order: "LM_FOUND_OBJECT 9", words: "The horn opens a rock in the desert that makes noises. Joe the Elf was locked up in it, because he wasn't meant to be in the story. His blue card is worth a present from other elves.", path: "Joe the Elf", after: 17 },
+    Step { chapter: 9, scene: 53, who: 2, byte: 124, order: "LM_FOUND_OBJECT 24", words: "Lanktir has a keypad that was sent to the wrong address.", path: "The keypad", after: 17 },
+    Step { chapter: 15, scene: 95, who: 2, byte: 50, order: "LM_SET_FLAG_GAME 122, 1", words: "In the Teleportation Center it opens a room full of meca-penguins.", path: "The keypad", after: 27 },
+]
+
+const NEW_SIDES: [Step; 19] = [
+    Step { chapter: 2, scene: 49, who: 4, byte: 847, order: "LM_SET_HOLO_POS 38", words: "Zoé's car doesn't run. Baldino, who lives in the desert, is to have the part that is missing.", path: "Zoé's car", after: 10 },
+    Step { chapter: 2, scene: 38, who: 2, byte: 209, order: "LM_FOUND_OBJECT 7", words: "Baldino has it.", path: "Zoé's car" },
+    Step { chapter: 2, scene: 49, who: 0, byte: 444, order: "LM_SET_VAR_GAME 74, 2", words: "Twinsen brings it to Zoé, who can go on now.", path: "Zoé's car" },
+    Step { chapter: 2, scene: 38, who: 2, byte: 240, order: "LM_FOUND_OBJECT 26", words: "Baldino had forgotten something: a portable radio, to call each other.", path: "Zoé's car" },
+    Step { chapter: 2, scene: 60, who: 26, byte: 126, order: "LM_SET_VAR_GAME 74, 3", words: "Zoé calls in the desert. The car is ready, and she brings it there.", path: "Zoé's car" },
+    Step { chapter: 2, scene: 65, who: 6, byte: 58, order: "LM_SET_VAR_GAME 74, 4", words: "Twinsen can drive it in the desert and on the racetrack. Once he has brought the school its balsam it is there without all this too.", path: "Zoé's car" },
+    Step { chapter: 2, scene: 57, who: 4, byte: 379, order: "LM_SET_VAR_GAME 168, 0", words: "If he leaves it in the middle of the desert, somebody at the racetrack has found it. They want 50 kashes for it, and take 40.", path: "Zoé's car" },
+    Step { chapter: 2, scene: 67, who: 4, byte: 220, order: "LM_MESSAGE 314", words: "In Temple Park three darts for shooting at ducks are 4 kashes, and the prize is balloons.", path: "Shooting ducks", after: 10 },
+    Step { chapter: 2, scene: 55, who: 13, byte: 26, order: "LM_INC_CLOVER_BOX", words: "There are two boxes for clovers in the desert. This is one.", path: "Boxes for clovers", after: 10 },
+    Step { chapter: 2, scene: 73, who: 6, byte: 26, order: "LM_INC_CLOVER_BOX", words: "This is the other.", path: "Boxes for clovers", after: 10 },
+    Step { chapter: 2, scene: 26, who: 2, byte: 27, order: "LM_INC_CLOVER_BOX", words: "One more is in the labyrinth of the Dome of the Slate.", path: "Boxes for clovers", after: 15 },
+    Step { chapter: 3, scene: 41, who: 0, byte: 369, order: "LM_PLAY_ACF", words: "A screen at the spaceport praises the sights of Zeelich, with a film for each.", path: "Come to Zeelich", after: 22 },
+    Step { chapter: 4, scene: 38, who: 0, byte: 26, order: "LM_FOUND_OBJECT 24", words: "In Baldino's house he finds a thing that shows all films again that he has seen. The souvenir shop on Zeelich sells it too.", path: "To see it all again", after: 25 },
+    Step { chapter: 4, scene: 17, who: 10, byte: 23, order: "LM_INC_CLOVER_BOX", words: "In the sewers below the town is a box for a clover.", path: "Boxes for clovers", after: 31 },
+    Step { chapter: 5, scene: 13, who: 16, byte: 29, order: "LM_INC_CLOVER_BOX", words: "In the Esmers' base on the moon is a box for a clover.", path: "Boxes for clovers", after: 34 },
+    Step { chapter: 7, scene: 100, who: 5, byte: 100, order: "LM_INC_CLOVER_BOX", words: "A box for a clover is in the Wannies' mine, and comes out only when the right machine there has done its work.", path: "Boxes for clovers", after: 45 },
+    Step { chapter: 7, scene: 129, who: 6, byte: 26, order: "LM_INC_CLOVER_BOX", words: "Another is in the cave where the Mosquibees hide.", path: "Boxes for clovers", after: 49 },
+    Step { chapter: 7, scene: 97, who: 4, byte: 200, order: "LM_FOUND_OBJECT 11", words: "Near the Wannies' town somebody lies hurt and calls for help. Once healed, they give him a glove that takes gems out of the lava.", path: "The Wannie's glove", after: 49 },
+    Step { chapter: 8, scene: 180, who: 16, byte: 20, order: "LM_INC_CLOVER_BOX", words: "If he left the Mosquibees' box where it was, there is one on Island CX.", path: "Boxes for clovers", after: 53 },
+]
+
+/// The story itself, in its order.
 pub fn steps(units: hqr.model.Units) -> Vec<Step> { if units == .Lba1 { [s.clone() for s in OLD] } else { [s.clone() for s in NEW] } }
+
+/// The same, and after them the steps of the paths beside it.
+pub fn all(units: hqr.model.Units) -> Vec<Step> {
+    let out = steps(units)
+    for s in if units == .Lba1 { OLD_SIDES[..].to_vec() } else { NEW_SIDES[..].to_vec() } { out.push(s.clone()) }
+    out
+}
+
+/// The step of the story that one of them all comes with: itself, or for a path the first of its chapter that it can come after.
+pub fn beside(units: hqr.model.Units, i: u64) -> u64 {
+    let every = all(units)
+    if every[i].path.is_empty() { return i }
+    let first = i
+    while every[first].after == 0 { first -= 1 }
+    let out = every[first].after - 1
+    while every[out].chapter < every[i].chapter { out += 1 }
+    out
+}
 
 /// The chapters that have steps, in their order. LBA1 counts some of its chapters several at a time.
 pub fn chapters(units: hqr.model.Units) -> Vec<u64> {
@@ -126,7 +188,7 @@ pub fn chapters(units: hqr.model.Units) -> Vec<u64> {
     out
 }
 
-/// How far the story is just before each step, from all scenes' lives and ways out.
+/// How far the story is just before each of them all, from all scenes' lives and ways out.
 pub fn moments(units: hqr.model.Units, scripts: Vec<Vec<hqr.script.Pair>>, doors: Vec<Vec<u64>>) -> Vec<hqr.plot.Moment> {
-    hqr.plot.moments(units, [(s.chapter, s.scene, s.who, s.byte) for s in steps(units)], scripts, doors)
+    hqr.plot.moments(units, [hqr.plot.Stop { chapter: s.chapter, scene: s.scene, who: s.who, byte: s.byte, after: if s.after > 0 { .Some(s.after - 1) } else { .None } } for s in all(units)], scripts, doors)
 }

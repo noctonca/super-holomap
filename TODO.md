@@ -1,12 +1,16 @@
 # To do next
 
+- A search over everything of both games at once: `/` everywhere, people, places, things, films, and what is said, in groups, and Escape back to what was found. [ux.md](docs/ux.md) has the rules for it.
+- The guide from everywhere: a button that is always in the same place, and `G` also in the tabs that have no guide now.
+- What [ux.md](docs/ux.md) marks as not yet so.
 - What some of LBA2's sprites are, which `kind.blood` leaves out.
 - A click on something that comes and goes with the story could say which variable it is, as `uses` tells.
 - Words for the variables that only scenery depends on, such as 182 to 190 with their sand roses.
 - Words for the story's notes that have only a number: 52 in LBA1 and 63 in LBA2. `plot` says what each needs and what waits for it.
 - On an island, what is hidden at the place under the mouse, as in a room. `scene` has it, and so has the panel for who carries something.
 - On a place's card: what of the campaign happens in rooms that have no place of their own on the holomap, and what people carry.
-- In the guide, the side paths: what can be done that the story doesn't need, apart from it, with the things that belong to no one step, such as LBA1's Proto-Pack and blue card; a setting that shows nothing past one's own chapter; and at last a tour that flies from step to step by itself.
+- In the guide, a setting that shows nothing past one's own chapter; and at last a tour that flies from step to step by itself.
+- More paths beside the story: only those with an end of their own are there. What shops sell, the telescope, or the emperor's casino aren't.
 - The first step that is gone to takes 0.9 s on the page with LBA2, as the story of all steps is worked out then.
 - A short card for a person who is clicked: who it is, what hurts them, what they carry, and what they say, with the scripts behind it.
 - The action key always answers, also when nobody is near enough or has anything to say.

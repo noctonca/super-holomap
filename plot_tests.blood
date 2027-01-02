@@ -86,7 +86,7 @@ test "before a step the story is as the orders on the way leave it, and what non
     // No. 1: if note 5 is 1, note 6 becomes 1. That is the first step, and the same scene with note 6 at 1 the second.
     let asks: Vec<u8> = [12, 15, 5, 0, 1, 0, 12, 0, 36, 6, 1, 0, 0]
     let then: Vec<u8> = [12, 15, 6, 0, 1, 0, 12, 0, 36, 7, 1, 0, 0]
-    let steps: Vec<(u64, u64, u64, u64)> = [(1, 0, 1, 8), (2, 0, 2, 8)]
+    let steps: Vec<Stop> = [Stop { chapter: 1, scene: 0, who: 1, byte: 8 }, Stop { chapter: 2, scene: 0, who: 2, byte: 8 }]
     let all = scene_of(.Lba2, [[36, 5, 1, 0, 0], asks.clone(), then.clone()])?
     let m = moments(.Lba2, steps, [all], [[]])
     assert m.len() == 2 && m[0].guessed.is_empty() && m[1].guessed.is_empty()
@@ -96,3 +96,14 @@ test "before a step the story is as the orders on the way leave it, and what non
     let n = moments(.Lba2, steps, [none_does], [[]])
     assert n[0].guessed == [hqr.story.Fact.Note(5)] && n[0].story.value(.Lba2, .Note(5)) == 1
 }
+
+test "a path beside the story begins with how it was after its step, and what comes later hasn't happened" {
+    let all = scene_of(.Lba2, [[36, 5, 1, 0, 0], [36, 6, 1, 0, 0], [36, 7, 1, 0, 0], [36, 8, 1, 0, 0]])?
+    let stops = [Stop { chapter: who + 1, scene: 0, who, byte: 0, after: if who == 2 { .Some(0) } else { .None } } for who in 0..4u64]
+    let m = moments(.Lba2, stops, [all], [[]])
+    assert had(m[1], 5) == 1 && had(m[2], 5) == 1 && had(m[2], 6) == 0
+    // And it goes on by itself.
+    assert had(m[3], 7) == 1 && had(m[3], 6) == 0 && m[3].story.value(.Lba2, .Chapter) == 4
+}
+
+priv fn had(m: Moment, n: u64) -> i64 { m.story.value(.Lba2, .Note(n)) }

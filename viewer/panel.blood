@@ -384,7 +384,7 @@ fn title_within(title: str, wide: u64) -> str {
 }
 
 /// How wide words are, in thousandths of the font's size.
-priv fn width(text: str) -> u64 {
+fn width(text: str) -> u64 {
     let out: u64 = 0
     for i in 0..text.len() {
         let c = text.byte(i)

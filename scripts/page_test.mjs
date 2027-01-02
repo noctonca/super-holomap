@@ -496,6 +496,7 @@ function campaign({ key, said, wait }) {
   wait(40)
   if (!chapter()) return `G opens no guide, but: ${named()}`
   let gone = 0, chapters = 0
+  const beside = new Set()
   const seen = new Set()
   const began = performance.now()
   key(R)
@@ -512,7 +513,8 @@ function campaign({ key, said, wait }) {
     key(ESCAPE)
     wait(0)
     if (chapter() !== now) return `Escape from the script in ${now} gave: ${named()}`
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 40; i++) {
+      if (/Beside the story: /.test(named())) beside.add(now)
       if (/can't be opened/.test(named())) return `a step can't be gone to in ${now}`
       key(R)
       wait(100)
@@ -542,7 +544,9 @@ function campaign({ key, said, wait }) {
   key(ESCAPE)
   wait(5000)
   if (named() !== globe) return `Escape from the campaign gave: ${named()}, not: ${globe}`
-  console.log(`same: the campaign leads to a place at each of its steps, the first in ${Math.round(first)} ms, in ${chapters + 1} chapters, to ${seen.size} things that Twinsen gets, and Escape back to the holomap`)
+  // Both games have five chapters or more with paths beside the story.
+  if (beside.size < 5) return `paths beside the story only in ${[...beside].join()}`
+  console.log(`same: the campaign leads to a place at each of its ${gone} steps, those beside the story too, the first in ${Math.round(first)} ms, in ${chapters + 1} chapters, to ${seen.size} things that Twinsen gets, and Escape back to the holomap`)
 }
 
 /** What stands on an island is what the story has there: where the guide says that the shuttle crashes, it lies. Says what is wrong. */

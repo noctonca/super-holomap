@@ -5,12 +5,16 @@ namespace viewer
 const GUIDE_TOP: u64 = 66
 const GUIDE_FONT: f32 = 15.0
 const GUIDE_LINE: u64 = 19
+/// The name of a path beside the story.
+const GUIDE_HEAD: u64 = 28
+/// The way on to the next chapter, below the last step of one.
+const GUIDE_ON: u64 = 32
 /// Under the words of a step: the line with its place, and what is free before the next.
 const GUIDE_PLACE: u64 = 18
 const GUIDE_GAP: u64 = 10
 /// As many films and things as a step has at most.
 const GAIN_KEYS: u64 = 4
-const GUIDE_KEYS: [(str, str); 5] = [("Esc", "Close"), ("PgDn", "Next"), ("<>", "Turn"), ("S", "Script"), ("R", "Go")]
+const GUIDE_KEYS: [(str, str); 5] = [("Esc", "Close"), ("PgDn", "Step"), ("<>", "Chapter"), ("S", "Script"), ("R", "Go")]
 
 @derive(Copy, Eq)
 pub enum Guiding {
@@ -40,7 +44,7 @@ fn State.guided(s: State) -> u64 { s.guides[if s.game() == 1 { 0 } else { 1 }] }
 
 fn guide(mut s: State, how: Guiding) {
     let game = if s.game() == 1 { 0u64 } else { 1 }
-    let steps = hqr.campaign.steps(s.units())
+    let steps = hqr.campaign.all(s.units())
     let at = std.num.min(s.guides[game], steps.len() - 1)
     match how {
         .Open => {
@@ -55,8 +59,9 @@ fn guide(mut s: State, how: Guiding) {
         }
         // Not into another chapter: that is for whoever asks for it.
         .Row(by) => {
-            let to = if by < 0 { at.saturating_sub(1) } else { std.num.min(at + 1, steps.len() - 1) }
-            if steps[to].chapter == steps[at].chapter { s.guides[game] = to }
+            let shown = of_chapter(steps, steps[at].chapter)
+            let k = shown.find_index({ i => i == at }) ?? 0
+            s.guides[game] = shown[if by < 0 { k.saturating_sub(1) } else { std.num.min(k + 1, shown.len() - 1) }]
             s.faces_step()
         }
         .Chapter(by) => {
@@ -128,7 +133,7 @@ priv fn State.sets_moment(mut s: State, at: u64) {
 /// Whom the chosen step is about, if its scene is the one of the open room.
 fn State.step_who(s: State) -> Option<u64> {
     if !s.guide || s.tabs[s.tab].kind != .Rooms { return .None }
-    let steps = hqr.campaign.steps(s.units())
+    let steps = hqr.campaign.all(s.units())
     let step = steps[std.num.min(s.guided(), steps.len() - 1)].clone()
     let .Some(p) = s.scenes() else { return .None }
     if p.stage.room_of(step.scene) == .Some(s.picked) && (step.who > 0 || s.him) { .Some(step.who) } else { .None }
@@ -137,7 +142,7 @@ fn State.step_who(s: State) -> Option<u64> {
 /// The same over an island: which of its scenes, and who.
 fn State.step_met(s: State) -> Option<(u64, u64)> {
     if !s.guide || s.fly is .None { return .None }
-    let steps = hqr.campaign.steps(s.units())
+    let steps = hqr.campaign.all(s.units())
     let step = steps[std.num.min(s.guided(), steps.len() - 1)].clone()
     let .Some(h) = s.hosts.find_index({ h => h.number == step.scene }) else { return .None }
     .Some((h, step.who))
@@ -149,6 +154,9 @@ fn State.late(s: State, step: hqr.campaign.Step) -> bool {
     let .Some(scene) = (try p.stage.scene(step.scene)).ok() else { return false }
     match scene.island { 0 => step.chapter >= 2, 5 => step.chapter >= 10, _ => false }
 }
+
+/// The steps of a chapter: the story's, and then those of the paths beside it.
+fn of_chapter(steps: Vec<hqr.campaign.Step>, chapter: u64) -> Vec<u64> { [i for i in 0..steps.len() if steps[i].chapter == chapter] }
 
 /// The first step to show, so that the chosen one is whole in a panel with this much room.
 fn first_shown(highs: [u64], chosen: u64, room: u64) -> u64 {
@@ -192,7 +200,7 @@ priv fn guide_panel(s: State, mut v: ui.View<Msg>) {
             })
         }
     }
-    let steps = hqr.campaign.steps(s.units())
+    let steps = hqr.campaign.all(s.units())
     let chosen = std.num.min(s.guided(), steps.len() - 1)
     let has = hqr.campaign.chapters(s.units())
     let (chapter, last) = (steps[chosen].chapter, has[has.len() - 1])
@@ -202,38 +210,55 @@ priv fn guide_panel(s: State, mut v: ui.View<Msg>) {
     target(mut v, "guide_close", close, "Close", false, .Leave)
     centred(mut v, "guide_x", "Close", 16.0, close, viewer.look.MENU)
     at(mut v, "guide_chapter", x, a.y + 40) { mut v => words(mut v, "words", "Chapter $chapter of $last", 16.0, viewer.look.VOICE, 0.0) }
-    let next = viewer.look.Area { x: right - 54, y: a.y + 36, w: 58, h: 26 }
-    if chapter != last {
-        target(mut v, "guide_next", next, "The next chapter, which tells how it goes on", false, .Guide(.Chapter(1)))
-        centred(mut v, "guide_on", "Next", 16.0, next, viewer.look.MENU)
-    }
     if chapter != has[0] {
-        let before = viewer.look.Area { x: next.x - 76, w: 70, ..next }
+        let before = viewer.look.Area { x: right - 66, y: a.y + 36, w: 70, h: 26 }
         target(mut v, "guide_before", before, "The chapter before", false, .Guide(.Chapter(-1)))
         centred(mut v, "guide_back", "Before", 16.0, before, viewer.look.MENU)
     }
-    let shown = [i for i in 0..steps.len() if steps[i].chapter == chapter]
+    let shown = of_chapter(steps, chapter)
+    let here = shown.find_index({ i => i == chosen }) ?? 0
+    at(mut v, "guide_count", x + 132, a.y + 42) { mut v => words(mut v, "words", "step ${here + 1} of ${shown.len()}", 14.0, viewer.look.MENU, 0.0) }
+    // A path's name stands over its first step.
+    let heads = [if k > 0 && steps[shown[k]].path != steps[shown[k - 1]].path { GUIDE_HEAD } else { 0 } for k in 0..shown.len()]
     let lines = [wrapped(steps[i].words, right - x, GUIDE_FONT.to_f64()) for i in shown]
     let brings = [s.gains_at(i) for i in shown]
-    let short = [if i == chosen - shown[0] { [] } else { wrapped(in_short(brings[i][..]), right - x, 13.0) } for i in 0..shown.len()]
-    let extra = [if i == chosen - shown[0] { brings[i].len() * GAIN_HIGH + (if brings[i].is_empty() { 0 } else { 4 }) } else { short[i].len() * GUIDE_PLACE } for i in 0..shown.len()]
-    let highs = [lines[i].len() * GUIDE_LINE + GUIDE_PLACE + GUIDE_GAP + extra[i] for i in 0..lines.len()]
+    let short = [if i == here { [] } else { wrapped(in_short(brings[i][..]), right - x, 13.0) } for i in 0..shown.len()]
+    let extra = [if i == here { brings[i].len() * GAIN_HIGH + (if brings[i].is_empty() { 0 } else { 4 }) } else { short[i].len() * GUIDE_PLACE } for i in 0..shown.len()]
+    let highs = [lines[i].len() * GUIDE_LINE + GUIDE_PLACE + GUIDE_GAP + extra[i] + heads[i] for i in 0..lines.len()]
     let room = a.h - GUIDE_TOP - PANEL_EDGE
     let fill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.SELECTED, 1.0)), radius: 4.0 })
     let y = a.y + GUIDE_TOP
-    for k in first_shown(highs[..], chosen - shown[0], room)..shown.len() {
+    // The way on needs room too, but only where it is next.
+    let more = chapter != last
+    let first = first_shown(highs[..], here, if more && here + 1 == shown.len() && highs[here] + GUIDE_ON <= room { room - GUIDE_ON } else { room })
+    let (before, all): (u64, u64) = (0, if more { GUIDE_ON } else { 0 })
+    for k in 0..highs.len() {
+        if k < first { before += highs[k] }
+        all += highs[k]
+    }
+    scroll_bar(mut v, "guide_bar", right + 6, y, room, before, all)
+    for k in first..=shown.len() {
+        if k == shown.len() {
+            if !more || y + GUIDE_ON > a.y + GUIDE_TOP + room { break }
+            let on = viewer.look.Area { x: x - 4, y: y + 4, w: right - x + 8, h: GUIDE_ON - 6 }
+            target(mut v, "guide_next", on, "The next chapter, which tells how it goes on", false, .Guide(.Chapter(1)))
+            centred(mut v, "guide_on", "On to the next chapter", 16.0, on, viewer.look.MENU)
+            break
+        }
         if y + highs[k] > a.y + GUIDE_TOP + room { break }
         let i = shown[k]
-        let row = viewer.look.Area { x: x - 4, y, w: right - x + 8, h: highs[k] - 4 }
+        if heads[k] > 0 { at(mut v, "guide_path$i", x, y + 6) { mut v => words(mut v, "words", clipped("Beside the story: ${steps[i].path}", right - x, GUIDE_FONT.to_f64()), GUIDE_FONT, viewer.look.VOICE, 0.0) } }
+        y += heads[k]
+        let row = viewer.look.Area { x: x - 4, y, w: right - x + 8, h: highs[k] - heads[k] - 4 }
         if i == chosen { at(mut v, "guide_here", row.x, row.y) { mut v => v.rect("fill", ui.Box { w: .Fixed(row.w.to_f32()), h: .Fixed(row.h.to_f32()), style: fill }) } }
         let place = s.scene_name(steps[i].scene, .Some(s.late(steps[i]))) ?? "scene ${steps[i].scene}, which can't be opened here"
         target(mut v, "guide$i", row, "${steps[i].words} Go to: $place", i == chosen, .Guide(.To(i)))
         for n in 0..lines[k].len() { at(mut v, "guide_line${i}_$n", x, y + 3 + n * GUIDE_LINE) { mut v => words(mut v, "words", lines[k][n], GUIDE_FONT, viewer.look.INK, 0.0) } }
-        at(mut v, "guide_place$i", x, y + 3 + lines[k].len() * GUIDE_LINE) { mut v => words(mut v, "words", clipped(if s.guide_set == .Some(i) && i == chosen { "$place, with the story as it is then" } else { place }, right - x, 13.0), 13.0, viewer.look.VOICE, 0.0) }
+        at(mut v, "guide_place$i", x, y + 3 + lines[k].len() * GUIDE_LINE) { mut v => words(mut v, "words", clipped(if s.guide_set == .Some(i) && i == chosen { "$place, with the story as it is then" } else { place }, right - x, 13.0), 13.0, if i == chosen { viewer.look.MENU } else { viewer.look.VOICE }, 0.0) }
         let under = y + 3 + lines[k].len() * GUIDE_LINE + GUIDE_PLACE
         if i == chosen { if !brings[k].is_empty() { gain_rows(s, mut v, brings[k][..], x, under + 4, right - x) } } else {
             for n in 0..short[k].len() { at(mut v, "guide_brings${i}_$n", x, under + n * GUIDE_PLACE) { mut v => words(mut v, "words", short[k][n], 13.0, viewer.look.MENU, 0.0) } }
         }
-        y += highs[k]
+        y += highs[k] - heads[k]
     }
 }

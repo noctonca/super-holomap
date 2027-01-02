@@ -266,7 +266,7 @@ In Node, a step of a room with everybody walking takes about 3 ms at 1024 by 710
 
 `hurt-scenes` damages every scene 100 times; each copy has to be read or refused.
 
-**The campaign.** `scripts/campaign.py` asks the MCP server for each of the 96 steps, and the 86 films and things that come with them (`gains.blood`), which are where the table says in all three copies: its order is in the files, and everything that the order asks of the story has come about by orders that run before it, with nothing guessed.
+**The campaign.** `scripts/campaign.py` asks the MCP server for each of the 96 steps and the 32 beside the story, and the 101 films and things that come with them (`gains.blood`), which are where the table says in all three copies: its order is in the files, and everything that the order asks of the story has come about by orders that run before it, with nothing guessed.
 Then it lets the scene live by that story for 100 rounds: of the 54 people that steps are about, at least 43 are there to be seen. The others only come once Twinsen is near, are nothing but a script, or are left by somebody who has to be beaten first.
 This found a step that hung on an order which never runs. What no step asks for isn't checked.
 

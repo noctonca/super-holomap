@@ -131,8 +131,8 @@ fn State.fill_card(mut s: State) {
     if !s.has_card() { return }
     let .Some(v) = s.globe else { return }
     let .Some(chosen) = v.chosen else { return }
-    let steps = hqr.campaign.steps(s.units())
-    let chapter = steps[std.num.min(s.guided(), steps.len() - 1)].chapter
+    let steps = hqr.campaign.all(s.units())
+    let chapter = steps[hqr.campaign.beside(s.units(), s.guided())].chapter
     let of = (s.tab, s.picked, chosen, chapter)
     if s.card is .Some(c) && c.of == of { return }
     let route = s.route(s.picked)
@@ -149,7 +149,7 @@ fn State.fill_card(mut s: State) {
     let later = false
     for i in 0..std.num.min(route.len(), steps.len()) {
         if route[i] != .Some(chosen) { continue }
-        if steps[i].chapter > chapter { later = true } else { told.push(Fact { text: steps[i].words.clone(), to: .Some(.Step(i)) }) }
+        if steps[i].chapter > chapter { later = true } else { told.push(Fact { text: if steps[i].path.is_empty() { steps[i].words.clone() } else { "${steps[i].path}: ${steps[i].words}" }, to: .Some(.Step(i)) }) }
     }
     if later { told.push(Fact { text: if told.is_empty() { "Something happens here in a later chapter." } else { "More happens here in a later chapter." } }) }
     let all: Vec<Fact> = if told.is_empty() { [] } else { [Fact { text: "In the campaign", head: true }] }
@@ -273,12 +273,7 @@ priv fn card_panel(s: State, mut v: ui.View<Msg>) {
         if i < first { before += highs[i] }
         all += highs[i]
     }
-    if all > room {
-        // How much of it is there, and where.
-        let thumb = std.num.max(room * room / all, 24)
-        let style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.FRAME_DARK, 1.0)), radius: 3.0 })
-        at(mut v, "card_bar", right + 6, y + (room - thumb) * std.num.min(before, all - room) / (all - room)) { mut v => v.rect("fill", ui.Box { w: .Fixed(BAR.to_f32()), h: .Fixed(thumb.to_f32()), style }) }
-    }
+    scroll_bar(mut v, "card_bar", right + 6, y, room, before, all)
     for i in first..c.rows.len() {
         if y + highs[i] > a.y + CARD_TOP + room { break }
         let r = c.rows[i]
@@ -293,4 +288,12 @@ priv fn card_panel(s: State, mut v: ui.View<Msg>) {
 
 priv fn Lead.hint(l: Lead) -> str {
     match l { .Step(_) => " Go there, with the story as it is then", .Who(_, _) => ": go there and read their script", .Scene(_, _) => ": go there", .Tune(_, _) => ": hear it", .Stop(_, _) => ": see it on its island" }
+}
+
+/// How much of a list is there, and where, beside it. Nothing if all of it is.
+fn scroll_bar(mut v: ui.View<Msg>, name: str, x: u64, y: u64, room: u64, before: u64, all: u64) {
+    if all <= room { return }
+    let thumb = std.num.max(room * room / all, 24)
+    let style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(viewer.look.FRAME_DARK, 1.0)), radius: 3.0 })
+    at(mut v, name, x, y + (room - thumb) * std.num.min(before, all - room) / (all - room)) { mut v => v.rect("fill", ui.Box { w: .Fixed(BAR.to_f32()), h: .Fixed(thumb.to_f32()), style }) }
 }

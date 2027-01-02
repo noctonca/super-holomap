@@ -237,7 +237,7 @@ priv fn legend_at(band: viewer.look.Area, legend: [(str, str)], i: u64) -> u64 {
     let x = band.x + band.w - 12
     for j in 0..=i {
         let (keys, word) = legend[j]
-        x -= viewer.look.chip_w(keys) + (if word.is_empty() { 4 } else { LEGEND_WORD + 6 })
+        x -= viewer.look.chip_w(keys) + (if word.is_empty() { 4 } else { std.num.max(LEGEND_WORD, width(word) * 15 / 1000 + 10) + 6 })
     }
     x
 }
@@ -308,7 +308,11 @@ priv fn legend(s: State, mut v: ui.View<Msg>) {
                 let part = viewer.look.Area { x: a.x + half * a.w / 2, y: a.y, w: a.w / 2, h: a.h }
                 if s.sideways(by) is .Some(msg) { target(mut v, "chip$i-$half", part, if by < 0 { "$word, left" } else { "$word, right" }, false, msg) }
             }
-        } else if s.pressed(keys) is .Some(msg) { target(mut v, "chip$i", a, if word.is_empty() { keys } else { word }, false, msg) }
+        } else if s.pressed(keys) is .Some(msg) {
+            // The word belongs to its key: it says what happens, so it is what gets clicked.
+            let both = viewer.look.Area { x: a.x, y: a.y - 3, w: a.w + (if word.is_empty() { 0 } else { 6 + width(word) * 15 / 1000 }), h: a.h + 6 }
+            target(mut v, "chip$i", both, if word.is_empty() { keys } else { word }, false, msg)
+        }
         if !word.is_empty() {
             let x = legend_at(s.layout.band(), legend, i) + viewer.look.chip_w(keys) + 6
             at(mut v, "legend$i", x, s.layout.band().y + 15) { mut v => words(mut v, "word", word, 15.0, viewer.look.MENU, 0.0) }

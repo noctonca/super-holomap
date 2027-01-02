@@ -31,7 +31,7 @@ fn State.gains_at(s: State, step: u64) -> Vec<Gain> { [g.clone() for g in s.gain
 /// Reads what comes with the steps of the chosen one's chapter, if that isn't known yet.
 fn State.fill_gains(mut s: State, sets: Vec<hqr.gallery.Set>) {
     if !s.guide { return }
-    let steps = hqr.campaign.steps(s.units())
+    let steps = hqr.campaign.all(s.units())
     let chapter = steps[std.num.min(s.guided(), steps.len() - 1)].chapter
     if s.gains_of == .Some((s.game(), chapter)) { return }
     let .Some(p) = s.scenes() else { return }

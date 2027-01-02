@@ -141,6 +141,7 @@ checks. Those also need Rust, Clang, Node, both games in `../assets` (`ASSETS`),
 - [How the web page works](docs/web.md)
 - [The server for AI agents](docs/mcp.md)
 - [Who it is for, and what they said](docs/people.md)
+- [How its parts are put together, and why](docs/ux.md)
 - [What GitHub builds, and how releases are made](docs/ci.md)
 - [How it keeps up with lba2cc and Blood](docs/weekly.md)
 

@@ -8,6 +8,12 @@ test "the guide begins with the first step, and a chapter ends where the next is
     guide(mut s, .Chapter(1))
     guide(mut s, .Row(-1))
     assert steps[s.guided()].chapter == 2 && steps[s.guided() - 1].chapter == 1
+    // After the story's own steps come those of the paths beside it, and back.
+    for _ in 0..30 { guide(mut s, .Row(1)) }
+    let every = hqr.campaign.all(.Lba2)
+    assert s.guided() >= steps.len() && every[s.guided()].chapter == 2
+    for _ in 0..30 { guide(mut s, .Row(-1)) }
+    assert steps[s.guided()].chapter == 2 && steps[s.guided() - 1].chapter == 1
     for _ in 0..30 { guide(mut s, .Chapter(1)) }
     assert steps[s.guided()].chapter == 10
     for _ in 0..30 { guide(mut s, .Chapter(-1)) }

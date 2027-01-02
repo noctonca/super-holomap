@@ -17,14 +17,16 @@ pub fn Game.tell_campaign(mut g: Game, chapter: Option<u64>, upto: Option<u64>, 
     let has = hqr.campaign.chapters(units)
     if chapter is .Some(c) && !has.contains(c) { fail Refused { text: "There are steps for these chapters: ${std.text.join(["$n" for n in has], ", ")}" } }
     if scene is .Some(n) { let _ = g.known(n)? }
-    let all = hqr.campaign.steps(units)
+    let all = hqr.campaign.all(units)
     let out: Vec<str> = []
     let now: Option<u64> = .None
+    let path = ""
     for i in 0..all.len() {
         let s = all[i]
         if chapter is .Some(c) && s.chapter != c || upto is .Some(c) && s.chapter > c || scene is .Some(n) && s.scene != n { continue }
-        if now != .Some(s.chapter) { out.push("Chapter ${s.chapter}:") }
+        if s.path != path { out.push("Beside the story, in chapter ${s.chapter}: ${s.path}") } else if now != .Some(s.chapter) { out.push(if path.is_empty() { "Chapter ${s.chapter}:" } else { "Beside the story, in chapter ${s.chapter}: $path" }) }
         now = .Some(s.chapter)
+        path = s.path.clone()
         out.push("  ${i + 1}. ${s.words} [scene ${s.scene}${called(g.places[..], s.scene)}, ${g.who_in(g.known(s.scene)?, s.who)}, life, byte ${s.byte}: ${s.order}${if g.still(s)? { "" } else { ", but this copy has another order there" }}]")
         g.tell_gains(i, "      ", mut out)?
     }
@@ -36,7 +38,7 @@ pub fn Game.tell_campaign(mut g: Game, chapter: Option<u64>, upto: Option<u64>, 
 /// One step with the story as it is just before it: what a saved game or a test there needs.
 priv fn Game.tell_moment(mut g: Game, n: u64) -> Vec<str> fails { Refused } {
     let units = g.units()
-    let steps = hqr.campaign.steps(units)
+    let steps = hqr.campaign.all(units)
     if n < 1 || n > steps.len() { fail Refused { text: "The campaign has steps 1 to ${steps.len()}" } }
     g.learn()?
     if g.moments.is_empty() { g.moments = hqr.campaign.moments(units, [k.scripts.clone() for k in g.known], [hqr.plot.doors(k.scene) for k in g.known]) }

@@ -126,6 +126,8 @@ The chosen line also says in how many other scenes a script changes it. R goes t
 G, or "Guide" in the corner, tells the campaign itself, on the holomap, in rooms and over islands: what happens and why, one chapter at a time, so that you read no further than you want to.
 Left and Right turn to another chapter. A click on a step, or R, goes to where it happens, and Escape comes back to where the guide was opened. It also sets the story to just before that step: the storm is there or over, and people are where they are by then, doing
 what they do. Whom the step is about has a frame around them, or the spot where they will appear. S opens their script at the order that the step is in, with its words to read or to hear, and Escape then comes back to the guide.
+After a chapter's own steps come the paths beside the story that can first be gone then, each with its name: what the story doesn't need, such as Zoé's broken car, the pirate's treasure in LBA1, or where boxes for clovers
+are. They open like any step, with the story as it is by then. Beside the list a bar says how much more there is, and below its last step is the way on to the next chapter.
 Under a step is what it brings: the films that are shown, with a still, and the things that Twinsen gets, turning. 1 to 4, or a click, opens one in its own tab, and Escape comes back to
 the step. A film that isn't in this copy is named all the same. What can be had at any time, like the gems, isn't there.
 How the story is at each step isn't in the files: it is worked out from what the scripts ask for on the way ([how that is checked](checks.md)), so what no step needs may be otherwise in a real game. The Story panel shows it, and sets it back.
