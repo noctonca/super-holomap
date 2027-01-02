@@ -427,7 +427,7 @@ function listen({ key, said, wait, sounds }, group) {
     const first = (key(S), who())
     for (let n = 0; n < 300 && !/\b4\)? of scene 92\.$/.test(who()); n++) { key(S); wait(0); if (who() === first) break }
     if (!/\b4\)? of scene 92\.$/.test(who())) { if (who()) key(ESCAPE); continue }
-    if (!said().includes('Part 1')) key(L)
+    for (let i = 0; i < 2 && !said().includes('Part 1'); i++) { key(L); wait(0) }
     let spoke = 0, answered = false
     for (let i = 0; i < 100; i++) {
       wait(200)
@@ -710,7 +710,7 @@ function live({ key, said, wait, view, drag, point, sounds }, group, old) {
   const answered = () => said().some(t => /^(yes|no)(, |$)/.test(t))
   for (let i = 0; i < 8 && !answered(); i++) {
     key(S)
-    if (!said().includes('Part 1')) key(L)
+    for (let i = 0; i < 2 && !said().includes('Part 1'); i++) { key(L); wait(0) }
     wait(400)
   }
   if (!answered()) return `no answers in: ${said().join('|')}`
