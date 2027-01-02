@@ -91,20 +91,19 @@ test "he is taken hold of where he is, and not in another scene" {
 
 test "a click on the land beside everybody is looked into, and its answer goes when the view does" {
     let s = peopled_isle()
-    s.facts = [("File", "CITADEL.OBL")]
     s.met = [Met { host: 0, who: 2, left: 10.0, top: 10.0, right: 50.0, bottom: 90.0 }]
     s.press = .Some((80.0, 20.0))
     way(mut s, .Click(80.0, 20.0))
     assert s.tap == .Some((80.0, 20.0)) && s.panel is .None
-    assert s.thing_text(4) == "Model 5 of CITADEL: palm (tree)." && s.thing_text(900) == "Model 901 of CITADEL."
+    assert thing_text("CITADEL.OBL", 4) == "Model 5 of CITADEL: palm (tree)." && thing_text("CITADEL.OBL", 900) == "Model 901 of CITADEL."
     let isle = hqr.isle.flat_isle()?
     let there = hqr.isle.View { x: 100000, y: 2000, z: 100000, turn: 0, tilt: 0, distance: 9000, zoom: 500 }
     s.tap = .None
     s.clicked = .Some(Clicked { view: there, text: "Model 5 of CITADEL: palm (tree)." })
-    s.touch(isle, there)
+    s.touch("CITADEL.OBL", isle, there)
     assert s.clicked is .Some(_)
     there.x += 1
-    s.touch(isle, there)
+    s.touch("CITADEL.OBL", isle, there)
     assert s.clicked is .None
 }
 

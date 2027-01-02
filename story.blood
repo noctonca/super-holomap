@@ -8,6 +8,8 @@ const Q_CHAPTER: u64 = 21
 /// `FLAG_CHAPTER` and `FLAG_CLOVER` of LBA2, which has the chapter among its notes and begins with one clover.
 const CHAPTER: u64 = 253
 const CLOVER: u64 = 251
+/// `FLAG_CELEBRATION`: the statue of Celebration Island has risen.
+const CELEBRATION: u64 = 79
 
 @derive(Copy, Eq, Show)
 pub enum Fact { Chapter, Note(u64) }
@@ -33,6 +35,19 @@ pub fn Story.value(s: Story, units: hqr.model.Units, fact: Fact) -> i64 {
 pub fn Story.changes(mut s: Story, units: hqr.model.Units, fact: Fact, value: i64) {
     s.set.retain({ one => one.0 != fact })
     if value != at_start(units, fact) { s.set.push((fact, value)) }
+}
+
+/// The notes that aren't 0, which is what the things outdoors go by.
+pub fn Story.kept(s: Story, units: hqr.model.Units) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for n in 0..256u64 { if s.value(units, noted(units, n)) != 0 { out.push(n) } }
+    out
+}
+
+/// Whether LBA2's island with this number is the later one of two by then (`InitGrilleExt`): Citadel once the storm is over, and Celebration
+/// once its statue has risen.
+pub fn Story.is_late(s: Story, island: u64) -> bool {
+    match island { 0 => s.value(.Lba2, .Chapter) >= 2, 5 => s.value(.Lba2, .Note(CELEBRATION)) != 0, _ => false }
 }
 
 /// All that is otherwise than at the start.

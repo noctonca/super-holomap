@@ -1,7 +1,7 @@
 # To do next
 
 - What some of LBA2's sprites are, which `kind.blood` leaves out.
-- On an island, things come and go with the story's variables, as `uses` tells. The viewer shows them as at the start, or all at once, also with the story set by Y; and a click could say which variable it is.
+- A click on something that comes and goes with the story could say which variable it is, as `uses` tells.
 - Words for the variables that only scenery depends on, such as 182 to 190 with their sand roses.
 - Words for the story's notes that have only a number: 52 in LBA1 and 63 in LBA2. `plot` says what each needs and what waits for it.
 - On an island, what is hidden at the place under the mouse, as in a room. `scene` has it, and so has the panel for who carries something.

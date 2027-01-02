@@ -39,6 +39,11 @@ priv fn fly(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: 
         }
     }
     let walk = s.moved_ns / FOLK_NS
+    if s.retold && g.isle[0].follows(s.story().kept(s.units())) {
+        g.bare = .None
+        g.flown = .None
+        s.clicked = .None
+    }
     if s.folk {
         // What is asked of Twinsen is seen at once, and not only with the next step.
         if !s.asks.is_empty() { g.flown = .None }
@@ -52,7 +57,7 @@ priv fn fly(mut s: State, sets: Vec<hqr.gallery.Set>, mut sh: ui.Window, mut g: 
     let veils: Vec<hqr.isle.Veil> = []
     if g.crowd.whom(s) is .Some(whom) { veils = g.isle[0].veils(camera, whom, if g.bare is .Some(b) { b.veils.clone() } else { [] }) }
     let step = s.moved_ns / WATER_NS
-    s.touch(g.isle[0], camera)
+    s.touch(set.lands[s.picked].place.file, g.isle[0], camera)
     let clicked: Option<str> = if s.under is .None && s.clicked is .Some(c) { .Some(c.text.clone()) } else { .None }
     let about_him: Option<str> = if s.astray { .Some("Nobody can stand there.") } else if s.placing { .Some("Click where he is to stand.") } else { .None }
     if s.say(about_him ?? clicked ?? s.says_who() ?? view.says(g.isle[0], s.secrets()) ?? s.of_isle()) { changed = true }

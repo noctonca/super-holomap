@@ -187,6 +187,9 @@ the window of a sliding door follow from that is written again on both sides, fr
 windows and animated sprites for LBA2. Places on islands are only checked to be on squares with land. An actor
 that the story hides or changes as soon as the scene runs is still shown as the scene starts it.
 
+**What the story shows and hides.** Which things are on an island by then, and which of two islands it is, is the rule of lba2cc's `FixeObjetsDecorsInvisibles` and `InitGrilleExt`, read and not run.
+At each of the guide's 64 steps its island is the one that rule gives for the story there. The page's test goes to the step where the shuttle crashes and clicks on it.
+
 **Scenes outdoors with their people.** LBA2's 74 scenes outdoors have 664 people and things besides those that have no look, 129 of them hidden.
 `cpp/outdoors.cpp` draws each scene with lba2cc's own `LoadScene`, `InitGrilleExt`, `StartInitAllObjs` and `AffScene`, with shadows off and without the hero,
 and all is the same to the pixel in 1,850 views, 25 of each scene, from which 530 of the 535 that aren't hidden are seen; 7,400 views were the same by hand.

@@ -40,12 +40,12 @@ fn State.set_of(s: State, kind: Kind) -> Option<u64> {
 
 /// Opens the scene with this number, counted as the games count them, of the game being looked at: its room, or its
 /// island, flown over from where the hero comes in or from `at`, a spot of that scene. `later` is for an island as
-/// it is later in the story, if it changes. False, and nothing happens, if there is no such place to open.
-fn visit_scene(mut s: State, scene: u64, at: Option<hqr.scene.Spot> = .None, later: bool = false) -> bool {
+/// it is later in the story, if it changes, and without it the story says. False, and nothing happens, if there is no such place to open.
+fn visit_scene(mut s: State, scene: u64, at: Option<hqr.scene.Spot> = .None, later: Option<bool> = .None) -> bool {
     let way: Option<(Kind, u64, Option<viewer.fly.View>)> = .None
     if s.scenes() is .Some(p) {
         if p.stage.room_of(scene) is .Some(room) { way = .Some((.Rooms, room, .None)) } else if (try p.stage.scene(scene)).ok() is .Some(found) {
-            if over(p.isles, found, at ?? found.start, later) is .Some(o) { way = .Some((.Islands, o.0, .Some(o.1))) }
+            if over(p.isles, found, at ?? found.start, later ?? s.story().is_late(found.island)) is .Some(o) { way = .Some((.Islands, o.0, .Some(o.1))) }
         }
     }
     let .Some((kind, pick, flight)) = way else { return false }

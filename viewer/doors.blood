@@ -93,12 +93,12 @@ fn corners_of(units: hqr.model.Units, a: hqr.scene.Spot, b: hqr.scene.Spot, corn
 }
 
 /// What a scene is called here, if it can be opened: its room by name or number, or its island.
-fn State.scene_name(s: State, scene: u64, later: bool = false) -> Option<str> {
+fn State.scene_name(s: State, scene: u64, later: Option<bool> = .None) -> Option<str> {
     let .Some(p) = s.scenes() else { return .None }
     let (kind, pick): (Kind, u64) = (.Rooms, 0)
     if p.stage.room_of(scene) is .Some(room) { pick = room } else {
         let .Some(found) = (try p.stage.scene(scene)).ok() else { return .None }
-        let .Some(o) = over(p.isles, found, found.start, later) else { return .None }
+        let .Some(o) = over(p.isles, found, found.start, later ?? s.story().is_late(found.island)) else { return .None }
         kind = .Islands
         pick = o.0
     }

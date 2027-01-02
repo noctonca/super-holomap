@@ -46,7 +46,7 @@ fn listed(all: Vec<Seen>, who: Vec<u64>) -> Vec<str> {
 }
 
 /// The scene as it is when nobody has lived yet.
-priv fn Game.world(g: Game, number: u64) -> hqr.living.World fails { Refused } {
+priv fn Game.world(g: Game, number: u64, story: hqr.story.Story = hqr.story.Story {}) -> hqr.living.World fails { Refused } {
     let k = g.known(number)?
     let stage = g.scenes()?
     let (solids, codes): (Vec<u8>, Vec<u8>) = ([], [])
@@ -63,6 +63,7 @@ priv fn Game.world(g: Game, number: u64) -> hqr.living.World fails { Refused } {
             for i in 0..s.lands.len() {
                 if !hqr.stage.isles_of(k.scene).contains(s.lands[i].place.file) { continue }
                 let isle = s.isle(i) catch { f => fail Refused { text: f.text() } }
+                let _ = isle.follows(story.kept(k.scene.units))
                 land = isle.land((k.scene.square.0.to_i64(), k.scene.square.1.to_i64()))
                 break
             }
@@ -78,7 +79,7 @@ priv fn Game.world(g: Game, number: u64) -> hqr.living.World fails { Refused } {
 priv fn Game.lived(g: Game, number: u64, story: hqr.story.Story, him: bool) -> Lived fails { Refused } {
     let k = g.known(number)?
     let units = k.scene.units
-    let w = g.world(number)?
+    let w = g.world(number, story)?
     w.has_story(story)
     if him { w.puts_him(k.scene.start, 0) }
     let facts: Vec<hqr.story.Fact> = if units == .Lba1 { [.Chapter] } else { [] }

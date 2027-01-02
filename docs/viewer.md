@@ -176,12 +176,15 @@ closer and further. The water moves as in the game. "Emerald Moon, unused file" 
 source of the game never loads it, and its ground is stored in another way than the rest. It opens as the
 large picture shows it at that moment, an island that you flew over is where you left it as long as the
 viewer is open, and Home goes back to its first view. The camera keeps out of the ground, and climbs
-before it comes to a cliff. H shows the things and people that the story hides, all at once, also those
+before it comes to a cliff. H shows the things and people that the story hides at the time, all at once, also those
 that take each other's place; whoever has left is not there either. Rain isn't there, and the fog ends the view where the game's does.
 
 The game leaves out whatever has a corner too close to the eye, so a house you come near is suddenly gone. C, or "Clear" in the corner, cuts it off
 close to the eye instead and draws the rest, and the camera can come lower. If you follow somebody whose script is open, what hides them is drawn
 see-through. Both are as in lba2cc's `fix_near_scenery`. C or "1997" goes back to the game's own way, in which every island opens first.
+
+What stands on an island also comes and goes with the story, as in the game: on Citadel Island the Esmers' saucer stands in the harbour and later gives way to barricades, and the stolen
+shuttle lies in a meadow once it has crashed. The guide, and Y, set that too. A door, or another way to Citadel or Celebration, leads to the land as it is by then; the list of islands has both.
 
 People, animals, vehicles and doors are there as at the beginning of the story, or as Y sets it, for all scenes of the island at once, and live by their scripts as in a room. T takes them away
 and brings them back. The games have one scene of an island at a time; here those of all its squares are there at once, each as it is

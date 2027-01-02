@@ -14,10 +14,14 @@ pub struct Life {
     last: Option<u64> = .None
 }
 
-pub fn begin(set: hqr.gallery.Set, index: u64, parked: Option<viewer.fly.View>) -> Option<Life> {
+/// The island is as the story has it, by the notes that aren't 0.
+pub fn begin(set: hqr.gallery.Set, index: u64, parked: Option<viewer.fly.View>, notes: Vec<u64>) -> Option<Life> {
     let from = parked ?? viewer.fly.View.at(set.lands[index].place.start)
     match try set.isle(index) {
-        .Ok(isle) => .Some(Life { isle: move isle, palette: set.colours(index), from: from.clone(), view: from }),
+        .Ok(isle) => {
+            let _ = isle.follows(notes)
+            .Some(Life { isle: move isle, palette: set.colours(index), from: from.clone(), view: from })
+        }
         .Err(_) => .None,
     }
 }

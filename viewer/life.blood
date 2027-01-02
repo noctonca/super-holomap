@@ -18,13 +18,13 @@ pub enum Life {
 }
 
 /// What can't be read is still, and so are a sound and a film, which have their own ways of moving.
-/// An island is seen from where it is `parked`, if it is, and a globe as it was `left`.
-pub fn begin(set: hqr.gallery.Set, index: u64, parked: Option<viewer.fly.View> = .None, left: Option<viewer.globe.View> = .None) -> Life {
+/// An island is seen from where it is `parked`, if it is, and a globe as it was `left`. `notes` are those of the story that aren't 0.
+pub fn begin(set: hqr.gallery.Set, index: u64, parked: Option<viewer.fly.View> = .None, left: Option<viewer.globe.View> = .None, notes: Vec<u64> = []) -> Life {
     if index >= set.count || set.sounds is .Some(_) || set.films is .Some(_) || !set.music.is_empty() || !set.credits.is_empty() { return .Still }
     if set.atlas is .Some(a) { return .Globe(viewer.life_globes.begin(a, index, left)) }
     if set.planet is .Some(g) { return .Globe(viewer.life_globes.begin_old(g, left)) }
     if set.cast is .Some(_) { return .Model(viewer.life_models.begin(set, index)) }
-    if index < set.lands.len() { return if viewer.life_isles.begin(set, index, parked) is .Some(l) { .Isle(l) } else { .Still } }
+    if index < set.lands.len() { return if viewer.life_isles.begin(set, index, parked, notes) is .Some(l) { .Isle(l) } else { .Still } }
     if set.rooms is .Some(_) { return if viewer.life_rooms.begin(set, index) is .Some(l) { .Room(l) } else { .Still } }
     if viewer.life_frames.begin(set, index) is .Some(l) { .Frames(l) } else { .Still }
 }

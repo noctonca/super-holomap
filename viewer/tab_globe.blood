@@ -159,7 +159,7 @@ priv fn show_globe(mut s: State, set: hqr.gallery.Set, mut sh: ui.Window, mut g:
             return true
         }
         .Some(.Scene(scene, later)) => {
-            if visit_scene(mut s, scene, .None, later) { return true }
+            if visit_scene(mut s, scene, .None, .Some(later)) { return true }
             s.alert = true
             s.voice = "This place can't be opened."
         }

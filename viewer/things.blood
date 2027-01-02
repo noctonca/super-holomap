@@ -5,11 +5,11 @@ namespace viewer
 @derive(Eq)
 pub struct Clicked { pub view: hqr.isle.View, pub text: str }
 
-/// Finds what was clicked, and forgets it when the view moves.
-fn State.touch(mut s: State, isle: hqr.isle.Isle, camera: hqr.isle.View) {
+/// Finds what was clicked on the island of this file, and forgets it when the view moves.
+fn State.touch(mut s: State, file: str, isle: hqr.isle.Isle, camera: hqr.isle.View) {
     if s.tap.take() is .Some(at) {
         let text = match viewer.fly.thing_at(isle, camera, s.layout.view(), at.0.to_f64(), at.1.to_f64()) {
-            .Some(body) => s.thing_text(body)
+            .Some(body) => thing_text(file, body)
             .None => ""
         }
         s.clicked = if text.is_empty() { .None } else { .Some(Clicked { view: camera, text: move text }) }
@@ -17,9 +17,8 @@ fn State.touch(mut s: State, isle: hqr.isle.Isle, camera: hqr.isle.View) {
     if s.clicked is .Some(c) && c.view != camera { s.clicked = .None }
 }
 
-/// "Model 5 of CITADEL: palm (tree)." The file's name is the first of the facts.
-fn State.thing_text(s: State, body: u64) -> str {
-    let file = if s.facts.is_empty() { "" } else { s.facts[0].1.clone() }
+/// "Model 5 of CITADEL: palm (tree)."
+fn thing_text(file: str, body: u64) -> str {
     let number = "Model ${body + 1} of ${file.split(".")[0]}"
     let .Some(l) = hqr.scenery.label(file, body) else { return "$number." }
     "$number: ${in_words(l)}."

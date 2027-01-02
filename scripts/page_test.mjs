@@ -545,6 +545,21 @@ function campaign({ key, said, wait }) {
   console.log(`same: the campaign leads to a place at each of its steps, the first in ${Math.round(first)} ms, in ${chapters + 1} chapters, to ${seen.size} things that Twinsen gets, and Escape back to the holomap`)
 }
 
+/** What stands on an island is what the story has there: where the guide says that the shuttle crashes, it lies. Says what is wrong. */
+function crashed({ key, said, wait, drag }) {
+  wait(5000)
+  key(103)
+  wait(40)
+  for (let i = 1; i < 3; i++) { key(RIGHT); wait(0) }
+  if (!said().some(t => t.startsWith('Chapter 3 '))) return `no third chapter, but: ${said().join('|')}`
+  for (let i = 0; i < 3; i++) { key(63233); wait(0) }
+  key(114)
+  wait(3000)
+  drag([580, 196])
+  wait(100)
+  if (!/flying saucer/i.test(said().join('|'))) return `a click on it gave: ${said().join('|')}`
+  console.log('same: the guide leads to the meadow, and the crashed shuttle is there')
+}
 /** From the holomap, the first film that the guide has: it plays, and Escape leads back to the guide. Says what is wrong. */
 function shownBy({ key, said, wait }) {
   const G = 103, DOWN = 63233
@@ -1078,6 +1093,8 @@ for (const dir of only ? [] : process.argv.slice(2)) {
   const groups = [...new Set(said())].filter(t => SETS[t])
   const alone = groups.includes('Islands') && meet(begin(files), groups.indexOf('Islands'))
   if (alone) { failed++; console.log(`DIFFERENT: people on an island: ${alone}`) }
+  const whole = groups.includes('Islands') && crashed(begin(files))
+  if (whole) { failed++; console.log(`DIFFERENT: an island follows the story: ${whole}`) }
   const lost = follow(begin(files), groups.indexOf('Rooms'))
   if (lost) { failed++; console.log(`DIFFERENT: the story from room to room: ${lost}`) }
   const settled = groups.includes('Islands') && settle(begin(files), groups.indexOf('Islands'))

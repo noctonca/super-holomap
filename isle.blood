@@ -64,9 +64,9 @@ struct Square {
 }
 
 /// Something that stands on the ground. `low` and `high` are the corners of the box around it. Whether a
-/// `secret` one is there depends on the story; at its start it isn't. `note` is the `VAR_GAME` it depends on, or 0: a secret one comes
-/// when that is set, and another goes (`FixeObjetsDecorsInvisibles`).
-struct Thing { body: u64, at: hqr.model.Point, turn: i64, low: hqr.model.Point, high: hqr.model.Point, code: i64, secret: bool, note: i64 = 0 }
+/// `secret` one is there depends on the story; until `Isle.follows` it is as at the start. `note` is the `VAR_GAME` it depends on, or 0:
+/// one that `comes` is there only while that isn't 0, and another only while it is (`FixeObjetsDecorsInvisibles`).
+struct Thing { body: u64, at: hqr.model.Point, turn: i64, low: hqr.model.Point, high: hqr.model.Point, code: i64, secret: bool, note: i64 = 0, comes: bool = false }
 
 pub struct Isle {
     /// For each place on the map the square there, counted from 1, or 0.
@@ -190,7 +190,7 @@ priv fn things(parts: Vec<Vec<u8>>, slot: u64) -> Vec<Thing> fails { Fault } {
         out.push(Thing {
             body: body.to_u64(), at: point(parts[slot + 1], at + 4), turn: turn & 65535,
             low: point(parts[slot + 1], at + 24), high: point(parts[slot + 1], at + 36), code: number(parts[slot + 1], at + 16) & 255, secret: turn < 0,
-            note: (turn >> 16).abs(),
+            note: (turn >> 16).abs(), comes: turn < 0,
         })
     }
     out
@@ -274,6 +274,20 @@ pub fn Isle.things_len(isle: Isle) -> (u64, u64, u64) {
     for s in isle.squares { for t in s.things { if t.secret { secrets += 1 } else { things += 1 } } }
     for b in isle.bodies { if b is .Some(_) { models += 1 } }
     (things, secrets, models)
+}
+
+/// Shows and hides its things by the notes that aren't 0, as the game does when it comes to a scene. True if that changed any.
+pub fn Isle.follows(mut isle: Isle, notes: Vec<u64>) -> bool {
+    let changed = false
+    for s in mut isle.squares {
+        for t in mut s.things {
+            if t.note == 0 { continue }
+            let secret = t.comes != notes.contains(t.note.to_u64())
+            if secret != t.secret { changed = true }
+            t.secret = secret
+        }
+    }
+    changed
 }
 
 /// Something that stands on the ground: on which square of the map, where there, which model it is, and whether it is there at the story's start.

@@ -89,6 +89,7 @@ fn enter(mut s: State, sets: Vec<hqr.gallery.Set>, mut g: Stage, move room: hqr.
 
 /// Starts over an island that was read: as the large picture shows it, if that is of this one, or where it was left.
 fn land(mut s: State, set: hqr.gallery.Set, mut g: Stage, move isle: hqr.isle.Isle) {
+    let _ = isle.follows(s.story().kept(s.units()))
     g.isle = [move isle]
     g.flown = .None
     g.bare = .None

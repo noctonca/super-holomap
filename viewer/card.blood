@@ -99,11 +99,11 @@ priv fn follow(mut s: State, to: Lead) {
         .Who(scene, who) => {
             let spot: Option<hqr.scene.Spot> = .None
             if s.scenes() is .Some(p) && (try p.stage.scene(scene)).ok() is .Some(found) && who > 0 && who <= found.actors.len() { spot = .Some(found.actors[who - 1].at) }
-            if !visit_scene(mut s, scene, spot, s.card_late()) { return }
+            if !visit_scene(mut s, scene, spot, .Some(s.card_late())) { return }
             s.came_by(move trail, here)
             s.saying = .Some(Saying { scene, who, step: 0 })
         }
-        .Scene(scene, spot) => if visit_scene(mut s, scene, .Some(spot), s.card_late()) {
+        .Scene(scene, spot) => if visit_scene(mut s, scene, .Some(spot), .Some(s.card_late())) {
             s.came_by(move trail, here)
             s.arrive = .Some(spot)
         },

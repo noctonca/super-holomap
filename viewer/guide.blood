@@ -78,7 +78,7 @@ fn guide(mut s: State, how: Guiding) {
                 if step.who > 0 && step.who <= scene.actors.len() { spot = .Some(scene.actors[step.who - 1].at) }
             }
             let (trail, here) = (s.trail.clone(), Step { set: s.tab, pick: s.picked, at: .None })
-            if visit_scene(mut s, step.scene, spot, s.late(step)) {
+            if visit_scene(mut s, step.scene, spot, .Some(s.late(step))) {
                 // Escape leads back to where the guide was opened, not through each step that was looked at.
                 if s.guide_went || s.tab == here.set && s.picked == here.pick { s.trail = move trail } else { s.came_by(move trail, here) }
                 s.guide_went = true
@@ -226,7 +226,7 @@ priv fn guide_panel(s: State, mut v: ui.View<Msg>) {
         let i = shown[k]
         let row = viewer.look.Area { x: x - 4, y, w: right - x + 8, h: highs[k] - 4 }
         if i == chosen { at(mut v, "guide_here", row.x, row.y) { mut v => v.rect("fill", ui.Box { w: .Fixed(row.w.to_f32()), h: .Fixed(row.h.to_f32()), style: fill }) } }
-        let place = s.scene_name(steps[i].scene, s.late(steps[i])) ?? "scene ${steps[i].scene}, which can't be opened here"
+        let place = s.scene_name(steps[i].scene, .Some(s.late(steps[i]))) ?? "scene ${steps[i].scene}, which can't be opened here"
         target(mut v, "guide$i", row, "${steps[i].words} Go to: $place", i == chosen, .Guide(.To(i)))
         for n in 0..lines[k].len() { at(mut v, "guide_line${i}_$n", x, y + 3 + n * GUIDE_LINE) { mut v => words(mut v, "words", lines[k][n], GUIDE_FONT, viewer.look.INK, 0.0) } }
         at(mut v, "guide_place$i", x, y + 3 + lines[k].len() * GUIDE_LINE) { mut v => words(mut v, "words", clipped(if s.guide_set == .Some(i) && i == chosen { "$place, with the story as it is then" } else { place }, right - x, 13.0), 13.0, viewer.look.VOICE, 0.0) }

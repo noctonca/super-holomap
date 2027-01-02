@@ -98,7 +98,7 @@ priv fn Crowd.gathers(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, is
 }
 
 /// Everybody of the next of the scenes that are stale begins to live again.
-priv fn Crowd.again(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>) {
+priv fn Crowd.again(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, isle: hqr.isle.Isle) {
     let h = c.stale.remove(0) catch { std.NotFound { .. } => return }
     let .Some(p) = s.scenes() else { return }
     let .Some(i) = s.set_of(.Models) else { return }
@@ -106,7 +106,8 @@ priv fn Crowd.again(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>) {
     let of = s.hosts[h].cast.clone()
     let world = hqr.living.world(of.scene, of.scripts, hqr.living.kits(p.stage, of.scene, of.scripts, cast), [], [])
     world.has_story(s.story())
-    world.ground.land = c.troops[h].world.ground.land.clone()
+    // What stands there may be something else by now.
+    world.ground.land = isle.land(s.hosts[h].square)
     // Twinsen stays where he is.
     if s.has_him(h) { world.puts_him(c.troops[h].world.people[0].walker.at, c.troops[h].world.people[0].walker.beta) }
     for _ in 0..SETTLED { world.goes() }
@@ -183,7 +184,7 @@ fn Crowd.goes_on(mut c: Crowd, mut s: State, sets: Vec<hqr.gallery.Set>, isle: h
         s.retold = false
         c.stale = [h for h in 0..c.troops.len()]
     }
-    while !c.stale.is_empty() && std.sys.Clock.now() < until { c.again(mut s, sets) }
+    while !c.stale.is_empty() && std.sys.Clock.now() < until { c.again(mut s, sets, isle) }
     while !c.waiting.is_empty() && std.sys.Clock.now() < until {
         c.gathers(mut s, sets, isle, step)
         if s.saying is .Some(a) && !s.hosts.is_empty() && s.hosts[s.hosts.len() - 1].number == a.scene {
